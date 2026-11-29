@@ -28,7 +28,7 @@ The ER605's web interface is used in **standalone mode** throughout: no Omada co
     1. **Pair the adapters** in one room, each plugged directly into a wall outlet (not a power strip, extension cord or surge protector): press **Pair** on one for 1 second (its **Power** LED, the power symbol, blinks), and within two minutes on the other. Pairing is complete when the **Powerline** LED (the house icon) is on. Pairing encrypts the link, so other powerline adapters on the wiring cannot join it. Holding **Pair** for more than 6 seconds resets an adapter.
     2. **Place them:** one in a wall outlet near the ISP router, cabled to a **LAN** port on it; the other in a wall outlet in the server room. The **Powerline** LED on: a good signal; blinking: a weak signal, so try another outlet; off: no link.
 2. **Wire it:** the ER605's **WAN** port to the server-room powerline adapter, one of its **LAN** ports to the switch, and the three nodes to the switch. The port labels show which ports are WAN and which are LAN.
-3. **First login:** connect the second computer by cable to a spare LAN port of the ER605, with its wired connection set to get an address automatically, and open `http://192.168.0.1`. Create the **username and password** the page asks for, generated in Bitwarden and saved in a new item for the router, then log in with them.
+3. **First login:** connect the second computer by cable to a spare LAN port of the ER605, with its wired connection set to get an address automatically, and open `http://192.168.0.1`. Create the **username and password** the page asks for, generated in Bitwarden and saved in a new item named `rl-onprem-rt01 - admin login` (each item is named after the device's hostname, [ADR 1041](../adr/1041-naming-convention.md)), then log in with them.
 4. **Check the firmware:** **Status → System Status → System Status** shows the hardware and firmware versions. If the firmware is older than the release note's minimum, install that version first, as in steps 5 and 6.
 5. **Extract the firmware file:** the router accepts only the firmware file itself, not the `.zip` archive it was downloaded in. Extract the archive with the operating system's archive tool, and use the firmware file from the extracted folder.
 6. **Update the firmware:** **System Tools → Management → Firmware Upgrade**, select the extracted firmware file, and **Upgrade**. The router restarts; log in again and check the new version on the **System Status** page.
@@ -188,11 +188,11 @@ The workstation's private key is generated on the workstation and never leaves i
 
         On an SSD, `shred` cannot guarantee that the old blocks are overwritten; full-disk encryption on the workstation covers what remains.
     2. **Store it** like the exports: upload `rl-onprem-rt01-config-<date>.bin.gpg` from `${rl_tmp}` to the kit folders on Google Drive and OneDrive and check the uploaded copies ([break-glass kit setup guide](break-glass-kit.md#part-3-the-encrypted-copy-in-google-drive-and-onedrive), Part 3, step 4); then copy it to the USB stick, check the copy and unmount the stick (Part 4, step 5), and return it to the safe.
-    3. **Point to it from the router's Bitwarden item,** so the vault says where the backup is: with the CLI unlocked in the project's data folder (`export BW_SESSION="$(bw unlock --raw)"`, run on its own),
+    3. **Point to it from the router's Bitwarden item** (`rl-onprem-rt01 - admin login`), so the vault says where the backup is: with the CLI unlocked in the project's data folder (`export BW_SESSION="$(bw unlock --raw)"`, run on its own),
 
         ```bash
         bw sync      # the CLI's copy of the vault does not include items added since its last sync
-        item_id="$(bw get item '<the router item>' | jq -r .id)"
+        item_id="$(bw get item 'rl-onprem-rt01 - admin login' | jq -r .id)"
         bw get item "${item_id}" \
           | jq --arg f "$(basename "${cfg}").gpg" \
             '.notes = ((.notes // "") + "\n\nConfiguration backup: " + $f + " (encrypted with the kit passphrase), in the kit folders on Google Drive and OneDrive and on the RL-KIT USB stick.")' \
@@ -202,7 +202,7 @@ The workstation's private key is generated on the workstation and never leaves i
         ```
 
     Repeat after every configuration change, replacing the older backup in all three places (deleting the old cloud copies from the trash too: [break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**) and its note. To restore: decrypt the file with the kit passphrase (`gpg --output /dev/shm/rl-onprem-rt01.bin --decrypt <file>`), and import it on the same page of the ER605.
-2. **BIOS administrator passwords** on all three nodes, so the firmware settings cannot be changed without one. Generate each in Bitwarden as **20 lowercase letters and digits**, the one format all three accept (the OptiPlex 3040's BIOS takes only lowercase letters, digits and a few symbols, up to 32 characters; the OptiPlex 5060's takes 4 to 32; the ThinkCentre's is not case sensitive), and save it in an item per node (`BIOS rl-onprem-cp01` and so on) before entering it. The other BIOS settings (Secure Boot, the TPM, power-on after a power cut) are part of step 2.2.
+2. **BIOS administrator passwords** on all three nodes, so the firmware settings cannot be changed without one. Generate each in Bitwarden as **20 lowercase letters and digits**, the one format all three accept (the OptiPlex 3040's BIOS takes only lowercase letters, digits and a few symbols, up to 32 characters; the OptiPlex 5060's takes 4 to 32; the ThinkCentre's is not case sensitive), and save it in an item per node, named after its hostname (`rl-onprem-cp01 - firmware administrator`, `rl-onprem-cp02 - firmware administrator` and `rl-onprem-cp03 - firmware administrator`), before entering it. The other BIOS settings (Secure Boot, the TPM, power-on after a power cut) are part of step 2.2.
 
     | Node | Open setup | Set the password | Save and exit |
     |---|---|---|---|
@@ -241,7 +241,7 @@ The test for step 0.3:
 - [ ] With **WireGuard down**: `10.10.0.1` is **not** reachable.
 - [ ] From **another device on the main network**: the server network is not reachable.
 - [ ] The router has **no port forwards**, **UPnP is off** and **remote management is off**.
-- [ ] Bitwarden has the ER605's admin login (with a note pointing to the configuration backup) and the three BIOS passwords, and the encrypted configuration backup is in the kit folders on Google Drive and OneDrive and on the USB stick; no copy of the workstation's WireGuard private key exists outside NetworkManager.
+- [ ] Bitwarden has `rl-onprem-rt01 - admin login` (with a note pointing to the configuration backup) and the three `rl-onprem-cp0<n> - firmware administrator` items, and the encrypted configuration backup is in the kit folders on Google Drive and OneDrive and on the USB stick; no copy of the workstation's WireGuard private key exists outside NetworkManager.
 
 Step 2.2 repeats the isolation checks from a pod inside the cluster.
 

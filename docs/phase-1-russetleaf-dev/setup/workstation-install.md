@@ -8,7 +8,7 @@ The step-by-step procedure for installing **Ubuntu 24.04 LTS** on the operator's
 
 - **Ubuntu 24.04 LTS, not 26.04:** the setup script and its tests are built on 24.04, and 24.04 keeps an X11 desktop session, which 26.04 removed ([decision log](../plan.md#decision-log), 2026-11-24; [improvement I1-11](../improvements.md)).
 - **Another device with the project's Bitwarden open** (a phone, or another computer's browser, with a YubiKey), for the passwords needed while the workstation is being installed.
-- **Two new Bitwarden items, made before installing:** `Workstation - disk encryption`, holding a passphrase of six or more words from Bitwarden's generator (passphrase type), typed at every startup, before Ubuntu (or its Bitwarden) runs, so it is usually memorized, or read from Bitwarden on another device; Bitwarden is its written copy; and `Workstation - login`, holding the user account's password. Both stay in Bitwarden (and so in the vault exports), not in the break-glass kit.
+- **Two new Bitwarden items, made before installing,** each named after the workstation's hostname ([naming convention](../adr/1041-naming-convention.md)), so a replacement workstation's items never mix with the old one's: `rl-onprem-ws01 - disk encryption`, holding a passphrase of six or more words from Bitwarden's generator (passphrase type), typed at every startup, before Ubuntu (or its Bitwarden) runs, so it is usually memorized, or read from Bitwarden on another device; Bitwarden is its written copy; and `rl-onprem-ws01 - login`, holding the user account's password. Both stay in Bitwarden (and so in the vault exports), not in the break-glass kit.
 - **A USB stick of 8 GB or more** whose contents can be erased, written directly with the image (Part 2). It is not the break-glass kit's `RL-KIT` stick, and not a multi-image boot stick such as Ventoy: with Secure Boot on, Ventoy starts only after its own key is enrolled in the firmware (or Secure Boot is turned off), and an enrolled key stays trusted by the firmware after the install, while a stick written directly starts Ubuntu through its Canonical-signed boot loader with no change to the firmware. (Ubuntu's own guide also warns of a Ventoy release that breaks the installation.)
 - **A computer running Ubuntu** to download, verify and write the image (the old workstation before it is wiped, or any other Ubuntu computer). On Windows, Ubuntu's documentation uses Rufus ([References](#references)).
 - **Both YubiKeys,** for the steps after the install ([workstation YubiKey setup guide](workstation-yubikey.md)).
@@ -64,8 +64,8 @@ The installer's screens, in order:
 3. **Applications:** the default selection.
 4. **Third-party software:** both options, as Ubuntu recommends (graphics and Wi-Fi drivers, and extra media formats).
 5. **Disk setup: Erase disk and install Ubuntu.** Before continuing, open the advanced options on this screen (**Advanced features…** on 24.04 media) and choose **Use LVM and encryption**. Do **not** choose hardware-backed (TPM) encryption, which Ubuntu describes as highly experimental on 24.04, or ZFS. Check that the disk shown is the workstation's own disk.
-6. **The disk passphrase** (the "security key" on some 24.04 media): paste the passphrase from the `Workstation - disk encryption` item. It is asked for at every startup, before the login screen. Ubuntu warns that the data cannot be recovered without it.
-7. **Account:** the user's name, the computer's name, a user name, and the password from the `Workstation - login` item; keep the option that requires the password to log in selected ("Require my password to log in").
+6. **The disk passphrase** (the "security key" on some 24.04 media): paste the passphrase from the `rl-onprem-ws01 - disk encryption` item. It is asked for at every startup, before the login screen. Ubuntu warns that the data cannot be recovered without it.
+7. **Account:** the user's name, the computer's name **`rl-onprem-ws01`** (the project's [naming convention](../adr/1041-naming-convention.md): role `ws`, a workstation; a replacement workstation takes the next unused number, such as `rl-onprem-ws02`), a user name, and the password from the `rl-onprem-ws01 - login` item; keep the option that requires the password to log in selected ("Require my password to log in").
 8. **Time zone,** then review the summary and select **Install**.
 9. **Installation complete:** **Restart Now**, remove the USB stick when asked, and press **Enter**.
 
@@ -79,7 +79,7 @@ The installer's screens, in order:
 
 Without a firmware password, anyone at the keyboard can turn Secure Boot off or change the boot settings; with it, the firmware's settings can be viewed but not changed. Secure Boot means only signed boot loaders and kernels start, so a changed boot chain cannot capture the disk passphrase. Both are among the CIS Benchmarks' expectations for an administrator's workstation.
 
-1. **Generate the password** in Bitwarden, on the other device, in a new item named `Workstation - firmware administrator`: **20 lowercase letters and digits**, since firmware setup screens use a limited keyboard layout and reject or mistype some symbols.
+1. **Generate the password** in Bitwarden, on the other device, in a new item named `rl-onprem-ws01 - firmware administrator`: **20 lowercase letters and digits**, since firmware setup screens use a limited keyboard layout and reject or mistype some symbols.
 2. **Set it:** restart, press **F2** as the Dell logo appears, and in the menu on the left open **Security → Admin Password**. Leave **Enter the old password** empty, type the new password in **Enter the new password** and again in **Confirm new password**, then press **Enter** ([References](#references)). The firmware shows a password once it is set. On other computers, the setting is usually under **Security** or **Passwords**.
 3. **Check Secure Boot** in the same setup screens: **Secure Boot → Secure Boot Enable** shows **Enabled** (it needs UEFI boot mode, which Part 3 kept). If it shows **Disabled**, select **Enabled**.
 4. **Apply** and **Exit**; the computer restarts and asks for the disk passphrase as before.
@@ -93,6 +93,7 @@ Without a firmware password, anyone at the keyboard can turn Secure Boot off or 
 
 ## Checks
 
+- [ ] `hostnamectl --static` shows the name from the naming convention (`rl-onprem-ws01` for the first workstation).
 - [ ] The image's checksum was `OK`, from a checksum file with a good signature from Ubuntu's key, fingerprint `8439 38DF 228D 22F7 B374  2BC0 D94A A3F0 EFE2 1092` (Part 1).
 - [ ] The computer asks for the disk passphrase at every start, before the login screen.
 - [ ] `lsblk -o NAME,TYPE,FSTYPE,SIZE,MOUNTPOINTS` shows the main partition as `crypto_LUKS`, with an unlocked `crypt` device holding the system (`/`).

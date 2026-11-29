@@ -29,6 +29,7 @@ The design referred to the on-premises servers as "box 1", "box 2" and "box 3", 
 - **A replacement gets a new number.** If `rl-onprem-cp02` fails and is replaced, the new machine is `rl-onprem-cp04`; old names in logs, alerts and postmortems keep pointing at the old machine.
 - **The inventory is the source of truth** for hardware, addresses and roles: the Phase 1 design's [On-premises hardware](../design.md#on-premises-hardware) table.
 - **Physical labels:** each machine carries a printed label with its hostname.
+- **Bitwarden items** for a machine are named `<hostname> - <purpose>`, for example `rl-onprem-cp01 - firmware administrator` or `rl-onprem-ws01 - login`, so a replacement machine's items never mix with the old one's.
 - **Local name resolution (optional):** under `.internal`, the top-level domain ICANN reserved in 2024 for private networks, for example, `rl-onprem-cp01.internal` on the router's DNS. Internal names are never published in public DNS.
 
 **Clusters** follow the same idea, without the role and number: **`rl-onprem`** (the Talos cluster) and **`rl-use1`** (the EKS cluster). The cluster name is also the kubeconfig context and the `cluster` label on metrics and logs. Local test clusters are `kind-ci` (kind adds the `kind-` prefix) and `rl-local` (Talos in Docker).
@@ -42,6 +43,7 @@ The design referred to the on-premises servers as "box 1", "box 2" and "box 3", 
 | `rl-onprem-cp03` | Dell OptiPlex 5060 Micro (i5-8500T, 16 GB) | `10.10.0.13` |
 | `rl-onprem-rt01` | TP-Link ER605 v2 | `10.10.0.1` |
 | `rl-onprem-sw01` | TP-Link TL-SG105 (5-port gigabit, unmanaged) | — |
+| `rl-onprem-ws01` | Dell OptiPlex 9020 (the operator's Ubuntu workstation) | Main network (DHCP); reaches the server network over WireGuard |
 
 The numbers follow the order the machines joined. Of the two 8 GB machines, the faster CPU (the OptiPlex 3040's i5-6500T) is `rl-onprem-cp02`, the node that runs the model in Phase 2.
 
@@ -50,6 +52,7 @@ The numbers follow the order the machines joined. Of the two 8 GB machines, the 
 **When names are applied:**
 
 - **Phase 1 step 0.3 (Nov 3–4):** the router is named `rl-onprem-rt01`; address reservations for the nodes are created under their hostnames; hostname labels go on the machines.
+- **Workstation:** named when Ubuntu is installed, on the installer's **Account** screen ([workstation install setup guide](../setup/workstation-install.md)).
 - **Phase 1 step 2.2 (Nov 5):** each node's hostname is set in its Talos machine config (`machine.network.hostname`), which also becomes its Kubernetes node name; the cluster is named `rl-onprem`.
 - **Phase 3 steps 1.4 and 2.3:** the EKS cluster, node group, NodePools and `Name` tags.
 
