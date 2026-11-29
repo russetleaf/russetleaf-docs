@@ -48,7 +48,7 @@ def check(path):
         for m in PLAIN_ADR.finditer(text):
             nums = re.findall(r'\d{4}', m.group(0))
             if any(num != own for num in nums):
-                problems.append((n, f'unlinked ADR reference "{m.group(0)}"; write it as [ADR {nums[0]}](relative/path.md)'))
+                problems.append((n, f'unlinked ADR reference "{m.group(0)}"; write it as [ADR {nums[0]}](relative/path.md), or in a code repo as a link to its page on https://docs.russetleaf.dev/'))
         for m in DOC_PATH.finditer(text):
             if Path(m.group(1)).exists():
                 problems.append((n, f'repo path `{m.group(1)}` to an existing document; make it a link'))

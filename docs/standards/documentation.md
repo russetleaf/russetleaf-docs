@@ -67,7 +67,7 @@ The project follows the [Google developer documentation style guide](https://dev
 ## Links and references
 
 - **References are links.** Every mention of an ADR or an existing document is a Markdown link, such as [ADR 1032](../phase-1-russetleaf-dev/adr/1032-defense-in-depth.md); a file that does not exist yet (a planned runbook, a file in another repo) appears as a plain path in code. `tools/check_doc_links.py` enforces this.
-- **Relative links** between pages under `docs/`. Files outside `docs/` (scripts, `AGENTS.md`) are not on the site, so link to them with their full GitHub URL.
+- **Relative links** between pages under `docs/`. Files outside `docs/` (scripts, `AGENTS.md`) are not on the site, so link to them with their full GitHub URL. In the code repos (`russetleaf-gitops`, `russetleaf-infra`, `russetleaf-wordpress`), an ADR or another page of this site is linked by its published address, such as [ADR 1041](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1041-naming-convention/), since the file is not in that repo; relative links stay for the repo's own documents.
 - **Link text names the target** ("the [server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)"), never "here" or "this link".
 - **External links** use `https://` and point to the page that holds the fact, not a home page.
 - **References:** every setup guide ends with a `## References` section listing the official pages its steps follow, and from step 9.2 every ADR lists the pages a decision rests on (prices, plan limits, terms, features). Each item names the publisher, quotes the page title as the link text and gives the date the page was last read: `- Cloudflare: ["Enable DNSSEC"](https://developers.cloudflare.com/registrar/get-started/enable-dnssec/), checked 2026-11-12`. Read a page before citing it, never cite from memory, and change the date whenever the page is read again. `tools/check_doc_style.py` fails a setup guide without the section or with an undated item. Inline links stay where one step depends on one page.
@@ -158,6 +158,8 @@ The repos are public. Never write secrets, AWS account or Organization IDs, pers
 | **markdownlint** (`.markdownlint-cli2.yaml`) | Heading levels and style, one H1, `-` bullets, list numbering and indentation, blank lines, code-block languages, emphasis style | No | No | Yes |
 | `zensical build --strict` | Broken links and anchors on the site | No | No | Yes |
 
+In CI, every repo runs the first four through the reusable [`doc-checks.yml` workflow](https://github.com/russetleaf/russetleaf-docs/blob/main/.github/workflows/doc-checks.yml), pinned to a commit of `russetleaf-docs`, which also fails when a repo's copies of the doc tools, `.vale.ini`, `.markdownlint-cli2.yaml` or the vocabulary differ from the ones here; the strict build runs only in `russetleaf-docs`, the one repo with a site. A change to a shared file, a new vocabulary word included, is made here, then copied to the other repos.
+
 Run them locally before pushing:
 
 ```bash
@@ -170,7 +172,7 @@ The markdownlint command uses Docker because the workstation does not install No
 
 **When a check is wrong:**
 
-- **A product or tool name that Vale flags as a spelling mistake:** add it to `.vale/styles/config/vocabularies/RussetLeaf/accept.txt`, one name per line, spelled exactly as it should appear. The heading check uses the same list.
+- **A product or tool name that Vale flags as a spelling mistake:** add it to `.vale/styles/config/vocabularies/RussetLeaf/accept.txt` in `russetleaf-docs`, then copy the file to the other repos, one name per line, spelled exactly as it should appear. The heading check uses the same list.
 - **A line that must break a rule,** such as a quoted command: end it with `<!-- style: allow -->` for `check_doc_style.py`, or put `<!-- vale off -->` and `<!-- vale on -->` around the passage for Vale, with a comment that says why.
 
 ## Changing this guide

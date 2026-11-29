@@ -1,0 +1,75 @@
+name: doc checks
+
+# Reusable workflow: the documentation style guide's checks (docs/standards/documentation.md),
+# for every RussetLeaf repo. A repo calls it with:
+#
+#   jobs:
+#     docs:
+#       uses: russetleaf/russetleaf-docs/.github/workflows/doc-checks.yml@<commit>
+#       with:
+#         standard-ref: <the same commit>
+#
+# It runs markdownlint, the reference and writing-style checks and Vale on the calling
+# repo's tracked Markdown files, and fails if the repo's copies of the shared files (the
+# doc tools, the Vale and markdownlint settings, the Vale vocabulary) differ from the ones here.
+on:
+  workflow_call:
+    inputs:
+      standard-ref:
+        description: Commit of russetleaf-docs to take the checkers and the shared settings from (the same commit as the uses line)
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check out the standard (russetleaf-docs)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: russetleaf/russetleaf-docs
+          ref: ${{ inputs.standard-ref }}
+          path: .standard
+          persist-credentials: false
+      - name: The shared files match russetleaf-docs
+        if: github.repository != 'russetleaf/russetleaf-docs'
+        run: |
+          for file in tools/check_doc_style.py tools/check_doc_links.py tools/claude_doc_hook.py \
+            .vale.ini .markdownlint-cli2.yaml .vale/styles/config/vocabularies/RussetLeaf/accept.txt; do
+            if ! diff -u ".standard/${file}" "${file}"; then
+              echo "::error file=${file}::${file} is missing or differs from russetleaf-docs; copy it from there instead of editing it here"
+              exit 1
+            fi
+          done
+      - name: Lint Markdown (markdownlint)
+        uses: DavidAnson/markdownlint-cli2-action@db43aef879112c3119a410d69f66701e0d530809 # v17.0.0
+        with:
+          config: .markdownlint-cli2.yaml
+          globs: |
+            **/*.md
+            !.standard/**
+      - name: Check that ADR and document references are links
+        run: python3 .standard/tools/check_doc_links.py
+      - name: Check the writing style (no second person or contractions; sentence-case headings)
+        run: python3 .standard/tools/check_doc_style.py
+      - name: Install Vale (the same version as scripts/workstation/setup-ubuntu.sh)
+        env:
+          VALE_VERSION: "3.25.1"
+          VALE_SHA256: "4bf5c5176b682b1da0830f471584d3494f1c2e27ee3029e1ad6f6661d4962182"
+        run: |
+          archive="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "${RUNNER_TEMP}/${archive}" "https://github.com/errata-ai/vale/releases/download/v${VALE_VERSION}/${archive}"
+          echo "${VALE_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" vale
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+      - name: Check the prose style (Vale)
+        run: |
+          vale sync
+          git ls-files -z '*.md' | xargs -0 -r vale --output=line
