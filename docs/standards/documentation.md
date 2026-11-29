@@ -158,7 +158,7 @@ The repos are public. Never write secrets, AWS account or Organization IDs, pers
 | **markdownlint** (`.markdownlint-cli2.yaml`) | Heading levels and style, one H1, `-` bullets, list numbering and indentation, blank lines, code-block languages, emphasis style | No | No | Yes |
 | `zensical build --strict` | Broken links and anchors on the site | No | No | Yes |
 
-In CI, every repo runs the first four through the reusable [`doc-checks.yml` workflow](https://github.com/russetleaf/russetleaf-docs/blob/main/.github/workflows/doc-checks.yml), pinned to a commit of `russetleaf-docs`, which also fails when a repo's copies of the doc tools, `.vale.ini`, `.markdownlint-cli2.yaml` or the vocabulary differ from the ones here; the strict build runs only in `russetleaf-docs`, the one repo with a site. A change to a shared file, a new vocabulary word included, is made here, then copied to the other repos.
+In CI, every repo runs the first four through the reusable [`doc-checks.yml` workflow](https://github.com/russetleaf/russetleaf-docs/blob/main/.github/workflows/doc-checks.yml), pinned to a commit of `russetleaf-docs` (with `bash-checks.yml` and `security-checks.yml`, from each repo's `ci.yml`), which also fails when a repo's copies of the doc tools, `.vale.ini`, `.markdownlint-cli2.yaml` or the vocabulary differ from the ones here; the strict build runs only in `russetleaf-docs`, the one repo with a site. A change to a shared file, a new vocabulary word included, is made here, then copied to the other repos.
 
 Run them locally before pushing:
 

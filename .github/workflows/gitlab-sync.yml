@@ -13,12 +13,7 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
-    inputs:
-      reason:
-        description: "Reason for running manually"
-        required: false
-        type: string
-         
+
 permissions:
   contents: read
 
@@ -28,7 +23,7 @@ jobs:
     steps:
       - name: "Run gitlab-sync"
         uses: kujov/gitlab-sync@311f54eeafe287d1e336b226fbf59e2a0217302e # main as of 2026-11-03
-        with:         
+        with:
           gitlab_url: ${{ secrets.GITLAB_URL }}
           username: ${{ secrets.GITLAB_USERNAME }}
           gitlab_pat: ${{ secrets.GITLAB_PAT }}

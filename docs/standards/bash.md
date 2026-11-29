@@ -84,7 +84,7 @@ The library is kept in `russetleaf-docs`. Other repos keep identical copies of `
 
 - **Pre-commit:** `.pre-commit-config.yaml` in every repo; `pre-commit install` once per clone. The tools come from the [workstation setup script](../phase-1-russetleaf-dev/plan.md#local-workstation-setup-ubuntu-2404).
 - **Claude Code hook:** `.claude/settings.json` in every repo runs `tools/claude_bash_hook.py` after Claude writes or edits a shell file, and hands any failure back to Claude, so it is fixed in the same session.
-- **CI:** the reusable `bash-checks.yml` workflow in `russetleaf-docs`, called by every repo, pinned to a commit.
+- **CI:** the reusable `bash-checks.yml` workflow in `russetleaf-docs`, called by every repo, pinned to a commit. Its two companions, `doc-checks.yml` (the documentation style guide's checks) and `security-checks.yml` (gitleaks, and Checkov and zizmor on the workflows), are called the same way, from each repo's `ci.yml`.
 - **Agent instructions:** each repo's `AGENTS.md` (imported by its `CLAUDE.md`) points to this page, so every session starts with the rule in front of it.
 
 ## When not to use bash

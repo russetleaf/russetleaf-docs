@@ -115,13 +115,14 @@ Afterwards, **log out and back in** if the script says so (when it adds the user
 | `mise` | Setup script (mise's apt repository) | Installs every CLI tool below at the version pinned in each repo's `.mise.toml`, the same versions CI uses |
 | `uv` | Setup script (mise, global) | Installs the Python tools; Python development of the summarizer in Phase 2 |
 | `pre-commit` | Setup script (uv) | Git hooks in every repo: secret scan, YAML checks, and in `russetleaf-infra` the `pre-commit-terraform` hooks (fmt, validate, tflint, `terraform-docs` and Checkov), pointed at `tofu` |
-| `checkov` | Setup script (uv) | Scanning OpenTofu (source and plan), rendered Kubernetes manifests and Helm values for insecure settings (also in CI) |
+| `checkov` | Setup script (uv); each repo pins the version CI uses in its `.mise.toml` | Scanning OpenTofu (source and plan), rendered Kubernetes manifests, Helm values and the GitHub Actions workflows for insecure settings (also in CI, through the reusable `security-checks.yml` workflow) |
 | `vale` | Setup script (mise, global, the version CI uses) | The prose checks of the [documentation style guide](../standards/documentation.md) in pre-commit, the Claude Code hook and CI ([ADR 1057](adr/1057-documentation-style-guide.md)); `vale sync` once per clone downloads its Google style package |
 | `opengrep` | Setup script (mise, global; pinned to 1.33.1 until mise's registry knows the 2.x release file names, [improvement I1-9](improvements.md)) | Static analysis (SAST) of the repos' code with the project's rules and open rule sets (also in CI); the open-source fork of Semgrep ([ADR 1053](adr/1053-open-source-tools-by-default.md)) |
 | `ruff` | Setup script (uv) | Linting and formatting Python (this repo's tools; the summarizer in Phase 2) |
 | `pip-audit` | Setup script (uv) | Checking Python dependencies for known vulnerabilities (also in CI) |
 | `prowler` | Setup script (uv) | AWS account posture scans (CIS AWS Foundations) across every account; also monthly in CI ([ADR 1007](adr/1007-prowler-not-threatmapper.md)) |
-| `zizmor` | Setup script (uv) | Security linting of the GitHub Actions workflows (also in CI) |
+| `zizmor` | Setup script (uv); each repo pins the version CI uses in its `.mise.toml` | Security linting of the GitHub Actions workflows (also in CI, through `security-checks.yml`) |
+| `gitleaks` | Per repo (mise) | Secret scanning: the staged changes in pre-commit, and each repo's full history in CI (`security-checks.yml`), with the repo's `.gitleaks.toml` |
 | `tofu` (OpenTofu 1.13+) | Per repo (mise, as `opentofu`) | All infrastructure: AWS, Cloudflare, GitHub settings and the Talos cluster (`russetleaf-infra`; [ADR 1052](adr/1052-opentofu-instead-of-terraform.md)) |
 | `tflint` (with `tflint-ruleset-aws`) | Per repo (mise) | OpenTofu linting, including AWS-specific mistakes such as invalid instance types |
 | `terraform-docs` | Per repo (mise) | Generating the OpenTofu modules' READMEs |
@@ -339,7 +340,7 @@ ISP router ── powerline ── ER605 WAN (192.168.1.y) │ ER605 LAN (10.10.
 | [3009 Edge WAF on CloudFront's Free plan](../phase-3-aws-russetleaf-dev/adr/3009-edge-waf-on-cloudfront-free-plan.md) | — | — | 1.2, 1.7, 4.1 |
 | [3010 The AWS site on a subdomain](../phase-3-aws-russetleaf-dev/adr/3010-aws-site-on-a-subdomain.md) | — | — | 0.1, 1.2 |
 
-- Add a pre-commit or CI secret scan (`gitleaks`) to every repo, scan each repo's **full history**, and then **make the repos public** ([ADR 1030](adr/1030-github-actions-ci.md)); turn on **secret scanning with push protection**.
+- Add the secret scan (`gitleaks`) to every repo, in pre-commit (the staged changes) and in CI (the **full history**, through the reusable **`security-checks.yml`** workflow from `russetleaf-docs` with Checkov's and zizmor's workflow scans); once each repo's history scans clean, **make the repos public** ([ADR 1030](adr/1030-github-actions-ci.md)); turn on **secret scanning with push protection**.
 - **GitHub organization settings** in `russetleaf-infra/envs/github/` (OpenTofu's GitHub provider): default workflow token **read-only**, only verified or allow-listed Actions, branch protection and required reviews, environments, secret scanning with push protection.
 - Add **OpenSSF Scorecard** (weekly scheduled workflow) and **zizmor** (on workflow changes) to every repo, and GitHub's **dependency-review action** to the repos with dependencies (`russetleaf-wordpress`; `russetleaf-llm-summarizer` in Phase 2).
 - Add **Checkov** to every repo's CI from the start, scanning the **GitHub Actions workflows** (unpinned actions, over-broad `permissions`, script injection), with a `.checkov.yaml` per repo. Later steps add each repo's other targets (OpenTofu, manifests, Dockerfiles, charts). Skips must carry a reason. See [Infrastructure and configuration scanning](design.md#infrastructure-and-configuration-scanning-checkov).
