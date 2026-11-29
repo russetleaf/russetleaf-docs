@@ -123,7 +123,7 @@ The workstation's private key is generated on the workstation and never leaves i
 
     | Field | Value |
     |---|---|
-    | **Name** | `workstation` |
+    | **Name** | `rl_onprem_ws01` (the workstation's hostname from the [naming convention](../adr/1041-naming-convention.md), with underscores like the tunnel's name) |
     | **Public Key** | The workstation's public key from step 1. It is not secret, so copy it to the second computer by any convenient means and paste it: typing 44 characters can outlast the router's **Web Idle Timeout** (on **System Tools → Admin Setup → System Settings**) |
     | **Endpoint** / **Endpoint Port** | Empty: the workstation connects to the router, not the other way round |
     | **Allowed Address** | `10.10.99.2/32` (the workstation's address in the tunnel, and nothing else) |
@@ -167,7 +167,7 @@ The workstation's private key is generated on the workstation and never leaves i
 
     Then test it: with the tunnel up, `ping -c 3 10.10.0.1` answers and `ip route get 1.1.1.1` shows the Wi-Fi interface, not `rl-mgmt` (a split tunnel); with it down, `ping -c 3 10.10.0.1` gets no reply. The import works on Ubuntu 24.04 (NetworkManager 1.46; confirmed 2026-11-22), although the `nmcli` manual describes `connection import` only for VPN plugins.
 
-6. **Delete the key files; keep no copy of the private key:** NetworkManager keeps its own copy of the profile, readable only by root, so delete the files in `~/.config/wireguard/` (`rm ~/.config/wireguard/rl-mgmt.*`). The private key is not stored in Bitwarden or the break-glass kit: after a lost or rebuilt workstation, a new key pair is generated (step 1) and the peer's **Public Key** on the ER605 is replaced (step 3), signing in to the ER605 from a computer on the server network with the admin login from the kit. Secrets that can be regenerated are regenerated rather than copied ([ADR 1018](../adr/1018-disaster-recovery.md)).
+6. **Delete the key files; keep no copy of the private key:** NetworkManager keeps its own copy of the profile, readable only by root, so delete the files in `~/.config/wireguard/` (`rm ~/.config/wireguard/rl-mgmt.*`). The private key is not stored in Bitwarden or the break-glass kit: after a lost or rebuilt workstation, a new key pair is generated (step 1) and the peer's **Public Key** on the ER605 is replaced (step 3), signing in to the ER605 at `https://10.10.0.1` from a computer plugged into the server network's switch, with the admin login from the kit. Secrets that can be regenerated are regenerated rather than copied ([ADR 1018](../adr/1018-disaster-recovery.md)).
 
 ## Part 5: Backups and BIOS passwords
 
