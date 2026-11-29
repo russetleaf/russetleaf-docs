@@ -14,7 +14,7 @@ Have these ready:
 - **Bitwarden open** (the project's password manager), with a new entry for the account, so the root password is generated there and never typed or reused.
 - **Two YubiKeys** for root ([ADR 1056](../adr/1056-aws-root-mfa-two-security-keys.md)), registered as security keys, so losing one never locks the account and root can never be phished:
     - **`yubikey-primary`**, carried on the keychain, for root sign-ins, and **`yubikey-backup`** as the backup, kept in the safe with the printed break-glass kit ([break-glass kit setup guide](break-glass-kit.md)), never in the same place as the other.
-    - **A FIDO2 PIN on each key** (set with Yubico Authenticator or `ykman fido access change-pin`), so a lost key cannot be used without it.
+    - **A FIDO2 PIN on each key** (a [PIN](account-sign-in.md#generated-passwords-and-passphrases): 8 digits, `0-9` only; set with Yubico Authenticator or `ykman fido access change-pin`), so a lost key cannot be used without it.
     - **No authenticator app** on root: AWS accepts any registered device, so a code from an app (TOTP) would make root as phishable as that code. With only security keys registered, Security Hub's CIS control IAM.6 (hardware MFA for root) passes.
     - **The Workspace account that receives the root email** is enrolled in Google's **Advanced Protection Program**, with security keys enforced ([Google Workspace setup guide](google-workspace.md)): the root email address is AWS's recovery path when both keys are lost, so that mailbox must not be phishable.
     - **Not in Bitwarden:** Bitwarden can store passkeys, but it also holds the root password, so a root factor there would put both factors in one vault.
@@ -24,7 +24,7 @@ Have these ready:
 ## Part 1: Create the account (step 0.1)
 
 1. **Sign up with "Sign up for AWS (advanced)"**, not the simplified "Sign up for AWS (new)" experience: the simplified one creates no root user, has AWS manage the Organization's SCPs and RCPs, and does not offer IAM Access Analyzer, all of which the design needs ([ADR 1019](../adr/1019-aws-multi-account-sra.md)). Use the new email address and **`russetleaf-management`** as the account name, and enter the code AWS emails to confirm the address.
-2. **Root password:** generate a long random password in Bitwarden and paste it in.
+2. **Root password:** generate an [account password](account-sign-in.md#generated-passwords-and-passphrases) (24 characters: `A-Z`, `a-z`, `0-9` and `!@#$%^&*`) in Bitwarden and paste it in.
 3. **Contact information:** choose the **Personal** account type, and enter the operator's name, address and phone number.
 4. **Payment and identity:** add the card, then complete the SMS or voice check.
 5. **Support plan:** choose **Basic** (free). Paid support is not needed for this project.

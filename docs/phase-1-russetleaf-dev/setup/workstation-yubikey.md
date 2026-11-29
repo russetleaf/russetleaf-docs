@@ -17,7 +17,7 @@ Both keys are **YubiKey Security Key NFC** (FIDO2 and U2F): **`yubikey-primary`*
 
 Have these ready:
 
-- **Both YubiKeys**, each with a FIDO2 PIN (`ykman fido access change-pin`).
+- **Both YubiKeys**, each with a FIDO2 [PIN](account-sign-in.md#generated-passwords-and-passphrases) (8 digits, `0-9` only; set with `ykman fido access change-pin`).
 - **The setup script run** ([`setup-ubuntu.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh)), which installs `libpam-u2f` and `pamu2fcfg`; OpenSSH and `libfido2`, which security-key SSH keys need, come with Ubuntu.
 - **Bitwarden open**, for the signing key's passphrase ([workstation Bitwarden setup guide](workstation-bitwarden.md)).
 - For Part 2, **a second terminal with a root shell** (`sudo -i`), kept open until the checks pass, so a mistake in the PAM files can be undone.
@@ -62,7 +62,7 @@ Have these ready:
 
 4. **Test:** `ssh -T git@github.com` and `ssh -T git@gitlab.com` each ask for a touch and greet the user (GitHub: `Hi <user>! You've successfully authenticated, but GitHub does not provide shell access.`; GitLab: `Welcome to GitLab, @<user>!`). The first connection to each asks to confirm the host's fingerprint; compare it with [GitHub's SSH key fingerprints](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints) and [GitLab.com's SSH host key fingerprints](https://docs.gitlab.com/user/gitlab_com/) (section "SSH host keys fingerprints") before answering `yes`.
 5. **Set up commit signing and the project's Git identity.** Commits are signed with an Ed25519 key file that has a passphrase, not with the YubiKeys (see the table above), and is never used to sign in. RussetLeaf repos use the project's identity, the operator's Workspace address, so no personal address reaches the public history; other repos on the machine keep their own settings.
-    1. **Create the signing key.** Generate a passphrase in Bitwarden first and save it in a new item named **rl-onprem-ws01 - Git signing key**; enter it when `ssh-keygen` asks:
+    1. **Create the signing key.** Generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) in Bitwarden first (six words, separated by `-`, capitalized, with a number) and save it in a new item named **rl-onprem-ws01 - RussetLeaf Git signing key**; enter it when `ssh-keygen` asks:
 
         ```bash
         ssh-keygen -t ed25519 -C "workstation russetleaf git signing" -f ~/.ssh/id_ed25519_russetleaf_git_signing
