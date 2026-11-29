@@ -91,6 +91,8 @@ Without a firmware password, anyone at the keyboard can turn Secure Boot off or 
 
 6. **Continue with the [local workstation setup](../plan.md#local-workstation-setup-ubuntu-2404):** the setup script, which also turns on the firewall and sets the screen lock for every user, locked against change (after 10 minutes without activity, as the CIS Benchmarks expect of an administrator's workstation, at most 15); then the [workstation Bitwarden setup guide](workstation-bitwarden.md) and the [workstation YubiKey setup guide](workstation-yubikey.md) (on a replacement workstation, its section on a new machine), and the rest.
 
+No boot loader (GRUB) password is set, an accepted deviation from the CIS Benchmarks' boot loader password recommendation, recorded in the [decision log](../plan.md#decision-log). The system disk is encrypted, so editing a boot entry or opening the recovery shell reaches nothing without the disk passphrase, and the firmware password with Secure Boot already protects the boot settings and the boot chain. GRUB's recovery mode is also the way back in when both YubiKeys are lost ([workstation YubiKey setup guide](workstation-yubikey.md)), and a password there would add another credential to that path.
+
 ## Checks
 
 - [ ] `hostnamectl --static` shows the name from the naming convention (`rl-onprem-ws01` for the first workstation).
