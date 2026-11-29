@@ -24,20 +24,20 @@ Have these ready:
 
 ## Part 1: SSH keys on the YubiKeys
 
-1. **Create one SSH key per YubiKey,** with the current year in the file name and the comment, so each yearly generation ([Renewing the keys every year](#renewing-the-keys-every-year)) has its own names. Each command is complete on one line (`$(date +%Y)` fills in the year), so it can be copied on its own. Plug in `yubikey-primary` only, and touch it when it blinks:
+1. **Create one SSH key per YubiKey,** with the current year in the file name and the comment, so each yearly generation ([Renewing the keys every year](#renewing-the-keys-every-year)) has its own names, and the workstation's hostname at the start of the comment ([naming convention](../adr/1041-naming-convention.md)), so the key lists on GitHub and GitLab show which machine each key belongs to. Each command is complete on one line (`$(hostname)` fills in the hostname and `$(date +%Y)` the year), so it can be copied on its own. Plug in `yubikey-primary` only, and touch it when it blinks:
 
     ```bash
-    ssh-keygen -t ed25519-sk -O application=ssh:russetleaf -C "workstation yubikey-primary $(date +%Y)" -f ~/.ssh/id_ed25519_sk_primary_"$(date +%Y)"
+    ssh-keygen -t ed25519-sk -O application=ssh:russetleaf -C "$(hostname) yubikey-primary $(date +%Y)" -f ~/.ssh/id_ed25519_sk_primary_"$(date +%Y)"
     ```
 
     Then swap to `yubikey-backup`:
 
     ```bash
-    ssh-keygen -t ed25519-sk -O application=ssh:russetleaf -C "workstation yubikey-backup $(date +%Y)" -f ~/.ssh/id_ed25519_sk_backup_"$(date +%Y)"
+    ssh-keygen -t ed25519-sk -O application=ssh:russetleaf -C "$(hostname) yubikey-backup $(date +%Y)" -f ~/.ssh/id_ed25519_sk_backup_"$(date +%Y)"
     ```
 
     `ssh-keygen` asks for a touch but not for the FIDO2 PIN: a key that is not resident (no `-O resident`) and not created with `-O verify-required` needs only proof that someone is present at the YubiKey, both to create it and to use it. Press Enter at the passphrase prompts: the files hold only a handle that is useless without its YubiKey. (A key that does not support Ed25519 fails with `invalid format` or `feature not supported`; the Security Key NFC supports it.)
-2. **Register both public keys** on GitHub and on GitLab, each with its comment as the title (for example `workstation yubikey-primary 2026` and `workstation yubikey-backup 2026`). Print a key with `cat ~/.ssh/id_ed25519_sk_primary_<year>.pub`, triple-click the line to select all of it, and copy the whole line: the key type `sk-ssh-ed25519@openssh.com` (an OpenSSH type name, not an email address), the key itself, and the comment, separated by spaces.
+2. **Register both public keys** on GitHub and on GitLab, each with its comment as the title (for example `rl-onprem-ws01 yubikey-primary 2026` and `rl-onprem-ws01 yubikey-backup 2026`). Print a key with `cat ~/.ssh/id_ed25519_sk_primary_<year>.pub`, triple-click the line to select all of it, and copy the whole line: the key type `sk-ssh-ed25519@openssh.com` (an OpenSSH type name, not an email address), the key itself, and the comment, separated by spaces.
     - **GitHub:** profile picture → **Settings** → in the **Access** section of the sidebar, **SSH and GPG keys** → **New SSH key**. Fill in the **Title**, choose the key type for **authentication** (GitHub offers authentication or signing), paste the line into **Key**, select **Add SSH key**. GitHub asks for a YubiKey before the first key is added (its **sudo mode**) and not again for the second while the session stays in sudo mode.
     - **GitLab:** avatar → **Edit profile** → in the left sidebar, **Access → SSH keys** → **Add new key**. Paste the line into **Key**, fill in the **Title**, set **Usage type** to **Authentication** (the default is **Authentication & Signing**), keep the default **Expiration date** (one year from the day the key is added), and select **Add key**. The date is optional on GitLab.com; it is kept so that the [yearly renewal](#renewing-the-keys-every-year) happens, which also proves that the YubiKeys and a restore from GitLab still work. Record the date in Bitwarden: open the GitLab login item, select **Edit**, and under **Custom fields** select **New custom field**, with the type **Text**, the **Name** `SSH keys expire (workstation)` and the date as the **Value**; then **Save**. GitLab emails a warning seven days before the date; renew the keys before it ([Renewing the keys every year](#renewing-the-keys-every-year)).
 3. **Point SSH at them** in `~/.ssh/config`, readable only by the operator, and let one touch serve a burst of pushes. A new Ubuntu install has no `~/.ssh/config`; this creates it, with the year filled in:
@@ -65,7 +65,7 @@ Have these ready:
     1. **Create the signing key.** Generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) in Bitwarden first (six words, separated by `-`, capitalized, with a number) and save it in a new item named **rl-onprem-ws01 - RussetLeaf Git signing key**; enter it when `ssh-keygen` asks:
 
         ```bash
-        ssh-keygen -t ed25519 -C "workstation russetleaf git signing" -f ~/.ssh/id_ed25519_russetleaf_git_signing
+        ssh-keygen -t ed25519 -C "$(hostname) russetleaf git signing" -f ~/.ssh/id_ed25519_russetleaf_git_signing
         ```
 
     2. **Write the project's Git settings** to their own file, replacing `<name>@russetleaf.dev` with the operator's Workspace address, and run the whole block:
@@ -105,7 +105,7 @@ Have these ready:
         ```
 
         `git config --global` adds these lines at the end of the global file, so they override an earlier `user.email` or `user.signingkey`.
-    5. **Register the public key** (`cat ~/.ssh/id_ed25519_russetleaf_git_signing.pub`, the whole line) with the title `workstation russetleaf git signing`:
+    5. **Register the public key** (`cat ~/.ssh/id_ed25519_russetleaf_git_signing.pub`, the whole line) with its comment as the title (for example `rl-onprem-ws01 russetleaf git signing`):
         - **GitHub:** as in step 2, with the key type for **signing**, so it appears under **Signing keys** only. GitHub shows a commit as **Verified** when its email is a verified address of the account, so the Workspace address must be one ([GitHub organization setup guide](github-organization.md)).
         - **GitLab:** as in step 2, with the **Usage type** **Signing** and the **Expiration date** cleared, so the key does not expire. GitLab shows commits signed with it as **Verified** when the Workspace address is a verified email of the account ([GitLab group setup guide](gitlab-group.md#part-2-notifications-to-the-workspace-address-once)), which matters if work moves to GitLab ([disaster recovery plan](../disaster-recovery.md)).
 
@@ -199,14 +199,14 @@ The `pam_u2f` registration for `sudo` (Part 2) does not expire and is not renewe
 
 Nothing in this guide is stored on the YubiKeys themselves: the SSH keys are not resident (the YubiKey holds the secret, and a handle file in `~/.ssh` on each machine points to it), and the `pam_u2f` registration lives in each machine's `/etc/u2f_mappings`. Each workstation therefore gets its own registrations, and adding or retiring one changes nothing on the others:
 
-1. **Set up the new machine** with the setup script ([workstation configuration](../plan.md#4-configuration)), then follow Parts 1 and 2 on it, naming its keys after the machine, for example `-C "laptop yubikey-primary $(date +%Y)"` and `-f ~/.ssh/id_ed25519_sk_laptop_primary_"$(date +%Y)"`, and the same titles on GitHub and GitLab. Its keys are renewed every year in the same way.
-2. **Commit signing:** follow Part 1, step 5 on the new machine, naming its key after it (for example the comment and title `laptop russetleaf git signing`). A signing key is replaced, never copied, and commits signed by the old one stay verified after it is removed: GitHub stores a verification record with each commit when it is pushed and does not re-check it when a key is rotated, revoked or deleted, and GitLab keeps them verified when a key is deleted rather than revoked.
-3. **Retire the old machine:** on GitHub and GitLab, delete every key the old machine used, authentication and signing, whatever its title (on GitLab with **Remove** and **Delete**, not **Revoke**); on the machine itself, delete `~/.ssh` and `/etc/u2f_mappings` before it is wiped or given away. When the new workstation replaces one on the same hardware, delete the old keys before adding the new ones, since they share titles. Then check that each account lists only the keys of the machines in use: `gh ssh-key list` (the `read:public_key` and `read:ssh_signing_key` scopes, [workstation configuration](../plan.md#4-configuration)), and GitLab's **SSH keys** page. Any other key, for example a key file from another computer, can push to the project's repos without a YubiKey: delete it, or replace it with a YubiKey key made on that computer as in Part 1.
+1. **Set up the new machine** with the setup script ([workstation configuration](../plan.md#4-configuration)), then follow Parts 1 and 2 on it, with its own hostname ([naming convention](../adr/1041-naming-convention.md)): the commands put it at the start of each key's comment, and the titles on GitHub and GitLab are the comments. The file names stay the same, since each machine has its own `~/.ssh`. Its keys are renewed every year in the same way.
+2. **Commit signing:** follow Part 1, step 5 on the new machine, whose command puts the machine's hostname in the key's comment and title (for example `rl-onprem-ws02 russetleaf git signing`). A signing key is replaced, never copied, and commits signed by the old one stay verified after it is removed: GitHub stores a verification record with each commit when it is pushed and does not re-check it when a key is rotated, revoked or deleted, and GitLab keeps them verified when a key is deleted rather than revoked.
+3. **Retire the old machine:** on GitHub and GitLab, delete every key the old machine used, authentication and signing, whatever its title (on GitLab with **Remove** and **Delete**, not **Revoke**); on the machine itself, delete `~/.ssh` and `/etc/u2f_mappings` before it is wiped or given away. When the new workstation replaces one on the same hardware, delete the old keys before adding the new ones. Then check that each account lists only the keys of the machines in use: `gh ssh-key list` (the `read:public_key` and `read:ssh_signing_key` scopes, [workstation configuration](../plan.md#4-configuration)), and GitLab's **SSH keys** page. Any other key, for example a key file from another computer, can push to the project's repos without a YubiKey: delete it, or replace it with a YubiKey key made on that computer as in Part 1.
 
 ## Checks
 
 - [ ] `ssh -T git@github.com` and `ssh -T git@gitlab.com` work with each YubiKey and fail with none plugged in.
-- [ ] `gh ssh-key list` shows only the current year's two `ed25519-sk` authentication keys and `workstation russetleaf git signing` (one set per workstation in use); GitHub lists the current year's two `ed25519-sk` keys, and no older ones, under **Authentication keys** (a subheading of **SSH keys** on the **SSH and GPG keys** page) and `workstation russetleaf git signing` only under **Signing keys**; GitLab lists the two as **Authentication** and `workstation russetleaf git signing` as **Signing**, with no expiry date; a new commit shows **Verified** on GitHub.
+- [ ] `gh ssh-key list` shows only the current year's two `ed25519-sk` authentication keys and `<hostname> russetleaf git signing` (one set per workstation in use); GitHub lists the current year's two `ed25519-sk` keys, and no older ones, under **Authentication keys** (a subheading of **SSH keys** on the **SSH and GPG keys** page) and `workstation russetleaf git signing` only under **Signing keys**; GitLab lists the two as **Authentication** and `workstation russetleaf git signing` as **Signing**, with no expiry date; a new commit shows **Verified** on GitHub.
 - [ ] `ssh-keygen -y -P "" -f ~/.ssh/id_ed25519_russetleaf_git_signing` fails (the signing key has a passphrase), and the passphrase is in Bitwarden.
 - [ ] Inside a RussetLeaf repo, `git config user.email` shows the Workspace address, and `git log --show-signature -1` reports a good signature for it.
 - [ ] `sudo -l` lists no `NOPASSWD` entry for the operator.
@@ -215,7 +215,7 @@ Nothing in this guide is stored on the YubiKeys themselves: the SSH keys are not
 
 ## If something goes wrong
 
-- **Lost `yubikey-primary`:** on GitHub and GitLab, delete its SSH key (`workstation yubikey-primary <year>`), delete `~/.ssh/id_ed25519_sk_primary_*`, and create and register a key on the replacement (Part 1, steps 1 and 2, the `yubikey-primary` command only), with its file in the first `IdentityFile` line of `~/.ssh/config`; rebuild `/etc/u2f_mappings` with `yubikey-backup` and the replacement (Part 2, step 3); then do the rest of the replacement in the [account sign-in setup guide](account-sign-in.md#if-something-goes-wrong).
+- **Lost `yubikey-primary`:** on GitHub and GitLab, delete its SSH key (`<hostname> yubikey-primary <year>`, one per workstation), delete `~/.ssh/id_ed25519_sk_primary_*`, and create and register a key on the replacement (Part 1, steps 1 and 2, the `yubikey-primary` command only), with its file in the first `IdentityFile` line of `~/.ssh/config`; rebuild `/etc/u2f_mappings` with `yubikey-backup` and the replacement (Part 2, step 3); then do the rest of the replacement in the [account sign-in setup guide](account-sign-in.md#if-something-goes-wrong).
 - **`sudo` stops working after the PAM change:** in the root shell kept open in Part 2, remove the `pam_u2f.so` line from both files.
 - **Both keys lost, or no root shell open:** boot into **recovery mode** (GRUB's **Advanced options**, then the **root** shell; on a default Ubuntu install it needs no root password; the disk encryption passphrase is asked for first), run `mount -o remount,rw /`, and remove the `pam_u2f.so` line from both files.
 

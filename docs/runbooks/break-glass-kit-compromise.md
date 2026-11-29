@@ -104,7 +104,7 @@ It holds the OneDrive copy of the kit. **Bitwarden item:** the Microsoft item in
 **Bitwarden item:** the GitHub item in `Shared accounts`.
 
 1. **Remove `yubikey-backup`:** the profile picture, **Settings**, then **Password and authentication** under **Access**; in the **Two-factor methods** box, select **Edit** next to **Security keys**, then the trash can icon next to `yubikey-backup` (the labels from the screen; GitHub's documentation covers adding a key but not removing one).
-2. **Delete its SSH key:** **Settings → SSH and GPG keys**; under **SSH keys**, select **Delete** next to `workstation yubikey-backup <year>`.
+2. **Delete its SSH key:** **Settings → SSH and GPG keys**; under **SSH keys**, select **Delete** next to each `<hostname> yubikey-backup <year>`.
 3. **Change the password:** **Settings → Password and authentication**; under **Change password**, enter the old password and a new one, an [account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) generated in Bitwarden (24 characters: `A-Z`, `a-z`, `0-9` and `!@#$%^&*`), twice, and select **Update password**. Update the item's password.
 4. **Replace the recovery codes:** on the same page, next to **Recovery codes**, select **View**, then **Generate new recovery codes**; the old codes stop working. Replace them in the item's notes.
 5. **Revoke other sessions:** **Settings → Sessions**; for each web session that is not the current one, select **See more**, then **Revoke session**.
@@ -115,7 +115,7 @@ It holds the OneDrive copy of the kit. **Bitwarden item:** the Microsoft item in
 **Bitwarden item:** the GitLab item in `Shared accounts`.
 
 1. **Remove `yubikey-backup`:** the avatar, **Edit profile**, then **Access → Password and authentication**; in the **WebAuthn devices** section, select the trash can icon next to `yubikey-backup` (from the screen; GitLab's documentation does not name it). Do **not** select **Disable 2FA**, which removes every factor.
-2. **Delete its SSH key:** **Edit profile → Access → SSH keys**; next to `workstation yubikey-backup <year>`, select **Remove**, then **Delete**. (**Revoke** applies to signing keys and would mark commits as unverified.)
+2. **Delete its SSH key:** **Edit profile → Access → SSH keys**; next to each `<hostname> yubikey-backup <year>`, select **Remove**, then **Delete**. (**Revoke** applies to signing keys and would mark commits as unverified.)
 3. **Change the password:** **Edit profile → Access → Password and authentication → Change password**; fill in **Current password**, **New password** (an [account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) generated in Bitwarden (24 characters: `A-Z`, `a-z`, `0-9` and `!@#$%^&*`)) and **Password confirmation**, and select **Save password**. Update the item's password.
 4. **Replace the recovery codes:** on the same page, in **Recovery codes**, select **Regenerate recovery codes**, enter the password, and select **Regenerate recovery codes** again; the old codes stop working. Replace them in the item's notes.
 5. **Revoke other sessions:** **Edit profile → Access → Active sessions**; select **Revoke** next to every session except the current one.
