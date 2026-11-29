@@ -1,6 +1,6 @@
 # Setup guide: the GitHub organization
 
-The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The organization's other settings (base permissions, the workflow token, allowed Actions, rulesets) are code in `russetleaf-infra/envs/github/` from step 2.4.
+The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, and turning on GitHub's secret scanning for each public repo. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The organization's other settings (base permissions, the workflow token, allowed Actions, rulesets) are code in `russetleaf-infra/envs/github/` from step 2.4.
 
 **Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
@@ -74,6 +74,15 @@ The organization's **contact email** (Part 1) is where GitHub writes to the orga
 
 GitHub's setting that restricts an organization's notifications to its verified domains needs GitHub Enterprise Cloud, so it is not used.
 
+## Part 7: Secret scanning on each public repo
+
+GitHub's **Secret Protection** scans a repo's history for credentials it recognizes and raises an alert; **push protection** rejects a push that contains one. Both are turned on for `russetleaf-docs`, and for each code repo once it is public, after its clean `gitleaks` scan of the full history ([step 1.1](../plan.md#step-11-create-the-repos)). Neither was charged for on the organization's free plan for a public repo, as of 2026-11-29. From step 2.4 the setting is code in `russetleaf-infra/envs/github/`.
+
+1. Open the repo on GitHub and select **Settings**.
+2. In the **Security and quality** section of the sidebar, select **Advanced Security**.
+3. To the right of **Secret Protection**, select **Enable**, then **Enable Secret Protection**.
+4. In the **Secret Protection** section, to the right of **Push protection**, select **Enable**.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -84,6 +93,7 @@ The organization's part of the step 1.1 test:
 - [ ] `dig +short docs.russetleaf.dev CNAME` returns `russetleaf.github.io.`.
 - [ ] `https://docs.russetleaf.dev` loads the site with a valid certificate, and `http://` redirects to it.
 - [ ] The repo's **Pages** settings show the custom domain `docs.russetleaf.dev`, the DNS check passed and **Enforce HTTPS** on.
+- [ ] For each public repo, `gh api repos/russetleaf/<repo> --jq '.security_and_analysis'` shows `secret_scanning` and `secret_scanning_push_protection` as `enabled`.
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 
 ## If something goes wrong
@@ -107,3 +117,4 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - GitHub: ["Managing organization notifications"](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-organization-notifications) (custom routing per organization), checked 2026-11-13
 - GitHub: ["Restricting email notifications for your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/restricting-email-notifications-for-your-organization) (GitHub Enterprise Cloud only), checked 2026-11-13
 - Cloudflare: ["Manage DNS records"](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/), checked 2026-11-12
+- GitHub: ["Enabling secret scanning for your repository"](https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-secret-scanning-for-your-repository) and ["Enabling push protection for your repository"](https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-push-protection-for-your-repository), checked 2026-11-29
