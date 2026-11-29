@@ -105,6 +105,8 @@ Have these ready:
         ```
 
         `git config --global` adds these lines at the end of the global file, so they override an earlier `user.email` or `user.signingkey`.
+
+        The condition is the remote, so a new repo uses the project's settings only once its remote is added: add the remote (`git remote add origin git@github.com:russetleaf/<repo>.git`) **before the first commit**, and check with `git config user.email`, which shows the project address. A commit made before then carries the personal identity.
     5. **Register the public key** (`cat ~/.ssh/id_ed25519_russetleaf_git_signing.pub`, the whole line) with its comment as the title (for example `rl-onprem-ws01 russetleaf git signing`):
         - **GitHub:** as in step 2, with the key type for **signing**, so it appears under **Signing keys** only. GitHub shows a commit as **Verified** when its email is a verified address of the account, so the Workspace address must be one ([GitHub organization setup guide](github-organization.md)).
         - **GitLab:** as in step 2, with the **Usage type** **Signing** and the **Expiration date** cleared, so the key does not expire. GitLab shows commits signed with it as **Verified** when the Workspace address is a verified email of the account ([GitLab group setup guide](gitlab-group.md#part-2-notifications-to-the-workspace-address-once)), which matters if work moves to GitLab ([disaster recovery plan](../disaster-recovery.md)).
