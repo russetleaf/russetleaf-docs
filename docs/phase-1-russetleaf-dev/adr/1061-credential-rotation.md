@@ -29,6 +29,7 @@ Current guidance has moved away from scheduled password changes. NIST SP 800-63B
     | Credential | Interval | Where it is set |
     |---|---|---|
     | GitLab personal access tokens (`GITLAB_PAT`) | Yearly (12-month expiry) | [GitLab group setup guide](../setup/gitlab-group.md), plan recurring tasks |
+    | The Renovate GitHub App's private key (`RENOVATE_APP_PRIVATE_KEY`) | Yearly (the key does not expire by itself) | [Renovate setup guide](../setup/renovate.md), plan recurring tasks |
     | Workstation SSH keys on GitHub and GitLab | Yearly (GitLab's 12-month expiry) | [Workstation YubiKey setup guide](../setup/workstation-yubikey.md#renewing-the-keys-every-year) |
     | OpenTofu state passphrase | Yearly, and at once after a suspected leak | [ADR 1054](1054-opentofu-state-and-plan-encryption.md) |
     | Google OAuth client secrets | Yearly | Plan recurring tasks |

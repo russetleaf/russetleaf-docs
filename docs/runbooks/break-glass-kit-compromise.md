@@ -109,6 +109,7 @@ It holds the OneDrive copy of the kit. **Bitwarden item:** the Microsoft item in
 4. **Replace the recovery codes:** on the same page, next to **Recovery codes**, select **View**, then **Generate new recovery codes**; the old codes stop working. Replace them in the item's notes.
 5. **Revoke other sessions:** **Settings → Sessions**; for each web session that is not the current one, select **See more**, then **Revoke session**.
 6. **Review the security log:** **Settings → Security log** (under **Archives**), which covers the last 90 days; filter with `operation:authentication`. Note anything the operator did not do, such as a new SSH key, token, OAuth app or change to two-factor authentication, and undo it.
+7. **The Renovate app's private key** (`RENOVATE_APP_PRIVATE_KEY`) is replaced in Part 12.
 
 ### Part 7: GitLab
 
@@ -178,14 +179,15 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     ```
 
     The run succeeds, which shows the new token works. `gh secret set` replaces a secret of the same name (GitHub's API creates or updates it); the check before it keeps an empty token from being saved when `bw` prints nothing.
-2. **The Slack bot token** (item `Slack - bot token for russetleaf`): revoke it, which also deactivates the bot and removes it from its channels, then install the app again for a new one:
+2. **The Renovate app's private key** (`RENOVATE_APP_PRIVATE_KEY`, in the item `GitHub - russetleaf-renovate App Private Key`): generate a new key and store it as in the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once), Part 2, replacing the item's note; set the secret again (Part 4 of that guide); run the workflow, `gh workflow run renovate -R russetleaf/russetleaf-docs`, and check that it succeeds; then delete the old key in the app's **Private keys** section (**Delete**, then confirm). GitHub allows the deletion only once another key exists, and the old key works until it is deleted.
+3. **The Slack bot token** (item `Slack - bot token for russetleaf`): revoke it, which also deactivates the bot and removes it from its channels, then install the app again for a new one:
 
     ```bash
     curl -sS -H "Authorization: Bearer $(bw get password 'Slack - bot token for russetleaf')" https://slack.com/api/auth.revoke
     ```
 
     The response shows `"revoked": true`. In the app's settings (`https://api.slack.com/apps`, `russetleaf-bot`), open **Install App** and install it to the workspace again; the new **Bot token** is under **OAuth Tokens** on **OAuth & Permissions**. Update the item, add the bot to every channel again ([Slack setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), Part 2, step 3), and post a test message as in that guide's checks.
-3. **Credentials added in later steps** are replaced by the planned `docs/runbooks/credential-leak.md`, from the credential inventory (step 4.2). Until that runbook is written, the table lists them:
+4. **Credentials added in later steps** are replaced by the planned `docs/runbooks/credential-leak.md`, from the credential inventory (step 4.2). Until that runbook is written, the table lists them:
 
     | Credential | Added in | Replaced by |
     |---|---|---|

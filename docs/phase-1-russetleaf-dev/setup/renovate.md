@@ -1,6 +1,6 @@
 # Setup guide: Renovate in every repo
 
-The step-by-step procedure for **Renovate**, which opens a pull request for each dependency update in every repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)), following the Phase 1 design's [update strategy](../design.md#update-strategy) and [ADR 1011](../adr/1011-update-strategy.md). Renovate runs as **Mend's hosted Renovate app** on GitHub, installed on the `russetleaf` organization for the project's repos only; the reasons, and the alternatives (self-hosted Renovate, Dependabot, Snyk), are in the plan's [decision log](../plan.md#decision-log).
+The step-by-step procedure for **Renovate**, which opens a pull request for each dependency update in every repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)), following the Phase 1 design's [update strategy](../design.md#update-strategy) and [ADR 1011](../adr/1011-update-strategy.md). Renovate is **self-hosted**: a scheduled workflow in `russetleaf-docs` (`.github/workflows/renovate.yml`) runs it for all four repos as the project's own GitHub App, `russetleaf-renovate`, so no outside service has access to the repos and no outside account is needed. The reasons, and the alternatives (Mend's hosted Renovate app, Dependabot, Snyk), are in the plan's [decision log](../plan.md#decision-log).
 
 **Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
@@ -9,80 +9,162 @@ The step-by-step procedure for **Renovate**, which opens a pull request for each
 Have these ready:
 
 - **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), with a YubiKey.
-- **Each repo's ruleset on `main`** ([GitHub organization setup guide, Part 8](github-organization.md#part-8-protect-main-in-each-repo)), so Renovate's pull requests must pass the repo's checks like any other change.
-- **The shared preset,** `renovate/default.json` in `russetleaf-docs`, on `main`. Every repo's `renovate.json` extends it, so a setting changes in one place.
+- **Each repo's ruleset on `main`** ([GitHub organization setup guide, Part 8](github-organization.md#part-8-protect-main-in-each-repo)), so Renovate's pull requests must pass the repo's checks like any other change, and the app cannot push to `main`.
+- **Bitwarden,** with the `bw` CLI signed in to the project's data folder ([workstation Bitwarden setup guide](workstation-bitwarden.md)), for the app's private key.
+- **In `russetleaf-docs` on `main`:** the workflow, its global settings (`renovate/self-hosted.json`: the four repos, signed commits, and the onboarding configuration) and the shared preset (`renovate/default.json`), which every repo's `renovate.json` extends, so a setting changes in one place.
 
 ## What the preset sets
 
 | Setting | Value | Why |
 |---|---|---|
 | Base | `config:recommended` | Renovate's recommended defaults, including the Dependency Dashboard and updates of actions pinned by commit hash along with their version comments |
-| Schedule | Mondays, 00:00 to 06:00 New York time (`America/New_York`, which follows daylight saving time) | One weekly batch to review ([update strategy](../design.md#renovate-settings-all-four-repos)) |
-| Security updates | At any time, from the OSV vulnerability database | They skip the weekly schedule; OSV needs no dependency graph, which is off in most repos |
+| Schedule | Mondays, 00:00 to 06:00 New York time (`America/New_York`, [ADR 1062](../adr/1062-time-zones.md)) | One weekly batch to review ([update strategy](../design.md#renovate-settings-all-four-repos)) |
+| Security updates | At any time, from the OSV vulnerability database, so on the workflow's next run (every four hours) | They skip the weekly schedule; OSV needs no dependency graph, which is off in most repos |
 | Auto-merge | Patch updates of GitHub Actions and the `.mise.toml` tools, three days after their release, once the required checks pass | The design's low-risk tier; the three days let a bad release be pulled before it lands |
+| Renovate's own version | The `renovate-version` in the workflow is tracked by a custom rule; the workflow's actions are tracked like any other | Renovate updates itself through reviewed pull requests |
 | Not updated | The shared workflows from `russetleaf-docs` (`russetleaf/russetleaf-docs/.github/workflows/<name>.yml@<commit>` in the code repos) | Moving that pin also needs the copied tool files updated, or the drift check fails, so it is done by hand |
 
 Later steps add the rules for what does not exist yet: Helm charts, images, OpenTofu providers, Composer and Python lock files, and the custom version rules for Talos, Kubernetes and the EKS AMI.
 
-## Part 1: Install the app on the organization (once)
+## Part 1: Create the app (once)
 
-1. Open [the Renovate app's page](https://github.com/apps/renovate) on GitHub, signed in as the operator, and select **Install** (or **Configure**, if it is already installed on another account).
-2. Select the `russetleaf` organization.
-3. Under **Repository access**, select **Only select repositories**, and select `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress`. A repo created later is added here (**Settings → GitHub Apps → Renovate → Configure** on the organization).
-4. Select **Install**, and confirm with a YubiKey if GitHub asks. If GitHub then opens Mend's developer portal (`developer.mend.io`), sign in with the GitHub account; the portal shows the app's jobs and logs.
+1. Select the profile picture, then **Your organizations**, then **Settings** next to `russetleaf`. <!-- "Your organizations" is GitHub's menu label --> <!-- style: allow -->
+2. In the left sidebar, select **Developer settings**, then **GitHub Apps**, then **New GitHub App**.
+3. Fill in the form:
+    - **GitHub App name:** `russetleaf-renovate`
+    - **Description:** `Self-hosted Renovate for the RussetLeaf repos`
+    - **Homepage URL:** `https://github.com/russetleaf/russetleaf-docs`
+    - **Callback URL:** empty. **Expire user authorization tokens:** leave selected. **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared. **Setup URL:** empty. The app acts only as itself, never for a user.
+    - **Webhook:** clear **Active**. The workflow runs on a schedule, so the app receives no events.
+    - **Permissions,** under **Repository permissions** (Renovate's [security and permissions](https://docs.renovatebot.com/security-and-permissions/) page lists why each is needed); leave every other permission, and all organization and account permissions, at **No access**:
 
-Within minutes, Renovate opens a **Configure Renovate** pull request in each repo, from the branch `renovate/configure`, adding a `renovate.json` file. It changes nothing else until that pull request is merged.
+        | Permission | Access |
+        |---|---|
+        | Administration | Read-only (to read the branch rules) |
+        | Checks | Read-only (to see whether a pull request's checks passed) |
+        | Commit statuses | Read & write |
+        | Contents | Read & write (branches and commits) |
+        | Issues | Read & write (the Dependency Dashboard) |
+        | Metadata | Read-only (set by GitHub) |
+        | Pull requests | Read & write |
+        | Workflows | Read & write (to update the actions pinned in `.github/workflows/`) |
 
-## Part 2: Point each repo at the preset (for each repo)
+    - **Where can this GitHub App be installed?:** **Only on this account**.
+4. Select **Create GitHub App**. The app's **General** page opens and shows its **Client ID**; copy it for Part 2.
 
-On each repo's `renovate/configure` branch, replace the contents of `renovate.json` with:
+## Part 2: The private key, in Bitwarden (once)
 
-```json
-{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>russetleaf/russetleaf-docs//renovate/default"]
-}
-```
+The private key is the app's only credential: whoever holds it can act as the app. GitHub keeps only its public half, and the key does not expire, so it is renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)) and replaced at once if it may have leaked.
 
-```bash
-repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
-cd ~/GitHub/"${repo}" && git fetch origin && git switch renovate/configure
-# replace renovate.json as above, then:
-git add renovate.json && git commit -m "Renovate: extend the shared RussetLeaf preset"
-git push origin renovate/configure
-```
+1. On the app's settings (**Developer settings → GitHub Apps → Edit** next to `russetleaf-renovate`), go to the **Private keys** section and select **Generate a private key**. The browser downloads a `.pem` file, a 2048-bit RSA key generated by GitHub.
+2. **Check the file** against the fingerprint GitHub shows next to the new key:
 
-Renovate updates the pull request's description to list the updates it would make with the new settings. Check the list, wait for the required checks, and squash-merge the pull request (`gh pr merge --squash`).
+    ```bash
+    pem="$(ls -t ~/Downloads/russetleaf-renovate.*.private-key.pem | head -n 1)"
+    openssl rsa -in "${pem}" -pubout -outform DER | openssl sha256 -binary | openssl base64
+    ```
 
-## Part 3: Allow auto-merge (for each repo)
+3. **Store it in Bitwarden,** in a new **Secure note** item named `GitHub - russetleaf-renovate App Private Key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID from Part 1. With the CLI unlocked in the project's data folder, on its own:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    then create the item from the file and the Client ID:
+
+    ```bash
+    read -r -p "Client ID: " client_id
+    bw get template item \
+      | jq --arg notes "$(cat "${pem}")" --arg cid "${client_id}" \
+        '.type = 2 | .secureNote = {type: 0} | .name = "GitHub - russetleaf-renovate App Private Key"
+         | .notes = $notes | .fields = [{name: "Client ID", value: $cid, type: 0}] | .login = null' \
+      | bw encode | bw create item >/dev/null && echo "Item created"
+    bw sync
+    ```
+
+4. **Delete the downloaded file** once the item is saved: `shred -u "${pem}"`. The vault, and the environment secret in Part 4, are its only copies.
+
+## Part 3: Install the app on the four repos (once)
+
+1. On the app's settings, select **Install App** in the sidebar, then **Install** next to `russetleaf`.
+2. Select **Only select repositories**, and under **Select repositories** choose `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress`. A repo created later is added here (**Configure** next to the app in the organization's **Settings → GitHub Apps**), and to `renovate/self-hosted.json` and the workflow's `repositories` list.
+3. Select **Install**.
+
+## Part 4: The workflow's secrets, in the `renovate` environment (once)
+
+The secrets live in an environment named `renovate` in `russetleaf-docs`, which only `main` can use, as with the GitLab sync ([GitLab group setup guide, Part 5](gitlab-group.md#part-5-give-the-workflow-its-secrets-for-each-repo)): a workflow on any other branch, Renovate's own included, cannot read the key.
+
+1. **Create the environment,** limited to `main`:
+
+    ```bash
+    gh api -X PUT repos/russetleaf/russetleaf-docs/environments/renovate --input - \
+      <<<'{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+    gh api -X POST repos/russetleaf/russetleaf-docs/environments/renovate/deployment-branch-policies \
+      -f name=main -f type=branch
+    ```
+
+2. **Add the two secrets** from the Bitwarden item, with the CLI still unlocked; each value is checked before it is sent, since `bw` prints nothing when it is locked or in the wrong data folder:
+
+    ```bash
+    item="GitHub - russetleaf-renovate App Private Key"
+    cid="$(bw get item "${item}" | jq -r '.fields[] | select(.name == "Client ID") | .value')" && [ -n "${cid}" ] \
+      && gh secret set RENOVATE_APP_CLIENT_ID --env renovate -R russetleaf/russetleaf-docs --body "${cid}" \
+      && echo "RENOVATE_APP_CLIENT_ID set" || echo "RENOVATE_APP_CLIENT_ID not set"
+    key="$(bw get notes "${item}")" && [ -n "${key}" ] \
+      && printf '%s\n' "${key}" | gh secret set RENOVATE_APP_PRIVATE_KEY --env renovate -R russetleaf/russetleaf-docs \
+      && echo "RENOVATE_APP_PRIVATE_KEY set" || echo "RENOVATE_APP_PRIVATE_KEY not set"
+    unset cid key
+    bw lock && unset BW_SESSION
+    gh secret list --env renovate -R russetleaf/russetleaf-docs     # RENOVATE_APP_CLIENT_ID, RENOVATE_APP_PRIVATE_KEY
+    ```
+
+## Part 5: The first run and the onboarding pull requests
+
+1. **Run the workflow** instead of waiting for the schedule: `gh workflow run renovate -R russetleaf/russetleaf-docs`, then `gh run watch -R russetleaf/russetleaf-docs` until it succeeds.
+2. Renovate opens a **Configure Renovate** pull request in each repo, from the branch `renovate/configure`, adding a `renovate.json` that already extends the shared preset (the onboarding configuration in `renovate/self-hosted.json`). Its description lists the updates Renovate would make. It changes nothing else until the pull request is merged.
+3. For each, check the list, wait for the required checks, and squash-merge it (`gh pr merge --squash`). The next run opens the update pull requests and the **Dependency Dashboard** issue.
+
+## Part 6: Allow auto-merge (for each repo)
 
 Renovate's auto-merge uses GitHub's own auto-merge, which merges a pull request as soon as its required checks pass. Turn it on in each repo:
 
 ```bash
+repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
 gh repo edit "russetleaf/${repo}" --enable-auto-merge
 ```
 
 ## Checks
 
-- [ ] `gh api repos/russetleaf/<repo> --jq .allow_auto_merge` returns `true` for each repo.
+- [ ] The organization's **Settings → GitHub Apps** lists `russetleaf-renovate`, installed on exactly the four repos, with only the permissions in Part 1.
+- [ ] `gh secret list --env renovate -R russetleaf/russetleaf-docs` lists the two secrets, and `gh api repos/russetleaf/russetleaf-docs/environments/renovate/deployment-branch-policies --jq '.branch_policies[].name'` returns only `main`.
+- [ ] No `.pem` file for the app is left in `~/Downloads`.
+- [ ] The latest run of the `renovate` workflow succeeded, and each repo's `renovate.json` on `main` extends `github>russetleaf/russetleaf-docs//renovate/default`.
 - [ ] Each repo has an open issue titled **Dependency Dashboard**, listing its pending updates.
-- [ ] Each repo's `renovate.json` on `main` extends `github>russetleaf/russetleaf-docs//renovate/default`.
-- [ ] Renovate's first update pull request shows its commits as **Verified**, and its required checks run.
+- [ ] Renovate's pull requests show their commits as **Verified**, and their required checks run.
+- [ ] `gh api repos/russetleaf/<repo> --jq .allow_auto_merge` returns `true` for each repo.
 
 ## If something goes wrong
 
-- **Renovate's pull request cannot be merged, because its commits are not signed:** the ruleset requires signed commits. Renovate commits through GitHub's API as a GitHub App, which GitHub signs; if a commit still shows as unverified, check the app's job log in Mend's developer portal, and raise it with Mend before relaxing the ruleset.
-- **No onboarding pull request appears:** check that the repo is in the app's selected repositories (Part 1, step 3), and that the repo has no Renovate configuration file already (`renovate.json`, `.github/renovate.json` or `.renovaterc`); with one, Renovate starts without onboarding.
+- **The token step fails** ("A JSON web token could not be decoded" or "Not Found"): the private key or Client ID in the environment is wrong, or the app is not installed on the four repos. Check the key's fingerprint against the one GitHub shows (Part 2, step 2), set the secrets again (Part 4), and check the installation (Part 3).
+- **The token step fails asking for a permission:** the workflow requests a permission the app does not have. Give the app the permission in Part 1, then accept the change on the installation (the organization's **Settings → GitHub Apps → Configure**), since GitHub asks the owner to approve new permissions.
+- **Renovate's pull request cannot be merged, because its commits are not signed:** `platformCommit` must stay `enabled` in `renovate/self-hosted.json`, so Renovate commits through GitHub's API as the app, which GitHub signs.
+- **No onboarding pull request appears:** check the run's log for the repo, that the repo is in both the installation and `renovate/self-hosted.json`, and that it has no Renovate configuration file already (`renovate.json`, `.github/renovate.json` or `.renovaterc`); with one, Renovate starts without onboarding.
 - **The preset cannot be found:** the `extends` line must match the path in `russetleaf-docs` exactly (`renovate/default`, without `.json`), and the file must be on that repo's `main`.
 - **An auto-merged update breaks something:** revert its merge commit through a pull request, and add a `packageRules` entry to the preset that stops auto-merge for that dependency, with the reason in its `description`.
+- **The key may have leaked:** replace it at once, as in the [break-glass kit compromise runbook](../../runbooks/break-glass-kit-compromise.md#part-12-machine-credentials), Part 12.
 
 ## References
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
-- Renovate: ["Installing and onboarding Renovate into repositories"](https://docs.renovatebot.com/getting-started/installing-onboarding/), checked 2026-11-30
-- Renovate: ["Mend-hosted apps: overview"](https://docs.renovatebot.com/mend-hosted/overview/), checked 2026-11-30
-- Renovate: ["Security and permissions"](https://docs.renovatebot.com/security-and-permissions/) (the app's GitHub permissions; what Mend keeps), checked 2026-11-30
+- GitHub: ["Registering a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), checked 2026-11-30
+- GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) (the PEM file, the fingerprint check, no expiry, up to 25 keys), checked 2026-11-30
+- GitHub: ["Installing your own GitHub App"](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), checked 2026-11-30
+- GitHub: ["actions/create-github-app-token"](https://github.com/actions/create-github-app-token) (`client-id`, `repositories`, `permission-*`; the token expires after an hour), checked 2026-11-30
+- GitHub: ["renovatebot/github-action"](https://github.com/renovatebot/github-action) (a GitHub App token, `renovate-version`, `configurationFile`, `platformCommit` for signed commits), checked 2026-11-30
+- Renovate: ["Security and permissions"](https://docs.renovatebot.com/security-and-permissions/) (the app's permissions), checked 2026-11-30
+- Renovate: ["Self-hosted configuration"](https://docs.renovatebot.com/self-hosted-configuration/) (`repositories`, `onboardingConfig`, `allowedCommands`), checked 2026-11-30
 - Renovate: ["Shareable config presets"](https://docs.renovatebot.com/config-presets/) (`github>owner/repo//path`), checked 2026-11-30
-- Renovate: ["Configuration options"](https://docs.renovatebot.com/configuration-options/) (`schedule`, `osvVulnerabilityAlerts`, `minimumReleaseAge`, `automerge`, `platformCommit`), checked 2026-11-30
+- Renovate: ["Configuration options"](https://docs.renovatebot.com/configuration-options/) (`schedule`, `osvVulnerabilityAlerts`, `minimumReleaseAge`, `automerge`, `platformCommit`, `customManagers`), checked 2026-11-30
 - GitHub: ["Automatically merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request), checked 2026-11-30
