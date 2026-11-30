@@ -82,6 +82,7 @@ GitHub's **Secret Protection** scans a repo's history for credentials it recogni
 2. In the **Security and quality** section of the sidebar, select **Advanced Security**.
 3. To the right of **Secret Protection**, select **Enable**, then **Enable Secret Protection**.
 4. In the **Secret Protection** section, to the right of **Push protection**, select **Enable**.
+5. In a repo that runs GitHub's dependency review action (`russetleaf-wordpress`), next to **Dependency Graph**, select **Enable**. The action reads the repo's dependency graph and fails without it ("Dependency review is not supported on this repository"); making the repo public does not turn the graph on. The other repos do not use the graph, so it stays off there.
 
 ## Part 8: Protect `main` in each repo
 
@@ -146,7 +147,7 @@ The organization's part of the step 1.1 test:
 - [ ] `dig +short docs.russetleaf.dev CNAME` returns `russetleaf.github.io.`.
 - [ ] `https://docs.russetleaf.dev` loads the site with a valid certificate, and `http://` redirects to it.
 - [ ] The repo's **Pages** settings show the custom domain `docs.russetleaf.dev`, the DNS check passed and **Enforce HTTPS** on.
-- [ ] For each public repo, `gh api repos/russetleaf/<repo> --jq '.security_and_analysis'` shows `secret_scanning` and `secret_scanning_push_protection` as `enabled`.
+- [ ] For each public repo, `gh api repos/russetleaf/<repo> --jq '.security_and_analysis'` shows `secret_scanning` and `secret_scanning_push_protection` as `enabled`, and in `russetleaf-wordpress`, `gh api repos/russetleaf/russetleaf-wordpress/dependency-graph/sbom` returns an SBOM rather than `404 Not Found`.
 - [ ] For each repo, `gh api repos/russetleaf/<repo>/rulesets` lists one active ruleset named `main`, and `git push origin main` from a clone is refused; a pull request whose checks pass can be squash-merged, and its merge commit shows **Verified**.
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 
@@ -174,3 +175,4 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Cloudflare: ["Manage DNS records"](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/), checked 2026-11-12
 - GitHub: ["Enabling secret scanning for your repository"](https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-secret-scanning-for-your-repository) and ["Enabling push protection for your repository"](https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-push-protection-for-your-repository), checked 2026-11-29
 - GitHub: ["About rulesets"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), ["Available rules for rulesets"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) and ["REST API endpoints for rules"](https://docs.github.com/en/rest/repos/rules), checked 2026-11-29
+- GitHub: ["Enabling the dependency graph"](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/configuring-the-dependency-graph), checked 2026-11-30
