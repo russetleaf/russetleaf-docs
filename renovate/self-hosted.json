@@ -1,0 +1,15 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "platform": "github",
+  "repositories": [
+    "russetleaf/russetleaf-docs",
+    "russetleaf/russetleaf-gitops",
+    "russetleaf/russetleaf-infra",
+    "russetleaf/russetleaf-wordpress"
+  ],
+  "platformCommit": "enabled",
+  "onboardingConfig": {
+    "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+    "extends": ["github>russetleaf/russetleaf-docs//renovate/default"]
+  }
+}

@@ -1,0 +1,58 @@
+# Self-hosted Renovate for every RussetLeaf repo, run as the russetleaf-renovate GitHub App.
+# Setup: docs/phase-1-russetleaf-dev/setup/renovate.md
+# Secrets, in the renovate environment (only main can use it; deployment: false, so no
+# deployment is recorded): RENOVATE_APP_CLIENT_ID and RENOVATE_APP_PRIVATE_KEY. Only the
+# token step sees the private key; Renovate gets a one-hour installation token, limited to
+# the four repos and to the permissions listed below.
+# Global settings (repositories, signed commits, onboarding): renovate/self-hosted.json.
+# Repo settings: renovate/default.json, which each repo's renovate.json extends.
+
+name: renovate
+
+on:
+  schedule:
+    # Every four hours at minute 17. GitHub Actions takes cron only in UTC (ADR 1062):
+    # 00:17, 04:17, 08:17, 12:17, 16:17 and 20:17 UTC are 19:17, 23:17, 03:17, 07:17, 11:17
+    # and 15:17 New York time in winter (EST), an hour later in summer (EDT).
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment:
+      name: renovate
+      deployment: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: "Get an installation token for the russetleaf-renovate app"
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          owner: russetleaf
+          repositories: russetleaf-docs,russetleaf-gitops,russetleaf-infra,russetleaf-wordpress
+          permission-administration: read
+          permission-checks: read
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+          permission-statuses: write
+          permission-workflows: write
+      - name: "Run Renovate"
+        uses: renovatebot/github-action@ebcbb513d07ead4d9c0c2139064301db05e84a3e # v46.3.15
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          renovate-version: 44.257.9
+          configurationFile: renovate/self-hosted.json

@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Shared Renovate settings for every RussetLeaf repo: the Phase 1 design's update strategy (ADR 1011). Each repo's renovate.json extends this preset; setup: docs/phase-1-russetleaf-dev/setup/renovate.md",
+  "description": "Shared Renovate settings for every RussetLeaf repo: the Phase 1 design's update strategy (ADR 1011). Each repo's renovate.json extends this preset; the self-hosted workflow's settings are in renovate/self-hosted.json; setup: docs/phase-1-russetleaf-dev/setup/renovate.md",
   "extends": ["config:recommended"],
   "timezone": "America/New_York",
   "schedule": ["* 0-5 * * 1"],
@@ -24,6 +24,16 @@
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["russetleaf/russetleaf-docs"],
       "enabled": false
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "The Renovate version the self-hosted workflow runs (renovate-version in .github/workflows/renovate.yml)",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/renovate\\.yml$/"],
+      "matchStrings": ["renovate-version: (?<currentValue>\\S+)"],
+      "depNameTemplate": "ghcr.io/renovatebot/renovate",
+      "datasourceTemplate": "docker"
     }
   ]
 }
