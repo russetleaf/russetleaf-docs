@@ -1,22 +1,12 @@
 name: bash
 
-# This repo's own bash checks, through the reusable workflow every repo calls.
+# This repo's own bash checks, through the reusable workflow every repo calls. They run on
+# every push and pull request, without a paths filter, because the ruleset on main requires
+# them (docs/phase-1-russetleaf-dev/setup/github-organization.md, Part 8).
 on:
   push:
     branches: [main]
-    paths:
-      - "scripts/**"
-      - "tools/check_bash_style.py"
-      - "tools/claude_bash_hook.py"
-      - ".github/workflows/bash.yml"
-      - ".github/workflows/bash-checks.yml"
   pull_request:
-    paths:
-      - "scripts/**"
-      - "tools/check_bash_style.py"
-      - "tools/claude_bash_hook.py"
-      - ".github/workflows/bash.yml"
-      - ".github/workflows/bash-checks.yml"
 
 permissions:
   contents: read

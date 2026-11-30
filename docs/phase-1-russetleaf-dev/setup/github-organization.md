@@ -1,6 +1,6 @@
 # Setup guide: the GitHub organization
 
-The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, and turning on GitHub's secret scanning for each public repo. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The organization's other settings (base permissions, the workflow token, allowed Actions, rulesets) are code in `russetleaf-infra/envs/github/` from step 2.4.
+The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, and protecting `main` in each repo with a ruleset. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The organization's other settings (base permissions, the workflow token, allowed Actions, rulesets) are code in `russetleaf-infra/envs/github/` from step 2.4.
 
 **Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
@@ -83,6 +83,59 @@ GitHub's **Secret Protection** scans a repo's history for credentials it recogni
 3. To the right of **Secret Protection**, select **Enable**, then **Enable Secret Protection**.
 4. In the **Secret Protection** section, to the right of **Push protection**, select **Enable**.
 
+## Part 8: Protect `main` in each repo
+
+Every change reaches `main` through a pull request whose checks pass; nobody, the organization's owner included, can push to `main` directly, force-push to it or delete it. A pull request needs no approval, since the project has one operator, and is squash-merged on GitHub, which signs the merge commit, so every commit on `main` shows **Verified**. Each push to `main` is a merge, so the `gitlab-sync` workflow copies only checked commits to GitLab ([GitLab group setup guide](gitlab-group.md)). Rulesets were free for public repos on the organization's free plan, as of 2026-11-29. From step 2.4 the rulesets and merge settings are code in `russetleaf-infra/envs/github/`.
+
+Each repo gets one ruleset, named `main`, made with the GitHub CLI from the workstation; GitHub shows it under the repo's **Settings → Rules → Rulesets**.
+
+1. Allow squash merges only, and delete a pull request's branch once it is merged:
+
+    ```bash
+    repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
+    gh repo edit "russetleaf/${repo}" --enable-squash-merge --enable-merge-commit=false \
+      --enable-rebase-merge=false --delete-branch-on-merge
+    ```
+
+2. List the repo's required checks, the jobs of its `ci` workflow (and, in `russetleaf-docs`, its `bash` and `docs` workflows) as GitHub names them. Every required check must run on every pull request, so none of these workflows has a `paths` filter:
+
+    | Repo | Required checks |
+    |---|---|
+    | `russetleaf-docs` | `build`, `checks / bash`, `checks / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
+    | `russetleaf-gitops`, `russetleaf-infra` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
+    | `russetleaf-wordpress` | the same, and `dependency-review` |
+
+3. Create the ruleset, with the repo's checks in `checks` (`15368` is the GitHub Actions app, so only a check from the repo's own workflows counts):
+
+    ```bash
+    checks='"bash / bash","docs / docs","security / checkov","security / gitleaks","security / zizmor"'
+    jq -n --argjson c "[${checks}]" '{
+      name: "main", target: "branch", enforcement: "active", bypass_actors: [],
+      conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
+      rules: [
+        {type: "deletion"}, {type: "non_fast_forward"}, {type: "required_signatures"},
+        {type: "pull_request", parameters: {required_approving_review_count: 0,
+          dismiss_stale_reviews_on_push: false, require_code_owner_review: false,
+          require_last_push_approval: false, required_review_thread_resolution: false,
+          allowed_merge_methods: ["squash"]}},
+        {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false,
+          do_not_enforce_on_create: false,
+          required_status_checks: [$c[] | {context: ., integration_id: 15368}]}}
+      ]}' | gh api -X POST "repos/russetleaf/${repo}/rulesets" --input -
+    ```
+
+From then on, a change goes to a branch, is pushed, and is merged once its checks pass:
+
+```bash
+git switch -c <branch>
+git add <paths> && git commit
+git push -u origin <branch>
+gh pr create --fill
+gh pr checks --watch
+gh pr merge --squash
+git switch main && git pull --ff-only
+```
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -94,12 +147,14 @@ The organization's part of the step 1.1 test:
 - [ ] `https://docs.russetleaf.dev` loads the site with a valid certificate, and `http://` redirects to it.
 - [ ] The repo's **Pages** settings show the custom domain `docs.russetleaf.dev`, the DNS check passed and **Enforce HTTPS** on.
 - [ ] For each public repo, `gh api repos/russetleaf/<repo> --jq '.security_and_analysis'` shows `secret_scanning` and `secret_scanning_push_protection` as `enabled`.
+- [ ] For each repo, `gh api repos/russetleaf/<repo>/rulesets` lists one active ruleset named `main`, and `git push origin main` from a clone is refused; a pull request whose checks pass can be squash-merged, and its merge commit shows **Verified**.
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 
 ## If something goes wrong
 
 - **"Domain is already taken" or the Pages verification fails:** another account has verified the domain for Pages or uses it as a custom domain. Delete that verification or custom domain in the other account (see Part 4), then verify again.
 - **The site shows a 404 from GitHub, or a certificate error:** check that the CNAME points to `russetleaf.github.io` and is **DNS only**, and that the custom domain is set in the repo's Pages settings. If HTTPS stays unavailable after 24 hours, remove the custom domain, save, add it again and save, which restarts certificate issuance.
+- **A pull request cannot be merged, waiting for a check that never runs:** the ruleset requires a check whose workflow did not run on the pull request, because of a `paths` filter or a renamed job. Run the workflow on every pull request, or correct the check's name in the ruleset under **Settings → Rules → Rulesets → main**.
 - **Locked out of the personal account:** the organization is owned by that account alone, so use its recovery codes or a YubiKey ([account sign-in setup guide](account-sign-in.md#if-something-goes-wrong)).
 
 ## References
@@ -118,3 +173,4 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - GitHub: ["Restricting email notifications for your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/restricting-email-notifications-for-your-organization) (GitHub Enterprise Cloud only), checked 2026-11-13
 - Cloudflare: ["Manage DNS records"](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/), checked 2026-11-12
 - GitHub: ["Enabling secret scanning for your repository"](https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-secret-scanning-for-your-repository) and ["Enabling push protection for your repository"](https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-push-protection-for-your-repository), checked 2026-11-29
+- GitHub: ["About rulesets"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), ["Available rules for rulesets"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) and ["REST API endpoints for rules"](https://docs.github.com/en/rest/repos/rules), checked 2026-11-29
