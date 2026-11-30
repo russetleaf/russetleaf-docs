@@ -10,7 +10,7 @@ Have these ready:
 
 - **The operator's personal GitLab account,** with both YubiKeys registered ([account sign-in setup guide](account-sign-in.md#part-2-github-and-gitlab)). The group belongs to it, and it issues each mirror's token.
 - **The GitHub repo** in the `russetleaf` organization, with the `gitlab-sync` workflow (`.github/workflows/gitlab-sync.yml`, as in `russetleaf-docs`) ([GitHub organization setup guide](github-organization.md)).
-- **Bitwarden,** for the token.
+- **Bitwarden,** for the token, with the `bw` CLI signed in to the project's data folder ([workstation Bitwarden setup guide](workstation-bitwarden.md)), so the token goes from the vault to GitHub without being shown or pasted.
 
 ## Part 1: Create the group (once)
 
@@ -61,13 +61,45 @@ The workflow pushes with a **fine-grained personal access token** of the operato
 
 ## Part 5: Give the workflow its secrets (for each repo)
 
-In the GitHub repo, **Settings → Secrets and variables → Actions → New repository secret**, add three secrets:
+The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only `main` can use, not in the repo's own secrets: a workflow run from any other branch, including one a pull request changes, cannot read the GitLab token. The workflow's job names the environment with `deployment: false`, so its runs record no deployment, and post nothing to `#rl-deploys`.
 
 | Secret | Value |
 |---|---|
 | `GITLAB_URL` | The mirror's HTTPS URL, `https://gitlab.com/russetleaf/<repo>.git` |
 | `GITLAB_USERNAME` | The operator's GitLab username |
 | `GITLAB_PAT` | The token from Part 4 |
+
+1. **Create the environment,** limited to `main`:
+
+    ```bash
+    repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
+    gh api -X PUT "repos/russetleaf/${repo}/environments/gitlab-sync" --input - \
+      <<<'{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+    gh api -X POST "repos/russetleaf/${repo}/environments/gitlab-sync/deployment-branch-policies" \
+      -f name=main -f type=branch
+    ```
+
+2. **Unlock the Bitwarden CLI** in the project's data folder, on its own:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+3. **Add the three secrets to the environment.** The token is read from its Bitwarden item and checked before it is sent: without the data folder or an unlocked vault, `bw` prints nothing, and `gh` would save an empty token.
+
+    ```bash
+    bw sync      # the CLI's copy of the vault does not include items added since its last sync
+    gh secret set GITLAB_URL --env gitlab-sync -R "russetleaf/${repo}" --body "https://gitlab.com/russetleaf/${repo}.git"
+    gh secret set GITLAB_USERNAME --env gitlab-sync -R "russetleaf/${repo}"     # type the GitLab username
+    pat="$(bw get password "GitLab - russetleaf/${repo} Personal Access Token")" && [ -n "${pat}" ] \
+      && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
+      && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
+    unset pat
+    gh secret list --env gitlab-sync -R "russetleaf/${repo}"      # GITLAB_PAT, GITLAB_URL, GITLAB_USERNAME
+    ```
+
+4. **Lock the CLI** once every repo is done: `bw lock && unset BW_SESSION`.
 
 ## Part 6: Test the mirror
 
@@ -83,11 +115,14 @@ The mirror part of the step 1.1 test:
 - [ ] **Emails** lists `<name>@russetleaf.dev` as verified. Once GitLab keeps the per-group setting ([improvement I1-8](../improvements.md)), **Preferences → Notifications** shows it for the `russetleaf` group.
 - [ ] A push to `main` on GitHub appears in the GitLab mirror within minutes, and the **Backup to GitLab** run succeeds.
 - [ ] In each mirror, the **Branch rules** for `main` show **Maintainers** for **Allowed to merge** and **Allowed to push and merge**, with **Allowed to force push** off, and the workflow sets no `force_push` input.
+- [ ] In each repo, `gh secret list --env gitlab-sync -R russetleaf/<repo>` lists `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME`; `gh secret list -R russetleaf/<repo>` lists none of them; and `gh api repos/russetleaf/<repo>/environments/gitlab-sync/deployment-branch-policies --jq '.branch_policies[].name'` returns only `main`.
 - [ ] Each token is a fine-grained token limited to its one mirror project, with only **Repository → Code: Push**; it is in its Bitwarden item, `GitLab - russetleaf/<repo> Personal Access Token`, with its expiry recorded.
 
 ## If something goes wrong
 
 - **The workflow fails to authenticate:** the token has expired or been revoked. Create a new one (Part 4), replace `GITLAB_PAT` (Part 5), and run the workflow again.
+- **The run fails with "gitlab_url is not set" or fails to authenticate right after a secret was set:** a secret is missing from the `gitlab-sync` environment, or was saved empty (`bw` printed nothing). Set it again as in Part 5, step 3, which checks the token first.
+- **The job fails with a message that the branch is not allowed to deploy to `gitlab-sync`:** the workflow ran from a branch other than `main`. Run it from `main`; the environment allows nothing else, by design.
 - **The push is refused with HTTP 403:** the token lacks **Repository → Code: Push** on that project, or the operator's account has lost its role in the project. Check both, then run the workflow again.
 - **The push is rejected on the first sync:** the GitLab project is not empty. Check that it was created without a README, SAST or Secret Detection; if it was not, delete the project and create it again empty (Part 3).
 - **The push is rejected later, as not a fast-forward:** `main` on GitHub no longer contains the commit at the top of the mirror, so its history has been rewritten. Treat it as a possible incident: find out who rewrote it and why before anything else. Only if the rewrite was deliberate, turn on **Allowed to force push** for `main` in the mirror, run the workflow once with `force_push` set, and turn the toggle off again; otherwise restore `main` on GitHub from the mirror.
@@ -110,3 +145,4 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - GitLab: ["Default branch"](https://docs.gitlab.com/user/project/repository/branches/default/) (the default branch is protected against force-pushes, "Fully protected" by default), checked 2026-11-16
 - GitLab: ["Manage projects"](https://docs.gitlab.com/user/project/working_with_projects/), checked 2026-11-13
 - GitHub: ["kujov/gitlab-sync"](https://github.com/kujov/gitlab-sync) (the sync action's README: the secrets and their format; its `action.yml` at the pinned commit runs `git push` with `--force` only when `force_push` is `true`), checked 2026-11-16
+- GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), ["Using environments without deployments"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments#using-environments-without-deployments) and the REST API for [environments](https://docs.github.com/en/rest/deployments/environments) and [deployment branch policies](https://docs.github.com/en/rest/deployments/branch-policies), checked 2026-11-30
