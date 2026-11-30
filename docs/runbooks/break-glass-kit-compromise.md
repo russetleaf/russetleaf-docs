@@ -119,7 +119,7 @@ It holds the OneDrive copy of the kit. **Bitwarden item:** the Microsoft item in
 3. **Change the password:** **Edit profile → Access → Password and authentication → Change password**; fill in **Current password**, **New password** (an [account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) generated in Bitwarden (24 characters: `A-Z`, `a-z`, `0-9` and `!@#$%^&*`)) and **Password confirmation**, and select **Save password**. Update the item's password.
 4. **Replace the recovery codes:** on the same page, in **Recovery codes**, select **Regenerate recovery codes**, enter the password, and select **Regenerate recovery codes** again; the old codes stop working. Replace them in the item's notes.
 5. **Revoke other sessions:** **Edit profile → Access → Active sessions**; select **Revoke** next to every session except the current one.
-6. **The mirror token** is replaced in Part 12.
+6. **The GitLab personal access tokens** (`GITLAB_PAT`, one per repo) are replaced in Part 12.
 
 ### Part 8: Cloudflare
 
@@ -160,7 +160,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
 ### Part 12: Machine credentials
 
-1. **The GitLab mirror token** (item `Gitlab - russetleaf/russetleaf-docs Personal Access Token`, one per mirrored repo): in GitLab, **Edit profile → Access → Personal access tokens**; next to the token, the vertical ellipsis, **Rotate**, then **Rotate** in the dialog. The old token stops working at once. (GitLab documents rotation for personal access tokens on its legacy token page; if a fine-grained token offers no **Rotate**, revoke it and create a new one as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo), Part 4.) Update the item, then the repo's Actions secret, without showing the token:
+1. **The GitLab personal access tokens** (`GITLAB_PAT`, one per repo, each in the item `GitLab - russetleaf/<repo> Personal Access Token`): for each repo, in GitLab, **Edit profile → Access → Personal access tokens**; next to the token, the vertical ellipsis, **Rotate**, then **Rotate** in the dialog. The old token stops working at once. (GitLab documents rotation for personal access tokens on its legacy token page; if a fine-grained token offers no **Rotate**, revoke it and create a new one as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo), Part 4.) Update the item, then the repo's Actions secret, without showing the token, setting `repo` to the repo's name:
 
     ```bash
     export BW_SESSION="$(bw unlock --raw)"
@@ -168,8 +168,9 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
     ```bash
     bw sync      # without it, the CLI returns the old token from its last sync
-    bw get password "<item name>" | gh secret set GITLAB_PAT --repo russetleaf/russetleaf-docs
-    gh workflow run "Backup to GitLab" --repo russetleaf/russetleaf-docs
+    repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
+    bw get password "GitLab - russetleaf/${repo} Personal Access Token" | gh secret set GITLAB_PAT --repo "russetleaf/${repo}"
+    gh workflow run "Backup to GitLab" --repo "russetleaf/${repo}"
     ```
 
     The run succeeds, which shows the new token works. `gh secret set` replaces a secret of the same name (GitHub's API creates or updates it).

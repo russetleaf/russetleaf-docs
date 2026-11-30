@@ -8,7 +8,7 @@ The step-by-step procedure for the project's **GitLab group**, `russetleaf`, and
 
 Have these ready:
 
-- **The operator's personal GitLab account,** with both YubiKeys registered ([account sign-in setup guide](account-sign-in.md#part-2-github-and-gitlab)). The group belongs to it, and the mirror's token is issued by it.
+- **The operator's personal GitLab account,** with both YubiKeys registered ([account sign-in setup guide](account-sign-in.md#part-2-github-and-gitlab)). The group belongs to it, and it issues each mirror's token.
 - **The GitHub repo** in the `russetleaf` organization, with the `gitlab-sync` workflow (`.github/workflows/gitlab-sync.yml`, as in `russetleaf-docs`) ([GitHub organization setup guide](github-organization.md)).
 - **Bitwarden,** for the token.
 
@@ -35,9 +35,11 @@ Notifications about the group's projects (failed pushes, security notices) go to
 1. Select **Create new** (**+**), then **New project/repository**, then **Create blank project**.
 2. Fill in:
     - **Project name:** the GitHub repo's name, for example `russetleaf-docs`
-    - **Project URL:** choose the `russetleaf` group from the namespace list
+    - **Project URL:** choose the `russetleaf` group from the namespace list; the **Project slug** next to it stays the same as the name
+    - **Project deployment target (optional):** **No deployment planned**, or left empty; the mirror is a backup and nothing deploys from it
     - **Visibility Level:** **Private**
     - **Initialize repository with a README:** cleared, so the project starts empty and the first sync pushes the full history
+    - **Enable Static Application Security Testing (SAST)** and **Enable Secret Detection:** both cleared. Either adds a commit with a `.gitlab-ci.yml` file to the project, so the mirror would hold a commit GitHub does not have, and every sync would then be refused as not a fast-forward (the workflow never force-pushes). The repos' scans run on GitHub
 3. Select **Create project**.
 
 ## Part 4: Create the token (for each repo)
@@ -49,10 +51,13 @@ The workflow pushes with a **fine-grained personal access token** of the operato
 3. From the **Generate token** list, select **Fine-grained token**, and fill in:
     - **Name:** the repo's name
     - **Description:** `PAT for GitHub backups`
-    - **Expiration date:** one year from today (GitLab's default maximum)
-4. Under **Group and project access**, add the mirror project only, for example `russetleaf/russetleaf-docs`.
-5. Under **Add resource permissions**, on the **Group and project** tab, select **Repository → Code**, and choose **Push** from its list. Select nothing else: pushing over HTTPS needs only this permission.
-6. Select **Generate token**, and copy the token into Bitwarden at once: GitLab does not show it again. Record its expiry date; the credential inventory (step 4.2) lists it for renewal.
+    - **Expiration date:** one year from today (GitLab's maximum, and its default when the field is left empty); the token expires at midnight UTC on that date
+    <!-- vale off -->
+    <!-- The option's label on GitLab's screen uses "I". -->
+4. Under **Group and project access**, select **Only specific groups or projects I have access to**, and add the mirror project only, for example `russetleaf/russetleaf-docs`.
+    <!-- vale on -->
+5. Under **Add resource permissions**, on the **Group and project** tab, select the **Repository** checkbox; the **Code** permission then appears under it: choose **Push** for it. Select nothing else: pushing over HTTPS needs only this permission.
+6. Select **Generate token**, and copy the token at once into a new Bitwarden item named `GitLab - russetleaf/<repo> Personal Access Token` (for example `GitLab - russetleaf/russetleaf-gitops Personal Access Token`): GitLab does not show it again. Record its expiry date in the item's notes; the credential inventory (step 4.2) lists it for renewal.
 
 ## Part 5: Give the workflow its secrets (for each repo)
 
@@ -78,13 +83,13 @@ The mirror part of the step 1.1 test:
 - [ ] **Emails** lists `<name>@russetleaf.dev` as verified. Once GitLab keeps the per-group setting ([improvement I1-8](../improvements.md)), **Preferences → Notifications** shows it for the `russetleaf` group.
 - [ ] A push to `main` on GitHub appears in the GitLab mirror within minutes, and the **Backup to GitLab** run succeeds.
 - [ ] In each mirror, the **Branch rules** for `main` show **Maintainers** for **Allowed to merge** and **Allowed to push and merge**, with **Allowed to force push** off, and the workflow sets no `force_push` input.
-- [ ] Each token is a fine-grained token limited to its one mirror project, with only **Repository → Code: Push**; it is in Bitwarden, and its expiry is recorded.
+- [ ] Each token is a fine-grained token limited to its one mirror project, with only **Repository → Code: Push**; it is in its Bitwarden item, `GitLab - russetleaf/<repo> Personal Access Token`, with its expiry recorded.
 
 ## If something goes wrong
 
 - **The workflow fails to authenticate:** the token has expired or been revoked. Create a new one (Part 4), replace `GITLAB_PAT` (Part 5), and run the workflow again.
-- **The push is refused with HTTP 403:** the token lacks **Code: Push** on that project, or the operator's account has lost its role in the project. Check both, then run the workflow again.
-- **The push is rejected on the first sync:** the GitLab project is not empty. Check that it was created without a README; if it was not, delete the project and create it again empty (Part 3).
+- **The push is refused with HTTP 403:** the token lacks **Repository → Code: Push** on that project, or the operator's account has lost its role in the project. Check both, then run the workflow again.
+- **The push is rejected on the first sync:** the GitLab project is not empty. Check that it was created without a README, SAST or Secret Detection; if it was not, delete the project and create it again empty (Part 3).
 - **The push is rejected later, as not a fast-forward:** `main` on GitHub no longer contains the commit at the top of the mirror, so its history has been rewritten. Treat it as a possible incident: find out who rewrote it and why before anything else. Only if the rewrite was deliberate, turn on **Allowed to force push** for `main` in the mirror, run the workflow once with `force_push` set, and turn the toggle off again; otherwise restore `main` on GitHub from the mirror.
 - **GitHub is lost:** restore the repos from their mirrors, as in the [disaster recovery plan](../disaster-recovery.md).
 
@@ -97,9 +102,9 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - GitLab: ["User account"](https://docs.gitlab.com/user/profile/) (adding a secondary email), checked 2026-11-13
 - GitLab: ["Notification emails"](https://docs.gitlab.com/user/profile/notifications/) (an email address per group), checked 2026-11-13
 - GitLab: ["Notification settings API"](https://docs.gitlab.com/api/notification_settings/) (`notification_email` is global only; the group endpoints take a level), checked 2026-11-13
-- GitLab: ["Create a project"](https://docs.gitlab.com/user/project/), checked 2026-11-13
-- GitLab: ["Fine-grained personal access tokens"](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens/), checked 2026-11-13
-- GitLab: ["Fine-grained permissions for Git and other operations"](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens_other/) (Git over HTTPS: Code, Push), checked 2026-11-13
+- GitLab: ["Create a project"](https://docs.gitlab.com/user/project/) (the SAST and Secret Detection options), checked 2026-11-29
+- GitLab: ["Fine-grained personal access tokens"](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens/), checked 2026-11-29
+- GitLab: ["Fine-grained permissions for Git and other operations"](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens_other/) (Git over HTTPS: Code, Push), checked 2026-11-29
 - GitLab: ["Project access tokens"](https://docs.gitlab.com/user/project/settings/project_access_tokens/), checked 2026-11-13
 - GitLab: ["Protected branches"](https://docs.gitlab.com/user/project/repository/branches/protected/) (**Branch rules**, **Allowed to force push**), checked 2026-11-16
 - GitLab: ["Default branch"](https://docs.gitlab.com/user/project/repository/branches/default/) (the default branch is protected against force-pushes, "Fully protected" by default), checked 2026-11-16
