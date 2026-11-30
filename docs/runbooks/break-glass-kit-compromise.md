@@ -160,24 +160,28 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
 ### Part 12: Machine credentials
 
-1. **The GitLab personal access tokens** (`GITLAB_PAT`, one per repo, each in the item `GitLab - russetleaf/<repo> Personal Access Token`): for each repo, in GitLab, **Edit profile → Access → Personal access tokens**; next to the token, the vertical ellipsis, **Rotate**, then **Rotate** in the dialog. The old token stops working at once. (GitLab documents rotation for personal access tokens on its legacy token page; if a fine-grained token offers no **Rotate**, revoke it and create a new one as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo), Part 4.) Update the item, then the repo's Actions secret, without showing the token, setting `repo` to the repo's name:
+1. **The GitLab personal access tokens** (`GITLAB_PAT`, one per repo, each in the item `GitLab - russetleaf/<repo> Personal Access Token`): for each repo, in GitLab, **Edit profile → Access → Personal access tokens**; next to the token, the vertical ellipsis, **Rotate**, then **Rotate** in the dialog. The old token stops working at once. (GitLab documents rotation for personal access tokens on its legacy token page; if a fine-grained token offers no **Rotate**, revoke it and create a new one as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo), Part 4.) Update the item, then the secret in the repo's `gitlab-sync` environment, without showing the token, setting `repo` to the repo's name. Unlock the CLI in the project's data folder first, on its own:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
     ```bash
     bw sync      # without it, the CLI returns the old token from its last sync
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
-    bw get password "GitLab - russetleaf/${repo} Personal Access Token" | gh secret set GITLAB_PAT --repo "russetleaf/${repo}"
+    pat="$(bw get password "GitLab - russetleaf/${repo} Personal Access Token")" && [ -n "${pat}" ] \
+      && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
+      && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
+    unset pat
     gh workflow run "Backup to GitLab" --repo "russetleaf/${repo}"
     ```
 
-    The run succeeds, which shows the new token works. `gh secret set` replaces a secret of the same name (GitHub's API creates or updates it).
+    The run succeeds, which shows the new token works. `gh secret set` replaces a secret of the same name (GitHub's API creates or updates it); the check before it keeps an empty token from being saved when `bw` prints nothing.
 2. **The Slack bot token** (item `Slack - bot token for russetleaf`): revoke it, which also deactivates the bot and removes it from its channels, then install the app again for a new one:
 
     ```bash
-    curl -sS -H "Authorization: Bearer $(bw get password '<item name>')" https://slack.com/api/auth.revoke
+    curl -sS -H "Authorization: Bearer $(bw get password 'Slack - bot token for russetleaf')" https://slack.com/api/auth.revoke
     ```
 
     The response shows `"revoked": true`. In the app's settings (`https://api.slack.com/apps`, `russetleaf-bot`), open **Install App** and install it to the workspace again; the new **Bot token** is under **OAuth Tokens** on **OAuth & Permissions**. Update the item, add the bot to every channel again ([Slack setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), Part 2, step 3), and post a test message as in that guide's checks.
