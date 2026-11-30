@@ -20,12 +20,12 @@ Design, plans, roadmap and architecture decisions for **RussetLeaf**, an open-so
 | Repo | Purpose |
 |---|---|
 | `russetleaf-docs` (this repo) | Project documentation, planning issues and the docs site |
-| `russetleaf-gitops` | What runs on the clusters (Argo CD's source of truth), plus runbooks and operational docs |
-| `russetleaf-infra` | OpenTofu for AWS, Cloudflare and the Talos cluster |
-| `russetleaf-wordpress` | The custom WordPress image and its Helm chart |
+| [`russetleaf-gitops`](https://github.com/russetleaf/russetleaf-gitops) | What runs on the clusters (Argo CD's source of truth), plus runbooks and operational docs |
+| [`russetleaf-infra`](https://github.com/russetleaf/russetleaf-infra) | OpenTofu for AWS, Cloudflare and the Talos cluster |
+| [`russetleaf-wordpress`](https://github.com/russetleaf/russetleaf-wordpress) | The custom WordPress image and its Helm chart |
 | `russetleaf-llm-summarizer` | The AI summarizer and its MLOps pipeline (Phase 2) |
 
-The code repos are created in Phase 1 step 1.1 (and Phase 2 step 1.1).
+The code repos are created in Phase 1 step 1.1 (`russetleaf-llm-summarizer` in Phase 2 step 1.1).
 
 ## Building the docs site locally
 
