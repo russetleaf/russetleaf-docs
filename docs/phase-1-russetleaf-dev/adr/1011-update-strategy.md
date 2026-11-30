@@ -28,7 +28,8 @@ The project has many layers that need regular updates: WordPress core, plugins a
 - **WordPress auto-updates:** keeps plugins current with no effort, but changes code in place, bypasses CI, staging, signing and the read-only filesystem, and makes rollback hard. Incompatible with [ADR 1002](1002-s3-media-not-efs.md).
 - **Auto-merging everything that passes CI:** less review work, but minor and major platform changes (for example, Cilium, Kyverno) can break the cluster in ways CI on kind does not catch.
 - **Manual updates only:** easy to fall behind, with no reminders; Renovate's Dependency Dashboard and the version-age report prevent that.
-- **Dependabot instead of Renovate:** works for common ecosystems, but Renovate handles more (Helm charts in Argo CD manifests, `.mise.toml`, Composer via WPackagist, custom version rules) and has better grouping and auto-merge controls.
+- **Dependabot instead of Renovate:** works for common ecosystems, but Renovate handles more (Helm charts in Argo CD manifests, `.mise.toml`, Composer via WPackagist, custom version rules) and has better grouping and auto-merge controls. Checked again on 2026-11-30: Dependabot now covers Helm, OpenTofu and pre-commit, but still not `.mise.toml` or custom version rules, and auto-merge needs a separate workflow.
+- **Snyk:** mainly a vulnerability scanner; its upgrade pull requests cover only npm, pnpm, Yarn and Maven (none of the project's dependencies), with no grouping, auto-merge or custom rules, and the hosted service is proprietary. Its scans are already covered by open-source tools (Trivy, Opengrep, Checkov, `composer audit`, pip-audit).
 - **A full staging cluster for platform updates:** would catch more, but `rl-onprem-cp01` has no memory for a second cluster; local Talos-in-Docker rehearsal is the lightweight substitute.
 
 ## Consequences
