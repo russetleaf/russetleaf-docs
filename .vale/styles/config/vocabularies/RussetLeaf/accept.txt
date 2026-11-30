@@ -78,6 +78,7 @@ MLOps
 Moto
 mypy
 mysqlnd
+New York
 Omada
 OPcache
 Opengrep

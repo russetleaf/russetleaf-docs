@@ -66,7 +66,7 @@ The installer's screens, in order:
 5. **Disk setup: Erase disk and install Ubuntu.** Before continuing, open the advanced options on this screen (**Advanced features…** on 24.04 media) and choose **Use LVM and encryption**. Do **not** choose hardware-backed (TPM) encryption, which Ubuntu describes as highly experimental on 24.04, or ZFS. Check that the disk shown is the workstation's own disk.
 6. **The disk passphrase** (the "security key" on some 24.04 media): paste the passphrase from the `rl-onprem-ws01 - disk encryption` item. It is asked for at every startup, before the login screen. Ubuntu warns that the data cannot be recovered without it.
 7. **Account:** the user's name, the computer's name **`rl-onprem-ws01`** (the project's [naming convention](../adr/1041-naming-convention.md): role `ws`, a workstation; a replacement workstation takes the next unused number, such as `rl-onprem-ws02`), a user name, and the password from the `rl-onprem-ws01 - login` item; keep the option that requires the password to log in selected ("Require my password to log in").
-8. **Time zone,** then review the summary and select **Install**.
+8. **Time zone:** **New York** (`America/New_York`, [ADR 1062](../adr/1062-time-zones.md)), then review the summary and select **Install**.
 9. **Installation complete:** **Restart Now**, remove the USB stick when asked, and press **Enter**.
 
 ## Part 5: First start
