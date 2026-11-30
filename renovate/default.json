@@ -1,0 +1,29 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared Renovate settings for every RussetLeaf repo: the Phase 1 design's update strategy (ADR 1011). Each repo's renovate.json extends this preset; setup: docs/phase-1-russetleaf-dev/setup/renovate.md",
+  "extends": ["config:recommended"],
+  "timezone": "America/New_York",
+  "schedule": ["* 0-5 * * 1"],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "schedule": ["at any time"]
+  },
+  "packageRules": [
+    {
+      "description": "Patch updates of GitHub Actions and the mise tools merge by themselves once CI passes, three days after their release",
+      "matchManagers": ["github-actions", "mise"],
+      "matchUpdateTypes": ["patch"],
+      "minimumReleaseAge": "3 days",
+      "automerge": true
+    },
+    {
+      "description": "The shared workflows from russetleaf-docs are updated by hand, together with the copied tool files, or the code repos' drift check fails",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["russetleaf/russetleaf-docs"],
+      "enabled": false
+    }
+  ]
+}

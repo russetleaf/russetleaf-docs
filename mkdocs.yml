@@ -85,6 +85,7 @@ nav:
           - Two-factor sign-in for the project's accounts: phase-1-russetleaf-dev/setup/account-sign-in.md
           - GitHub organization: phase-1-russetleaf-dev/setup/github-organization.md
           - GitLab group and repo mirrors: phase-1-russetleaf-dev/setup/gitlab-group.md
+          - Renovate in every repo: phase-1-russetleaf-dev/setup/renovate.md
           - Workstation install with full-disk encryption: phase-1-russetleaf-dev/setup/workstation-install.md
           - Bitwarden on the workstation (desktop app and CLI): phase-1-russetleaf-dev/setup/workstation-bitwarden.md
           - YubiKeys on the workstation (SSH and sudo): phase-1-russetleaf-dev/setup/workstation-yubikey.md
