@@ -41,6 +41,17 @@ esac'
 
 setup() {
   make_isolated_bin
+  # The per-repo check reads .mise.toml in the current directory
+  cd "${BATS_TEST_TMPDIR}" || return 1
+}
+
+########################################
+# Write a .mise.toml in the test's directory
+# Arguments:
+#   $1 (required): The file's contents
+########################################
+function write_mise_toml() {
+  printf '%s\n' "$1" >"${BATS_TEST_TMPDIR}/.mise.toml"
 }
 
 @test "--help shows the options and exit codes, and exits 0" {
@@ -156,12 +167,61 @@ esac'
   [[ "${output}" == *"warning: 'docker info' failed"* ]]
 }
 
-@test "without --system, it checks the per-repo tools too" {
+@test "without --system and with no .mise.toml, no per-repo tool is required" {
   stub_system_tools
   run_isolated "${CHECK}"
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 0 ]
   [[ "${output}" == *"Per-repo tools"* ]]
-  [[ "${output}" =~ tofu\ +MISSING ]]
+  [[ "${output}" == *"warning: no .mise.toml here"* ]]
+  [[ "${output}" =~ tofu\ +not\ pinned\ in\ this\ repo ]]
+}
+
+@test "a tool the repo pins is required, and one it does not pin is not" {
+  stub_system_tools
+  write_mise_toml '[tools]
+kind = "0.33.0"'
+  run_isolated "${CHECK}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" =~ kind\ +MISSING ]]
+  [[ "${output}" =~ kubectl\ +not\ pinned\ in\ this\ repo ]]
+  [[ "${output}" == *"1 required tool(s) missing"* ]]
+}
+
+@test "a pinned tool is matched by its mise name, with quotes and a backend prefix" {
+  stub_system_tools
+  stub tofu "OpenTofu v1.13.10"
+  stub aws "aws-cli/2.42.5 Python/3.13"
+  stub kind "kind v0.33.0 go1.25"
+  write_mise_toml '# Tools pinned for this repo
+[tools]
+opentofu = "1.13.10"
+"aqua:aws/aws-cli" = "2.42.5"
+"aqua:kubernetes-sigs/kind" = "0.33.0"
+
+[env]
+kubectl = "not a tool"'
+  run_isolated "${CHECK}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" =~ tofu\ +1\.13\.10 ]]
+  [[ "${output}" =~ kind\ +0\.33\.0 ]]
+  [[ "${output}" =~ kubectl\ +not\ pinned\ in\ this\ repo ]]
+}
+
+@test "a pinned tool that is not on the PATH is found through mise" {
+  stub_system_tools
+  mkdir -p "${BATS_TEST_TMPDIR}/mise-kind"
+  printf '#!/usr/bin/env bash\necho "kind v0.33.0"\n' >"${BATS_TEST_TMPDIR}/mise-kind/kind"
+  chmod +x "${BATS_TEST_TMPDIR}/mise-kind/kind"
+  stub_script mise "case \"\$1 \$2\" in
+  'which kind') echo '${BATS_TEST_TMPDIR}/mise-kind/kind' ;;
+  'which '*) exit 1 ;;
+  *) echo 'mise 2026.11.1' ;;
+esac"
+  write_mise_toml '[tools]
+kind = "0.33.0"'
+  run_isolated "${CHECK}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" =~ kind\ +0\.33\.0 ]]
 }
 
 @test "output that is not a terminal has no color codes" {
