@@ -1167,7 +1167,7 @@ Phase 1 builds most of what these need: the shared OpenTofu modules, the base ma
 | 0.1 Accounts, tools, budget, Google Workspace | Core | 7–13 | ☑ | 2026-11-18 | 66 | | Break-glass kit made last; Workspace mail checks passed at setup, and DMARC reports arrive. Hours reconstructed (range 42–93), including step 0.2 and the workstation rebuild (Nov 25–28); scope added by decisions, see the decision log, 2026-12-01 |
 | 0.2 Decisions | Core | 1–2 | ☑ | 2026-11-07 | — | | Recorded in the decision log. Hours included in 0.1's (not separable in the record) |
 | 0.3 Network segmentation | Core | 2–4 | ☑ | 2026-11-24 | 16 | | All checks passed; the nodes' address reservations are made in step 2.2, when they first ask for addresses. Hours reconstructed (range 10–23) |
-| 1.1 Repos, GitHub organization, GitLab group | Core | 29–33 | ☐ | | | | 25 hours reconstructed to 2026-12-01 13:04 New York time, then Timewarrior |
+| 1.1 Repos, GitHub organization, GitLab group | Core | 29–33 | ☑ | 2026-12-01 | 26 | | All checks passed, including the test pull requests (Checkov, `bash-checks`, the drift check), closed unmerged. Hours: 25 reconstructed to 2026-12-01 13:04 New York time, then Timewarrior; the gap review, re-estimate, agents and idle stop done the same day are tracked as `pm` |
 | 1.2 Security and risk governance | Core | 20–32 | ☐ | | | | |
 | 2.0 AWS Organization and accounts (SRA) | Core | 16–26 | ☐ | | | | |
 | 2.0b Organization security services | Core | 10–16 | ☐ | | | | |
