@@ -271,19 +271,21 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 
 | Plan | Core | Extended | Advanced | Total |
 |---|---|---|---|---|
-| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~189–311 | ~111–195 | ~89–144 | **~389–650** |
+| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~441–696 | ~228–380 | ~146–231 | **~815–1,307** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
 | [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~74–123 | ~14–22 | ~16–25 | **~104–170** |
-| **Whole project** | ~313–520 | ~158–271 | ~169–273 | **~640–1064** |
+| **Whole project** | ~565–905 | ~275–456 | ~226–360 | **~1,066–1,721** |
 
 **Calendar time at about 20 hours a week:**
 
 | Scope | Hours | Calendar |
 |---|---|---|
-| Phase 1, Core tier | ~189–311 | 9–16 weeks |
-| Phase 1, everything | ~389–650 | 19–33 weeks (4–8 months) |
-| Phases 1 and 2 | ~536–894 | 27–45 weeks (6–10 months) |
-| All three phases | ~640–1064 | 32–53 weeks (7–12 months; 15–24 months at 10 hours a week) |
+| Phase 1, Core tier | ~441–696 | 22–35 weeks (5–8 months) |
+| Phase 1, everything | ~815–1,307 | 41–65 weeks (9–15 months) |
+| Phases 1 and 2 | ~962–1,551 | 48–78 weeks (11–18 months) |
+| All three phases | ~1,066–1,721 | 53–86 weeks (12–20 months; 25–40 months at 10 hours a week) |
+
+Phase 1's estimates were re-estimated step by step on 2026-12-01, after its first steps took several times their estimates ([decision log](phase-1-russetleaf-dev/plan.md#decision-log)); Phases 2 and 3 are re-estimated the same way before they start, so their figures here are likely low.
 
 Phase 1 is built with supervised AI assistance (Claude edits the repos through Claude Code, and the operator reviews every change and does all work on hardware and accounts); Phases 2 and 3 are built with AI coding agents under [ADR 2004](phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md), with Phase 1's actual hours as the baseline for measuring the difference. Claude speeds up writing code and documents; debugging, waiting (quotas, CI, DNS) and learning each tool dominate the calendar. A finished Phase 1 is worth more than three unfinished phases.
 

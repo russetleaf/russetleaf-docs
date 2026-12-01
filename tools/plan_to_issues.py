@@ -13,8 +13,11 @@ Reads a phase's `plan.md` (steps, tiers, estimates, tests) and `roadmap.md`
     step's issue, with its estimate and its milestone's start and latest dates
 
 It is a dry run unless --apply is given, and it is safe to run again: milestones,
-labels and issues that already exist (matched by title or name) are left alone,
-and board values that already match are not written again. Needs the GitHub CLI
+labels and issues that already exist (matched by title or name) are not created
+again; an existing milestone's due date and description, and the estimate line at
+the top of an existing issue, are updated when the plan or roadmap changed them
+(nothing else in an issue is touched); board values that already match are not
+written again. Needs the GitHub CLI
 (`gh`), signed in with access to the repo, and with the `project` scope for --project.
 
 Usage:
@@ -219,10 +222,11 @@ def main():
     plan_url = f'https://github.com/{a.repo}/blob/{a.branch}/{phase_dir.as_posix()}/plan.md'
     print(f"{'Applying' if a.apply else 'Dry run'}: {len(milestones)} milestones, {len(steps)} issues for {a.repo}")
 
-    existing_ms, existing_issues = set(), set()
+    existing_ms, existing_issues = {}, {}
     if a.apply:
-        existing_ms = {m['title'] for m in json.loads(gh(['api', f'repos/{a.repo}/milestones?state=all&per_page=100'], True))}
-        existing_issues = {i['title'] for i in json.loads(gh(['issue', 'list', '--repo', a.repo, '--state', 'all', '--limit', '1000', '--json', 'title'], True))}
+        existing_ms = {m['title']: m for m in json.loads(gh(['api', f'repos/{a.repo}/milestones?state=all&per_page=100'], True))}
+        existing_issues = {i['title']: i for i in json.loads(gh(['issue', 'list', '--repo', a.repo, '--state', 'all', '--limit', '1000',
+                                                                 '--json', 'title,number,body'], True))}
         existing_labels = {lb['name'] for lb in json.loads(gh(['label', 'list', '--repo', a.repo, '--limit', '1000', '--json', 'name'], True))}
 
     labels = [(f'phase-{phase_num}', 'fbca04', phase_name)]
@@ -236,19 +240,32 @@ def main():
             time.sleep(1)
 
     for m in milestones:
-        if m['title'] in existing_ms:
-            print(f"  milestone exists: {m['title']}")
+        description = f"{phase_name}. Target {m['target']}; latest {m['due']:%a, %b %-d, %Y}. Steps: {', '.join(m['steps'])}."
+        old = existing_ms.get(m['title'])
+        if old:
+            if (old.get('due_on') or '')[:10] == m['due'].isoformat() and old.get('description') == description:
+                print(f"  milestone exists: {m['title']}")
+                continue
+            print(f"  milestone updated: {m['title']}")
+            gh_write(['api', '-X', 'PATCH', f"repos/{a.repo}/milestones/{old['number']}",
+                      '-f', f"due_on={m['due'].isoformat()}T23:59:59Z", '-f', f'description={description}'])
             continue
         if a.apply:
             time.sleep(1)
         gh(['api', f'repos/{a.repo}/milestones', '-f', f"title={m['title']}",
-            '-f', f"due_on={m['due'].isoformat()}T23:59:59Z",
-            '-f', f"description={phase_name}. Target {m['target']}; latest {m['due']:%a, %b %-d, %Y}. Steps: {', '.join(m['steps'])}."], a.apply)
+            '-f', f"due_on={m['due'].isoformat()}T23:59:59Z", '-f', f'description={description}'], a.apply)
 
     for s in steps:
         title = f"[P{phase_num}] {s['num']} {s['title']}"
         if title in existing_issues:
-            print(f'  issue exists: {title}')
+            old = existing_issues[title]
+            first, _, rest = old['body'].partition('\n')
+            want = issue_body(s, phase_name, plan_url).partition('\n')[0]
+            if first != want:
+                print(f'  issue estimate updated: {title}')
+                gh_write(['issue', 'edit', str(old['number']), '--repo', a.repo, '--body', f'{want}\n{rest}'])
+            else:
+                print(f'  issue exists: {title}')
             continue
         args = ['issue', 'create', '--repo', a.repo, '--title', title, '--body-file', '-',
                 '--milestone', by_step[s['num']], '--label', f'phase-{phase_num}',

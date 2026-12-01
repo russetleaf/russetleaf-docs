@@ -16,6 +16,7 @@ CAs
 Ceph
 Chainguard
 Checkov
+CISA(?:'s)?
 cloudflared
 CNIs?
 commenters?
