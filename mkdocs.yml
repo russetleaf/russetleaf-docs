@@ -70,6 +70,12 @@ nav:
       - Runbook index: runbooks.md
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
   - Exercise program: exercises.md
+  - Security:
+      - Security policy: security/policy.md
+      - Risk register: security/risk-register.md
+      - Statement of applicability: security/controls-matrix.md
+      - Threat model: security/threat-model.md
+      - Supplier register: security/suppliers.md
   - Standards:
       - Bash scripts: standards/bash.md
       - Documentation: standards/documentation.md
