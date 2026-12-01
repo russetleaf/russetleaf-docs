@@ -108,6 +108,28 @@ exit 255"
   diff "${BATS_TEST_TMPDIR}/bashrc.before" "${BATS_TEST_TMPDIR}/.bashrc"
 }
 
+@test "the Timewarrior idle timer is written and enabled for the user" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  stub_script systemctl "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/systemctl.log'"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -qx "ExecStart=${SCRIPTS_DIR}/timew-idle.sh --no-color" "${BATS_TEST_TMPDIR}/.config/systemd/user/rl-timew-idle.service"
+  grep -qx 'OnUnitActiveSec=1min' "${BATS_TEST_TMPDIR}/.config/systemd/user/rl-timew-idle.timer"
+  grep -qx -- '--user enable --now rl-timew-idle.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
+}
+
+@test "without a systemd user manager the idle timer is written but not enabled" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  stub_script systemctl '[[ "$1 $2" == "--user show-environment" ]] && exit 1
+exit 0'
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [ -f "${BATS_TEST_TMPDIR}/.config/systemd/user/rl-timew-idle.timer" ]
+  [[ "${output}" == *"rl-timew-idle.timer is written but not enabled"* ]]
+}
+
 @test "the firewall blocks incoming connections and is turned on" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run
