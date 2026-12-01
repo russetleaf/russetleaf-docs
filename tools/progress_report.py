@@ -5,11 +5,12 @@
 Reads Timewarrior's intervals (`timew export`; each tagged with the plan step it was spent
 on, or `pm`), the phase's plan and roadmap, and which step issues are closed, then prints:
   - the hours tracked in the last seven days, per step
-  - each step's actual hours so far, and the performance factor: actual hours of the done
-    steps divided by the midpoints of their estimates
+  - each step's actual hours so far, and the performance factor: actual hours of the steps
+    finished since the roadmap's baseline date divided by the midpoints of their estimates
+    (1.0 until one is finished, since estimates made before the baseline were replaced)
   - each milestone's forecast finish: its unfinished steps' estimate midpoints, times the
-    performance factor, at the pace of the last four weeks (or the roadmap's 60 hours a
-    week, until four weeks of tracking exist), compared with its target and latest dates
+    performance factor, at the pace of the last four weeks (or the roadmap's planned pace,
+    until four weeks of tracking exist), compared with its target and latest dates
   - the status: on track (every forecast by its target date), at risk (a forecast after a
     target date) or off track (a forecast after a latest date, which calls for re-baselining
     the roadmap that week)
@@ -33,7 +34,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from plan_to_issues import gh, gh_write, parse_plan, parse_roadmap
 
-PLANNED_PACE = 60.0  # hours a week, the roadmap's assumption
 WORKDAYS_PER_WEEK = 6  # Saturdays off
 
 
@@ -88,12 +88,21 @@ def main():
 
     phase_dir = Path(a.phase_dir)
     phase_num = re.search(r'phase-(\d)', phase_dir.name).group(1)
-    steps = parse_plan((phase_dir / 'plan.md').read_text())
-    milestones = parse_roadmap((phase_dir / 'roadmap.md').read_text(), [s['num'] for s in steps])
+    plan_text = (phase_dir / 'plan.md').read_text()
+    steps = parse_plan(plan_text)
+    # The done date of each step, from the plan's progress checklist
+    done_on = dict(re.findall(r'^\| (\d+\.\d+[a-z]?) [^|]*\| \w+ \| [^|]+ \| ☑ \| (\d{4}-\d{2}-\d{2}) \|',
+                              plan_text.split('## Progress checklist', 1)[-1], re.MULTILINE))
+    roadmap = (phase_dir / 'roadmap.md').read_text()
+    milestones = parse_roadmap(roadmap, [s['num'] for s in steps])
+    planned_pace = float(re.search(r'about \*\*(\d+) hours a week\*\*', roadmap).group(1))
+    baseline = re.search(r'baseline of (\d{4}-\d{2}-\d{2})', roadmap).group(1)
     issues = json.loads(gh(['issue', 'list', '--repo', a.repo, '--state', 'all', '--limit', '1000',
-                            '--json', 'number,title,state'], True))
-    closed = {i['title'] for i in issues if i['state'] == 'CLOSED'}
-    done = {s['num'] for s in steps if f"[P{phase_num}] {s['num']} {s['title']}" in closed}
+                            '--json', 'number,title,state,closedAt'], True))
+    closed = {i['title']: (i['closedAt'] or '')[:10] for i in issues if i['state'] == 'CLOSED'}
+    title = {s['num']: f"[P{phase_num}] {s['num']} {s['title']}" for s in steps}
+    done = {n for n, t in title.items() if t in closed}
+    measured = {n for n in done if done_on.get(n, closed[title[n]]) >= baseline}
 
     intervals = tracked_intervals()
     now = dt.datetime.now(dt.UTC)
@@ -108,10 +117,10 @@ def main():
         pace = sum(h for t, h in four_weeks.items() if t in step_nums or t == 'pm') / 4
         pace_note = f'the pace of the last four weeks ({pace:.0f} hours a week)'
     else:
-        pace, pace_note = PLANNED_PACE, f"the roadmap's {PLANNED_PACE:.0f} hours a week (under four weeks tracked)"
+        pace, pace_note = planned_pace, f"the roadmap's {planned_pace:.0f} hours a week (under four weeks tracked)"
 
-    done_mid = sum(midpoint(s['estimate']) for s in steps if s['num'] in done)
-    done_actual = sum(actual.get(s['num'], 0.0) for s in steps if s['num'] in done)
+    done_mid = sum(midpoint(s['estimate']) for s in steps if s['num'] in measured)
+    done_actual = sum(actual.get(s['num'], 0.0) for s in steps if s['num'] in measured)
     factor = done_actual / done_mid if done_mid and done_actual else 1.0
 
     today = dt.datetime.now().date()
@@ -137,8 +146,9 @@ def main():
     report = '\n'.join([
         f'**Weekly progress review, {today:%a, %b %-d, %Y}: {label}**', '',
         (f"Hours tracked in the last seven days: **{sum(h for t, h in week.items() if t in step_nums or t == 'pm'):.1f}**"
-         f' (planned pace {PLANNED_PACE:.0f}). Forecasts use {pace_note} and a performance factor of'
-         f' **{factor:.1f}** (actual hours of the {len(done)} done steps over the midpoints of their estimates).'),
+         f' (planned pace {planned_pace:.0f}). Forecasts use {pace_note} and a performance factor of'
+         f' **{factor:.1f}** (actual hours of the {len(measured)} steps finished since the baseline of {baseline}'
+         ' over the midpoints of their estimates; 1.0 until one is finished).'),
         '', '| Step | Hours this week |', '|---|---|', *(week_rows or ['| (none) | 0 |']), '',
         '| Milestone | Hours left (forecast) | Forecast finish | Target | Latest | |', '|---|---|---|---|---|---|', *lines,
         '', 'Off track calls for re-baselining the roadmap this week (roadmap, "Re-baselining").'])

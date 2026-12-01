@@ -24,18 +24,18 @@ Every step in the [progress checklist](#progress-checklist) has a **tier** and a
 
 | Tier | What it means | Steps | Est. hours |
 |---|---|---|---|
-| **Core** | A complete, working on-premises environment: infrastructure as code (including the AWS Organization), a three-node highly available Talos cluster with Cilium, GitOps, platform services, monitoring and alerting with an incident process, backups, the WordPress image and chart with its supply-chain pipeline, ci, staging and promotion, Kyverno and network policies, single sign-on with least-privilege cluster roles, the custom site design and logo, privacy basics (GDPR), and the docs. Finished on its own, this is a complete platform. | 0.1–2.4, 3.1, 4.1–4.7, 5.1–5.7, 5.10, 5.12, 6.1, 6.3, 9.2 | **~189–311** |
-| **Extended** | Hardening, operations and evidence: progressive delivery, sandboxing, runtime security and compliance, cost monitoring, disaster-recovery copies, keyless AWS access, Google sign-in, always-on tracing, CrowdSec, security detections as code with 90-day security logs, performance and stress testing with a regression gate, and **operational readiness** (rollback, node-failure, cold-start, disaster, forensics and incident drills, with their runbooks), and the **post go-live review** of the [improvements list](improvements.md). | 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 6.5, 7.1–7.6, 7.8–7.16, 9.1, 9.3 | **~111–195** |
-| **Advanced** | Reliability and platform practices: SLOs and error budgets gating promotions, DORA metrics, an internal developer platform (Backstage, a golden path proven with a second service, multi-tenancy), fleet management with a local spoke cluster, chaos experiments and postmortems, a threat model and control matrix, strategy documents, knowledge sharing (engineering write-ups of the main decisions), and a custom seccomp profile for WordPress. | 7.7, 8.1–8.9 | **~89–144** |
-| **Total** | | | **~389–650** |
+| **Core** | A complete, working on-premises environment: infrastructure as code (including the AWS Organization), a three-node highly available Talos cluster with Cilium, GitOps, platform services, monitoring and alerting with an incident process, backups, the WordPress image and chart with its supply-chain pipeline, ci, staging and promotion, Kyverno and network policies, single sign-on with least-privilege cluster roles, the custom site design and logo, privacy basics (GDPR), security and risk governance (the security policy, risk register, statement of applicability and first threat model), a basic availability SLO, and the docs. Finished on its own, this is a complete platform. | 0.1–2.4, 3.1, 4.1–4.7, 5.1–5.7, 5.10, 5.12, 6.1, 6.3, 9.2 | **~441–696** |
+| **Extended** | Hardening, operations and evidence: progressive delivery, sandboxing, runtime security and compliance, cost monitoring, disaster-recovery copies, keyless AWS access, Google sign-in, always-on tracing, CrowdSec, security detections as code with 90-day security logs, performance and stress testing with a regression gate, and **operational readiness** (rollback, node-failure, cold-start, disaster, forensics and incident drills, with their runbooks), and the **post go-live review** of the [improvements list](improvements.md). | 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 6.5, 7.1–7.6, 7.8–7.16, 9.1, 9.3 | **~228–380** |
+| **Advanced** | Reliability and platform practices: SLOs and error budgets gating promotions, DORA metrics, an internal developer platform (Backstage, a golden path proven with a second service, multi-tenancy), fleet management with a local spoke cluster, chaos experiments and postmortems, the completed threat model and control matrix with their evidence, strategy documents, knowledge sharing (engineering write-ups of the main decisions), and a custom seccomp profile for WordPress. | 7.7, 8.1–8.9 | **~146–231** |
+| **Total** | | | **~815–1,307** |
 
 **Calendar time** (Phase 1 only):
 
 | Hours per week | Core | + Extended | + Advanced (everything) |
 |---|---|---|---|
-| ~10 | 4–7 months | 7–12 months | 9–15 months |
-| ~20 | 9–16 weeks | 15–25 weeks | 19–33 weeks |
-| ~40 | 5–8 weeks | 8–13 weeks | 10–16 weeks |
+| ~10 | 10–16 months | 15–25 months | 19–30 months |
+| ~20 | 22–35 weeks | 33–54 weeks | 41–65 weeks |
+| ~40 | 11–17 weeks | 17–27 weeks | 20–33 weeks |
 
 The optional later phases add about **147–244 hours** (Phase 2) and **104–170 hours** (Phase 3); see the [overview](../overview.md#build-plans-priorities-and-effort).
 
@@ -382,6 +382,25 @@ ISP router ── powerline ── ER605 WAN (192.168.1.y) │ ER605 LAN (10.10.
 
 Everything in this stage is built with OpenTofu ([ADR 1052](adr/1052-opentofu-instead-of-terraform.md)), except the one-time console bootstrap in step 2.0, which OpenTofu then imports.
 
+### Step 1.2: Security and risk governance
+
+**Do:** the governance documents that ISO/IEC 27001:2022 (clauses 6.1.2 and 6.1.3, and Annex A), the NIST Cybersecurity Framework 2.0 and ITIL expect before a system is built, in `russetleaf-docs` under `docs/security/` (decision log, 2026-12-01: the gap review):
+
+- **Security policy** (`docs/security/policy.md`): scope (russetleaf.dev, its accounts and the workstation), the principles the ADRs apply, roles (the operator, and AI agents under [ADR 2004](../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md)), **acceptable use** of the project's accounts, the **classification** of information in three levels (public, internal, secret), each mapped to where it may be kept (the public repos, the private repos and Slack, Bitwarden and Secrets Manager), the **clock sources** (the nodes' and the router's time servers, and that machine time is UTC, [ADR 1062](adr/1062-time-zones.md)), and the vendors' **security advisories** the project follows; reviewed yearly.
+- **Risk register** (`docs/security/risk-register.md`): security, operational and project risks, each with its likelihood, impact, treatment (reduce, accept, transfer or avoid), the control or step that treats it, its owner and its next review date; the first entries include one operator with no second approver, the schedule, the single site's power and internet connection, a supplier outage or account loss, and a credential leak. Security and operational risks are reviewed monthly in the maintenance window, project risks in the weekly progress review.
+- **Statement of applicability** (`docs/security/controls-matrix.md`, the control matrix that step 8.5 completes): every ISO/IEC 27001:2022 Annex A control and NIST CSF 2.0 category, marked applicable or not (with the reason), with the step, ADR or document that implements it and its status (planned, implemented, evidenced). From this step on, **every step updates the rows of the controls it implements**, in the same pull request.
+- **Threat model, first version** (`docs/security/threat-model.md`): a **STRIDE** analysis of the designed system (its trust boundaries and data flows from the [design](design.md)), with each threat's mitigation and the step that builds it; each step that adds or changes a trust boundary updates it, and step 8.5 completes it with the evidence.
+- **Supplier register** (`docs/security/suppliers.md`): every service the project depends on (GitHub, GitLab, Cloudflare, AWS, Google Workspace, Slack, Bitwarden, the outside monitoring services, the internet provider): what it holds or does, its criticality, its security assurance (published certifications), and the exit plan if it is lost; reviewed yearly.
+- **Vulnerability deadlines** by severity, in the update strategy ([ADR 1011](adr/1011-update-strategy.md), with an "Update" note): a known-exploited or critical vulnerability within 7 days (48 hours for WordPress, as already set), high within 30 days, medium within 90, low at the next routine update; the weekly progress review lists any past its deadline.
+- **Threat intelligence:** `#rl-security` subscribed to the security advisories of Talos, Kubernetes, Cilium, Argo CD and WordPress, and to CISA's Known Exploited Vulnerabilities catalog.
+- **Power and equipment:** an ADR on the servers' power (an uninterruptible power supply, or the risk accepted with its reason); `docs/runbooks/dispose-equipment.md` (erasing a node's disks with `talosctl reset` and the drives' own sanitize commands before reuse or disposal, and removing its credentials); a firmware and BIOS update row in the operations table.
+- **The workstation's malware protection:** decide between scheduled ClamAV scans and accepting the risk, and record the decision with its reason.
+- **Independent review:** a yearly self-assessment against the statement of applicability in the operations table, and a `security.txt` (RFC 9116) published at `https://docs.russetleaf.dev/.well-known/security.txt` (step 5.2 adds russetleaf.dev's).
+- **Problem management:** a `problem` label in each repo for recurring issues, reviewed monthly with the month's changes ([ADR 1063](adr/1063-change-management.md)).
+- **The ITIL edition:** confirm with PeopleCert's published material whether ITIL 5 has replaced ITIL 4, and update [ADR 1063](adr/1063-change-management.md)'s references to match.
+
+**Test:** the security policy, risk register, statement of applicability, threat model and supplier register exist and are linked from the docs site; every Annex A control and CSF 2.0 category has a row with a status; every risk has a treatment, an owner and a review date; [ADR 1011](adr/1011-update-strategy.md) states the deadlines; `#rl-security` receives the subscribed advisories; `curl -s https://docs.russetleaf.dev/.well-known/security.txt` returns the file, with a contact and an expiry date; the power ADR and the disposal runbook exist, and the runbook index lists the runbook.
+
 ### Step 2.0: AWS Organization and accounts (Security Reference Architecture)
 
 **Do** (`russetleaf-infra/envs/org/`, applied locally with the new management account), following the Phase 1 design's [AWS account structure](design.md#aws-account-structure-and-best-practices-security-reference-architecture) and [ADR 1019](adr/1019-aws-multi-account-sra.md):
@@ -429,7 +448,7 @@ Everything in this stage is built with OpenTofu ([ADR 1052](adr/1052-opentofu-in
 
 ### Step 2.2: Talos cluster (three control-plane nodes)
 
-**Schedule:** the [roadmap](roadmap.md) splits this step over two days: **getting the cluster up** (Talos on all three nodes, etcd, the virtual IP, Cilium and Argo CD) on the first, and **hardening and testing** on the second.
+**Schedule:** the [roadmap](roadmap.md) gives this step about two and a half weeks: **getting the cluster up** (Talos on all three nodes, etcd, the virtual IP, Cilium and Argo CD) first, then **hardening and testing**.
 
 **Before starting (hardware):** the hardware is listed in the Phase 1 design's [On-premises hardware](design.md#on-premises-hardware). On each node, update the BIOS; turn on **power on after AC loss**, virtualization and **TPM 2.0** (all three nodes have it); and put Secure Boot into **setup mode** so the Talos keys can be enrolled. Put a printed **hostname label** on each machine. The current single-node Talos install (and the old test Argo CD Application on it) is wiped and replaced.
 
@@ -663,6 +682,8 @@ Check `kubectl top nodes` after each step.
     - **`helm-unittest`** tests that each overlay's values render the security context, probes, resources, PodDisruptionBudget and topology spread.
     - **`ct install`** in the ci kind cluster (step 5.4) on each pull request, which installs the chart and waits for WordPress to become ready.
     - The chart's **version moves with the image's**: each release pushes both to GHCR as signed OCI artifacts, and `russetleaf-gitops` pins the chart by digest.
+
+- **A basic availability SLO at go-live:** russetleaf.dev's availability objective from the design (99.5% of requests at the Cilium Gateway without a 5xx error, over 28 days), as a Prometheus recording rule and a Grafana panel beside the outside uptime check, and a `security.txt` (RFC 9116) at `https://russetleaf.dev/.well-known/security.txt`; step 8.1 adds the error budgets, burn-rate alerts and the promotion gate.
 
 **Test:** `https://russetleaf.dev` serves WordPress; no WordPress admin password exists in Secrets Manager, Git or the setup Job's logs; an uploaded image lands in the S3 bucket and displays; the Redis Object Cache plugin shows "connected"; killing the WordPress pod loses nothing; WP-Cron jobs run from the CronJob; a password-reset email arrives through SES; Prometheus scrapes the `apache_exporter` and the custom metrics; the metrics port is **not** reachable through `https://russetleaf.dev` or from a non-Prometheus pod; the blackbox probes are green; running the rotation job by hand while a `k6` script requests pages produces **no** database errors, the object cache reconnects after the Valkey restart (the plugin's status shows "connected"), and pages are served throughout; a values file with a misspelled or wrongly typed key fails `helm lint` against the schema; the `helm-unittest` suite and `ct install` pass in CI; the chart deployed in `russetleaf-gitops` has the same version as the image and its signature verifies (`cosign verify`).
 
@@ -1036,7 +1057,7 @@ These steps are most of the **Advanced** tier; see the Phase 1 design's [Enginee
 
 ### Step 8.5: Threat model and control matrix
 
-**Do:** `docs/security/threat-model.md`: a **STRIDE** analysis of the whole system (trust boundaries, data flows, threats, mitigations), **organized by layer** (cloud, cluster, container, code; see the overview's defense in depth section), linked to the ADRs, building on the trust boundaries in the overview's [Kubernetes threat model coverage](../overview.md#kubernetes-threat-model-coverage) and **cross-checked against the Kubernetes threat model's eight areas** ([ADR 1034](adr/1034-kubernetes-threat-model-coverage.md)). The control matrix is **organized by NIST Cybersecurity Framework 2.0** functions (Govern, Identify, Protect, Detect, Respond, Recover), with **NIST SP 800-190** (container security) and **SP 800-218 (SSDF)** checklists as appendices, and links to the **CIS** results (kube-bench, Trivy Operator, Security Hub's CIS AWS Foundations, the CIS Docker check) and the ATT&CK map as evidence ([ADR 1036](adr/1036-compliance-frameworks-and-privacy.md)). `docs/security/controls-matrix.md`: every implemented control mapped to the **CIS Controls** (and SOC 2-style criteria), plus an **OWASP ASVS** mapping for the web application, each with its evidence (policy, configuration, report or test). Change management maps ISO/IEC 27001:2022 control 8.32, SOC 2 CC8.1 and NIST SP 800-53 CM-3, CM-4 and CM-5 to [ADR 1063](adr/1063-change-management.md), with the pull requests as evidence.
+**Do:** complete what step 1.2 started, with the evidence of the built system. `docs/security/threat-model.md`: the **STRIDE** analysis of the whole system (trust boundaries, data flows, threats, mitigations), **organized by layer** (cloud, cluster, container, code; see the overview's defense in depth section), linked to the ADRs, building on the trust boundaries in the overview's [Kubernetes threat model coverage](../overview.md#kubernetes-threat-model-coverage) and **cross-checked against the Kubernetes threat model's eight areas** ([ADR 1034](adr/1034-kubernetes-threat-model-coverage.md)). The control matrix is **organized by NIST Cybersecurity Framework 2.0** functions (Govern, Identify, Protect, Detect, Respond, Recover), with **NIST SP 800-190** (container security) and **SP 800-218 (SSDF)** checklists as appendices, and links to the **CIS** results (kube-bench, Trivy Operator, Security Hub's CIS AWS Foundations, the CIS Docker check) and the ATT&CK map as evidence ([ADR 1036](adr/1036-compliance-frameworks-and-privacy.md)). `docs/security/controls-matrix.md`: every implemented control mapped to the **CIS Controls** (and SOC 2-style criteria), plus an **OWASP ASVS** mapping for the web application, each with its evidence (policy, configuration, report or test). Change management maps ISO/IEC 27001:2022 control 8.32, SOC 2 CC8.1 and NIST SP 800-53 CM-3, CM-4 and CM-5 to [ADR 1063](adr/1063-change-management.md), with the pull requests as evidence.
 
 **Test:** every trust boundary has its threats and mitigations listed, and each of the eight threat areas maps to controls with evidence; every CSF 2.0 function, SP 800-190 item and SSDF practice is marked met, partly met (with a reason) or not applicable; every control in the matrix links to evidence that exists.
 
@@ -1146,67 +1167,68 @@ Phase 1 builds most of what these need: the shared OpenTofu modules, the base ma
 | 0.1 Accounts, tools, budget, Google Workspace | Core | 7–13 | ☑ | 2026-11-18 | 66 | | Break-glass kit made last; Workspace mail checks passed at setup, and DMARC reports arrive. Hours reconstructed (range 42–93), including step 0.2 and the workstation rebuild (Nov 25–28); scope added by decisions, see the decision log, 2026-12-01 |
 | 0.2 Decisions | Core | 1–2 | ☑ | 2026-11-07 | — | | Recorded in the decision log. Hours included in 0.1's (not separable in the record) |
 | 0.3 Network segmentation | Core | 2–4 | ☑ | 2026-11-24 | 16 | | All checks passed; the nodes' address reservations are made in step 2.2, when they first ask for addresses. Hours reconstructed (range 10–23) |
-| 1.1 Repos, GitHub organization, GitLab group | Core | 6–12 | ☐ | | | | 25 hours reconstructed to 2026-12-01 13:04 New York time, then Timewarrior |
-| 2.0 AWS Organization and accounts (SRA) | Core | 6–10 | ☐ | | | | |
-| 2.0b Organization security services | Core | 4–8 | ☐ | | | | |
-| 2.1 OpenTofu bootstrap | Core | 3–5 | ☐ | | | | |
-| 2.2 Talos cluster | Core | 13–19 | ☐ | | | | |
-| 2.3 AWS + Cloudflare resources | Core | 6–9 | ☐ | | | | |
-| 2.4 `russetleaf-infra` CI | Core | 5–8 | ☐ | | | | |
-| 2.5 Disaster recovery copies | Extended | 6–10 | ☐ | | | | |
-| 3.1 GitOps structure + Argo CD | Core | 6–10 | ☐ | | | | |
-| 4.1 Storage | Core | 1–2 | ☐ | | | | |
-| 4.2 Secrets + internal certificates | Core | 6–9 | ☐ | | | | |
-| 4.3 Gateway + tunnel | Core | 3–6 | ☐ | | | | |
-| 4.4 Monitoring + Slack alerting | Core | 9–14 | ☐ | | | | |
-| 4.5 MariaDB + backups + Valkey | Core | 8–13 | ☐ | | | | |
-| 4.6 Logging (Loki + Alloy) | Core | 7–11 | ☐ | | | | |
-| 4.7 Cluster access (OIDC, roles, SSO) | Core | 7–12 | ☐ | | | | |
-| 5.1 WordPress image | Core | 15–23 | ☐ | | | | |
-| 5.2 WordPress deployment | Core | 11–19 | ☐ | | | | |
-| 5.3 Image promotion | Core | 2–4 | ☐ | | | | |
-| 5.4 ci test clusters | Core | 5–8 | ☐ | | | | |
-| 5.5 Self-hosted runners (ARC) | Core | 2–4 | ☐ | | | | |
-| 5.6 On-demand staging | Core | 7–11 | ☐ | | | | |
-| 5.7 Promotion pipeline | Core | 5–8 | ☐ | | | | |
-| 5.8 Google sign-in for admins | Extended | 4–7 | ☐ | | | | |
-| 5.9 Performance testing + regression gate | Extended | 5–8 | ☐ | | | | |
-| 5.10 Site design and brand (incl. logo) | Core | 5–11 | ☐ | | | | |
-| 5.11 Front-end quality gates | Extended | 4–6 | ☐ | | | | |
-| 5.12 Compliance scope + privacy (GDPR) | Core | 4–7 | ☐ | | | | |
-| 6.1 Kyverno | Core | 15–20 | ☐ | | | | |
-| 6.2 Argo Rollouts | Extended | 4–7 | ☐ | | | | |
-| 6.3 CiliumNetworkPolicies | Core | 6–9 | ☐ | | | | |
-| 6.4 Service mesh ADR (+ optional Istio experiment) | Extended | 2–6 | ☐ | | | | |
-| 6.5 Sandboxed runtime (gVisor) | Extended | 4–7 | ☐ | | | | |
-| 7.1 Falco | Extended | 4–7 | ☐ | | | | |
-| 7.2 Trivy Operator, Kubescape scan, Talos notes + component checks | Extended | 7–10 | ☐ | | | | |
-| 7.3 OpenCost | Extended | 2–4 | ☐ | | | | |
-| 7.4 Tracing with Tempo (always on) | Extended | 2–5 | ☐ | | | | |
-| 7.5 AWS account posture (Prowler) | Extended | 2–4 | ☐ | | | | |
-| 7.6 Version-age report | Extended | 2–3 | ☐ | | | | |
-| 7.7 Custom seccomp profile (optional) | Advanced | 3–6 | ☐ | | | | |
-| 7.8 Rollback runbooks and drills | Extended | 7–12 | ☐ | | | | |
-| 7.9 CrowdSec | Extended | 3–5 | ☐ | | | | |
-| 7.10 First full disaster drill + etcd recovery | Extended | 8–13 | ☐ | | | | |
-| 7.11 Node-failure, replacement + cold-start drills | Extended | 5–10 | ☐ | | | | |
-| 7.12 Stress, spike and soak tests | Extended | 5–8 | ☐ | | | | |
-| 7.13 Compromised-container runbook + forensics drill | Extended | 5–8 | ☐ | | | | |
-| 7.14 Incident runbooks + tabletop drills | Extended | 7–11 | ☐ | | | | |
-| 7.15 Security detections as code (Sigma) | Extended | 8–14 | ☐ | | | | |
-| 7.16 Mail and identity monitoring | Extended | 8–14 | ☐ | | | | |
-| 9.1 Keyless AWS access | Extended | 5–10 | ☐ | | | | |
-| 9.2 Docs + go public | Core | 12–20 | ☐ | | | | |
-| 9.3 Post go-live improvements | Extended | 2–6 | ☐ | | | | |
-| 8.1 SLOs and error budgets | Advanced | 10–15 | ☐ | | | | |
-| 8.2 DORA metrics | Advanced | 6–10 | ☐ | | | | |
-| 8.3 Backstage and golden path | Advanced | 15–25 | ☐ | | | | |
-| 8.4 Second service + multi-tenancy | Advanced | 10–15 | ☐ | | | | |
-| 8.5 Threat model + control matrix | Advanced | 13–18 | ☐ | | | | |
-| 8.6 Chaos experiments + postmortems | Advanced | 10–15 | ☐ | | | | |
-| 8.7 Strategy documents | Advanced | 6–10 | ☐ | | | | |
-| 8.8 Fleet management (hub) | Advanced | 6–10 | ☐ | | | | |
-| 8.9 Knowledge sharing | Advanced | 10–20 | ☐ | | | | |
+| 1.1 Repos, GitHub organization, GitLab group | Core | 29–33 | ☐ | | | | 25 hours reconstructed to 2026-12-01 13:04 New York time, then Timewarrior |
+| 1.2 Security and risk governance | Core | 20–32 | ☐ | | | | |
+| 2.0 AWS Organization and accounts (SRA) | Core | 16–26 | ☐ | | | | |
+| 2.0b Organization security services | Core | 10–16 | ☐ | | | | |
+| 2.1 OpenTofu bootstrap | Core | 8–12 | ☐ | | | | |
+| 2.2 Talos cluster | Core | 30–45 | ☐ | | | | |
+| 2.3 AWS + Cloudflare resources | Core | 14–22 | ☐ | | | | |
+| 2.4 `russetleaf-infra` CI | Core | 14–22 | ☐ | | | | |
+| 2.5 Disaster recovery copies | Extended | 14–22 | ☐ | | | | |
+| 3.1 GitOps structure + Argo CD | Core | 14–22 | ☐ | | | | |
+| 4.1 Storage | Core | 2–4 | ☐ | | | | |
+| 4.2 Secrets + internal certificates | Core | 14–22 | ☐ | | | | |
+| 4.3 Gateway + tunnel | Core | 6–12 | ☐ | | | | |
+| 4.4 Monitoring + Slack alerting | Core | 20–32 | ☐ | | | | |
+| 4.5 MariaDB + backups + Valkey | Core | 18–28 | ☐ | | | | |
+| 4.6 Logging (Loki + Alloy) | Core | 14–22 | ☐ | | | | |
+| 4.7 Cluster access (OIDC, roles, SSO) | Core | 14–24 | ☐ | | | | |
+| 5.1 WordPress image | Core | 32–48 | ☐ | | | | |
+| 5.2 WordPress deployment | Core | 26–40 | ☐ | | | | |
+| 5.3 Image promotion | Core | 4–8 | ☐ | | | | |
+| 5.4 ci test clusters | Core | 10–16 | ☐ | | | | |
+| 5.5 Self-hosted runners (ARC) | Core | 6–10 | ☐ | | | | |
+| 5.6 On-demand staging | Core | 14–22 | ☐ | | | | |
+| 5.7 Promotion pipeline | Core | 10–16 | ☐ | | | | |
+| 5.8 Google sign-in for admins | Extended | 8–14 | ☐ | | | | |
+| 5.9 Performance testing + regression gate | Extended | 10–16 | ☐ | | | | |
+| 5.10 Site design and brand (incl. logo) | Core | 12–24 | ☐ | | | | |
+| 5.11 Front-end quality gates | Extended | 8–12 | ☐ | | | | |
+| 5.12 Compliance scope + privacy (GDPR) | Core | 8–14 | ☐ | | | | |
+| 6.1 Kyverno | Core | 30–45 | ☐ | | | | |
+| 6.2 Argo Rollouts | Extended | 8–14 | ☐ | | | | |
+| 6.3 CiliumNetworkPolicies | Core | 12–20 | ☐ | | | | |
+| 6.4 Service mesh ADR (+ optional Istio experiment) | Extended | 4–10 | ☐ | | | | |
+| 6.5 Sandboxed runtime (gVisor) | Extended | 8–14 | ☐ | | | | |
+| 7.1 Falco | Extended | 8–14 | ☐ | | | | |
+| 7.2 Trivy Operator, Kubescape scan, Talos notes + component checks | Extended | 16–24 | ☐ | | | | |
+| 7.3 OpenCost | Extended | 4–8 | ☐ | | | | |
+| 7.4 Tracing with Tempo (always on) | Extended | 5–10 | ☐ | | | | |
+| 7.5 AWS account posture (Prowler) | Extended | 5–8 | ☐ | | | | |
+| 7.6 Version-age report | Extended | 4–6 | ☐ | | | | |
+| 7.7 Custom seccomp profile (optional) | Advanced | 6–10 | ☐ | | | | |
+| 7.8 Rollback runbooks and drills | Extended | 14–24 | ☐ | | | | |
+| 7.9 CrowdSec | Extended | 6–10 | ☐ | | | | |
+| 7.10 First full disaster drill + etcd recovery | Extended | 16–26 | ☐ | | | | |
+| 7.11 Node-failure, replacement + cold-start drills | Extended | 12–20 | ☐ | | | | |
+| 7.12 Stress, spike and soak tests | Extended | 8–14 | ☐ | | | | |
+| 7.13 Compromised-container runbook + forensics drill | Extended | 10–16 | ☐ | | | | |
+| 7.14 Incident runbooks + tabletop drills | Extended | 16–26 | ☐ | | | | |
+| 7.15 Security detections as code (Sigma) | Extended | 16–26 | ☐ | | | | |
+| 7.16 Mail and identity monitoring | Extended | 14–22 | ☐ | | | | |
+| 9.1 Keyless AWS access | Extended | 10–16 | ☐ | | | | |
+| 9.2 Docs + go public | Core | 24–40 | ☐ | | | | |
+| 9.3 Post go-live improvements | Extended | 4–8 | ☐ | | | | |
+| 8.1 SLOs and error budgets | Advanced | 14–22 | ☐ | | | | |
+| 8.2 DORA metrics | Advanced | 10–16 | ☐ | | | | |
+| 8.3 Backstage and golden path | Advanced | 30–45 | ☐ | | | | |
+| 8.4 Second service + multi-tenancy | Advanced | 20–30 | ☐ | | | | |
+| 8.5 Threat model + control matrix | Advanced | 14–22 | ☐ | | | | |
+| 8.6 Chaos experiments + postmortems | Advanced | 16–24 | ☐ | | | | |
+| 8.7 Strategy documents | Advanced | 10–16 | ☐ | | | | |
+| 8.8 Fleet management (hub) | Advanced | 10–16 | ☐ | | | | |
+| 8.9 Knowledge sharing | Advanced | 16–30 | ☐ | | | | |
 
 ## Decision log
 
@@ -1294,3 +1316,5 @@ Phase 1 builds most of what these need: the shared OpenTofu modules, the base ma
 | 2026-12-01 | **The Projects board** `RussetLeaf Phase 1 roadmap` (public, in the `russetleaf` organization) has the fields **Estimate** (text), **Actual hours** (number), **Start date** and **Target date**, filled by `tools/plan_to_issues.py --project`, and a **Roadmap** view grouped by milestone that draws each milestone's issues from its start date (a new column in the [roadmap](roadmap.md)) to its latest date ([GitHub organization setup guide](setup/github-organization.md#part-10-the-project-board)) | A roadmap view needs a start and a target date field for each item, and GitHub cannot use a milestone's due date for either; filling the fields from the roadmap with the planning script keeps the board, the milestones and the roadmap on the same dates, and lets the board be rebuilt from scratch |
 | 2026-12-01 | **Time tracking and a weekly progress review:** Timewarrior (MIT license; Ubuntu's package) records the hours of every plan step, required by `check-tools.sh` and installed by the setup script, which also shows the step being tracked in the shell prompt; a Claude Code hook tells Claude what is being tracked before each message. Every Monday, `tools/progress_report.py` sets the board's Actual hours and posts a **public** status update: on track, at risk or off track, from each milestone's forecast (the unfinished steps' estimate midpoints, times the performance factor of the done steps, at the measured pace). Off track triggers a re-baseline that week, replacing the old trigger of a milestone that had already finished more than a week late | No hours had been recorded, so the plan's actual hours, the milestone retros and Phase 2's baseline for AI-assisted delivery ([ADR 2004](../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md)) had nothing to draw on; and progress was checked only when a milestone closed, so a long milestone could run months late before anyone noticed. A fixed weekly review against the baseline, with thresholds that trigger re-planning, is standard project control |
 | 2026-12-01 | **Actual hours of the work so far, reconstructed and explained:** from 601 commit and message timestamps (sessions split at gaps over an hour, plus 30 minutes before each), recorded in Timewarrior tagged `reconstructed`: planning before step 0.1, 25 hours (no step covers it); steps 0.1 and 0.2 with the workstation rebuild, 66 hours against an estimate of 8–15; step 0.3, 16 against 2–4; step 1.1, 25 so far against 6–12. Three causes, which the record cannot separate into hours: **scope added on purpose** by decisions in this log (the Google Workspace identity, security keys on every account and on the workstation, the break-glass kit, Slack and outside monitoring, the GitHub organization and GitLab group, credential rotation, the server network, and in step 1.1 the guardrails, self-hosted Renovate, change management and time tracking), whose rows did not raise the steps' estimates as the plan's estimate rule requires; **the documentation standard** adopted from 2026-11-07 (setup guides with full click paths and dated references, style checks), which every remaining step inherits; and **rework** (the workstation rebuild, and guide steps corrected after they proved wrong). From now on, a decision that adds scope states the hours it adds and raises the step's estimate in the same change, so the weekly review's performance factor measures estimating, not scope growth. The remaining steps' estimates are reviewed in the plan's gap review | Blank actual hours hide the variance, and a bare 4–5 times overrun misstates it: most of the extra time went into deliberate scope, which the record should show as such, while the part caused by estimating and rework still has to correct the remaining plan |
+| 2026-12-01 | **Gap review against NIST CSF 2.0, ISO/IEC 27001:2022 Annex A and ITIL:** the gaps found are adopted in a new Core **step 1.2: Security and risk governance** (a security policy with acceptable use, classification and clock sources; a risk register; a statement of applicability that every later step keeps current; the first STRIDE threat model; a supplier register; vulnerability deadlines by severity; advisory subscriptions; a power ADR, a disposal runbook and firmware updates; the workstation's malware decision; a yearly self-assessment and `security.txt`; problem management; the ITIL edition checked). Step 8.5 now completes the threat model and control matrix instead of starting them, and step 5.2 adds a basic availability SLO at go-live. Already covered: change, incident, continuity, backups, logging and monitoring, identity and access with quarterly reviews, cryptography, secure development and the supply chain, configuration as code, capacity, privacy and licensing. Not applicable with one operator: the people controls (ISO 6.1–6.6), service desk, workforce and relationship management. The estimates and totals change with the re-estimate of the remaining steps that follows | Risk assessment and treatment are mandatory clauses of ISO/IEC 27001 and the core of NIST CSF 2.0's Govern function, and both expect the policy, the risks and the applicable controls to exist before the system is built, not after go-live; the plan had them in step 8.5 (Advanced) or not at all |
+| 2026-12-01 | **Every remaining step re-estimated, and the roadmap re-baselined for part-time work at about 20 hours a week:** each step estimated again from its current scope, including the setup guides, references, runbooks and checks the documentation standard requires, against the actual hours so far; the estimates rose about 2.1 times for Core, 2.0 for Extended and 1.6 for Advanced (8.1 and 8.5 gave part of their scope to 5.2 and 1.2). Phase 1 is now ~815–1,307 hours (Core ~441–696, Extended ~228–380, Advanced ~146–231). A step under way now counts at its estimate less the hours tracked. M1 now has a target of Wed, Dec 23, 2026 (latest Sun, Jan 3, 2027), M5, the Core tier and first complete release, Wed, Jun 9, 2027 (latest Thu, Jul 22, 2027), and M7 Tue, Nov 30, 2027 (latest Thu, Feb 24, 2028); the 60-hour baseline of earlier today stays in Git history | The estimates described the project before its scope grew, and the first weekly forecast put every milestone months past its latest date; re-estimating each step, rather than scaling every estimate by the observed overrun, keeps deliberate scope growth apart from estimating error, and a part-time pace is the one the operator can sustain |
