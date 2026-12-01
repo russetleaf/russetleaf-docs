@@ -6,8 +6,9 @@ set -Eeuo pipefail
 #
 # Reports the version of every RussetLeaf workstation tool, and fails if a required
 # one is missing. The per-repo tools come from each repo's .mise.toml, so run it from
-# inside a project repo (after `mise install`) to check them; before the repos exist,
-# use --system to check only what setup-ubuntu.sh installs.
+# inside a project repo (after `mise install`) to check the tools that repo pins; the
+# tools other repos pin are listed but not required. Before the repos exist, use
+# --system to check only what setup-ubuntu.sh installs.
 #
 # See "Local workstation setup" in docs/phase-1-russetleaf-dev/plan.md.
 #
@@ -35,6 +36,7 @@ function init_script() {
   verbose="false"
   system_only="false"
   missing=0
+  pinned=""
 }
 
 ########################################
@@ -83,7 +85,8 @@ function usage() {
 Usage: ${SCRIPT_NAME} [-h|--help] [-n|--no-color] [-s|--system] [-v|--verbose]
 
 Reports the version of every RussetLeaf workstation tool, and fails if a required
-one is missing. Run it inside a project repo to check that repo's pinned tools too.
+one is missing. Run it inside a project repo to check the tools that repo pins in
+its .mise.toml too; the tools other repos pin are listed but not required.
 
 Available options:
   -h|--help        Display help
@@ -220,6 +223,10 @@ function check_docker() {
 # Arguments:
 #   None
 ########################################
+# Check mise, the Bitwarden CLI, the GitHub CLI, Opengrep, Vale, uv and the Python tools
+# Arguments:
+#   None
+########################################
 function check_python_tools() {
   local tool tool_path
 
@@ -247,43 +254,115 @@ function check_python_tools() {
 }
 
 ########################################
-# Check the tools pinned in the current repo's .mise.toml
+# Print the names of the tools pinned in the current repo's mise file, one per line,
+# without quotes, backend prefixes ("pipx:", "aqua:") or owners ("owner/name" gives
+# "name")
+# Arguments:
+#   None
+# Outputs:
+#   Writes the names to stdout; nothing if the repo has no mise file
+########################################
+function pinned_tools() {
+  local file line name in_tools="false"
+
+  for file in .mise.toml mise.toml; do
+    [[ -f "${file}" ]] || continue
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+      if [[ "${line}" =~ ^[[:space:]]*\[([^]]+)\] ]]; then
+        in_tools="false"
+        if [[ "${BASH_REMATCH[1]}" == "tools" ]]; then
+          in_tools="true"
+        fi
+        continue
+      fi
+      [[ "${in_tools}" == "true" && "${line}" =~ ^[[:space:]]*([^#=[:space:]][^=]*)= ]] || continue
+      name="${BASH_REMATCH[1]}"
+      name="${name//\"/}"
+      name="${name%"${name##*[![:space:]]}"}"
+      name="${name##*:}"
+      name="${name##*/}"
+      printf '%s\n' "${name}"
+    done <"${file}"
+  done
+}
+
+########################################
+# Check one per-repo tool: required if the repo pins it (under its command name or
+# its mise name), otherwise listed as not pinned here
+# Globals:
+#   pinned (read)
+# Arguments:
+#   $1 (required): Command to look up on the PATH
+#   $2 (required): Its name in mise, or "-" if the same as the command
+#   $3 (required): "required" or "optional", when the repo pins it
+#   $@ (required): The version command, after the first three arguments
+# Outputs:
+#   Writes the result to stdout
+########################################
+function check_repo_tool() {
+  local name="$1" mise_name="$2" need="$3" tool_path
+  shift 3
+
+  [[ "${mise_name}" == "-" ]] && mise_name="${name}"
+  if ! grep -qxF -e "${name}" -e "${mise_name}" <<<"${pinned}"; then
+    if [[ "${need}" == "optional" ]]; then
+      check_tool "${name}" optional "$@"
+    else
+      print_result "${name}" "not pinned in this repo"
+    fi
+    return 0
+  fi
+
+  # A tool pinned only in the repo is on the PATH only in shells that run `mise activate`
+  if ! command -v "${name}" >/dev/null 2>&1 && tool_path="$(mise which "${name}" 2>/dev/null)"; then
+    PATH="${tool_path%/*}:${PATH}"
+  fi
+  check_tool "${name}" required "$@"
+}
+
+########################################
+# Check the tools the current repo pins in its .mise.toml; tools other repos pin are
+# listed but not required here
+# Globals:
+#   pinned (set)
 # Arguments:
 #   None
 ########################################
 function check_repo_tools() {
-  section "Per-repo tools (from the current repo's .mise.toml)"
+  section "Per-repo tools (required when the current repo's .mise.toml pins them)"
   if [[ ! -f .mise.toml && ! -f mise.toml ]]; then
-    log_warn "no .mise.toml here, so these tools are not installed; run this inside a code repo after 'mise install', or use --system before the code repos exist"
+    log_warn "no .mise.toml here, so no per-repo tool is required; run this inside a code repo after 'mise install', or use --system before the code repos exist"
   fi
-  check_tool tofu required tofu version
-  check_tool tflint required tflint --version
-  check_tool terraform-docs required terraform-docs --version
-  check_tool infracost required infracost --version
-  check_tool talosctl required talosctl version --client
-  check_tool kubectl required kubectl version --client
-  check_tool helm required helm version --short
-  check_tool kustomize required kustomize version
-  check_tool kind required kind version
-  check_tool argocd required argocd version --client --short
-  check_tool kubeconform required kubeconform -v
-  check_tool ct required ct version
-  check_tool k6 required k6 version
-  check_tool cilium required cilium version --client
-  check_tool hubble required hubble version
-  check_tool kyverno required kyverno version
-  check_tool cosign required cosign version
-  check_tool syft required syft version
-  check_tool trivy required trivy --version
-  check_tool rekor-cli required rekor-cli version
-  check_tool hadolint required hadolint --version
-  check_tool container-structure-test required container-structure-test version
-  check_tool kubescape required kubescape version
-  check_tool aws required aws --version
-  check_tool promtool required promtool --version
-  check_tool k9s optional k9s version --short
-  check_tool stern optional stern --version
-  check_tool kubectx optional kubectx --version
+  pinned="$(pinned_tools)"
+
+  check_repo_tool tofu opentofu required tofu version
+  check_repo_tool tflint - required tflint --version
+  check_repo_tool terraform-docs - required terraform-docs --version
+  check_repo_tool infracost - required infracost --version
+  check_repo_tool talosctl - required talosctl version --client
+  check_repo_tool kubectl - required kubectl version --client
+  check_repo_tool helm - required helm version --short
+  check_repo_tool kustomize - required kustomize version
+  check_repo_tool kind - required kind version
+  check_repo_tool argocd - required argocd version --client --short
+  check_repo_tool kubeconform - required kubeconform -v
+  check_repo_tool ct chart-testing required ct version
+  check_repo_tool k6 - required k6 version
+  check_repo_tool cilium cilium-cli required cilium version --client
+  check_repo_tool hubble - required hubble version
+  check_repo_tool kyverno - required kyverno version
+  check_repo_tool cosign - required cosign version
+  check_repo_tool syft - required syft version
+  check_repo_tool trivy - required trivy --version
+  check_repo_tool rekor-cli - required rekor-cli version
+  check_repo_tool hadolint - required hadolint --version
+  check_repo_tool container-structure-test - required container-structure-test version
+  check_repo_tool kubescape - required kubescape version
+  check_repo_tool aws awscli required aws --version
+  check_repo_tool promtool prometheus required promtool --version
+  check_repo_tool k9s - optional k9s version --short
+  check_repo_tool stern - optional stern --version
+  check_repo_tool kubectx - optional kubectx --version
 }
 
 ########################################

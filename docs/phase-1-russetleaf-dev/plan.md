@@ -166,7 +166,7 @@ PHP and Composer are not needed locally: the WordPress image installs plugins in
 
 ### 5. Check the setup
 
-[`scripts/workstation/check-tools.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/check-tools.sh) prints every tool's version and fails if a required one is missing. Run it with `--system` right after the setup script (before any repo is cloned), then without it inside each repo, after `mise install`, to check that repo's pinned tools as well.
+[`scripts/workstation/check-tools.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/check-tools.sh) prints every tool's version and fails if a required one is missing. Run it with `--system` right after the setup script (before any repo is cloned), then without it inside each repo, after `mise install`, to check the tools that repo pins in its `.mise.toml` as well; the tools other repos pin are listed as not pinned there.
 
 **Now** (step 0.1), after logging out and back in for the `docker` group:
 
@@ -179,10 +179,12 @@ gh auth status
 **Later**, once the tools and accounts they need exist:
 
 ```bash
-# Step 1.1, inside a new repo after `mise install` (kind and talosctl come from its .mise.toml):
-scripts/workstation/check-tools.sh
+# Step 1.1, inside each code repo after `mise install` (checks the tools the repo pins):
+../russetleaf-docs/scripts/workstation/check-tools.sh
+# In russetleaf-gitops, which pins kind and kubectl:
 kind create cluster --name smoke && kubectl get nodes && kind delete cluster --name smoke
-talosctl cluster create --name local-smoke          # Talos in Docker
+# In russetleaf-infra, which pins talosctl and kubectl (Talos in Docker):
+talosctl cluster create docker --name local-smoke && kubectl get nodes
 talosctl cluster destroy --name local-smoke
 
 # Step 2.0, once IAM Identity Center and the `aws configure sso` profiles exist:
@@ -352,7 +354,7 @@ ISP router ── powerline ── ER605 WAN (192.168.1.y) │ ER605 LAN (10.10.
 - **The bash script standard in every code repo** ([ADR 1048](adr/1048-bash-script-standard.md); [the standard](../standards/bash.md)): an **`AGENTS.md`** (the repo's conventions and checks, including the bash section from this repo's `AGENTS.md`) with a **`CLAUDE.md`** that imports it (`@AGENTS.md`), so every Claude Code session in the repo starts with the rules; copies of `scripts/lib/`, `tools/check_bash_style.py` and `tools/claude_bash_hook.py` from `russetleaf-docs`; a **`.pre-commit-config.yaml`** with the shellcheck, shfmt and bash-standard hooks (added to the repo's other hooks); **`.claude/settings.json`** with the PostToolUse hook; and a CI job calling the reusable **`bash-checks.yml`** workflow from `russetleaf-docs`, pinned to a commit. Run `pre-commit install` in each clone.
 - **The documentation style guide in every repo** ([ADR 1057](adr/1057-documentation-style-guide.md); [the guide](../standards/documentation.md)): the documentation section of `AGENTS.md`; copies of `.vale.ini`, the Vale vocabulary (`.vale/styles/config/vocabularies/RussetLeaf/`), `.markdownlint-cli2.yaml`, `tools/check_doc_style.py`, `tools/check_doc_links.py` and `tools/claude_doc_hook.py`; the Vale and doc-check hooks in `.pre-commit-config.yaml` and `.claude/settings.json`; and a CI job calling the reusable **`doc-checks.yml`** workflow from `russetleaf-docs`, pinned to a commit (markdownlint, the two doc checks and Vale, and a check that the copied files match). Code repos link to an ADR or another page of this site by its address on `docs.russetleaf.dev`. Run `vale sync` in each clone.
 
-- **Finish the workstation checks:** in each new repo, run `mise install`, then `scripts/workstation/check-tools.sh` (with a copy of the script, or from `russetleaf-docs`) and the kind and Talos-in-Docker smoke tests from [Check the setup](#5-check-the-setup).
+- **Finish the workstation checks:** pin the smoke tests' tools where their work belongs (`kind` and `kubectl` in `russetleaf-gitops`; `talosctl` and `kubectl` in `russetleaf-infra`; later steps pin each further tool in the repo that first uses it, and Renovate keeps the pins current); in each code repo, run `mise install`, then `check-tools.sh` from `russetleaf-docs`, which requires the tools that repo pins; run the kind smoke test in `russetleaf-gitops` and the Talos-in-Docker one in `russetleaf-infra` ([Check the setup](#5-check-the-setup)).
 - **Track the plan on GitHub:** run `tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs` (a dry run), check its output, then run it again with `--apply` to create the roadmap's milestones, the labels and one issue per step. Create a public **GitHub Projects** board with these issues (and later issues from the code repos), a **Roadmap** view grouped by milestone, and fields for estimate and actual hours.
 
 **Test:** in each repo, a Markdown file with a contraction and a Title Case heading fails pre-commit; `check-tools.sh` reports every pinned tool and the kind and Talos-in-Docker smoke clusters start and are deleted; each repo is public with a clean `gitleaks` history scan and push protection on, and GitHub shows its license as GPL-3.0; a push to `main` appears in the repo's GitLab mirror within minutes; `/github subscribe list features` in `#rl-deploys` lists each repo with exactly pulls, releases and deployments; each repo has protected `main`, the secret scan and Checkov run on a test pull request (a workflow with `permissions: write-all` fails Checkov), and Renovate opens its onboarding pull request; in each code repo, a deliberately non-compliant script (copied from the template, with its header block removed) fails pre-commit and the `bash-checks` job, and an edited copy of `scripts/lib/common.sh` fails the drift check. The Projects board shows one issue per step in the roadmap's milestones, and running the script again creates nothing new.
