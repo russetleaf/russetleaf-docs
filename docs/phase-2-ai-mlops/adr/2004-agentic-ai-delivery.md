@@ -9,6 +9,8 @@
 
 > **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-11-25):** Phase 1's way of working is described as it is practised: Claude edits the repos through Claude Code, runs the checks, and commits each change after the operator's review; the operator does all work on hardware and accounts. What this ADR adds in Phases 2 and 3 is unchanged: agents working through a step on their own, against its spec.
 
+> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-01):** Phase 1 stays supervised AI assistance, with two narrow subagents: a read-only **verifier** that checks every procedure against the vendors' documentation before the operator follows it, and a **prep** agent, used only when the operator asks, that builds cluster-free work in its own worktree for review. Their hours are tagged `agents` (and redone work `rework`) in the time tracking, so Phase 1's baseline shows which hours were agent-assisted, and the weekly progress review compares the steps that used them with those that did not.
+
 ## Context
 
 Phase 1 is built with supervised AI assistance (Claude edits the repos through Claude Code, and the operator reviews every change and does all work on hardware and accounts), not with autonomous agents. Phases 2 and 3 are built with **AI coding agents** (for example Claude Code): agents that read the repo, edit files, run tools and tests, and iterate on their own until a task's checks pass.

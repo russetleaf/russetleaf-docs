@@ -123,6 +123,24 @@ def main():
     done_actual = sum(actual.get(s['num'], 0.0) for s in steps if s['num'] in measured)
     factor = done_actual / done_mid if done_mid and done_actual else 1.0
 
+    # Agent use (decision log, 2026-12-01): the performance factor of the finished steps that
+    # used the prep agent against those that did not, and the share of hours spent on rework
+    with_agents = {t for _, _, tags in intervals if 'agents' in tags for t in tags} & measured
+
+    def group_factor(group):
+        mid = sum(midpoint(s['estimate']) for s in steps if s['num'] in group)
+        return sum(actual.get(n, 0.0) for n in group) / mid if mid else None
+
+    since = dt.datetime.fromisoformat(baseline).replace(tzinfo=dt.UTC)
+    tracked = [(s, e, tags) for s, e, tags in intervals if 'reconstructed' not in tags]
+    all_since = sum(h for t, h in hours_by_tag(tracked, since).items() if t in step_nums or t == 'pm')
+    rework = hours_by_tag(tracked, since).get('rework', 0.0)
+    fmt = lambda f, n: f'{f:.2f} ({n} steps)' if f is not None else f'none yet ({n} steps)'
+    agent_line = (f'Agent use since {baseline}: performance factor with the prep agent '
+                  f'{fmt(group_factor(with_agents), len(with_agents))}, without '
+                  f'{fmt(group_factor(measured - with_agents), len(measured - with_agents))}; rework '
+                  f'{rework:.1f} of {all_since:.1f} hours ({100 * rework / all_since if all_since else 0:.0f}%).')
+
     today = dt.datetime.now().date()
     lines, status, cursor = [], 'ON_TRACK', today
     by_num = {s['num']: s for s in steps}
@@ -151,6 +169,7 @@ def main():
          ' over the midpoints of their estimates; 1.0 until one is finished).'),
         '', '| Step | Hours this week |', '|---|---|', *(week_rows or ['| (none) | 0 |']), '',
         '| Milestone | Hours left (forecast) | Forecast finish | Target | Latest | |', '|---|---|---|---|---|---|', *lines,
+        '', agent_line,
         '', 'Off track calls for re-baselining the roadmap this week (roadmap, "Re-baselining").'])
     print(report)
 
