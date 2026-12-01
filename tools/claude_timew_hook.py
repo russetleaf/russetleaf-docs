@@ -5,7 +5,11 @@
 Runs before each message the operator sends, and adds one line to Claude's context:
 the plan step Timewarrior is tracking and since when, or that nothing is being tracked,
 so Claude can remind the operator to start or switch the timer (the time tracking in the
-Phase 1 plan's "Track the work on GitHub"; decision log, 2026-12-01). Timewarrior never
+Phase 1 plan's "Track the work on GitHub"; decision log, 2026-12-01). When the idle job
+(scripts/workstation/timew-idle.sh) stopped the timer because the workstation had no input
+for 15 minutes, the operator's message means they are back, so the hook starts the saved
+tags again and says so; a timer the operator stopped is never restarted. A hold set for work
+away from the keyboard (timew-idle.sh --hold) ends with the operator's message. Timewarrior never
 reads from the terminal here, so the hook cannot wait on its first-run question, and the
 hook always exits 0: a problem with Timewarrior never blocks a message.
 
@@ -13,8 +17,14 @@ Usage (from .claude/settings.json):
   python3 "$CLAUDE_PROJECT_DIR/tools/claude_timew_hook.py"
 """
 import json
+import os
 import shutil
 import subprocess
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state') / 'russetleaf'
+STATE_FILE = STATE_DIR / 'timew-idle-stopped'
+HOLD_FILE = STATE_DIR / 'timew-idle-hold'
 
 
 def timew(*args):
@@ -25,6 +35,22 @@ def timew(*args):
     except (OSError, subprocess.TimeoutExpired):
         return None
     return res.stdout.strip() if res.returncode == 0 else None
+
+
+def resume_after_idle():
+    """Start the tags the idle job saved, if it stopped the timer; return a note, or None."""
+    if not STATE_FILE.exists():
+        return None
+    lines = [line.strip() for line in STATE_FILE.read_text().splitlines() if line.strip()]
+    if timew('get', 'dom.active') == '1':
+        STATE_FILE.unlink()  # already started again by hand
+        return None
+    stopped_at, tags = (lines[0], lines[1:]) if lines else ('an unknown time', [])
+    if not tags or timew('start', *tags, ':quiet') is None:
+        return None
+    STATE_FILE.unlink()
+    return (f"Timewarrior: the idle job stopped '{' '.join(tags)}' at {stopped_at} after 15 minutes without "
+            'input; this message started it again. Say so in one line.')
 
 
 def status():
@@ -45,8 +71,17 @@ def status():
 
 
 def main():
+    notes = []
+    if HOLD_FILE.exists():
+        HOLD_FILE.unlink()  # the operator is back at the keyboard
+        notes.append('Timewarrior: the hold for work away from the keyboard ended with this message; '
+                     'say so in one line.')
+    resumed = resume_after_idle() if shutil.which('timew') else None
+    if resumed:
+        notes.append(resumed)
+    context = ' '.join([*notes, status()])
     print(json.dumps({'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit',
-                                             'additionalContext': status()}}))
+                                             'additionalContext': context}}))
 
 
 if __name__ == '__main__':

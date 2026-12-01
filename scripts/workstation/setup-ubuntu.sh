@@ -70,6 +70,7 @@ function init_script() {
   readonly KEYRING_DIR="/etc/apt/keyrings"
   readonly SOURCES_DIR="/etc/apt/sources.list.d"
   readonly BASHRC="${HOME}/.bashrc"
+  readonly SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
   readonly CUPSD_CONF="/etc/cups/cupsd.conf"
   # The tests point this at a fake file, to check the Ubuntu 24.04 requirement
   readonly OS_RELEASE="${RL_OS_RELEASE:-/etc/os-release}"
@@ -511,6 +512,46 @@ function configure_timewarrior() {
 }
 
 ########################################
+# Install the systemd user timer that runs timew-idle.sh every minute, so Timewarrior
+# stops after 15 minutes without keyboard or mouse input; the unit files are written
+# even where no user service manager runs (a container), and enabled where one does
+# Globals:
+#   SCRIPT_DIR, SYSTEMD_USER_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_timew_idle() {
+  log_step "Timewarrior's idle stop (systemd user timer rl-timew-idle.timer)"
+  mkdir -p "${SYSTEMD_USER_DIR}"
+  cat >"${SYSTEMD_USER_DIR}/rl-timew-idle.service" <<UNIT
+[Unit]
+Description=Stop Timewarrior after 15 minutes without keyboard or mouse input (RussetLeaf)
+
+[Service]
+Type=oneshot
+ExecStart=${SCRIPT_DIR}/timew-idle.sh --no-color
+UNIT
+  cat >"${SYSTEMD_USER_DIR}/rl-timew-idle.timer" <<UNIT
+[Unit]
+Description=Check every minute whether Timewarrior should stop for idleness (RussetLeaf)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+UNIT
+  if systemctl --user show-environment >/dev/null 2>&1; then
+    systemctl --user daemon-reload
+    systemctl --user enable --now rl-timew-idle.timer
+  else
+    log_warn "no systemd user manager here; rl-timew-idle.timer is written but not enabled"
+  fi
+}
+
+########################################
 # Install Vale (the prose linter of the documentation style guide) globally with
 # mise, which verifies the release's checksum, at the version CI uses
 # Globals:
@@ -601,6 +642,7 @@ function main() {
   install_claude_code
   install_mise
   configure_timewarrior
+  install_timew_idle
   install_bitwarden_cli
   install_bitwarden_desktop
   install_github_cli
