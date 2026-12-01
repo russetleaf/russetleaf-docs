@@ -2,15 +2,15 @@
 
 The milestones for building [Phase 1](plan.md), with target dates, and the actual dates once each is reached. The steps, tiers and estimates come from the plan's [progress checklist](plan.md#progress-checklist); day-to-day work is tracked as GitHub Issues (one per step) grouped into these milestones, on a public GitHub Projects board.
 
-## Assumptions (baseline of 2026-11-13)
+## Assumptions (baseline of 2026-12-01)
 
-This baseline replaces the first one, of 2026-11-02, which planned the foundations for November 3–4 and is kept in Git history (decision log, 2026-11-13). Between the two, step 0.2 was finished, and step 0.1 grew to include the Google Workspace identity, the security keys on every account, and the GitHub organization and GitLab group, which took the time the first baseline gave to the cluster.
+This baseline replaces the one of 2026-11-13, which is kept in Git history (decision log, 2026-12-01). Since then, steps 0.1 and 0.3 were finished, and step 1.1 grew to include the guardrails, self-hosted Renovate, the Slack subscriptions and the GitHub Actions policy, which took the time the earlier baseline gave to the AWS Organization and the cluster.
 
-- **Start:** building resumes on **Sunday, November 15, 2026**.
+- **Start:** building resumes on **Wednesday, December 2, 2026**.
 - **Pace:** about **60 hours a week**, worked as **10 hours a day, six days a week**, with **Saturdays off**.
-- **Holidays:** no work on **Thanksgiving (Thursday, November 26)**, **December 24–25** and **December 31–January 1**.
-- **Hardware:** all three servers and the ER605 router are on hand, so the server network and the cluster start as soon as the plan reaches them.
-- **Remaining work:** every unfinished step counts at its full estimate, including those already started (0.1 and 1.1); step 0.2 is done and not counted.
+- **Holidays:** no work on **December 24–25** and **December 31–January 1**.
+- **Hardware:** all three servers and the ER605 router are on hand, so the cluster starts as soon as the plan reaches it.
+- **Remaining work:** every unfinished step counts at its full estimate, including step 1.1, which is already under way; steps 0.1, 0.2 and 0.3 are done and not counted.
 - **Order:** the Core tier first (in plan order), then step 9.3 (the post go-live review of the [improvements list](improvements.md)), then the other Extended steps, then the Advanced steps, as the plan recommends.
 - **Estimates:** the plan's focused-hour ranges (expect ±50%). **Target** is the date at the midpoint of the estimates; **latest** is the date at the high end.
 - **Not included:** days lost to waiting (AWS approvals, DNS), and the drop in pace that long stretches of 10-hour days usually bring. Plan around the **latest** dates.
@@ -19,26 +19,26 @@ This baseline replaces the first one, of 2026-11-02, which planned the foundatio
 
 | Milestone | Steps | Est. hours | Target | Latest | Actual | Actual hours |
 |---|---|---|---|---|---|---|
-| **M1 Foundations** | 0.1–0.3, 1.1, 2.0, 2.1 | 24–44 (0.2 done) | Wed, Nov 18, 2026 | Thu, Nov 19, 2026 | | |
-| **M2 Cluster up** | 2.2 | 13–19 | Thu, Nov 19, 2026 | Sun, Nov 22, 2026 | | |
-| **M3 AWS, GitOps and platform services** | 2.0b, 2.3, 2.4, 3.1, 4.1–4.7 | 62–102 | Tue, Dec 1, 2026 | Fri, Dec 4, 2026 | | |
-| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 56–95 | Wed, Dec 9, 2026 | Tue, Dec 15, 2026 | | |
-| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 33–49 | Mon, Dec 14, 2026 | Mon, Dec 21, 2026 | | |
-| **M6 Production hardening and operations** | 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 6.5, 7.1–7.6, 7.8–7.16, 9.1 | 111–195 | Wed, Jan 6, 2027 | Mon, Jan 18, 2027 | | |
-| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 89–144 | Tue, Jan 19, 2027 | Wed, Feb 3, 2027 | | |
-| **Total remaining** | | **388–648** | | | | |
+| **M1 Foundations** | 0.1–0.3, 1.1, 2.0, 2.1 | 15–27 (0.1–0.3 done) | Fri, Dec 4, 2026 | Fri, Dec 4, 2026 | | |
+| **M2 Cluster up** | 2.2 | 13–19 | Sun, Dec 6, 2026 | Mon, Dec 7, 2026 | | |
+| **M3 AWS, GitOps and platform services** | 2.0b, 2.3, 2.4, 3.1, 4.1–4.7 | 62–102 | Tue, Dec 15, 2026 | Fri, Dec 18, 2026 | | |
+| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 56–95 | Sun, Dec 27, 2026 | Mon, Jan 4, 2027 | | |
+| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 33–49 | Sun, Jan 3, 2027 | Sun, Jan 10, 2027 | | |
+| **M6 Production hardening and operations** | 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 6.5, 7.1–7.6, 7.8–7.16, 9.1 | 111–195 | Wed, Jan 20, 2027 | Mon, Feb 1, 2027 | | |
+| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 89–144 | Wed, Feb 3, 2027 | Thu, Feb 18, 2027 | | |
+| **Total remaining** | | **379–631** | | | | |
 
-The whole of Phase 1 is ~389–650 hours, step 0.2's 1–2 included ([plan](plan.md#priorities-and-time-estimates)).
+The whole of Phase 1 is ~389–650 hours, steps 0.1–0.3 included ([plan](plan.md#priorities-and-time-estimates)).
 
 **The first five working days:**
 
 | Day | Work |
 |---|---|
-| **Sun, Nov 15** | Step 0.1: the YubiKeys on the workstation ([setup guide](setup/workstation-yubikey.md)), the Slack channels, bot and monitoring accounts ([setup guide](setup/slack-and-monitoring.md)), the break-glass kit ([setup guide](setup/break-glass-kit.md)), and `yubikey-backup` into the safe |
-| **Mon, Nov 16** | Step 0.3: the ER605 as `rl-onprem-rt01` ([server network setup guide](setup/server-network.md)); step 1.1 begins: the code repos in the organization, with their mirrors |
-| **Tue, Nov 17** | Step 1.1 continued: the guardrails (secret scanning, Checkov, Renovate, the bash and documentation checks), the issues and project board |
-| **Wed, Nov 18** | Steps 2.0 and 2.1: the AWS Organization, its accounts and IAM Identity Center ([setup guide](setup/aws-management-account.md)), then the OpenTofu state bucket and CI roles |
-| **Thu, Nov 19** | Step 2.2 begins: Talos on all three nodes, etcd, the virtual IP, Cilium and Argo CD |
+| **Wed, Dec 2** | Step 1.1 finished: the issues and the Projects board, and the step's test; step 2.0 begins: the AWS Organization and its accounts ([setup guide](setup/aws-management-account.md)) |
+| **Thu, Dec 3** | Step 2.0 continued: IAM Identity Center and the `aws configure sso` profiles |
+| **Fri, Dec 4** | Step 2.1: the OpenTofu state bucket and CI roles; step 2.2 begins: the Talos machine configuration in `russetleaf-infra` |
+| **Sun, Dec 6** | Step 2.2: getting the cluster up: Talos on all three nodes, etcd, the virtual IP, Cilium and Argo CD |
+| **Mon, Dec 7** | Step 2.2: hardening and testing the cluster |
 
 What each milestone shows when it is done:
 
