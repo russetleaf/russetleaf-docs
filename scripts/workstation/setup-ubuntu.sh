@@ -44,8 +44,8 @@ function init_script() {
     docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc
   )
   readonly UV_TOOLS=(pre-commit checkov ruff pip-audit prowler zizmor)
-  # The same Vale version as the docs CI workflow (.github/workflows/docs.yml)
-  readonly VALE_VERSION="3.25.1"
+  # The same Vale version as the documentation checks in CI (.github/workflows/doc-checks.yml)
+  readonly VALE_VERSION="3.29.0"
   # Opengrep 2.0.0 renamed its Linux release files (opengrep_manylinux_x86 became
   # opengrep_linux_x86) and mise's aqua registry still expects the old names, so
   # "latest" fails to install; pinned to the last 1.x release until the registry
