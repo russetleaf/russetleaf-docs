@@ -149,6 +149,16 @@ Afterwards, **log out and back in** if the script says so (when it adds the user
 
 The tools marked "Per repo" are not installed by the setup script. Each repo pins their versions in a **`.mise.toml`**, and `mise install` inside the repo installs them. CI uses the same file (the `jdx/mise-action` GitHub Action), so the workstation and CI always run the same versions, and Renovate keeps the pins current. Check each tool's name with `mise registry | grep <tool>`, and pin `kubectl` and `talosctl` to the clusters' versions.
 
+A tool is pinned by the step whose work first uses it, in the repo that holds that work: step 1.1 pins the smoke tests' tools, and, for example, step 2.1 pins OpenTofu in `russetleaf-infra` ([ADR 1052](adr/1052-opentofu-instead-of-terraform.md)). The same procedure adds a tool that is not in the table:
+
+1. Add the pin under `[tools]` in the repo's `.mise.toml`, with a comment saying what uses it, at the latest release (`mise latest <tool>`), for example `opentofu = "<version>"`.
+2. Run `mise install` in the repo.
+3. If the tool is new to `scripts/workstation/check-tools.sh` (in `russetleaf-docs`), add a `check_repo_tool` line to its `check_repo_tools` function (the command, its mise name or `-` when the two are the same, `required` or `optional`, and the command that prints its version), add the command to `REPO_TOOLS` in `scripts/workstation/tests/check-tools.bats`, and add a row to the table above. Tools already in the script need no change there.
+4. Run `../russetleaf-docs/scripts/workstation/check-tools.sh` in the repo: it lists the new tool with its version and ends with `All required tools are installed.`
+5. Open the pull request as usual. CI installs the pinned version through `jdx/mise-action`, and Renovate keeps the pin current from then on.
+
+A tool chosen later also needs the decision recorded ([ADR 1053](adr/1053-open-source-tools-by-default.md) for its license) before it is pinned.
+
 PHP and Composer are not needed locally: the WordPress image installs plugins inside its Docker build, and the PHP linters (PHP_CodeSniffer with the WordPress Coding Standards, PHPStan) run in a container, locally and in CI.
 
 ### 4. Configuration
@@ -186,6 +196,11 @@ kind create cluster --name smoke && kubectl get nodes && kind delete cluster --n
 # In russetleaf-infra, which pins talosctl and kubectl (Talos in Docker):
 talosctl cluster create docker --name local-smoke && kubectl get nodes
 talosctl cluster destroy --name local-smoke
+# The destroy leaves the cluster's contexts behind (kind delete removes its own); talosctl
+# removes only a context that is not the current one:
+talosctl config context "" && talosctl config remove local-smoke --noconfirm
+kubectl config delete-context admin@local-smoke && kubectl config delete-cluster local-smoke
+kubectl config delete-user admin@local-smoke
 
 # Step 2.0, once IAM Identity Center and the `aws configure sso` profiles exist:
 aws sts get-caller-identity --profile rl-onprem-admin
@@ -1267,3 +1282,4 @@ Phase 1 builds most of what these need: the shared OpenTofu modules, the base ma
 | 2026-11-30 | **Actions secrets live in GitHub environments limited to `main`,** starting with the GitLab sync's secrets in a `gitlab-sync` environment in each repo ([GitLab group setup guide](setup/gitlab-group.md#part-5-give-the-workflow-its-secrets-for-each-repo)); jobs use them with `deployment: false` | A repo-level secret is readable by a workflow run from any branch in the repo, so anyone or any app able to push a branch (Renovate included) could read it with a changed workflow; an environment limited to `main`, which only checked pull requests reach, closes that. `deployment: false` keeps the runs out of the deployment history and `#rl-deploys` |
 | 2026-11-30 | **The GitHub app for Slack gets only the permissions the project uses:** it is installed on `russetleaf` for only the project's repos, and its request for **Agent tasks** (read-only) is declined ([Slack setup guide](setup/slack-and-monitoring.md#part-3-the-github-app-for-slack)) | Agent tasks covers the Copilot cloud agent's tasks (GitHub's REST docs, in public preview), which the project does not use; the subscriptions to pull requests, releases and deployments do not need it, and GitHub keeps an app's current permissions when an added one is not approved. A request is approved only when a feature the project uses needs it; Agent tasks can be approved later if the Copilot cloud agent is adopted |
 | 2026-11-30 | **The GitHub organization's settings become OpenTofu code in step 2.4, not step 1.1;** until then they are set by hand from the [GitHub organization setup guide](setup/github-organization.md), whose Part 9 limits Actions to the organization's own, GitHub's and five allow-listed actions, with a read-only default workflow token | The state bucket exists only from step 2.1 and the OpenTofu pipeline from step 2.4, where [ADR 1060](adr/1060-github-organization-and-gitlab-group.md) already put this; doing it in step 1.1 would need local state, a state passphrase and an organization-admin credential early, then a state migration, for settings that rarely change. Step 2.4 imports the settings, so changes by hand after it show as drift |
+| 2026-12-01 | **The roadmap is re-baselined** from Wednesday, December 2, at 60 hours a week (Saturdays off) with December 24–25 and December 31–January 1 off; steps 0.1–0.3 are done and step 1.1 counts at its full estimate. M1 now has a target and latest date of Fri, Dec 4, M5 a target of Sun, Jan 3, 2027 (latest Sun, Jan 10) and M7 a target of Wed, Feb 3, 2027 (latest Thu, Feb 18); the 2026-11-13 baseline stays in Git history. Per-repo tools are pinned by the step that first uses them, with the procedure in the plan's [tool versions](#3-tool-versions-pinned-per-repo-with-mise) section | M1 missed its latest date (Thu, Nov 19) by more than a week, as the roadmap's re-baselining rule requires: step 0.1 finished on Nov 18, step 0.3 on Nov 24, and step 1.1 grew to include the guardrails, self-hosted Renovate, the Slack subscriptions and the GitHub Actions policy |
