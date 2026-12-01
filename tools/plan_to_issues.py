@@ -8,14 +8,19 @@ Reads a phase's `plan.md` (steps, tiers, estimates, tests) and `roadmap.md`
   - labels: phase, tier and stage
   - one issue per step, with the step's work as a checklist and its test as
     acceptance criteria, in the right milestone
+  - with --project, on that organization Projects board: the fields Estimate
+    (text), Actual hours (number), Start date and Target date (dates); every
+    step's issue, with its estimate and its milestone's start and latest dates
 
 It is a dry run unless --apply is given, and it is safe to run again: milestones,
-labels and issues that already exist (matched by title or name) are left alone.
-Needs the GitHub CLI (`gh`), signed in with access to the repo.
+labels and issues that already exist (matched by title or name) are left alone,
+and board values that already match are not written again. Needs the GitHub CLI
+(`gh`), signed in with access to the repo, and with the `project` scope for --project.
 
 Usage:
   tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs
   tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --apply
+  tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project 1 --apply
 """
 import argparse
 import datetime as dt
@@ -69,11 +74,11 @@ def expand(spec, order):
 def parse_roadmap(text, order):
     milestones = []
     for line in text.splitlines():
-        m = re.match(r'^\| \*\*(M\d+ [^*]+)\*\* \| ([^|]+) \| [^|]+ \| ([^|]+) \| ([^|]+) \|', line)
+        m = re.match(r'^\| \*\*(M\d+ [^*]+)\*\* \| ([^|]+) \| [^|]+ \| ([^|]+) \| ([^|]+) \| ([^|]+) \|', line)
         if m:
-            latest = dt.datetime.strptime(m.group(4).strip(), '%a, %b %d, %Y').date()
+            start, latest = (dt.datetime.strptime(m.group(g).strip(), '%a, %b %d, %Y').date() for g in (3, 5))
             milestones.append({'title': m.group(1).strip(), 'steps': expand(m.group(2), order),
-                               'target': m.group(3).strip(), 'due': latest})
+                               'start': start, 'target': m.group(4).strip(), 'due': latest})
     return milestones
 
 
@@ -131,12 +136,71 @@ def create_issue(args, stdin, title, repo):
             return
 
 
+PROJECT_FIELDS = {'Estimate': 'TEXT', 'Actual hours': 'NUMBER', 'Start date': 'DATE', 'Target date': 'DATE'}
+
+
+def gh_write(args):
+    """Run a gh command that changes the board: pause after it, and retry it after a failure.
+
+    Adding an item that is already on the board and setting a field to a value are both
+    safe to repeat, so a failed request (often GitHub's limit on fast writes) is simply retried.
+    """
+    for wait in (10, 30, 60, None):
+        res = subprocess.run(['gh'] + args, text=True, capture_output=True, check=False)
+        time.sleep(1)
+        if res.returncode == 0:
+            return res.stdout
+        if wait is None:
+            sys.exit(f'gh failed: {res.stderr.strip()}')
+        print(f'  failed ({res.stderr.strip()[:80]}); retrying in {wait} s')
+        time.sleep(wait)
+
+
+def fill_project(a, steps, by_step, milestones, phase_num):
+    """Put every step's issue on the --project board with its estimate and its milestone's dates."""
+    owner = a.repo.split('/')[0]
+    proj = ['--owner', owner, '--format', 'json']
+    if not a.apply:
+        print(f"  would add {len(steps)} issues to {owner}'s project {a.project}, creating any missing fields "
+              f"({', '.join(PROJECT_FIELDS)}), and set Estimate, Start date and Target date")
+        return
+    project_id = json.loads(gh(['project', 'view', str(a.project)] + proj, True))['id']
+    fields = {f['name']: f['id'] for f in json.loads(gh(['project', 'field-list', str(a.project)] + proj, True))['fields']}
+    for name, kind in PROJECT_FIELDS.items():
+        if name not in fields:
+            fields[name] = json.loads(gh_write(['project', 'field-create', str(a.project), '--name', name,
+                                                '--data-type', kind] + proj))['id']
+            print(f'  field created: {name}')
+    items = {i['content']['number']: i for i in json.loads(gh(['project', 'item-list', str(a.project), '--limit', '1000']
+                                                              + proj, True))['items'] if i.get('content', {}).get('number')}
+    issues = {i['title']: i for i in json.loads(gh(['issue', 'list', '--repo', a.repo, '--state', 'all', '--limit', '1000',
+                                                    '--json', 'number,title,url'], True))}
+    by_title = {m['title']: m for m in milestones}
+    for s in steps:
+        issue = issues.get(f"[P{phase_num}] {s['num']} {s['title']}")
+        if not issue:
+            sys.exit(f"no issue for step {s['num']}: run without --project first")
+        item = items.get(issue['number'])
+        item_id = item['id'] if item else json.loads(gh_write(['project', 'item-add', str(a.project), '--url', issue['url']]
+                                                             + proj))['id']
+        m = by_title[by_step[s['num']]]
+        for name, flag, value in (('Estimate', '--text', f"{s['estimate']} h"),
+                                  ('Start date', '--date', m['start'].isoformat()),
+                                  ('Target date', '--date', m['due'].isoformat())):
+            if item and item.get(name.lower()) == value:
+                continue
+            gh_write(['project', 'item-edit', '--id', item_id, '--project-id', project_id,
+                      '--field-id', fields[name], flag, value])
+        print(f"  on the board: #{issue['number']} {s['num']}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--phase-dir', required=True, help='e.g. docs/phase-1-russetleaf-dev')
     ap.add_argument('--repo', required=True, help='owner/name of the GitHub repo')
     ap.add_argument('--branch', default='main')
     ap.add_argument('--apply', action='store_true', help='actually create things (default: dry run)')
+    ap.add_argument('--project', type=int, help="number of the repo owner's Projects board to fill (see the usage notes)")
     a = ap.parse_args()
 
     phase_dir = Path(a.phase_dir)
@@ -193,6 +257,8 @@ def main():
             create_issue(args, issue_body(s, phase_name, plan_url), title, a.repo)
         else:
             gh(args, False)
+    if a.project:
+        fill_project(a, steps, by_step, milestones, phase_num)
     if not a.apply:
         sys.stdout.reconfigure(errors='replace')
         print('\nExample issue body:\n' + '-' * 60 + '\n' + issue_body(steps[min(7, len(steps) - 1)], phase_name, plan_url))

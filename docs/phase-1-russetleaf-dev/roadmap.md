@@ -12,21 +12,21 @@ This baseline replaces the one of 2026-11-13, which is kept in Git history (deci
 - **Hardware:** all three servers and the ER605 router are on hand, so the cluster starts as soon as the plan reaches it.
 - **Remaining work:** every unfinished step counts at its full estimate, including step 1.1, which is already under way; steps 0.1, 0.2 and 0.3 are done and not counted.
 - **Order:** the Core tier first (in plan order), then step 9.3 (the post go-live review of the [improvements list](improvements.md)), then the other Extended steps, then the Advanced steps, as the plan recommends.
-- **Estimates:** the plan's focused-hour ranges (expect ±50%). **Target** is the date at the midpoint of the estimates; **latest** is the date at the high end.
+- **Estimates:** the plan's focused-hour ranges (expect ±50%). **Target** is the date at the midpoint of the estimates; **latest** is the date at the high end. **Start** is the first working day after the previous milestone's target date (M1: the baseline's start); the Projects board's Roadmap view draws each milestone's issues from its start to its latest date.
 - **Not included:** days lost to waiting (AWS approvals, DNS), and the drop in pace that long stretches of 10-hour days usually bring. Plan around the **latest** dates.
 
 ## Milestones
 
-| Milestone | Steps | Est. hours | Target | Latest | Actual | Actual hours |
-|---|---|---|---|---|---|---|
-| **M1 Foundations** | 0.1–0.3, 1.1, 2.0, 2.1 | 15–27 (0.1–0.3 done) | Fri, Dec 4, 2026 | Fri, Dec 4, 2026 | | |
-| **M2 Cluster up** | 2.2 | 13–19 | Sun, Dec 6, 2026 | Mon, Dec 7, 2026 | | |
-| **M3 AWS, GitOps and platform services** | 2.0b, 2.3, 2.4, 3.1, 4.1–4.7 | 62–102 | Tue, Dec 15, 2026 | Fri, Dec 18, 2026 | | |
-| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 56–95 | Sun, Dec 27, 2026 | Mon, Jan 4, 2027 | | |
-| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 33–49 | Sun, Jan 3, 2027 | Sun, Jan 10, 2027 | | |
-| **M6 Production hardening and operations** | 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 6.5, 7.1–7.6, 7.8–7.16, 9.1 | 111–195 | Wed, Jan 20, 2027 | Mon, Feb 1, 2027 | | |
-| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 89–144 | Wed, Feb 3, 2027 | Thu, Feb 18, 2027 | | |
-| **Total remaining** | | **379–631** | | | | |
+| Milestone | Steps | Est. hours | Start | Target | Latest | Actual | Actual hours |
+|---|---|---|---|---|---|---|---|
+| **M1 Foundations** | 0.1–0.3, 1.1, 2.0, 2.1 | 15–27 (0.1–0.3 done) | Wed, Dec 2, 2026 | Fri, Dec 4, 2026 | Fri, Dec 4, 2026 | | |
+| **M2 Cluster up** | 2.2 | 13–19 | Sun, Dec 6, 2026 | Sun, Dec 6, 2026 | Mon, Dec 7, 2026 | | |
+| **M3 AWS, GitOps and platform services** | 2.0b, 2.3, 2.4, 3.1, 4.1–4.7 | 62–102 | Mon, Dec 7, 2026 | Tue, Dec 15, 2026 | Fri, Dec 18, 2026 | | |
+| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 56–95 | Wed, Dec 16, 2026 | Sun, Dec 27, 2026 | Mon, Jan 4, 2027 | | |
+| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 33–49 | Mon, Dec 28, 2026 | Sun, Jan 3, 2027 | Sun, Jan 10, 2027 | | |
+| **M6 Production hardening and operations** | 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 6.5, 7.1–7.6, 7.8–7.16, 9.1 | 111–195 | Mon, Jan 4, 2027 | Wed, Jan 20, 2027 | Mon, Feb 1, 2027 | | |
+| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 89–144 | Thu, Jan 21, 2027 | Wed, Feb 3, 2027 | Thu, Feb 18, 2027 | | |
+| **Total remaining** | | **379–631** | | | | | |
 
 The whole of Phase 1 is ~389–650 hours, steps 0.1–0.3 included ([plan](plan.md#priorities-and-time-estimates)).
 

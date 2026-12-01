@@ -1,6 +1,6 @@
 # Setup guide: the GitHub organization
 
-The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, and protecting `main` in each repo with a ruleset. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The organization's other settings (base permissions, the workflow token, allowed Actions, rulesets) are code in `russetleaf-infra/envs/github/` from step 2.4.
+The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, and the public Projects board that tracks the plan. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The organization's other settings (base permissions, the workflow token, allowed Actions, rulesets) are code in `russetleaf-infra/envs/github/` from step 2.4.
 
 **Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
@@ -163,6 +163,48 @@ Workflows in the organization's repos may use only the organization's own action
 
 A new outside action is added to the list in step 4 in the same change that first uses it; until then, its workflow fails with a message that the action is not allowed.
 
+## Part 10: The project board
+
+The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step, with each step's estimate, its actual hours once it is done, and its milestone's start and latest dates from the [roadmap](../roadmap.md), and a **Roadmap** view grouped by milestone. The issues and milestones come first, from `tools/plan_to_issues.py` ([plan step 1.1](../plan.md#step-11-create-the-repos), "Track the plan on GitHub"). Steps 1–3 run in one terminal, in the `russetleaf-docs` clone.
+
+1. Give the GitHub CLI the `project` scope, which it needs to manage boards:
+
+    ```bash
+    gh auth refresh -h github.com -s project --clipboard
+    ```
+
+    It copies a one-time code to the clipboard and asks for **Enter**, which opens GitHub's device page in the browser. Paste the code, continue, and authorize **GitHub CLI**; GitHub can ask for a YubiKey. The browser ends on a page reading "Congratulations, you're all set! Your device is now connected." `gh auth status` then lists `project` among the token scopes.
+
+2. Create the board, make it public, link it to `russetleaf-docs`, and keep its number:
+
+    ```bash
+    number="$(gh project create --owner russetleaf --title "RussetLeaf Phase 1 roadmap" --format json --jq '.number')"
+    gh project edit "${number}" --owner russetleaf --visibility PUBLIC --description "Phase 1 (russetleaf.dev): one issue per plan step, in the roadmap's milestones"
+    gh project link "${number}" --owner russetleaf --repo russetleaf/russetleaf-docs
+    echo "${number}"
+    ```
+
+    The last line prints the board's number (`1` for the first board in the organization).
+
+3. Fill the board. The script creates the fields **Estimate** (text), **Actual hours** (number), **Start date** and **Target date** (dates), adds every step's issue, and sets its estimate and its milestone's start and latest dates; run again, it changes only values that differ:
+
+    ```bash
+    tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project "${number}" --apply
+    ```
+
+    The board's default workflows set the **Status** of closed issues to **Done**; set the step in progress to **In Progress** on the board.
+
+4. Add the **Roadmap** view by hand, since GitHub's API cannot create views. Open `https://github.com/orgs/russetleaf/projects/<number>`. GitHub's documentation puts **Rename view** in the **View** menu; on screen it is in the view tab's arrow menu.
+    1. To the right of the **View 1** tab, select **New view**. The new view, **View 2**, is saved by itself.
+    2. On the **View 2** tab, select the arrow next to its name, then **Rename view**. Enter `Roadmap` and press **Return**.
+    3. Select **View** (the gear icon, at the right of the filter bar). At the top of the menu, select **Roadmap**.
+    4. In the same menu, select **Dates**, and set the start to `Start date` and the target to `Target date`.
+    5. Select **View**, then **Group by**, then **Milestone**.
+    6. Select **View**, then **Markers**, then **Milestones**, which draws each milestone's due date as a vertical line.
+    7. Select **View**, then **Zoom level**, then **Quarter**.
+    8. Select **View**, then **Save changes**, which clears the dot on the tab.
+    9. Rename **View 1** to `Table` the same way as in step 2.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -176,6 +218,7 @@ The organization's part of the step 1.1 test:
 - [ ] For each public repo, `gh api repos/russetleaf/<repo> --jq '.security_and_analysis'` shows `secret_scanning` and `secret_scanning_push_protection` as `enabled`, and in `russetleaf-wordpress`, `gh api repos/russetleaf/russetleaf-wordpress/dependency-graph/sbom` returns an SBOM rather than `404 Not Found`.
 - [ ] For each repo, `gh api repos/russetleaf/<repo>/rulesets` lists one active ruleset named `main`, and `git push origin main` from a clone is refused; a pull request whose checks pass can be squash-merged, and its merge commit shows **Verified**.
 - [ ] For each repo, `gh api repos/russetleaf/<repo>/actions/permissions --jq .allowed_actions` returns `selected`, and `gh api repos/russetleaf/<repo>/actions/permissions/workflow` shows `"default_workflow_permissions":"read"` and `"can_approve_pull_request_reviews":false`; every workflow in the repos still runs.
+- [ ] `gh project view <number> --owner russetleaf` shows the board as public, with every step's issue; the **Roadmap** tab shows seven groups, M1 to M7, with each issue drawn from its milestone's start date to its latest date; and running the step 3 command again prints no `retrying` line and changes nothing.
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 
 ## If something goes wrong
@@ -184,12 +227,17 @@ The organization's part of the step 1.1 test:
 - **The site shows a 404 from GitHub, or a certificate error:** check that the CNAME points to `russetleaf.github.io` and is **DNS only**, and that the custom domain is set in the repo's Pages settings. If HTTPS stays unavailable after 24 hours, remove the custom domain, save, add it again and save, which restarts certificate issuance.
 - **A pull request cannot be merged, waiting for a check that never runs:** the ruleset requires a check whose workflow did not run on the pull request, because of a `paths` filter or a renamed job. Run the workflow on every pull request, or correct the check's name in the ruleset under **Settings → Rules → Rulesets → main**.
 - **A workflow fails because an action is not allowed:** the action is not in the allow-list of Part 9, or is called by another action. Add it to the list (by name, with `@*`) if it is wanted, or replace it.
+- **`gh` reports that the token lacks the `project` scope:** run step 1 of Part 10 again; `gh auth status` must list `project`.
+- **The script prints `retrying` lines:** GitHub limits how fast a board can be changed; the script pauses after every change and retries a failed one. If it stops with `gh failed`, run the same command again: it continues where it stopped.
 - **Locked out of the personal account:** the organization is owned by that account alone, so use its recovery codes or a YubiKey ([account sign-in setup guide](account-sign-in.md#if-something-goes-wrong)).
 
 ## References
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub: ["Managing your views"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/managing-your-views), ["Changing the layout of a view"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/changing-the-layout-of-a-view) and ["Customizing the roadmap layout"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/customizing-the-roadmap-layout), checked 2026-12-01
+- GitHub: ["Managing visibility of your projects"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/managing-visibility-of-your-projects) and ["Using the API to manage Projects"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects) (the `project` scope), checked 2026-12-01
+- GitHub CLI: ["gh auth refresh"](https://cli.github.com/manual/gh_auth_refresh), checked 2026-12-01
 - GitHub: ["Disabling or limiting GitHub Actions for your organization"](https://docs.github.com/en/organizations/managing-organization-settings/disabling-or-limiting-github-actions-for-your-organization) (the policies, the allow-list format, workflow permissions), checked 2026-11-30
 - GitHub: ["Creating a new organization from scratch"](https://docs.github.com/en/organizations/collaborating-with-groups-in-organizations/creating-a-new-organization-from-scratch), checked 2026-11-12
 - GitHub: ["Requiring two-factor authentication in your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-two-factor-authentication-for-your-organization/requiring-two-factor-authentication-in-your-organization), checked 2026-11-12
