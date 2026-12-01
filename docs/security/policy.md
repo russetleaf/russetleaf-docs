@@ -1,0 +1,80 @@
+# Security policy
+
+The rules that protect RussetLeaf's systems and the information in them, and who is responsible for what. The [ADRs](../overview.md#architecture-decision-records) record how each rule is implemented and why; this policy states the rules in one place, as ISO/IEC 27001:2022 Annex A control 5.1 and the NIST Cybersecurity Framework 2.0's Policy category (GV.PO) expect. It is part of the security governance set up in [Phase 1 step 1.2](../phase-1-russetleaf-dev/plan.md#step-12-security-and-risk-governance), with the [risk register](risk-register.md), the [statement of applicability](controls-matrix.md), the [threat model](threat-model.md) and the [supplier register](suppliers.md).
+
+- **Owner:** the operator, who approves this policy and every change to it.
+- **Review:** yearly, and after a significant change to the system, an incident, or a finding of the yearly self-assessment.
+
+## Scope
+
+- **russetleaf.dev:** the on-premises cluster and its nodes, the server network and router, and the services the site uses.
+- **The project's accounts:** AWS, Cloudflare, Google Workspace, GitHub, GitLab, Slack, Bitwarden and the outside monitoring services ([supplier register](suppliers.md)).
+- **The workstation** `rl-onprem-ws01`, and the security keys and the break-glass kit.
+- **The code, documents and data** in the project's repositories, password manager and storage.
+- **aws.russetleaf.dev,** from Phase 3, under the same rules.
+
+## Principles
+
+- **Defense in depth** across the cloud, cluster, container and code layers ([ADR 1032](../phase-1-russetleaf-dev/adr/1032-defense-in-depth.md)).
+- **Least privilege:** every person, workload and tool gets only the access it needs, for as long as it needs it ([ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md)).
+- **Phishing-resistant sign-in:** security keys wherever a service supports them, and a second factor on every account ([account sign-in setup guide](../phase-1-russetleaf-dev/setup/account-sign-in.md)).
+- **Everything as code and through review:** every change to production is a pull request that passes the required checks ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)).
+- **Secrets never in Git, chat or logs:** they live in Bitwarden or AWS Secrets Manager ([ADR 1050](../phase-1-russetleaf-dev/adr/1050-secrets-manager-and-external-secrets.md)), and machine credentials are rotated on a schedule ([ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md)).
+- **Verified software:** images and tools are pinned, signed or checked against their published checksums ([ADR 1013](../phase-1-russetleaf-dev/adr/1013-image-supply-chain.md)), and open source by default ([ADR 1053](../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)).
+- **Risks are assessed and treated, not ignored:** every known risk is in the [risk register](risk-register.md) with its treatment.
+
+## Roles and responsibilities
+
+| Role | Who | Responsible for |
+|---|---|---|
+| Owner and operator | The operator | Every system and account; approving changes, this policy, accepted risks and exceptions; all work on hardware and accounts |
+| Supervised AI assistant | Claude, through Claude Code | Writing code and documents as the operator directs, within Claude Code's permission settings; never holding secrets or signing in to accounts ([ADR 2004](../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md)) |
+| Subagents | The `verifier` and `prep` agents | Checking procedures against vendors' documentation; preparing work in an isolated worktree for review ([`AGENTS.md`](https://github.com/russetleaf/russetleaf-docs/blob/main/AGENTS.md)) |
+
+With one operator, no second person approves changes; the compensating controls are in [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md).
+
+## Acceptable use
+
+- The project's accounts are used only for the project, and the operator's personal accounts never hold project data or credentials, except the four accounts shared with the operator's personal use, kept in the `Shared accounts` collection ([account sign-in setup guide](../phase-1-russetleaf-dev/setup/account-sign-in.md)).
+- A security key or the project's password manager is used for every sign-in; passwords are not reused, written down outside the break-glass kit, or shared.
+- No secret, credential, personal data of others or private detail is pasted into an AI tool, a chat, an issue or a public repository.
+- Software is installed on the workstation only from the sources the [setup script](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh) uses (signed repositories, pinned versions with checksums), or after a recorded decision.
+- The workstation locks after 10 minutes without input and is never left unlocked unattended.
+
+## Information classification
+
+| Level | What it covers | Where it may be kept | Handling |
+|---|---|---|---|
+| **Public** | The code, documents, ADRs, plans and the published site | The public repositories, their GitLab mirrors, the docs site, russetleaf.dev | Reviewed before publishing; free of anything internal or secret |
+| **Internal** | Account names and IDs, internal hostnames and addresses, logs, monitoring data, Slack messages, private notes | Slack, the private GitLab mirrors, Bitwarden, the cluster's logs and metrics | Not published; shared only with the services that need it |
+| **Secret** | Passwords, keys, tokens, recovery codes, the break-glass kit, personal data of the site's visitors | Bitwarden, AWS Secrets Manager, the break-glass kit, the encrypted databases | Never in Git, chat, AI tools or logs; encrypted at rest and in transit; access logged where the service allows |
+
+Personal data is further governed by the [record of processing](../phase-1-russetleaf-dev/plan.md#step-512-compliance-scope-and-privacy-gdpr-basics) (step 5.12).
+
+## Time
+
+- **Machine time is UTC,** and schedules people set are in New York time ([ADR 1062](../phase-1-russetleaf-dev/adr/1062-time-zones.md)).
+- **The nodes** synchronize with `time.cloudflare.com` over Network Time Security, Talos's default, which step 2.2 keeps.
+- **The workstation** synchronizes with `ntp.ubuntu.com` through `systemd-timesyncd`, Ubuntu's default.
+- **The router's** time source is recorded in the [server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md).
+
+## Vulnerabilities and advisories
+
+- Vulnerabilities are fixed within the deadlines in [ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md), by severity, and the weekly progress review lists any past their deadline.
+- `#rl-security` receives the security advisories of Talos, Kubernetes, Cilium, Argo CD and WordPress, and CISA's Known Exploited Vulnerabilities catalog.
+
+## Malware protection
+
+- **The cluster:** signed images built from source, admission policies, runtime detection with Falco from step 7.1, and Trivy scans.
+- **Uploads:** GuardDuty Malware Protection scans objects added to the media bucket ([ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)).
+- **The workstation:** ClamAV scans the home folder weekly, and each file as it lands in Downloads (decision log, 2026-12-01). It finds known malware only; the defenses against a targeted attack are the security keys, signed software sources and automatic updates.
+
+## Exceptions
+
+An exception to this policy is recorded in the plan's [decision log](../phase-1-russetleaf-dev/plan.md#decision-log), with its reason, its risk in the [risk register](risk-register.md) and a review date.
+
+## References
+
+- NIST: ["The NIST Cybersecurity Framework (CSF) 2.0"](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf) (the Policy category, GV.PO), checked 2026-12-01
+- ISO/IEC 27001:2022, *Information security, cybersecurity and privacy protection: Information security management systems: Requirements*, Annex A controls 5.1, 5.10, 5.12, 8.7 and 8.17 (a paid standard; not quoted here)
+- Sidero Labs: ["Time synchronization"](https://docs.siderolabs.com/talos/v1.14/networking/configuration/time) (the default time server and Network Time Security), checked 2026-12-01
