@@ -94,7 +94,7 @@ Incoming webhooks, which Falcosidekick and Policy Reporter use instead of the to
         /github subscribe list features
         ```
 
-        The reply lists `russetleaf/russetleaf-docs` with exactly `pulls`, `releases` and `deployments`. If one is missing, send `/github subscribe russetleaf/russetleaf-docs <type>` with the missing type; if `issues` or `commits` is still listed, send the command in step 3 again.
+        The GitHub app replies under the heading **Subscribed to the following repositories**, with each repository and its features below it; when more than two repositories are subscribed, select **Show more** to see the rest. GitHub's documentation describes this command as showing the channel's label filters, but the screen shows each repository's features (checked 2026-12-01); `/github subscribe list` lists only the repositories. The reply lists `russetleaf/russetleaf-docs` with exactly `pulls`, `releases` and `deployments`. If one is missing, send `/github subscribe russetleaf/russetleaf-docs <type>` with the missing type; if `issues` or `commits` is still listed, send the command in step 3 again.
 
 4. **Approve only the permissions the project uses.** When the app asks for added GitHub permissions (GitHub emails the request to the organization's email address), approve it only if a feature the project uses needs it, and record the choice in the plan's [decision log](../plan.md#decision-log). The request for **Agent tasks** (read-only), used for the Copilot cloud agent, is declined: leave it unapproved, which keeps the app's current permissions.
 
