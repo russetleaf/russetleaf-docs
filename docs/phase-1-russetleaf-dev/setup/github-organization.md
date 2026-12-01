@@ -125,26 +125,20 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
       ]}' | gh api -X POST "repos/russetleaf/${repo}/rulesets" --input -
     ```
 
-From then on, a change goes to a branch, is pushed, and is merged once its checks pass. In `russetleaf-docs`:
+From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). `gh pr create --fill` ignores the template, so the body is written from a copy of it instead:
 
 ```bash
 git switch -c <branch>
 git add <paths> && git commit
 git push -u origin <branch>
-gh pr create --fill
-gh pr checks --watch
-gh pr merge --squash
-git switch main && git pull --ff-only
-```
-
-In the code repos, the pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, and the checklist (docs updated or not needed, decisions recorded, deferred work recorded, checks passing). `gh pr create --fill` ignores the template, so the body is written from a copy of it instead:
-
-```bash
 body="$(mktemp)"
 cp .github/pull_request_template.md "${body}"
 "${EDITOR:-nano}" "${body}"
 gh pr create --title "$(git log -1 --format=%s)" --body-file "${body}"
 rm -f "${body}"
+gh pr checks --watch
+gh pr merge --squash
+git switch main && git pull --ff-only
 ```
 
 ## Part 9: Limit the actions workflows can use
