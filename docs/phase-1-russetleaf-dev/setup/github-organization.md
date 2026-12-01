@@ -147,6 +147,28 @@ gh pr create --title "$(git log -1 --format=%s)" --body-file "${body}"
 rm -f "${body}"
 ```
 
+## Part 9: Limit the actions workflows can use
+
+Workflows in the organization's repos may use only the organization's own actions and reusable workflows, GitHub's own actions, and an allow-list of other actions, so a workflow cannot start using a new outside action without a deliberate change here; the default `GITHUB_TOKEN` is read-only and cannot create or approve pull requests. From step 2.4 these settings are code in `russetleaf-infra/envs/github/`.
+
+1. Select the profile picture, then **Organizations**, then **Settings** next to `russetleaf`.
+2. In the left sidebar, select **Actions**, then **General**.
+3. Under **Policies**, select **Allow russetleaf, and select non-russetleaf, actions and reusable workflows** (GitHub's documentation writes it as "Allow OWNER, and select non-OWNER, actions and reusable workflows"). The organization's own actions and reusable workflows, including those in `russetleaf-docs` that the code repos call, are allowed by this option.
+4. Under it:
+    - Select **Allow actions created by GitHub** (the `actions` and `github` organizations: `actions/checkout`, `github/codeql-action` and others).
+    - Leave **Allow actions by Marketplace verified creators** cleared: a verified creator is not a reviewed action, so each outside action is listed by name instead.
+    - In **Allow or block specified actions and reusable workflows**, enter the outside actions the repos use, each for all its versions (`@*`), so Renovate's updates to newer pinned commits still match:
+
+        ```text
+        DavidAnson/markdownlint-cli2-action@*, jdx/mise-action@*, kujov/gitlab-sync@*, ossf/scorecard-action@*, renovatebot/github-action@*
+        ```
+
+    - Leave **Require actions to be pinned to a full-length commit SHA** cleared. The repos' own workflows already pin every action by commit (zizmor and Checkov check it), but two of the actions they use call others by tag (`actions/upload-pages-artifact` calls `actions/upload-artifact@v4`, and `kujov/gitlab-sync` calls `actions/checkout@v5`), which the setting could refuse ([improvements list](../improvements.md)).
+5. Select **Save** under **Policies**.
+6. Under **Workflow permissions**, select **Read repository contents and packages permissions**, which gives the `GITHUB_TOKEN` only read access to the `contents` and `packages` permissions, and clear **Allow GitHub Actions to create and approve pull requests**. Select **Save** under **Workflow permissions**. Each workflow asks for any further permission it needs in its own `permissions:` block.
+
+A new outside action is added to the list in step 4 in the same change that first uses it; until then, its workflow fails with a message that the action is not allowed.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -159,6 +181,7 @@ The organization's part of the step 1.1 test:
 - [ ] The repo's **Pages** settings show the custom domain `docs.russetleaf.dev`, the DNS check passed and **Enforce HTTPS** on.
 - [ ] For each public repo, `gh api repos/russetleaf/<repo> --jq '.security_and_analysis'` shows `secret_scanning` and `secret_scanning_push_protection` as `enabled`, and in `russetleaf-wordpress`, `gh api repos/russetleaf/russetleaf-wordpress/dependency-graph/sbom` returns an SBOM rather than `404 Not Found`.
 - [ ] For each repo, `gh api repos/russetleaf/<repo>/rulesets` lists one active ruleset named `main`, and `git push origin main` from a clone is refused; a pull request whose checks pass can be squash-merged, and its merge commit shows **Verified**.
+- [ ] For each repo, `gh api repos/russetleaf/<repo>/actions/permissions --jq .allowed_actions` returns `selected`, and `gh api repos/russetleaf/<repo>/actions/permissions/workflow` shows `"default_workflow_permissions":"read"` and `"can_approve_pull_request_reviews":false`; every workflow in the repos still runs.
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 
 ## If something goes wrong
@@ -166,12 +189,14 @@ The organization's part of the step 1.1 test:
 - **"Domain is already taken" or the Pages verification fails:** another account has verified the domain for Pages or uses it as a custom domain. Delete that verification or custom domain in the other account (see Part 4), then verify again.
 - **The site shows a 404 from GitHub, or a certificate error:** check that the CNAME points to `russetleaf.github.io` and is **DNS only**, and that the custom domain is set in the repo's Pages settings. If HTTPS stays unavailable after 24 hours, remove the custom domain, save, add it again and save, which restarts certificate issuance.
 - **A pull request cannot be merged, waiting for a check that never runs:** the ruleset requires a check whose workflow did not run on the pull request, because of a `paths` filter or a renamed job. Run the workflow on every pull request, or correct the check's name in the ruleset under **Settings → Rules → Rulesets → main**.
+- **A workflow fails because an action is not allowed:** the action is not in the allow-list of Part 9, or is called by another action. Add it to the list (by name, with `@*`) if it is wanted, or replace it.
 - **Locked out of the personal account:** the organization is owned by that account alone, so use its recovery codes or a YubiKey ([account sign-in setup guide](account-sign-in.md#if-something-goes-wrong)).
 
 ## References
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub: ["Disabling or limiting GitHub Actions for your organization"](https://docs.github.com/en/organizations/managing-organization-settings/disabling-or-limiting-github-actions-for-your-organization) (the policies, the allow-list format, workflow permissions), checked 2026-11-30
 - GitHub: ["Creating a new organization from scratch"](https://docs.github.com/en/organizations/collaborating-with-groups-in-organizations/creating-a-new-organization-from-scratch), checked 2026-11-12
 - GitHub: ["Requiring two-factor authentication in your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-two-factor-authentication-for-your-organization/requiring-two-factor-authentication-in-your-organization), checked 2026-11-12
 - GitHub: ["Verifying or approving a domain for your organization"](https://docs.github.com/en/organizations/managing-organization-settings/verifying-or-approving-a-domain-for-your-organization), checked 2026-11-12
