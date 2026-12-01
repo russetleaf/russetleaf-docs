@@ -10,7 +10,7 @@ Reads a phase's `plan.md` (steps, tiers, estimates, tests) and `roadmap.md`
     acceptance criteria, in the right milestone
 
 It is a dry run unless --apply is given, and it is safe to run again: milestones,
-labels and issues that already exist (matched by title) are left alone.
+labels and issues that already exist (matched by title or name) are left alone.
 Needs the GitHub CLI (`gh`), signed in with access to the repo.
 
 Usage:
@@ -23,6 +23,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 TIER_COLOURS = {'Core': '0e8a16', 'Extended': '1d76db', 'Advanced': '5319e7'}
@@ -108,6 +109,28 @@ def gh(args, apply, stdin=None):
     return res.stdout
 
 
+def create_issue(args, stdin, title, repo):
+    """Create one issue, pausing after it, and retrying a failure only if the issue does not exist.
+
+    GitHub limits how fast content is created and asks for at least a second between
+    requests that create content; going faster gets "Something went wrong" errors, and
+    the issue is sometimes created anyway, so the title is checked before each retry.
+    """
+    for wait in (10, 30, 60, None):
+        res = subprocess.run(['gh'] + args, input=stdin, text=True, capture_output=True)
+        time.sleep(1)
+        if res.returncode == 0:
+            return
+        if wait is None:
+            sys.exit(f'gh failed: {res.stderr.strip()}')
+        print(f'  failed ({res.stderr.strip()[:80]}); checking and retrying in {wait} s: {title}')
+        time.sleep(wait)
+        found = gh(['issue', 'list', '--repo', repo, '--state', 'all', '--search', f'"{title}" in:title',
+                    '--json', 'title'], True)
+        if title in {i['title'] for i in json.loads(found)}:
+            return
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--phase-dir', required=True, help='e.g. docs/phase-1-russetleaf-dev')
@@ -136,17 +159,24 @@ def main():
     if a.apply:
         existing_ms = {m['title'] for m in json.loads(gh(['api', f'repos/{a.repo}/milestones?state=all&per_page=100'], True))}
         existing_issues = {i['title'] for i in json.loads(gh(['issue', 'list', '--repo', a.repo, '--state', 'all', '--limit', '1000', '--json', 'title'], True))}
+        existing_labels = {lb['name'] for lb in json.loads(gh(['label', 'list', '--repo', a.repo, '--limit', '1000', '--json', 'name'], True))}
 
     labels = [(f'phase-{phase_num}', 'fbca04', phase_name)]
     labels += [(f'tier:{t.lower()}', c, f'{t} tier') for t, c in TIER_COLOURS.items()]
     labels += [(f'stage:{n}', 'ededed', f'Stage {n}') for n in sorted({s.split('.')[0] for s in order}, key=int)]
     for name, color, desc in labels:
-        gh(['label', 'create', name, '--repo', a.repo, '--color', color, '--description', desc, '--force'], a.apply)
+        if a.apply and name in existing_labels:
+            continue
+        gh(['label', 'create', name, '--repo', a.repo, '--color', color, '--description', desc], a.apply)
+        if a.apply:
+            time.sleep(1)
 
     for m in milestones:
         if m['title'] in existing_ms:
             print(f"  milestone exists: {m['title']}")
             continue
+        if a.apply:
+            time.sleep(1)
         gh(['api', f'repos/{a.repo}/milestones', '-f', f"title={m['title']}",
             '-f', f"due_on={m['due'].isoformat()}T23:59:59Z",
             '-f', f"description={phase_name}. Target {m['target']}; latest {m['due']:%a, %b %-d, %Y}. Steps: {', '.join(m['steps'])}."], a.apply)
@@ -159,7 +189,10 @@ def main():
         args = ['issue', 'create', '--repo', a.repo, '--title', title, '--body-file', '-',
                 '--milestone', by_step[s['num']], '--label', f'phase-{phase_num}',
                 '--label', f"tier:{s['tier'].lower()}", '--label', f"stage:{s['num'].split('.')[0]}"]
-        gh(args, a.apply, stdin=issue_body(s, phase_name, plan_url))
+        if a.apply:
+            create_issue(args, issue_body(s, phase_name, plan_url), title, a.repo)
+        else:
+            gh(args, False)
     if not a.apply:
         sys.stdout.reconfigure(errors='replace')
         print('\nExample issue body:\n' + '-' * 60 + '\n' + issue_body(steps[min(7, len(steps) - 1)], phase_name, plan_url))
