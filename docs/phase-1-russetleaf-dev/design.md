@@ -1082,6 +1082,10 @@ The OpenCost alerts are `PrometheusRule`s in `platform/opencost/`, labeled `team
 
 AWS only lets Budgets and Cost Explorer filter by custom tags (`Project`, `Site`, `Env`, `Stack`, `ManagedBy`) after they are **activated as cost allocation tags** in the Billing console, or with OpenTofu (`aws_ce_cost_allocation_tag`, in `russetleaf-infra/envs/org/`, applied in the management account in Phase 1 step 2.0). A tag can only be activated after it has appeared on at least one resource, activation can take up to a day to show, and costs are only tagged from activation onward, so activate them early.
 
+## Change management
+
+Every production change has one record, its **pull request**, which acts as the request for change: the reason, risk, tests, rollback plan, approval (the merge), implementation (Argo CD or OpenTofu applying the merged commit) and verification. Changes are **standard** (proven, pre-authorized procedures: Renovate patches, gated image promotions, scheduled machine-credential rotations), **normal** (risk-rated, with a rehearsal and a maintenance window for high-risk changes) or **emergency** (a shortened path during an incident). Changes by hand are recorded by the pull request that updates their setup guide, or by a `change` issue. Argo CD and the OpenTofu drift checks catch changes made outside the process, and failed, rolled-back and emergency changes are reviewed monthly. The process, and how it meets ISO/IEC 27001:2022 control 8.32, SOC 2 CC8.1 and NIST SP 800-53 CM-3, is in [ADR 1063](adr/1063-change-management.md).
+
 ## Update strategy
 
 Every update, from a WordPress plugin to a Kubernetes version, arrives as a **pull request**, is **tested by CI**, and is **promoted with the same safety nets** as any other change. Nothing updates itself in place: WordPress's own auto-updates are off (`DISALLOW_FILE_MODS`, `AUTOMATIC_UPDATER_DISABLED`), images are pinned by digest, and charts and OpenTofu versions are pinned. The reasoning is recorded in [ADR 1011](adr/1011-update-strategy.md).

@@ -155,6 +155,7 @@ nav:
           - "1060 GitHub organization and GitLab group": phase-1-russetleaf-dev/adr/1060-github-organization-and-gitlab-group.md
           - "1061 Credential rotation": phase-1-russetleaf-dev/adr/1061-credential-rotation.md
           - "1062 Time zones": phase-1-russetleaf-dev/adr/1062-time-zones.md
+          - "1063 Change management": phase-1-russetleaf-dev/adr/1063-change-management.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md

@@ -1,0 +1,130 @@
+# ADR 1063: Change management through pull requests, with standard, normal and emergency changes
+
+- **Status:** Accepted
+- **Date:** 2026-12-01
+- **Applies to:** both
+- **Phase:** 1 (step 1.1 for the pull request templates and the `change` label; every change to production from then on). Phase 3 applies the same rule to aws.russetleaf.dev.
+
+## Context
+
+Changes are the most common cause of outages and security regressions in a working system, which is why the main frameworks the project follows all require a defined change process:
+
+- **ITIL 4** treats it as the **change enablement** practice. Its purpose, as AWS summarizes the ITIL 4 practice guide, is "to maximize the number of successful service and product changes by properly assessing risks". ITIL 4 sorts changes into **standard** (low risk, pre-authorized, following a known procedure), **normal** (assessed and authorized before they are made) and **emergency** (made as soon as possible to resolve an incident or a risk). The **change authority** that approves each kind is set by its risk, instead of one board approving everything.
+- **ISO/IEC 27001:2022** has Annex A control **8.32, Change management**, for changes to information processing facilities and information systems.
+- **The AICPA's 2017 Trust Services Criteria** (the SOC 2 criteria) has **CC8.1**, covering how changes to infrastructure, data, software and procedures are authorized, designed, documented, tested, approved and implemented.
+- **NIST SP 800-53 Rev. 5** has **CM-3, Configuration Change Control**: define which changes are controlled, review and approve them with security and privacy impact in mind, document the decisions, implement them, keep the records, and monitor and review the activity. **CM-3(2)** adds testing, validating and documenting changes before they are finished. **CM-4, Impact Analyses**, requires the security and privacy impact to be analyzed before implementation, with **CM-4(1)**, separate test environments. **CM-5, Access Restrictions for Change**, requires enforced limits on who and what can make changes.
+
+These frameworks say what a change process must achieve, not that it needs a change advisory board (CAB) or a ticket separate from the code. DORA's research, carried out with Google Cloud, found that "change approvals are best implemented through peer review during the development process". It found "no evidence" that a more formal external review process lowered change failure rates. It also found that such processes slow delivery, which leads to larger and riskier releases.
+
+The project already makes most production changes this way. Every change to the cluster, the AWS accounts, Cloudflare and the applications is a pull request, with required checks and a squash merge. A direct push to `main` is refused, and Argo CD and OpenTofu apply only what is merged. Images go through ci tests and staging before production ([ADR 1029](1029-on-demand-staging.md)), updates follow [ADR 1011](1011-update-strategy.md), and rollbacks follow [ADR 1016](1016-rollback-strategy.md). Emergency changes outside GitOps have their own narrow rule in [ADR 1046](1046-incident-response-and-runbook-index.md). What was missing is a written process that ties these together: which changes count, how risk is judged, what a change must show before it is approved, and how changes are reviewed afterwards. Without that, the controls exist but cannot be shown to meet 8.32, CC8.1 or CM-3. The project also has one operator, so the usual separation between the person who writes a change and the person who approves it is not available, and has to be compensated for.
+
+## Decision
+
+**The pull request is the request for change.** One record holds the reason, the risk, the test evidence, the approval (the merge), the implementation (Argo CD or OpenTofu applying the merged commit) and the verification. A separate change ticket or board is not used.
+
+### What counts as a production change
+
+Production is everything russetleaf.dev runs on and the controls that protect it:
+
+- the cluster and its nodes;
+- the router and the server network;
+- the AWS accounts;
+- Cloudflare;
+- the Google Workspace settings;
+- the GitHub organization and GitLab group;
+- the CI workflows and the shared configuration in `russetleaf-docs` (the reusable workflows, the Renovate preset, the shared scripts);
+- the secrets these use.
+
+Changes to the documentation alone, to tests alone, or to local and ci clusters are not production changes. They still go through pull requests.
+
+### Change types
+
+| Type | What it is | Change authority | Record |
+|---|---|---|---|
+| **Standard** | A low-risk change made by a proven procedure in the catalog below; pre-authorized | The procedure itself: automation or a runbook, once its checks pass | The pull request or the automation's run, plus the runbook's own record where it keeps one |
+| **Normal** | Every production change that is not standard or emergency | The operator, by merging once the required checks pass and the pull request's **Change** section is complete | The pull request |
+| **Emergency** | A change needed at once to end or contain a SEV1 or SEV2 incident ([ADR 1046](1046-incident-response-and-runbook-index.md)) | The operator, as the incident's responder | The pull request and the incident thread; outside GitOps, the thread, then a pull request within 24 hours |
+
+**The standard change catalog.** A change type joins the catalog only by a normal change to this list, once its procedure exists in code or a runbook and has run as a normal change at least three times without failing or being rolled back:
+
+| Standard change | Procedure |
+|---|---|
+| Patch updates of GitHub Actions, the `.mise.toml` tools and platform charts that Renovate merges once the required checks pass, three days after their release | [ADR 1011](1011-update-strategy.md); the Renovate preset in `russetleaf-docs` |
+| Image promotions to production through the promotion pipeline, once ci, staging and the promotion gates pass | Step 5.7's `promote-to-prod` workflow |
+| Scheduled rotations of machine credentials | [ADR 1061](1061-credential-rotation.md); the credential inventory's runbook (step 4.2) |
+
+### What a normal change shows before it is merged
+
+Each item goes in the **Change** section of the pull request's body. Every repo's pull request template has the section; in `russetleaf-docs`, it applies to pull requests that change the workflows, the Renovate preset or the shared scripts.
+
+- **Type and risk:** **low** (no visible effect on the site or its security controls if it fails, and an easy rollback), **medium** (a visible effect on the site or one environment if it fails, with a tested rollback) or **high**. A change is high risk if:
+    - it can take the site down or lose data;
+    - it changes a security control: identity and access, network or admission policy, branch rules, the Actions policy, encryption or logging;
+    - it touches Talos, etcd, Cilium, Argo CD, storage or the databases;
+    - or it cannot be undone (a deletion, a data migration, destroying a key).
+- **Impact:** what could break, and the change's effect on security and privacy, as CM-4 requires.
+- **Tested:** the required checks for every change. For medium- and high-risk changes, also the rehearsal: staging for the applications; a local Talos-in-Docker or kind cluster for Talos, Kubernetes and the platform components.
+- **Rollback:** how the change is undone and about how long that takes. A change that cannot be undone takes a backup or snapshot first and names it.
+- **Window:** high-risk changes are made in a maintenance window, in New York time ([ADR 1062](1062-time-zones.md)). The operator must be free to watch the result for at least two hours afterwards. Low- and medium-risk changes are made when the operator can watch them apply.
+- **Verified:** what showed the change worked, such as Argo CD `Synced` and `Healthy`, quiet alerts and the site's checks. This is added as a comment after the merge. A change that fails verification is rolled back, and the comment says so.
+
+**Changes made by hand.** This covers console settings, the router, and anything else not yet in code; the GitHub organization's settings, for example, stay by hand until step 2.4. The record is the pull request that updates the setup guide or runbook describing the setting. It is opened before the change and merged once the change is verified. A change by hand that changes no document, such as an action in a console, gets an issue in `russetleaf-docs` with the `change` label and the same fields. The issue is closed once the change is verified.
+
+**Emergency changes.** Through Git, they follow the normal path, shortened: the pull request links the incident thread, can skip the window and the rehearsal, and still needs the required checks, which no one can bypass. Outside GitOps, they follow [ADR 1046](1046-incident-response-and-runbook-index.md)'s rule unchanged. Both are reviewed in the incident's postmortem.
+
+**Unauthorized changes are detected and reversed:**
+
+- Argo CD's self-heal and its alerts for resources created or changed outside Git ([ADR 1046](1046-incident-response-and-runbook-index.md)).
+- The weekly OpenTofu drift check for the AWS and Cloudflare resources.
+- From step 2.4, the same drift check for the GitHub organization's settings.
+
+**Review.** In the monthly maintenance window, the operator reviews the month's production changes that failed, were rolled back or were made as emergencies, and records what changes as a result in the decision log. From step 8.2, the change failure rate from the DORA metrics workflow is part of that review.
+
+**Records** are kept for the life of the repos: the pull requests and Git history on GitHub, with the history mirrored to GitLab, and the incident threads in Slack.
+
+**Separation of duties.** The project has one operator, so no second person approves changes. The controls that make up for it:
+
+- each repo's `main` ruleset, which has no bypass list: no one, organization owners included, can push to `main` directly or merge without the required checks passing. An owner can still change the ruleset, and GitHub's audit log records any change;
+- ci and staging gates for the applications;
+- drift detection;
+- the monthly review.
+
+In Phase 1 most changes are written with Claude and reviewed by the operator before merging. That is a review, but not an independent approval.
+
+## Alternatives considered
+
+- **A separate request for change (RFC) ticket and a change advisory board (CAB),** in the style of earlier ITIL versions: a ticket in a service-management tool for each change, approved at a regular board meeting. This is common in large organizations with separate development and operations teams. Here it would repeat what the pull request already records. It would delay every change until the next meeting. With one operator, the board would be the same person who wrote the change. DORA's research found such boards slow delivery without lowering change failure rates.
+- **Pull requests with no written change process,** as before this decision. Every change was already reviewed and recorded. But nothing defined which changes need a rehearsal, a rollback plan or a window, and how risk was judged and changes reviewed was left to memory. Nothing could show that the 8.32, CC8.1 and CM-3 requirements are met.
+- **A service-management product** (for example, ServiceNow or Jira Service Management) for change records: a full change workflow, but at a cost, not open source ([ADR 1053](1053-open-source-tools-by-default.md)), and a second record kept beside the pull request.
+
+## Consequences
+
+- Each production change carries its risk, test evidence, rollback plan and verification in the record that already approves and applies it, so the evidence for 8.32, CC8.1 and CM-3 is the Git history.
+- Pull requests take a few more minutes to write. Low-risk changes need only a line per item, and standard changes need nothing beyond their procedure.
+- High-risk changes wait for a maintenance window and need a rehearsal first, which slows platform and Talos work but matches what [ADR 1011](1011-update-strategy.md) already asks of upgrades.
+- Changes by hand need a document update or a `change` issue, which keeps the setup guides current with the real settings.
+- The standard change catalog grows only from proven procedures, so automation earns its pre-authorization.
+- With one operator, approval is self-approval; the compensating controls above are the project's answer, and an auditor would note it.
+
+## When to revisit
+
+- A second person starts making changes: require an approving review from someone other than the author for normal changes (GitHub's branch rules support this), and for emergency changes afterwards.
+- The project takes on customers or contracts that require a SOC 2 or ISO/IEC 27001 audit: check the process against the auditor's expectations, including the separation of duties.
+- The change failure rate stays high in the monthly reviews: tighten the risk criteria or require rehearsals for medium-risk changes.
+
+## Open items
+
+- Step 5.7: the promotion pipeline exists, so its catalog entry applies from then on.
+- Step 7.14: `docs/runbooks/emergency-change.md` links this ADR for emergency changes through Git.
+- Step 8.2: the change failure rate joins the monthly review.
+- Step 8.5: the control matrix maps ISO/IEC 27001:2022 8.32, SOC 2 CC8.1 and NIST CM-3, CM-4 and CM-5 to this ADR.
+
+## References
+
+- AICPA & CIMA: ["2017 Trust Services Criteria (With Revised Points of Focus – 2022)"](https://www.aicpa-cima.com/resources/download/2017-trust-services-criteria-with-revised-points-of-focus-2022) (criterion CC8.1; the document needs a free account), checked 2026-12-01
+- AWS: ["Change enablement in ITIL®4"](https://docs.aws.amazon.com/wellarchitected/latest/change-enablement-in-the-cloud/change-enablement-in-itil4.html), checked 2026-12-01
+- DORA: ["Streamlining change approval"](https://dora.dev/capabilities/streamlining-change-approval/), checked 2026-12-01
+- ISO/IEC 27001:2022, *Information security, cybersecurity and privacy protection: Information security management systems: Requirements*, Annex A control 8.32 (a paid standard; not quoted here)
+- NIST: ["Security and Privacy Controls for Information Systems and Organizations (SP 800-53 Rev. 5)"](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final) (controls CM-3, CM-3(2), CM-4, CM-4(1) and CM-5), checked 2026-12-01
+- NIST: ["Guide for Security-Focused Configuration Management of Information Systems (SP 800-128)"](https://csrc.nist.gov/pubs/sp/800/128/upd1/final), checked 2026-12-01
+- PeopleCert: *ITIL 4 Change Enablement Practice Guide* (the change types and change authority; a paid guide; not quoted here)
