@@ -57,6 +57,10 @@ exit 0"
 fi
 exit 0'
   stub_script mise 'exit 0'
+  # timew: no database until :yes creates one; each call is recorded in timew.log
+  stub_script timew "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/timew.log'
+[[ \"\$1\" == :yes || -e '${BATS_TEST_TMPDIR}/timew-db' ]] && touch '${BATS_TEST_TMPDIR}/timew-db' && exit 0
+exit 255"
   stub_script systemctl 'exit 0'
   # snap: the Docker snap is not installed; Bitwarden is when BW_SNAP is set
   stub_script snap '[[ "$1 $2" == "list bitwarden" && -n "${BW_SNAP:-}" ]]'
@@ -86,6 +90,22 @@ exit 0'
   [ "${status}" -ne 0 ]
   run grep -q 'docker-ce' "${BATS_TEST_TMPDIR}/sudo.log"
   [ "${status}" -ne 0 ]
+}
+
+@test "Timewarrior's database is created once, and the prompt shows what it tracks" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -qx ':yes' "${BATS_TEST_TMPDIR}/timew.log"
+  grep -q '^rl_timew() {' "${BATS_TEST_TMPDIR}/.bashrc"
+  grep -qxF '[[ "${PS1}" == *rl_timew* ]] || PS1="\$(rl_timew)${PS1}"' "${BATS_TEST_TMPDIR}/.bashrc"
+  # A second run finds the database and adds nothing to ~/.bashrc
+  cp "${BATS_TEST_TMPDIR}/.bashrc" "${BATS_TEST_TMPDIR}/bashrc.before"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [ "$(grep -cx ':yes' "${BATS_TEST_TMPDIR}/timew.log")" -eq 1 ]
+  diff "${BATS_TEST_TMPDIR}/bashrc.before" "${BATS_TEST_TMPDIR}/.bashrc"
 }
 
 @test "the firewall blocks incoming connections and is turned on" {

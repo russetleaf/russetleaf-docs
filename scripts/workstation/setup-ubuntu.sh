@@ -33,7 +33,7 @@ function init_script() {
   readonly APT_PACKAGES=(
     git curl wget unzip jq ca-certificates gnupg scdaemon pcscd paperkey exfatprogs yubikey-manager
     libpam-u2f pamu2fcfg
-    python3 python3-venv shellcheck shfmt bats direnv wireguard-tools procps vim
+    python3 python3-venv shellcheck shfmt bats direnv wireguard-tools procps vim timewarrior
     ufw dconf-cli
   )
   readonly DOCKER_PACKAGES=(
@@ -488,6 +488,29 @@ function install_opengrep() {
 }
 
 ########################################
+# Create Timewarrior's database, and show in the shell prompt which plan step it is
+# tracking ("[no timew]" when nothing is), so project time is never left untracked
+# Globals:
+#   BASHRC (read)
+# Arguments:
+#   None
+########################################
+function configure_timewarrior() {
+  log_step "Timewarrior's database and the shell prompt"
+  # Without a database, timew asks whether to create one; with no terminal input it
+  # gives up instead, and :yes answers the question
+  if ! timew get dom.active </dev/null >/dev/null 2>&1; then
+    timew :yes </dev/null >/dev/null
+  fi
+  # Single quotes on purpose: these lines run later, in each new shell. timew reads
+  # nothing from the terminal there either, so the prompt cannot wait on a question.
+  # shellcheck disable=SC2016
+  append_once 'rl_timew() { local tag; if [[ "$(timew get dom.active </dev/null 2>/dev/null)" == 1 ]]; then tag="$(timew get dom.active.tag.1 </dev/null 2>/dev/null)"; printf "[%s] " "${tag:-untagged}"; else printf "[no timew] "; fi; }' "${BASHRC}"
+  # shellcheck disable=SC2016
+  append_once '[[ "${PS1}" == *rl_timew* ]] || PS1="\$(rl_timew)${PS1}"' "${BASHRC}"
+}
+
+########################################
 # Install Vale (the prose linter of the documentation style guide) globally with
 # mise, which verifies the release's checksum, at the version CI uses
 # Globals:
@@ -577,6 +600,7 @@ function main() {
   set_print_spool
   install_claude_code
   install_mise
+  configure_timewarrior
   install_bitwarden_cli
   install_bitwarden_desktop
   install_github_cli
