@@ -186,6 +186,7 @@ function check_base_packages() {
   check_tool vim required vim --version
   check_tool claude required claude --version
   check_tool timew required timew --version
+  check_tool clamdscan required clamdscan --version
 }
 
 ########################################

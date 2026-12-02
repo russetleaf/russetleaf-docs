@@ -109,6 +109,7 @@ Scully
 Semgrep
 shfmt
 showback
+Sidero
 Sigstore
 SLIs?
 Spacelift

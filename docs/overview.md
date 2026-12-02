@@ -271,19 +271,19 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 
 | Plan | Core | Extended | Advanced | Total |
 |---|---|---|---|---|
-| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~441–696 | ~228–380 | ~146–231 | **~815–1,307** |
+| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~445–702 | ~228–380 | ~146–231 | **~819–1,313** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
 | [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~74–123 | ~14–22 | ~16–25 | **~104–170** |
-| **Whole project** | ~565–905 | ~275–456 | ~226–360 | **~1,066–1,721** |
+| **Whole project** | ~569–911 | ~275–456 | ~226–360 | **~1,070–1,727** |
 
 **Calendar time at about 20 hours a week:**
 
 | Scope | Hours | Calendar |
 |---|---|---|
-| Phase 1, Core tier | ~441–696 | 22–35 weeks (5–8 months) |
-| Phase 1, everything | ~815–1,307 | 41–65 weeks (9–15 months) |
-| Phases 1 and 2 | ~962–1,551 | 48–78 weeks (11–18 months) |
-| All three phases | ~1,066–1,721 | 53–86 weeks (12–20 months; 25–40 months at 10 hours a week) |
+| Phase 1, Core tier | ~445–702 | 22–35 weeks (5–8 months) |
+| Phase 1, everything | ~819–1,313 | 41–66 weeks (9–15 months) |
+| Phases 1 and 2 | ~966–1,557 | 48–78 weeks (11–18 months) |
+| All three phases | ~1,070–1,727 | 54–86 weeks (12–20 months; 25–40 months at 10 hours a week) |
 
 Phase 1's estimates were re-estimated step by step on 2026-12-01, after its first steps took several times their estimates ([decision log](phase-1-russetleaf-dev/plan.md#decision-log)); Phases 2 and 3 are re-estimated the same way before they start, so their figures here are likely low.
 
@@ -714,6 +714,7 @@ Every decision, in number order. Each lives in the `adr/` folder of the phase th
 | [1061](phase-1-russetleaf-dev/adr/1061-credential-rotation.md) | Credential rotation: on events for passwords, on a schedule for machine credentials | 1 |
 | [1062](phase-1-russetleaf-dev/adr/1062-time-zones.md) | Time zones: UTC for machine time, New York time for schedules people set | 1 |
 | [1063](phase-1-russetleaf-dev/adr/1063-change-management.md) | Change management through pull requests, with standard, normal and emergency changes | 1 |
+| [1064](phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md) | Server power: surge protection, without an uninterruptible power supply | 1 |
 | [2001](phase-2-ai-mlops/adr/2001-mlops-lifecycle.md) | Full MLOps lifecycle: tracking and registry, guardrails, online evaluation, data versioning and feedback | 2 |
 | [2002](phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md) | Summary pipeline: event-driven summarizer behind an LLM gateway | 2 |
 | [2003](phase-2-ai-mlops/adr/2003-self-hosted-model-on-cp02.md) | Self-hosted model on rl-onprem-cp02 (CPU llama.cpp), dedicated by taint | 2 |

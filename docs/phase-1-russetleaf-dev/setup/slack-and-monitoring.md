@@ -123,6 +123,54 @@ Two free services watch the platform from outside, so a dead cluster or a broken
 2. **The uptime checker, Better Stack** (free plan, for personal projects; Slack included; a different provider from the heartbeat, so one outage cannot silence both): sign up with the Workspace address (it emails a sign-in link), choose **Uptime monitoring**, **Slack** among the integrations offered, and the free plan; turn on its two-factor authentication with an authenticator code and test it ([account sign-in setup guide](account-sign-in.md#part-4-slack-and-the-outside-monitoring-services)); and connect its Slack integration to `#rl-critical` (from **Integrations**, the **Slack** card's **Add**, then the channel and **Allow** in Slack), then send a test with **Send test alert**. One integration posts to one channel, and a site that is down is critical, so `#rl-critical` alone receives the uptime alerts. Step 4.4 adds the checks for `https://russetleaf.dev` (and Phase 3 for aws.russetleaf.dev).
 3. **Bitwarden** ([disaster recovery plan](../disaster-recovery.md#break-glass-kit)): add the logins for both services (and any recovery codes), and Slack's **backup codes**, which open the password fallback if the Workspace account is unavailable.
 
+## Part 5: Security advisories in `#rl-security`
+
+`#rl-security` receives the security advisories of the software the project runs ([security policy](../../security/policy.md#vulnerabilities-and-advisories); Phase 1 [step 1.2](../plan.md#step-12-security-and-risk-governance)). Kubernetes and WordPress publish theirs as RSS feeds, which Slack's RSS app posts. Talos, Cilium and Argo CD publish theirs only as GitHub security advisories, which have no feed, and CISA's Known Exploited Vulnerabilities catalog only as a JSON file: the `advisory-feed` workflow in `russetleaf-docs` reads both every day with `tools/advisory_feed.py` and posts the day's new entries through an incoming webhook that can post to `#rl-security` only.
+
+1. **Add the RSS app:** open the RSS app's page in the Slack Marketplace (in the Slack sidebar, **Agents & tools** → **Apps**, search for **RSS**), select **Add to Slack**, then **Add RSS integration**.
+2. **Add the app to the channel,** since `#rl-security` is private: in `#rl-security`, select the channel name in the header, open the **Agents & apps** tab, select **Add Agent or App** (or **Add more**, if the channel already has apps), and add **RSS**.
+3. **Subscribe the channel to the two feeds:** in `#rl-security`, send each command on its own:
+
+    ```text
+    /feed subscribe https://kubernetes.io/docs/reference/issues-security/official-cve-feed/feed.xml
+    /feed subscribe https://wordpress.org/news/category/security/feed/
+    ```
+
+    Then send `/feed list`: it lists both feeds with an ID number each (`/feed remove <ID>` removes one).
+
+4. **Create the incoming webhook** on `russetleaf-bot` (the operator must be a member of `#rl-security`, which is private): at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar, and turn **Activate Incoming Webhooks** on. Select **Add New Webhook to Workspace**, pick `#rl-security`, and select **Authorize**. The new URL appears under **Webhook URLs for Your Workspace**. It is a secret (it posts to the channel without any other sign-in): copy it into a new Bitwarden item, **Secure note** type, named `Slack - rl-security incoming webhook`, with the URL as the note, and add it to the credential inventory when that is written (step 4.2). The second person in **Webhook URLs for Your Workspace** is the label Slack shows. <!-- style: allow -->
+5. **Put it in the workflow's environment,** `slack-security` in `russetleaf-docs`, which only `main` can use, as for Renovate ([Renovate setup guide, Part 4](renovate.md#part-4-the-workflows-secrets-in-the-renovate-environment-once)). In a terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then:
+
+    ```bash
+    gh api -X PUT repos/russetleaf/russetleaf-docs/environments/slack-security --input - \
+      <<<'{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+    gh api -X POST repos/russetleaf/russetleaf-docs/environments/slack-security/deployment-branch-policies \
+      -f name=main -f type=branch
+    url="$(bw get notes "Slack - rl-security incoming webhook")" && [ -n "${url}" ] \
+      && printf '%s' "${url}" | gh secret set SLACK_WEBHOOK_URL --env slack-security -R russetleaf/russetleaf-docs \
+      && echo "SLACK_WEBHOOK_URL set" || echo "SLACK_WEBHOOK_URL not set"
+    unset url
+    bw lock && unset BW_SESSION
+    gh secret list --env slack-security -R russetleaf/russetleaf-docs     # SLACK_WEBHOOK_URL
+    ```
+
+6. **Run the workflow once by hand,** after the pull request that adds it is merged (it runs from `main`, the only branch the environment allows), which posts the last seven days' advisories, one message per day that has any:
+
+    ```bash
+    gh workflow run advisory-feed.yml -R russetleaf/russetleaf-docs
+    ```
+
+    After a minute, `gh run list --workflow advisory-feed.yml -R russetleaf/russetleaf-docs --limit 1` shows the run as `completed` and `success`. From then on it runs every day at 12:23 UTC and posts the day before. A day it missed is covered by running it by hand again within the week.
+
+To stop a webhook that has leaked, create a new one, replace the Bitwarden item and the secret, then remove the old URL on the same **Incoming Webhooks** page ([ADR 1061](../adr/1061-credential-rotation.md)). Slack's documentation does not describe removing one URL; record the control the screen shows at the first rotation, and fix this step. Revoking the bot token also removes its webhooks, but stops the bot too.
+
 ## Checks
 
 The test for step 0.1:
@@ -145,6 +193,7 @@ The test for step 0.1:
 - [ ] The heartbeat service and the uptime checker can each send a test notification to `#rl-critical`.
 - [ ] The workspace has only invited members, `#rl-security` is private, and **Sign-in settings** require two-factor authentication with authenticator apps only.
 - [ ] Bitwarden has both services' logins, and Slack's password and backup codes.
+- [ ] Step 1.2: `/feed list` in `#rl-security` lists the Kubernetes and WordPress feeds; the `advisory-feed` workflow's last run succeeded, and `#rl-security` shows its messages (or the run's log says `Nothing to report` for each of the seven days); `gh api repos/russetleaf/russetleaf-docs/environments/slack-security/deployment-branch-policies --jq '.branch_policies[].name'` returns only `main`.
 - [ ] `/github subscribe list features` in `#rl-deploys` lists each repo with exactly `pulls`, `releases` and `deployments`, and the organization's **Settings → GitHub Apps → Configure** next to **Slack** shows **Only select repositories**, with only the project's repos.
 
 ## References
@@ -168,3 +217,10 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Healthchecks.io: ["Pricing"](https://healthchecks.io/pricing/) (the Hobbyist plan) and ["Configuring notifications"](https://healthchecks.io/docs/configuring_notifications/) (the Slack integration), checked 2026-11-16
 - Better Stack: ["Pricing"](https://betterstack.com/pricing) (the free plan, with Slack alerts), ["Slack integration"](https://betterstack.com/docs/uptime/slack/) and ["Two-factor authentication"](https://betterstack.com/docs/uptime/two-factor-authentication/), checked 2026-11-16
 - UptimeRobot: ["Pricing"](https://uptimerobot.com/pricing/) (Slack only on paid plans, so it is not used), checked 2026-11-16
+- Slack: ["Add RSS feeds to Slack"](https://slack.com/help/articles/218688467-Add-RSS-feeds-to-Slack) (`/feed subscribe`, `/feed list`, `/feed remove`), checked 2026-12-01
+- Slack: ["Sending messages using incoming webhooks"](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks), checked 2026-12-01
+- Slack: ["Formatting message text"](https://docs.slack.dev/messaging/formatting-message-text) (escaping, links), checked 2026-12-01
+- GitHub: ["REST API endpoints for repository security advisories"](https://docs.github.com/en/rest/security-advisories/repository-advisories), checked 2026-12-01
+- Kubernetes: ["Official CVE Feed"](https://kubernetes.io/docs/reference/issues-security/official-cve-feed/), checked 2026-12-01
+- CISA: ["Known Exploited Vulnerabilities Catalog"](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (the JSON file), checked 2026-12-01
+- WordPress: ["Security" news feed](https://wordpress.org/news/category/security/feed/), checked 2026-12-01

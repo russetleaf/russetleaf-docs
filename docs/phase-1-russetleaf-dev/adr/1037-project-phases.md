@@ -5,7 +5,7 @@
 - **Applies to:** the whole project and its documents
 - **Phase:** all (recorded in Phase 1)
 
-> **Update ([decision log](../plan.md#decision-log), 2026-12-01):** Phase 1 was re-estimated step by step after its first steps took several times their estimates, and the project became part-time at about 20 hours a week: Phase 1 is now about 815–1,307 hours (441–696 for the Core tier), and its Core tier is expected around mid-2027. The reasons for three phases are unchanged.
+> **Update ([decision log](../plan.md#decision-log), 2026-12-01):** Phase 1 was re-estimated step by step after its first steps took several times their estimates, and the project became part-time at about 20 hours a week: Phase 1 is now about 819–1,313 hours (445–702 for the Core tier; step 1.2's advisory feed added 4–6 on 2026-12-01), and its Core tier is expected around mid-2027. The reasons for three phases are unchanged.
 
 ## Context
 
@@ -34,7 +34,7 @@ Build in **three phases**, each complete and usable on its own, with its own des
 
 ## Consequences
 
-- A complete, publishable project after Phase 1 (about 815–1,307 hours, or 441–696 for its Core tier, as re-estimated on 2026-12-01).
+- A complete, publishable project after Phase 1 (about 819–1,313 hours, or 445–702 for its Core tier, as re-estimated on 2026-12-01).
 - Phases 2 and 3 can be skipped, reordered or done years apart without leaving half-built work.
 - Some integration work is repeated per phase (policies, network rules, monitoring for new components), adding roughly 15–25 hours overall.
 - Phase 1's design mentions later phases only in short notes; the details live in their own design documents.

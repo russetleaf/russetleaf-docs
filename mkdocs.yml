@@ -4,6 +4,9 @@ site_url: https://docs.russetleaf.dev/
 repo_url: https://github.com/russetleaf/russetleaf-docs
 repo_name: russetleaf/russetleaf-docs
 edit_uri: edit/main/docs/
+# Dot-folders are left out of the site by default; .well-known holds security.txt (RFC 9116).
+exclude_docs: |
+  !.well-known/
 copyright: 'Copyright &copy; 2026 Steven Scully &middot; Licensed under the <a href="https://github.com/russetleaf/russetleaf-docs/blob/main/LICENSE">GNU GPL v3.0</a>, except the RussetLeaf name and logo, which are reserved'
 
 theme:
@@ -70,6 +73,12 @@ nav:
       - Runbook index: runbooks.md
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
   - Exercise program: exercises.md
+  - Security:
+      - Security policy: security/policy.md
+      - Risk register: security/risk-register.md
+      - Statement of applicability: security/controls-matrix.md
+      - Threat model: security/threat-model.md
+      - Supplier register: security/suppliers.md
   - Standards:
       - Bash scripts: standards/bash.md
       - Documentation: standards/documentation.md
@@ -156,6 +165,7 @@ nav:
           - "1061 Credential rotation": phase-1-russetleaf-dev/adr/1061-credential-rotation.md
           - "1062 Time zones": phase-1-russetleaf-dev/adr/1062-time-zones.md
           - "1063 Change management": phase-1-russetleaf-dev/adr/1063-change-management.md
+          - "1064 Server power without a UPS": phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md
@@ -181,6 +191,8 @@ nav:
           - "3008 Karpenter for EKS nodes": phase-3-aws-russetleaf-dev/adr/3008-karpenter-node-pools.md
           - "3009 WAF at the edge on CloudFront's flat-rate Free plan, plus the full rule set on the ALB during demos": phase-3-aws-russetleaf-dev/adr/3009-edge-waf-on-cloudfront-free-plan.md
           - "3010 The AWS site on a subdomain of russetleaf.dev": phase-3-aws-russetleaf-dev/adr/3010-aws-site-on-a-subdomain.md
+  - Step specs:
+      - "Phase 1 step 1.2: Security and risk governance": specs/phase-1/1.2-security-governance.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md

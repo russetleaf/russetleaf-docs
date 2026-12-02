@@ -36,6 +36,11 @@ jobs:
         run: pip install -r requirements-docs.txt
       - name: "Build (strict mode: broken links and anchors fail)"
         run: zensical build --strict
+      # security.txt (RFC 9116) lives in a dot-folder, which the build and, from
+      # upload-pages-artifact v4, the upload leave out unless told otherwise: on that
+      # upgrade, set include-hidden-files: true.
+      - name: Check security.txt is in the site
+        run: test -s site/.well-known/security.txt
       - name: Upload the site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1

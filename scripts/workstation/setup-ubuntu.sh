@@ -8,8 +8,8 @@ set -Eeuo pipefail
 # firewall (ufw, blocking incoming connections), a screen lock users cannot turn
 # off, Docker Engine (from Docker's repository, not the snap, with its key's
 # fingerprint checked), kind's file-watch limits, no copies of printed documents
-# kept by CUPS, Claude Code (from Anthropic's
-# repository), mise and direnv with their shell hooks, the Bitwarden CLI and
+# kept by CUPS, ClamAV (Downloads scanned on access, the home folder weekly),
+# Claude Code (from Anthropic's repository), mise and direnv with their shell hooks, the Bitwarden CLI and
 # desktop app, the GitHub CLI and Opengrep, and the Python tools installed with uv. Safe to run again: each step checks or overwrites its own files instead of appending. A
 # rerun also upgrades the packages it installs, if newer versions exist.
 #
@@ -35,6 +35,7 @@ function init_script() {
     libpam-u2f pamu2fcfg
     python3 python3-venv shellcheck shfmt bats direnv wireguard-tools procps vim timewarrior
     ufw dconf-cli
+    clamav clamav-daemon clamdscan libnotify-bin
   )
   readonly DOCKER_PACKAGES=(
     docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
@@ -72,6 +73,14 @@ function init_script() {
   readonly BASHRC="${HOME}/.bashrc"
   readonly SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
   readonly CUPSD_CONF="/etc/cups/cupsd.conf"
+  # The tests point this at a fake file, to read clamd's socket from
+  readonly CLAMD_CONF="${RL_CLAMD_CONF:-/etc/clamav/clamd.conf}"
+  # clamonacc's own configuration, so Ubuntu's clamd.conf (managed by the package)
+  # is left as it is
+  readonly CLAMONACC_CONF="/etc/clamav/rl-clamonacc.conf"
+  readonly CLAMONACC_DROPIN="/etc/systemd/system/clamav-clamonacc.service.d/russetleaf.conf"
+  # Where clamonacc moves a file it finds infected (the path Ubuntu's unit uses)
+  readonly QUARANTINE_DIR="/root/quarantine"
   # The tests point this at a fake file, to check the Ubuntu 24.04 requirement
   readonly OS_RELEASE="${RL_OS_RELEASE:-/etc/os-release}"
 
@@ -79,6 +88,7 @@ function init_script() {
   readonly ERR_USAGE=64       # Invalid option
   readonly ERR_BAD_KEY=65     # A downloaded repository key has the wrong fingerprint
   readonly ERR_UNSUPPORTED=69 # Not Ubuntu 24.04
+  readonly ERR_CLAMD=70       # clamd.conf names no local socket
   readonly ERR_ROOT=77        # Run as root
   readonly ERR_CONFLICT=78    # Docker snap or conflicting packages installed
 
@@ -148,6 +158,7 @@ Exit codes:
   64   Invalid option
   65   A repository key does not have its expected fingerprint
   69   Not Ubuntu 24.04
+  70   ClamAV's clamd.conf names no local socket
   77   Run as root
   78   The Docker snap or a conflicting package is installed
   Any other non-zero code is that of the command that failed.
@@ -552,6 +563,79 @@ UNIT
 }
 
 ########################################
+# Malware scanning with ClamAV (decision log, 2026-12-01): every file in ~/Downloads
+# is scanned as it is opened, and a malicious one is blocked and moved to
+# QUARANTINE_DIR (ClamAV's on-access recipe for a Downloads folder, through the
+# clamav-clamonacc service Ubuntu ships); the home folder is scanned every Monday at
+# 12:00 New York time by a user timer, with a desktop notification if anything is
+# found. clamd runs as clamav, which cannot read the home folder, so both scanners
+# pass it open files (--fdpass). freshclam's service keeps the signatures current.
+# Globals:
+#   CLAMD_CONF, CLAMONACC_CONF, CLAMONACC_DROPIN, ERR_CLAMD, HOME,
+#   QUARANTINE_DIR, SYSTEMD_USER_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_clamav() {
+  local socket
+
+  log_step "ClamAV: Downloads scanned on access, the home folder weekly"
+  socket="$(awk '$1 == "LocalSocket" { print $2 }' "${CLAMD_CONF}" 2>/dev/null || true)"
+  if [[ -z "${socket}" ]]; then
+    die "${ERR_CLAMD}" "${CLAMD_CONF} names no LocalSocket, which clamonacc and clamdscan need; reconfigure clamd with: sudo dpkg-reconfigure clamav-daemon"
+  fi
+  mkdir -p "${HOME}/Downloads" "${HOME}/.local/state/russetleaf"
+  printf '%s\n' '# RussetLeaf: on-access scanning of Downloads (setup-ubuntu.sh)' \
+    "LocalSocket ${socket}" "OnAccessIncludePath ${HOME}/Downloads" \
+    'OnAccessExcludeUname clamav' 'OnAccessPrevention yes' 'OnAccessDisableDDD yes' |
+    sudo tee "${CLAMONACC_CONF}" >/dev/null
+  sudo install -m 0700 -d "${QUARANTINE_DIR}"
+  sudo install -m 0755 -d "${CLAMONACC_DROPIN%/*}"
+  printf '%s\n' '# RussetLeaf: clamonacc with its own configuration (setup-ubuntu.sh)' '[Service]' 'ExecStart=' \
+    "ExecStart=/usr/sbin/clamonacc -F --fdpass --config-file=${CLAMONACC_CONF} --log=/var/log/clamav/clamonacc.log --move=${QUARANTINE_DIR}" |
+    sudo tee "${CLAMONACC_DROPIN}" >/dev/null
+
+  mkdir -p "${SYSTEMD_USER_DIR}"
+  # $$ is systemd's escape for a literal $, so the shell reads EXIT_STATUS
+  cat >"${SYSTEMD_USER_DIR}/rl-clamav-weekly.service" <<'UNIT'
+[Unit]
+Description=Scan the home folder for malware with ClamAV (RussetLeaf)
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/bin/clamdscan --multiscan --fdpass --infected --log=%h/.local/state/russetleaf/clamav-weekly.log %h
+ExecStopPost=/bin/sh -c 'if [ "$$EXIT_STATUS" = 1 ]; then notify-send --urgency=critical "ClamAV found malware" "See ~/.local/state/russetleaf/clamav-weekly.log"; fi'
+UNIT
+  cat >"${SYSTEMD_USER_DIR}/rl-clamav-weekly.timer" <<'UNIT'
+[Unit]
+Description=Scan the home folder for malware every Monday (RussetLeaf)
+
+[Timer]
+OnCalendar=Mon *-*-* 12:00:00 America/New_York
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+  # A container (the CI test) has no service manager to start the services in
+  if [[ -d /run/systemd/system ]]; then
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now clamav-freshclam.service clamav-daemon.service clamav-clamonacc.service
+  else
+    log_warn "no systemd here; the ClamAV services are configured but not started"
+  fi
+  if systemctl --user show-environment >/dev/null 2>&1; then
+    systemctl --user daemon-reload
+    systemctl --user enable --now rl-clamav-weekly.timer
+  else
+    log_warn "no systemd user manager here; rl-clamav-weekly.timer is written but not enabled"
+  fi
+}
+
+########################################
 # Install Vale (the prose linter of the documentation style guide) globally with
 # mise, which verifies the release's checksum, at the version CI uses
 # Globals:
@@ -639,6 +723,7 @@ function main() {
   install_docker
   set_kind_limits
   set_print_spool
+  install_clamav
   install_claude_code
   install_mise
   configure_timewarrior

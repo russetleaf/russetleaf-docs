@@ -205,6 +205,19 @@ The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step,
     8. Select **View**, then **Save changes**, which clears the dot on the tab.
     9. Rename **View 1** to `Table` the same way as in step 2.
 
+## Part 11: The change and problem labels
+
+Two labels record work that has no pull request of its own ([ADR 1063](../adr/1063-change-management.md)): `change`, on an issue in `russetleaf-docs` for a change made by hand that changes no document, and `problem`, on an issue in any repo for a recurring cause behind incidents or failed changes, reviewed monthly. Create them from the workstation, with `gh` signed in:
+
+```bash
+gh label create change -R russetleaf/russetleaf-docs --color d93f0b --description "A production change made by hand that changes no document (ADR 1063)" --force
+for repo in russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress; do
+  gh label create problem -R "russetleaf/${repo}" --color 5319e7 --description "A recurring cause behind incidents or failed changes, reviewed monthly (ADR 1063)" --force
+done
+```
+
+Each command prints `✓ Label "<name>" created in russetleaf/<repo>`. `--force` updates a label that already exists, so the commands can be run again.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -219,6 +232,7 @@ The organization's part of the step 1.1 test:
 - [ ] For each repo, `gh api repos/russetleaf/<repo>/rulesets` lists one active ruleset named `main`, and `git push origin main` from a clone is refused; a pull request whose checks pass can be squash-merged, and its merge commit shows **Verified**.
 - [ ] For each repo, `gh api repos/russetleaf/<repo>/actions/permissions --jq .allowed_actions` returns `selected`, and `gh api repos/russetleaf/<repo>/actions/permissions/workflow` shows `"default_workflow_permissions":"read"` and `"can_approve_pull_request_reviews":false`; every workflow in the repos still runs.
 - [ ] `gh project view <number> --owner russetleaf` shows the board as public, with every step's issue; the **Roadmap** tab shows seven groups, M1 to M7, with each issue drawn from its milestone's start date to its latest date; and running the step 3 command again prints no `retrying` line and changes nothing.
+- [ ] `gh label list -R russetleaf/<repo> --search problem` lists `problem` in each repo, and `gh label list -R russetleaf/russetleaf-docs --search change` lists `change`.
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 
 ## If something goes wrong
@@ -238,6 +252,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - GitHub: ["Managing your views"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/managing-your-views), ["Changing the layout of a view"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/changing-the-layout-of-a-view) and ["Customizing the roadmap layout"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/customizing-the-roadmap-layout), checked 2026-12-01
 - GitHub: ["Managing visibility of your projects"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/managing-visibility-of-your-projects) and ["Using the API to manage Projects"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects) (the `project` scope), checked 2026-12-01
 - GitHub CLI: ["gh auth refresh"](https://cli.github.com/manual/gh_auth_refresh), checked 2026-12-01
+- GitHub CLI: `gh label create --help` (version 2.106.0: `--color`, `--description`, `--force`), checked 2026-12-01
 - GitHub: ["Disabling or limiting GitHub Actions for your organization"](https://docs.github.com/en/organizations/managing-organization-settings/disabling-or-limiting-github-actions-for-your-organization) (the policies, the allow-list format, workflow permissions), checked 2026-11-30
 - GitHub: ["Creating a new organization from scratch"](https://docs.github.com/en/organizations/collaborating-with-groups-in-organizations/creating-a-new-organization-from-scratch), checked 2026-11-12
 - GitHub: ["Requiring two-factor authentication in your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-two-factor-authentication-for-your-organization/requiring-two-factor-authentication-in-your-organization), checked 2026-11-12
