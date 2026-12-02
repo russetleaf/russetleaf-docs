@@ -1,0 +1,52 @@
+# Posts the day before's security advisories (Talos, Cilium and Argo CD from GitHub, and
+# CISA's Known Exploited Vulnerabilities catalog) to Slack's #rl-security, with
+# tools/advisory_feed.py. Kubernetes and WordPress reach the channel through Slack's RSS app.
+# Setup: docs/phase-1-russetleaf-dev/setup/slack-and-monitoring.md (Part 5).
+# Secret, in the slack-security environment (only main can use it; deployment: false):
+# SLACK_WEBHOOK_URL, the incoming webhook that posts to #rl-security only.
+# Run by hand, it posts the last seven days again, one message per day, to cover a missed
+# run (without inputs: Checkov's CKV_GHA_7 expects workflow_dispatch to take none).
+
+name: advisory-feed
+
+on:
+  schedule:
+    # Daily at 12:23 UTC (ADR 1062): 07:23 New York time in winter (EST), 08:23 in summer
+    # (EDT), after the day it reports has ended in both UTC and New York time.
+    - cron: "23 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisory-feed
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: slack-security
+      deployment: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+      - name: Test the tool
+        run: python3 -m unittest discover -s tools/tests
+      - name: Post the advisories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "${EVENT}" == workflow_dispatch ]]; then
+            tools/advisory_feed.py --days 7
+          else
+            tools/advisory_feed.py
+          fi

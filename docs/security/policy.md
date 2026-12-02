@@ -56,12 +56,16 @@ Personal data is further governed by the [record of processing](../phase-1-russe
 - **Machine time is UTC,** and schedules people set are in New York time ([ADR 1062](../phase-1-russetleaf-dev/adr/1062-time-zones.md)).
 - **The nodes** synchronize with `time.cloudflare.com` over Network Time Security, Talos's default, which step 2.2 keeps.
 - **The workstation** synchronizes with `ntp.ubuntu.com` through `systemd-timesyncd`, Ubuntu's default.
-- **The router's** time source is recorded in the [server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md).
+- **The router** synchronizes with Cloudflare's time servers over NTP, by address (`162.159.200.1` and `162.159.200.123`), since the ER605 takes no names and has no Network Time Security, with its clock in UTC ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
 
 ## Vulnerabilities and advisories
 
-- Vulnerabilities are fixed within the deadlines in [ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md), by severity, and the weekly progress review lists any past their deadline.
-- `#rl-security` receives the security advisories of Talos, Kubernetes, Cilium, Argo CD and WordPress, and CISA's Known Exploited Vulnerabilities catalog.
+- Vulnerabilities are fixed within the deadlines in [ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md), counted from the advisory or finding: one in CISA's Known Exploited Vulnerabilities catalog, or critical, within 7 days (48 hours for WordPress core, plugins and themes); high within 30 days; medium within 90 days; low at the next routine update. Where no fix exists in time, the risk is reduced another way and recorded in the [risk register](risk-register.md). The weekly progress review lists any past their deadline.
+- `#rl-security` receives the security advisories of Talos, Kubernetes, Cilium, Argo CD and WordPress, and CISA's Known Exploited Vulnerabilities catalog ([Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security)). Each advisory that affects a component in use gets an issue with its severity and deadline; the others are noted as not applicable in the channel.
+
+## Reporting a vulnerability
+
+Vulnerabilities in the project's sites, code or documents are reported by email to `security@russetleaf.dev`, the contact published in `https://docs.russetleaf.dev/.well-known/security.txt` (RFC 9116). The operator acknowledges a report within 7 days, fixes what it finds within the deadlines above, and credits the reporter if they wish. The project has no bug bounty. The file's `Expires` date is renewed yearly ([Ongoing operations](../phase-1-russetleaf-dev/plan.md#ongoing-operations-after-the-build)).
 
 ## Malware protection
 
@@ -77,4 +81,5 @@ An exception to this policy is recorded in the plan's [decision log](../phase-1-
 
 - NIST: ["The NIST Cybersecurity Framework (CSF) 2.0"](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf) (the Policy category, GV.PO), checked 2026-12-01
 - ISO/IEC 27001:2022, *Information security, cybersecurity and privacy protection: Information security management systems: Requirements*, Annex A controls 5.1, 5.10, 5.12, 8.7 and 8.17 (a paid standard; not quoted here)
+- IETF: ["RFC 9116: A File Format to Aid in Security Vulnerability Disclosure"](https://www.rfc-editor.org/rfc/rfc9116.html), checked 2026-12-01
 - Sidero Labs: ["Time synchronization"](https://docs.siderolabs.com/talos/v1.14/networking/configuration/time) (the default time server and Network Time Security), checked 2026-12-01

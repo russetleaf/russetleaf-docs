@@ -5,7 +5,8 @@ set -Eeuo pipefail
 # fresh-ubuntu-test.sh
 #
 # Tests setup-ubuntu.sh end to end on a fresh Ubuntu 24.04: runs it as a normal user
-# with sudo, runs it a second time and checks that nothing changed, then runs
+# with sudo, runs it a second time and checks that nothing changed, checks the
+# firewall, the screen lock and ClamAV's configuration, then runs
 # check-tools.sh --system. Run as root inside a throwaway container, as CI does:
 #
 #   docker run --rm --privileged -v "$PWD:/repo:ro" ubuntu:24.04 \
@@ -163,7 +164,10 @@ function snapshot() {
     sha256sum "${TEST_HOME}/.bashrc" "${TEST_HOME}/.profile" /etc/sysctl.d/99-kind.conf \
       /etc/cups/cupsd.conf /etc/apt/sources.list.d/* /etc/apt/keyrings/* \
       /etc/dconf/profile/user /etc/dconf/db/local.d/00-russetleaf-screen-lock \
-      /etc/dconf/db/local.d/locks/00-russetleaf-screen-lock 2>&1 || true
+      /etc/dconf/db/local.d/locks/00-russetleaf-screen-lock /etc/clamav/rl-clamonacc.conf \
+      /etc/systemd/system/clamav-clamonacc.service.d/russetleaf.conf \
+      "${TEST_HOME}/.config/systemd/user/rl-clamav-weekly.service" \
+      "${TEST_HOME}/.config/systemd/user/rl-clamav-weekly.timer" 2>&1 || true
     echo "## firewall"
     ufw status verbose 2>&1 || true
     echo "## groups"
@@ -297,6 +301,32 @@ function check_screen_lock() {
 }
 
 ########################################
+# Check that ClamAV's on-access scanning watches the test user's Downloads folder
+# through Ubuntu's clamonacc service, and that the weekly scan's timer is written
+# Globals:
+#   ERR_TEST_FAILED, TEST_HOME (read)
+# Arguments:
+#   None
+########################################
+function check_clamav() {
+  local conf="/etc/clamav/rl-clamonacc.conf"
+  local dropin="/etc/systemd/system/clamav-clamonacc.service.d/russetleaf.conf"
+
+  log_step "ClamAV"
+  if ! grep -qx "OnAccessIncludePath ${TEST_HOME}/Downloads" "${conf}" ||
+    ! grep -qx 'OnAccessPrevention yes' "${conf}" || ! grep -q '^LocalSocket /' "${conf}"; then
+    die "${ERR_TEST_FAILED}" "expected ${conf} to watch ${TEST_HOME}/Downloads, with prevention, through clamd's socket"
+  fi
+  if ! grep -q "^ExecStart=/usr/sbin/clamonacc .*--config-file=${conf}" "${dropin}"; then
+    die "${ERR_TEST_FAILED}" "expected ${dropin} to start clamonacc with ${conf}"
+  fi
+  if ! grep -q '^OnCalendar=Mon ' "${TEST_HOME}/.config/systemd/user/rl-clamav-weekly.timer"; then
+    die "${ERR_TEST_FAILED}" "expected the weekly ClamAV timer for the test user"
+  fi
+  log_ok "ClamAV watches Downloads on access, and the weekly scan is scheduled."
+}
+
+########################################
 # Check that the second run changed nothing
 # Globals:
 #   ERR_TEST_FAILED, SNAPSHOT_DIR (read)
@@ -355,6 +385,7 @@ function main() {
   check_repo_keys
   check_firewall
   check_screen_lock
+  check_clamav
   check_idempotent
   run_check_tools
   log_step "Result"

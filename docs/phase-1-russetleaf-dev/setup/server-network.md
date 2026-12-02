@@ -64,6 +64,7 @@ The ER605's web interface is used in **standalone mode** throughout: no Omada co
     Leave **`10.10.0.10` unused**: it is the cluster's virtual IP. The reserved addresses are outside the DHCP range, which TP-Link allows as long as they are in the network's subnet. A node picks up its reserved address when it next renews its lease: unplug and reconnect its cable. Talos also sets these addresses statically in step 2.2.
 
 5. **Label the case** with the router's name, `rl-onprem-rt01`.
+6. **Set the time source** to Cloudflare's time servers, the same source the nodes use ([security policy](../../security/policy.md#time)), so the router's logs carry the same time as the cluster's: **System Tools → Time Settings → Time Settings**. In the **Time Settings** section, set **Time Config** to **Get automatically from the Internet**, **Time Zone** to the GMT (UTC) entry, with no offset, since machine time is UTC ([ADR 1062](../adr/1062-time-zones.md)), **Primary NTP Server** to `162.159.200.1` and **Secondary NTP Server** to `162.159.200.123` (the router takes addresses, not names; both are Cloudflare's, as `time.cloudflare.com` is), and select **Save**. Leave **Daylight Saving Time** off, since UTC has none. **Current Time** then shows UTC, within a few seconds of `date -u` on the workstation.
 
 ## Part 3: The firewall and remote access
 
@@ -241,6 +242,7 @@ The test for step 0.3:
 - [ ] With **WireGuard down**: `10.10.0.1` is **not** reachable.
 - [ ] From **another device on the main network**: the server network is not reachable.
 - [ ] The router has **no port forwards**, **UPnP is off** and **remote management is off**.
+- [ ] **System Tools → Time Settings → Time Settings** shows **Get automatically from the Internet**, the NTP servers `162.159.200.1` and `162.159.200.123`, and a **Current Time** in UTC that matches `date -u` within a few seconds.
 - [ ] Bitwarden has `rl-onprem-rt01 - admin login` (with a note pointing to the configuration backup) and the three `rl-onprem-cp0<n> - firmware administrator` items, and the encrypted configuration backup is in the kit folders on Google Drive and OneDrive and on the USB stick; no copy of the workstation's WireGuard private key exists outside NetworkManager.
 
 Step 2.2 repeats the isolation checks from a pod inside the cluster.
@@ -269,3 +271,5 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - WireGuard: ["Quick Start"](https://www.wireguard.com/quickstart/), checked 2026-11-12
 - NetworkManager: ["nmcli reference manual"](https://networkmanager.dev/docs/api/latest/nmcli.html), checked 2026-11-12
 - Ubuntu: ["nmcli - command-line tool for controlling NetworkManager"](https://manpages.ubuntu.com/manpages/noble/man1/nmcli.1.html) (Ubuntu 24.04, NetworkManager 1.46: `connection import`), checked 2026-11-22
+- TP-Link: ["ER605 User Guide"](https://static.tp-link.com/upload/manual/2024/202407/20240724/1910013755_ER605(UN)_UG.pdf) (revision 2.20.0, 2024: System Tools, Time Settings), checked 2026-12-01
+- Cloudflare: ["Use Cloudflare's NTP service"](https://developers.cloudflare.com/time-services/ntp/usage/) (`time.cloudflare.com`, and the addresses `162.159.200.1` and `162.159.200.123`), checked 2026-12-01

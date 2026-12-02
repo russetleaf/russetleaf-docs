@@ -1132,7 +1132,7 @@ A **monthly scheduled workflow** in `russetleaf-gitops` checks running versions 
 - **Weekly:** review and merge Renovate pull requests (patches mostly automatic); scheduled image rebuild; WPScan run.
 - **Monthly:** Talos patches; platform minor versions; version-age report; a short maintenance note in the decision log.
 - **Quarterly:** Kubernetes minor upgrade on premises, after rehearsing locally.
-- **Out of band:** security releases within 48 hours.
+- **Out of band:** security releases by the deadline for their severity: known-exploited or critical within 7 days (WordPress within 48 hours), high 30 days, medium 90 days ([ADR 1011](adr/1011-update-strategy.md)).
 
 ## Disaster recovery
 
@@ -1383,8 +1383,8 @@ The on-premises Argo CD becomes the **hub** for other clusters. In Phase 1 the s
 
 ### Security architecture documents
 
-- **Threat model** (`docs/security/threat-model.md`): a **STRIDE** analysis of the whole system (trust boundaries, data flows, threats, mitigations), linked to the ADRs and controls, building on [Kubernetes threat model coverage](../overview.md#kubernetes-threat-model-coverage) and cross-checked against its eight threat areas.
-- **Control matrix** (`docs/security/controls-matrix.md`): the implemented controls organized by **NIST Cybersecurity Framework 2.0** functions and mapped to the **CIS Controls** (and SOC 2-style criteria), with **NIST SP 800-190** and **SSDF** checklists, the CIS benchmark results and the **MITRE ATT&CK** detection map as evidence (policy, configuration, report or test). See [Compliance and privacy](../overview.md#compliance-and-privacy).
+- **Threat model** ([`docs/security/threat-model.md`](../security/threat-model.md), first version in step 1.2): a **STRIDE** analysis of the whole system (trust boundaries, data flows, threats, mitigations), linked to the ADRs and controls, building on [Kubernetes threat model coverage](../overview.md#kubernetes-threat-model-coverage) and cross-checked against its eight threat areas.
+- **Control matrix** ([`docs/security/controls-matrix.md`](../security/controls-matrix.md), started in step 1.2 as the statement of applicability): the implemented controls organized by **NIST Cybersecurity Framework 2.0** functions and mapped to the **CIS Controls** (and SOC 2-style criteria), with **NIST SP 800-190** and **SSDF** checklists, the CIS benchmark results and the **MITRE ATT&CK** detection map as evidence (policy, configuration, report or test). See [Compliance and privacy](../overview.md#compliance-and-privacy).
 
 ### Strategy documents
 

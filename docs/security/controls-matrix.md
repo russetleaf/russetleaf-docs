@@ -8,7 +8,6 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 
 ## ISO/IEC 27001:2022 controls
 
-
 ### Organizational controls
 
 | Control | Applies | Implemented by | Status |
@@ -47,7 +46,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 5.32 Intellectual property rights | Yes | Licensing ([ADR 1049](../phase-1-russetleaf-dev/adr/1049-licensing.md)), open-source tools ([ADR 1053](../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)) | Implemented |
 | 5.33 Protection of records | Yes | Git history and the decision log, mirrored to GitLab; backups with object lock ([ADR 1018](../phase-1-russetleaf-dev/adr/1018-disaster-recovery.md)) | Partly implemented |
 | 5.34 Privacy and protection of PII | Yes | The record of processing and privacy notice (step 5.12) | Planned |
-| 5.35 Independent review of information security | Yes | A yearly self-assessment against this statement (step 1.2, operations table) | Planned |
+| 5.35 Independent review of information security | Yes | A yearly self-assessment against this statement, in the [operations table](../phase-1-russetleaf-dev/plan.md#ongoing-operations-after-the-build); with one operator it is a self-assessment, not an independent review | Partly implemented |
 | 5.36 Compliance with policies, rules and standards for information security | Yes | The required checks in CI and pre-commit; this statement | Partly implemented |
 | 5.37 Documented operating procedures | Yes | Setup guides and the [runbook index](../runbooks.md) | Partly implemented |
 
@@ -77,11 +76,11 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 7.7 Clear desk and clear screen | Yes | The screen locks after 10 minutes ([security policy](policy.md#acceptable-use)) | Implemented |
 | 7.8 Equipment siting and protection | Yes | Surge protection ([ADR 1064](../phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md)) | Implemented |
 | 7.9 Security of assets off-premises | Yes | The break-glass kit's copies and the security keys ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)) | Implemented |
-| 7.10 Storage media | Yes | The encrypted `RL-KIT` USB stick ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)); the disposal runbook (step 1.2) | Partly implemented |
+| 7.10 Storage media | Yes | The encrypted `RL-KIT` USB stick ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)); the [disposal runbook](../runbooks/dispose-equipment.md) | Implemented |
 | 7.11 Supporting utilities | Yes | Power without a UPS, risk accepted ([ADR 1064](../phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md)); improvement I1-14 | Implemented |
 | 7.12 Cabling security | Yes | In-home cabling and powerline adapters ([ADR 1040](../phase-1-russetleaf-dev/adr/1040-server-network-and-wireguard.md)) | Implemented |
-| 7.13 Equipment maintenance | Yes | Firmware and BIOS updates in the operations table (step 1.2) | Planned |
-| 7.14 Secure disposal or re-use of equipment | Yes | `docs/runbooks/dispose-equipment.md` (step 1.2) | Planned |
+| 7.13 Equipment maintenance | Yes | Firmware and BIOS updates in the [operations table](../phase-1-russetleaf-dev/plan.md#ongoing-operations-after-the-build) | Implemented |
+| 7.14 Secure disposal or re-use of equipment | Yes | The [disposal runbook](../runbooks/dispose-equipment.md), to NIST SP 800-88 Rev. 2 | Implemented |
 
 ### Technological controls
 
@@ -94,7 +93,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 8.5 Secure authentication | Yes | Security keys on every account that supports them ([account sign-in setup guide](../phase-1-russetleaf-dev/setup/account-sign-in.md)) | Implemented |
 | 8.6 Capacity management | Yes | Monitoring (step 4.4), the capacity plan (step 8.7) | Planned |
 | 8.7 Protection against malware | Yes | ClamAV on the workstation (step 1.2); signed images, Falco, GuardDuty Malware Protection ([ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)) | Planned |
-| 8.8 Management of technical vulnerabilities | Yes | Renovate, scanners and deadlines by severity ([ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md)) | Partly implemented |
+| 8.8 Management of technical vulnerabilities | Yes | Renovate, scanners (from step 5.1), deadlines by severity ([ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md)), the reporting contact in `security.txt` ([security policy](policy.md#reporting-a-vulnerability)) | Partly implemented |
 | 8.9 Configuration management | Yes | OpenTofu and GitOps, with drift checks ([ADR 1052](../phase-1-russetleaf-dev/adr/1052-opentofu-instead-of-terraform.md), step 3.1) | Planned |
 | 8.10 Information deletion | Yes | Retention and erasure (step 5.12), S3 lifecycle rules ([ADR 1042](../phase-1-russetleaf-dev/adr/1042-s3-versioning-lifecycle-and-storage-classes.md)) | Planned |
 | 8.11 Data masking | Yes | The staging data scrub (step 5.6) | Planned |
@@ -124,7 +123,6 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 
 ## NIST CSF 2.0 categories
 
-
 ### Govern (GV)
 
 | Category | Implemented by | Status |
@@ -133,7 +131,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | GV.RM Risk Management Strategy | The [risk register](risk-register.md)'s scoring, treatment and review | Implemented |
 | GV.RR Roles, Responsibilities, and Authorities | [Security policy](policy.md#roles-and-responsibilities) | Implemented |
 | GV.PO Policy | [Security policy](policy.md) | Implemented |
-| GV.OV Oversight | The monthly risk review and the yearly self-assessment (step 1.2) | Planned |
+| GV.OV Oversight | The monthly risk review and the yearly self-assessment, in the [operations table](../phase-1-russetleaf-dev/plan.md#ongoing-operations-after-the-build) | Implemented |
 | GV.SC Cybersecurity Supply Chain Risk Management | The [supplier register](suppliers.md); the image supply chain ([ADR 1013](../phase-1-russetleaf-dev/adr/1013-image-supply-chain.md)) | Partly implemented |
 
 ### Identify (ID)

@@ -19,26 +19,26 @@ This baseline replaces the earlier one of 2026-12-01, at 60 hours a week, which 
 
 | Milestone | Steps | Est. hours | Start | Target | Latest | Actual | Actual hours |
 |---|---|---|---|---|---|---|---|
-| **M1 Foundations** | 0.1–0.3, 1.1, 1.2, 2.0, 2.1 | 48–78 (0.1–0.3 done) | Wed, Dec 2, 2026 | Wed, Dec 23, 2026 | Sun, Jan 3, 2027 | | |
-| **M2 Cluster up** | 2.2 | 30–45 | Sun, Dec 27, 2026 | Mon, Jan 11, 2027 | Mon, Jan 18, 2027 | | |
-| **M3 AWS, GitOps and platform services** | 2.0b, 2.3, 2.4, 3.1, 4.1–4.7 | 140–226 | Tue, Jan 12, 2027 | Tue, Mar 16, 2027 | Wed, Apr 7, 2027 | | |
-| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 122–198 | Wed, Mar 17, 2027 | Tue, May 11, 2027 | Wed, Jun 16, 2027 | | |
-| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 66–105 | Wed, May 12, 2027 | Wed, Jun 9, 2027 | Thu, Jul 22, 2027 | | |
-| **M6 Production hardening and operations** | 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 6.5, 7.1–7.6, 7.8–7.16, 9.1 | 228–380 | Thu, Jun 10, 2027 | Thu, Sep 23, 2027 | Fri, Dec 3, 2027 | | |
-| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 146–231 | Fri, Sep 24, 2027 | Tue, Nov 30, 2027 | Thu, Feb 24, 2028 | | |
-| **Total remaining** | | **780–1,263** | | | | | |
+| **M1 Foundations** | 0.1–0.3, 1.1, 1.2, 2.0, 2.1 | 52–84 (0.1–0.3 done) | Wed, Dec 2, 2026 | Mon, Dec 28, 2026 | Tue, Jan 5, 2027 | | |
+| **M2 Cluster up** | 2.2 | 30–45 | Tue, Dec 29, 2026 | Tue, Jan 12, 2027 | Wed, Jan 20, 2027 | | |
+| **M3 AWS, GitOps and platform services** | 2.0b, 2.3, 2.4, 3.1, 4.1–4.7 | 140–226 | Wed, Jan 13, 2027 | Wed, Mar 17, 2027 | Fri, Apr 9, 2027 | | |
+| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 122–198 | Thu, Mar 18, 2027 | Wed, May 12, 2027 | Thu, Jun 17, 2027 | | |
+| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 66–105 | Thu, May 13, 2027 | Fri, Jun 11, 2027 | Sun, Jul 25, 2027 | | |
+| **M6 Production hardening and operations** | 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 6.5, 7.1–7.6, 7.8–7.16, 9.1 | 228–380 | Sun, Jun 13, 2027 | Sun, Sep 26, 2027 | Mon, Dec 6, 2027 | | |
+| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 146–231 | Mon, Sep 27, 2027 | Wed, Dec 1, 2027 | Sun, Feb 27, 2028 | | |
+| **Total remaining** | | **784–1,269** | | | | | |
 
-The whole of Phase 1 is ~815–1,307 hours, steps 0.1–0.3 and the hours already spent on 1.1 included ([plan](plan.md#priorities-and-time-estimates)).
+The whole of Phase 1 is ~819–1,313 hours, steps 0.1–0.3 and the hours already spent on 1.1 included ([plan](plan.md#priorities-and-time-estimates)).
 
 **The first weeks** (at the midpoint of the estimates):
 
 | Dates | Work |
 |---|---|
 | **Wed, Dec 2 to Thu, Dec 3** | Step 1.1 finished: the step's test, and its issue closed |
-| **Thu, Dec 3 to Sun, Dec 13** | Step 1.2: the security policy, risk register, statement of applicability, threat model and supplier register |
-| **Sun, Dec 13 to Sun, Dec 20** | Step 2.0: the AWS Organization and its accounts ([setup guide](setup/aws-management-account.md)), and IAM Identity Center |
-| **Sun, Dec 20 to Wed, Dec 23** | Step 2.1: the OpenTofu state bucket and CI roles |
-| **Wed, Dec 23 to Mon, Jan 11** | Step 2.2: Talos on all three nodes, etcd, the virtual IP, Cilium and Argo CD, then hardening and tests |
+| **Thu, Dec 3 to Tue, Dec 15** | Step 1.2: the security policy, risk register, statement of applicability, threat model and supplier register, and the advisory feed |
+| **Tue, Dec 15 to Tue, Dec 22** | Step 2.0: the AWS Organization and its accounts ([setup guide](setup/aws-management-account.md)), and IAM Identity Center |
+| **Tue, Dec 22 to Mon, Dec 28** | Step 2.1: the OpenTofu state bucket and CI roles |
+| **Mon, Dec 28 to Tue, Jan 12** | Step 2.2: Talos on all three nodes, etcd, the virtual IP, Cilium and Argo CD, then hardening and tests |
 
 What each milestone shows when it is done:
 

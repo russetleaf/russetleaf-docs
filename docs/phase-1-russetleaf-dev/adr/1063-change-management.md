@@ -5,6 +5,8 @@
 - **Applies to:** both
 - **Phase:** 1 (step 1.1 for the pull request templates and the `change` label; every change to production from then on). Phase 3 applies the same rule to aws.russetleaf.dev.
 
+> **Update (step 1.2, 2026-12-01):** PeopleCert, which owns ITIL, now offers **ITIL (Version 5)** ("The new ITIL is here!") alongside ITIL 4, with a bridge course from ITIL 4. Its certification page gives no retirement date for ITIL 4 and still offers the ITIL 4 Change Enablement practice, so this ADR's change types, taken from the ITIL 4 practice guide, stay as they are. The **problem** paragraph below adds the problem management of ITIL, with the `problem` label. ITIL Version 5's practice material is checked at the yearly self-assessment, and the references are updated if it renames or changes change enablement.
+
 ## Context
 
 Changes are the most common cause of outages and security regressions in a working system, which is why the main frameworks the project follows all require a defined change process:
@@ -70,6 +72,8 @@ Each item goes in the **Change** section of the pull request's body. Every repo'
 
 **Changes made by hand.** This covers console settings, the router, and anything else not yet in code; the GitHub organization's settings, for example, stay by hand until step 2.4. The record is the pull request that updates the setup guide or runbook describing the setting. It is opened before the change and merged once the change is verified. A change by hand that changes no document, such as an action in a console, gets an issue in `russetleaf-docs` with the `change` label and the same fields. The issue is closed once the change is verified.
 
+**Problems.** A cause that recurs, behind more than one incident or failed change, is a **problem** in the sense ITIL gives it: it gets an issue with the `problem` label in the repo where its fix belongs ([GitHub organization setup guide](../setup/github-organization.md#part-11-the-change-and-problem-labels)), linking the incidents and changes it caused. Open problems are reviewed monthly with the month's changes, and each one's fix is decided there.
+
 **Emergency changes.** Through Git, they follow the normal path, shortened: the pull request links the incident thread, can skip the window and the rehearsal, and still needs the required checks, which no one can bypass. Outside GitOps, they follow [ADR 1046](1046-incident-response-and-runbook-index.md)'s rule unchanged. Both are reviewed in the incident's postmortem.
 
 **Unauthorized changes are detected and reversed:**
@@ -127,4 +131,5 @@ In Phase 1 most changes are written with Claude and reviewed by the operator bef
 - ISO/IEC 27001:2022, *Information security, cybersecurity and privacy protection: Information security management systems: Requirements*, Annex A control 8.32 (a paid standard; not quoted here)
 - NIST: ["Security and Privacy Controls for Information Systems and Organizations (SP 800-53 Rev. 5)"](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final) (controls CM-3, CM-3(2), CM-4, CM-4(1) and CM-5), checked 2026-12-01
 - NIST: ["Guide for Security-Focused Configuration Management of Information Systems (SP 800-128)"](https://csrc.nist.gov/pubs/sp/800/128/upd1/final), checked 2026-12-01
+- PeopleCert: ["ITIL certifications"](https://www.peoplecert.org/browse-certifications/it-governance-and-service-management/ITIL-1) (ITIL Version 5 and ITIL 4 offered together), checked 2026-12-01
 - PeopleCert: *ITIL 4 Change Enablement Practice Guide* (the change types and change authority; a paid guide; not quoted here)

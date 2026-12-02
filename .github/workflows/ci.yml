@@ -1,7 +1,7 @@
 name: ci
 
-# The security checks every repo runs; this repo's bash and doc checks run in bash.yml
-# and docs.yml.
+# The security checks every repo runs, and this repo's Python tool tests; its bash and doc
+# checks run in bash.yml and docs.yml.
 on:
   push:
     branches: [main]
@@ -16,3 +16,16 @@ jobs:
     permissions:
       contents: read
       security-events: write
+
+  python-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+      - name: Test the Python tools
+        run: python3 -m unittest discover -s tools/tests

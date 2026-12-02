@@ -5,8 +5,8 @@
 # setup-ubuntu.bats
 #
 # Tests for setup-ubuntu.sh's options, its checks before changing anything, the
-# repository key checks, the firewall, the screen lock and the Bitwarden desktop
-# step. They use an isolated PATH in which sudo, apt-get, snap and
+# repository key checks, the firewall, the screen lock, ClamAV and the Bitwarden
+# desktop step. They use an isolated PATH in which sudo, apt-get, snap and
 # the other commands that change the machine are stubs, so a failing test cannot
 # install anything. The installation itself is tested by fresh-ubuntu-test.sh, in
 # CI, except for the snap, which a container cannot install.
@@ -21,8 +21,8 @@ load helpers
 # what each `sudo tee <file>` would write under ${BATS_TEST_TMPDIR}/tee/<file>.
 # Globals:
 #   BATS_TEST_TMPDIR, BIN (read)
-#   HOME, RL_DCONF_DIR (set and exported, so ~/.bashrc and the dconf profile are
-#   test files)
+#   HOME, RL_DCONF_DIR, RL_CLAMD_CONF (set and exported, so ~/.bashrc, the dconf
+#   profile and clamd.conf are test files)
 # Arguments:
 #   None
 ########################################
@@ -66,6 +66,8 @@ exit 255"
   stub_script snap '[[ "$1 $2" == "list bitwarden" && -n "${BW_SNAP:-}" ]]'
   export HOME="${BATS_TEST_TMPDIR}"
   export RL_DCONF_DIR="${BATS_TEST_TMPDIR}/dconf"
+  printf '%s\n' 'LocalSocket /var/run/clamav/clamd.ctl' 'User clamav' >"${BATS_TEST_TMPDIR}/clamd.conf"
+  export RL_CLAMD_CONF="${BATS_TEST_TMPDIR}/clamd.conf"
 }
 
 @test "a full run checks every repository key and succeeds" {
@@ -128,6 +130,35 @@ exit 0'
   [ "${status}" -eq 0 ]
   [ -f "${BATS_TEST_TMPDIR}/.config/systemd/user/rl-timew-idle.timer" ]
   [[ "${output}" == *"rl-timew-idle.timer is written but not enabled"* ]]
+}
+
+@test "ClamAV scans Downloads on access and the home folder weekly" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  stub_script systemctl "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/systemctl.log'"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local onacc="${BATS_TEST_TMPDIR}/tee/etc/clamav/rl-clamonacc.conf"
+  grep -qx 'LocalSocket /var/run/clamav/clamd.ctl' "${onacc}"
+  grep -qx "OnAccessIncludePath ${BATS_TEST_TMPDIR}/Downloads" "${onacc}"
+  grep -qx 'OnAccessExcludeUname clamav' "${onacc}"
+  grep -qx 'OnAccessPrevention yes' "${onacc}"
+  grep -qx 'ExecStart=' "${BATS_TEST_TMPDIR}/tee/etc/systemd/system/clamav-clamonacc.service.d/russetleaf.conf"
+  grep -q '^ExecStart=/usr/sbin/clamonacc -F --fdpass --config-file=/etc/clamav/rl-clamonacc.conf ' \
+    "${BATS_TEST_TMPDIR}/tee/etc/systemd/system/clamav-clamonacc.service.d/russetleaf.conf"
+  grep -q '^ExecStart=/usr/bin/clamdscan --multiscan --fdpass --infected ' "${BATS_TEST_TMPDIR}/.config/systemd/user/rl-clamav-weekly.service"
+  grep -qx 'OnCalendar=Mon \*-\*-\* 12:00:00 America/New_York' "${BATS_TEST_TMPDIR}/.config/systemd/user/rl-clamav-weekly.timer"
+  grep -qx -- '--user enable --now rl-clamav-weekly.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
+  [ -d "${BATS_TEST_TMPDIR}/Downloads" ]
+}
+
+@test "a clamd.conf without a local socket exits 70 and says how to fix it" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  printf '%s\n' 'TCPSocket 3310' >"${RL_CLAMD_CONF}"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 70 ]
+  [[ "${output}" == *"names no LocalSocket"*"dpkg-reconfigure clamav-daemon"* ]]
 }
 
 @test "the firewall blocks incoming connections and is turned on" {

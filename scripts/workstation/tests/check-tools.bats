@@ -12,7 +12,7 @@
 load helpers
 
 SYSTEM_TOOLS=(
-  git curl wget unzip jq gpg paperkey mkfs.exfat ykman pamu2fcfg python3 shellcheck shfmt bats direnv wg vim claude timew
+  git curl wget unzip jq gpg paperkey mkfs.exfat ykman pamu2fcfg python3 shellcheck shfmt bats direnv wg vim claude timew clamdscan
   mise bw gh opengrep vale uv pre-commit checkov ruff pip-audit prowler zizmor
 )
 REPO_TOOLS=(
