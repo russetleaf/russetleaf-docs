@@ -3,12 +3,14 @@
 """Claude Code hook (UserPromptSubmit): tell Claude what Timewarrior is tracking.
 
 Runs before each message the operator sends, and adds one line to Claude's context:
-the plan step Timewarrior is tracking and since when, or that nothing is being tracked,
-so Claude can remind the operator to start or switch the timer (the time tracking in the
-Phase 1 plan's "Track the work on GitHub"; decision log, 2026-12-01). When the idle job
+the plan step Timewarrior is tracking and since when, so Claude can say when the work is on
+another step, or that nothing is being tracked, so Claude starts the timer itself for the
+step the operator's message is about and says so in one line (the time tracking in the
+Phase 1 plan's "Track the work on GitHub"; decision log, 2026-12-01 and 2026-12-03). The
+operator still starts it by hand for work that does not involve Claude. When the idle job
 (scripts/workstation/timew-idle.sh) stopped the timer because the workstation had no input
 for 15 minutes, the operator's message means they are back, so the hook starts the saved
-tags again and says so; a timer the operator stopped is never restarted. A hold set for work
+tags again and says so; a timer the operator stopped is not resumed with its old tags. A hold set for work
 away from the keyboard (timew-idle.sh --hold) ends with the operator's message. Timewarrior never
 reads from the terminal here, so the hook cannot wait on its first-run question, and the
 hook always exits 0: a problem with Timewarrior never blocks a message.
@@ -66,8 +68,12 @@ def status():
         start = timew('get', 'dom.active.start') or 'an unknown time'
         return (f"Timewarrior: tracking '{tag}' since {start} (New York time). If the work is on another plan "
                 'step, or the tag is not a step number or `pm`, say so in one line.')
-    return ('Timewarrior: nothing is being tracked. Start the reply with a one-line reminder to run '
-            '`timew start <step>` for the plan step being worked on, or offer to run it.')
+    return ('Timewarrior: nothing is being tracked. If this message is project work, run '
+            '`timew start <step> :quiet` before any other tool call, tagged with the plan step it is '
+            'about (`pm` for work that belongs to no step, plus `rework` or `agents` where they apply), '
+            'and start the reply with one line naming the tags started. Do not start it when the '
+            'message ends the work or is not project work, or when the step is unclear: then ask '
+            'in one line which step to track.')
 
 
 def main():
