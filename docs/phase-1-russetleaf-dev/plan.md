@@ -1178,7 +1178,7 @@ Phase 1 builds most of what these need: the shared OpenTofu modules, the base ma
 | 0.2 Decisions | Core | 1–2 | ☑ | 2026-11-07 | — | | Recorded in the decision log. Hours included in 0.1's (not separable in the record) |
 | 0.3 Network segmentation | Core | 2–4 | ☑ | 2026-11-24 | 16 | | All checks passed; the nodes' address reservations are made in step 2.2, when they first ask for addresses. Hours reconstructed (range 10–23) |
 | 1.1 Repos, GitHub organization, GitLab group | Core | 29–33 | ☑ | 2026-12-01 | 26 | | All checks passed, including the test pull requests (Checkov, `bash-checks`, the drift check), closed unmerged. Hours: 25 reconstructed to 2026-12-01 13:04 New York time, then Timewarrior; the gap review, re-estimate, agents and idle stop done the same day are tracked as `pm` |
-| 1.2 Security and risk governance | Core | 24–38 | ☐ | | | | |
+| 1.2 Security and risk governance | Core | 24–38 | ☑ | 2026-12-02 | 4 | | All checks passed: the five security pages load, 93 Annex A and 22 CSF rows, `security.txt` live, the first `advisory-feed` run posted. Hours: Timewarrior under `1.2`, with untracked gaps on 2026-12-01 ([spec outcome](../specs/phase-1/1.2-security-governance.md#outcome)) |
 | 2.0 AWS Organization and accounts (SRA) | Core | 16–26 | ☐ | | | | |
 | 2.0b Organization security services | Core | 10–16 | ☐ | | | | |
 | 2.1 OpenTofu bootstrap | Core | 8–12 | ☐ | | | | |

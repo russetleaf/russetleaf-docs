@@ -127,18 +127,17 @@ Two free services watch the platform from outside, so a dead cluster or a broken
 
 `#rl-security` receives the security advisories of the software the project runs ([security policy](../../security/policy.md#vulnerabilities-and-advisories); Phase 1 [step 1.2](../plan.md#step-12-security-and-risk-governance)). Kubernetes and WordPress publish theirs as RSS feeds, which Slack's RSS app posts. Talos, Cilium and Argo CD publish theirs only as GitHub security advisories, which have no feed, and CISA's Known Exploited Vulnerabilities catalog only as a JSON file: the `advisory-feed` workflow in `russetleaf-docs` reads both every day with `tools/advisory_feed.py` and posts the day's new entries through an incoming webhook that can post to `#rl-security` only.
 
-1. **Add the RSS app:** open the RSS app's page in the Slack Marketplace (in the Slack sidebar, **Agents & tools** → **Apps**, search for **RSS**), select **Add to Slack**, then **Add RSS integration**.
-2. **Add the app to the channel,** since `#rl-security` is private: in `#rl-security`, select the channel name in the header, open the **Agents & apps** tab, select **Add Agent or App** (or **Add more**, if the channel already has apps), and add **RSS**.
-3. **Subscribe the channel to the two feeds:** in `#rl-security`, send each command on its own:
+1. **Install the RSS app:** open `https://slack.com/marketplace/A0F81R7U7-rss`, signing in to the workspace if asked, select **Add to Slack**, then **Add RSS integration**. RSS is one of Slack's older integrations, not an app with a bot user, so it does not appear in a channel's **Add agents and apps** list and is not added to the channel; its page shows "Added by" the operator, with an **Add a Feed** form (as the screen showed it on 2026-12-02).
+2. **Subscribe `#rl-security` to the two feeds** in the **Add a Feed** form on the same page (later, from the Marketplace page's **Configure**): paste the feed's address in **Feed URL**, choose `rl-security` in **Post to Channel** (the private channel is listed for a member), and select **Subscribe to this feed**. Do it once for each feed:
 
     ```text
-    /feed subscribe https://kubernetes.io/docs/reference/issues-security/official-cve-feed/feed.xml
-    /feed subscribe https://wordpress.org/news/category/security/feed/
+    https://kubernetes.io/docs/reference/issues-security/official-cve-feed/feed.xml
+    https://wordpress.org/news/category/security/feed/
     ```
 
-    Then send `/feed list`: it lists both feeds with an ID number each (`/feed remove <ID>` removes one).
+3. **Check the subscriptions:** in `#rl-security`, send `/feed list`. Slackbot answers, visible only to the sender, with both feeds, each with an ID number and its title ("Kubernetes Vulnerability Announcements - CVE Feed" and "Security | WordPress News"); `/feed remove <ID>` removes one.
 
-4. **Create the incoming webhook** on `russetleaf-bot` (the operator must be a member of `#rl-security`, which is private): at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar, and turn **Activate Incoming Webhooks** on. Select **Add New Webhook to Workspace**, pick `#rl-security`, and select **Authorize**. The new URL appears under **Webhook URLs for Your Workspace**. It is a secret (it posts to the channel without any other sign-in): copy it into a new Bitwarden item, **Secure note** type, named `Slack - rl-security incoming webhook`, with the URL as the note, and add it to the credential inventory when that is written (step 4.2). The second person in **Webhook URLs for Your Workspace** is the label Slack shows. <!-- style: allow -->
+4. **Create the incoming webhook** on `russetleaf-bot` (the operator must be a member of `#rl-security`, which is private): at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar, and turn **Activate Incoming Webhooks** on. Slack then shows "You've changed the permission scopes your app uses. Please reinstall your app for these changes to take effect" (as the screen showed it on 2026-12-02), since a webhook adds a permission. Select **Add New Webhook** (some of Slack's pages call it **Add New Webhook to Workspace**), pick `#rl-security`, and select **Allow** (some of Slack's pages call it **Authorize**). The new URL appears under **Webhook URLs for Your Workspace**, with `rl-security` in its **Channel** column, and the reinstall message is gone. The page's **Sample curl request to post to a channel** shows a webhook URL in full, so the page is never captured in a screenshot or shared. It is a secret (it posts to the channel without any other sign-in): copy it into a new Bitwarden item, **Secure note** type, named `Slack - rl-security incoming webhook`, with the URL as the note, and add it to the credential inventory when that is written (step 4.2). The second person in **Webhook URLs for Your Workspace** is the label Slack shows. <!-- style: allow -->
 5. **Put it in the workflow's environment,** `slack-security` in `russetleaf-docs`, which only `main` can use, as for Renovate ([Renovate setup guide, Part 4](renovate.md#part-4-the-workflows-secrets-in-the-renovate-environment-once)). In a terminal:
 
     ```bash
@@ -153,6 +152,7 @@ Two free services watch the platform from outside, so a dead cluster or a broken
       <<<'{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
     gh api -X POST repos/russetleaf/russetleaf-docs/environments/slack-security/deployment-branch-policies \
       -f name=main -f type=branch
+    bw sync      # the CLI's copy of the vault does not include items added since its last sync
     url="$(bw get notes "Slack - rl-security incoming webhook")" && [ -n "${url}" ] \
       && printf '%s' "${url}" | gh secret set SLACK_WEBHOOK_URL --env slack-security -R russetleaf/russetleaf-docs \
       && echo "SLACK_WEBHOOK_URL set" || echo "SLACK_WEBHOOK_URL not set"
@@ -169,7 +169,7 @@ Two free services watch the platform from outside, so a dead cluster or a broken
 
     After a minute, `gh run list --workflow advisory-feed.yml -R russetleaf/russetleaf-docs --limit 1` shows the run as `completed` and `success`. From then on it runs every day at 12:23 UTC and posts the day before. A day it missed is covered by running it by hand again within the week.
 
-To stop a webhook that has leaked, create a new one, replace the Bitwarden item and the secret, then remove the old URL on the same **Incoming Webhooks** page ([ADR 1061](../adr/1061-credential-rotation.md)). Slack's documentation does not describe removing one URL; record the control the screen shows at the first rotation, and fix this step. Revoking the bot token also removes its webhooks, but stops the bot too.
+To stop a webhook that has leaked, create a new one, replace the Bitwarden item and the secret, then remove the old URL on the same **Incoming Webhooks** page with the trash icon at the end of its row under **Webhook URLs for Your Workspace** (as the screen showed it on 2026-12-02; [ADR 1061](../adr/1061-credential-rotation.md)). Revoking the bot token also removes its webhooks, but stops the bot too. <!-- style: allow -->
 
 ## Checks
 
@@ -218,6 +218,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Better Stack: ["Pricing"](https://betterstack.com/pricing) (the free plan, with Slack alerts), ["Slack integration"](https://betterstack.com/docs/uptime/slack/) and ["Two-factor authentication"](https://betterstack.com/docs/uptime/two-factor-authentication/), checked 2026-11-16
 - UptimeRobot: ["Pricing"](https://uptimerobot.com/pricing/) (Slack only on paid plans, so it is not used), checked 2026-11-16
 - Slack: ["Add RSS feeds to Slack"](https://slack.com/help/articles/218688467-Add-RSS-feeds-to-Slack) (`/feed subscribe`, `/feed list`, `/feed remove`), checked 2026-12-01
+- Slack Marketplace: ["RSS"](https://slack.com/marketplace/A0F81R7U7-rss) (made by Slack; the **Add a Feed** form after installing), checked 2026-12-02
 - Slack: ["Sending messages using incoming webhooks"](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks), checked 2026-12-01
 - Slack: ["Formatting message text"](https://docs.slack.dev/messaging/formatting-message-text) (escaping, links), checked 2026-12-01
 - GitHub: ["REST API endpoints for repository security advisories"](https://docs.github.com/en/rest/security-advisories/repository-advisories), checked 2026-12-01

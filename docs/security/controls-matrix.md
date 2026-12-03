@@ -17,8 +17,8 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 5.3 Segregation of duties | Yes | With one operator, compensating controls instead ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)) | Implemented |
 | 5.4 Management responsibilities | Yes | The operator owns and approves the policy ([security policy](policy.md)) | Implemented |
 | 5.5 Contact with authorities | Yes | The breach runbook, with the privacy authority's notification (step 5.12, [ADR 1036](../phase-1-russetleaf-dev/adr/1036-compliance-frameworks-and-privacy.md)) | Planned |
-| 5.6 Contact with special interest groups | Yes | Vendors' security advisories in `#rl-security` (step 1.2) | Planned |
-| 5.7 Threat intelligence | Yes | Advisories and CISA's Known Exploited Vulnerabilities catalog in `#rl-security` (step 1.2) | Planned |
+| 5.6 Contact with special interest groups | Yes | Vendors' security advisories in `#rl-security` (step 1.2: RSS for Kubernetes and WordPress, the `advisory-feed` workflow for Talos, Cilium and Argo CD; [Slack setup guide, Part 5](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security)) | Implemented |
+| 5.7 Threat intelligence | Yes | Advisories and CISA's Known Exploited Vulnerabilities catalog in `#rl-security`, posted daily by the `advisory-feed` workflow (step 1.2) | Implemented |
 | 5.8 Information security in project management | Yes | Security in every plan step and spec; this statement kept current by each step | Implemented |
 | 5.9 Inventory of information and other associated assets | Yes | The [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md)'s asset inventory; the [supplier register](suppliers.md) | Implemented |
 | 5.10 Acceptable use of information and other associated assets | Yes | [Security policy](policy.md#acceptable-use) | Implemented |
@@ -102,7 +102,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 8.14 Redundancy of information processing facilities | Yes | The three-node cluster ([ADR 1020](../phase-1-russetleaf-dev/adr/1020-three-node-ha-onprem-cluster.md)), availability levels ([ADR 1014](../phase-1-russetleaf-dev/adr/1014-availability-levels.md)) | Planned |
 | 8.15 Logging | Yes | Loki and Alloy ([ADR 1005](../phase-1-russetleaf-dev/adr/1005-loki-alloy-for-logs.md), step 4.6) | Planned |
 | 8.16 Monitoring activities | Yes | Monitoring and alerting (step 4.4), detections as code ([ADR 1058](../phase-1-russetleaf-dev/adr/1058-security-detections-as-code.md)) | Planned |
-| 8.17 Clock synchronization | Yes | UTC from named time sources ([security policy](policy.md#time), [ADR 1062](../phase-1-russetleaf-dev/adr/1062-time-zones.md)) | Partly implemented |
+| 8.17 Clock synchronization | Yes | UTC from named time sources ([security policy](policy.md#time), [ADR 1062](../phase-1-russetleaf-dev/adr/1062-time-zones.md)): the router from Cloudflare's time servers ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md), step 1.2); the nodes in step 2.2 | Partly implemented |
 | 8.18 Use of privileged utility programs | Yes | Talos has no shell or SSH; debugging access is restricted ([ADR 1035](../phase-1-russetleaf-dev/adr/1035-platform-security.md)) | Planned |
 | 8.19 Installation of software on operational systems | Yes | Only through GitOps and admission policies (step 3.1, step 6.1) | Planned |
 | 8.20 Networks security | Yes | The server network (step 0.3), Cilium ([ADR 1027](../phase-1-russetleaf-dev/adr/1027-cilium-cni.md)) | Partly implemented |

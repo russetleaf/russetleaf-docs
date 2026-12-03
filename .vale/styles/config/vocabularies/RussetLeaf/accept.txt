@@ -207,6 +207,7 @@ Security Reference Architecture
 Security Tooling
 Site Editor
 Slack
+Slackbot
 Tempo
 Terraform
 Trivy Operator
