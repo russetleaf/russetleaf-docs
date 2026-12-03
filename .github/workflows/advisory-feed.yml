@@ -4,19 +4,23 @@
 # Setup: docs/phase-1-russetleaf-dev/setup/slack-and-monitoring.md (Part 5).
 # Secret, in the slack-security environment (only main can use it; deployment: false):
 # SLACK_WEBHOOK_URL, the incoming webhook that posts to #rl-security only.
-# Run by hand, it posts the last seven days again, one message per day, to cover a missed
-# run (without inputs: Checkov's CKV_GHA_7 expects workflow_dispatch to take none).
+# Scheduled, it posts the days since its last successful run (at most seven), so a run that
+# GitHub delays or drops is made up by the next one. Run by hand, it posts the last seven days
+# again, one message per day (without inputs: Checkov's CKV_GHA_7 expects workflow_dispatch
+# to take none).
 
 name: advisory-feed
 
 on:
   schedule:
-    # Daily at 12:23 UTC (ADR 1062): 07:23 New York time in winter (EST), 08:23 in summer
-    # (EDT), after the day it reports has ended in both UTC and New York time.
-    - cron: "23 12 * * *"
+    # Every hour at minute 23, in UTC (ADR 1062). GitHub starts scheduled runs late or drops
+    # them under load, so the runs that find nothing new post nothing, and the first one after
+    # 00:00 UTC posts the day before (about 19:23 New York time in winter).
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 permissions:
+  actions: read # the workflow's own last successful run (--catch-up)
   contents: read
 
 concurrency:
@@ -48,5 +52,5 @@ jobs:
           if [[ "${EVENT}" == workflow_dispatch ]]; then
             tools/advisory_feed.py --days 7
           else
-            tools/advisory_feed.py
+            tools/advisory_feed.py --catch-up
           fi

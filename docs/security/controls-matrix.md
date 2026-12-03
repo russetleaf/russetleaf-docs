@@ -18,7 +18,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 5.4 Management responsibilities | Yes | The operator owns and approves the policy ([security policy](policy.md)) | Implemented |
 | 5.5 Contact with authorities | Yes | The breach runbook, with the privacy authority's notification (step 5.12, [ADR 1036](../phase-1-russetleaf-dev/adr/1036-compliance-frameworks-and-privacy.md)) | Planned |
 | 5.6 Contact with special interest groups | Yes | Vendors' security advisories in `#rl-security` (step 1.2: RSS for Kubernetes and WordPress, the `advisory-feed` workflow for Talos, Cilium and Argo CD; [Slack setup guide, Part 5](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security)) | Implemented |
-| 5.7 Threat intelligence | Yes | Advisories and CISA's Known Exploited Vulnerabilities catalog in `#rl-security`, posted daily by the `advisory-feed` workflow (step 1.2) | Implemented |
+| 5.7 Threat intelligence | Yes | Advisories and CISA's Known Exploited Vulnerabilities catalog in `#rl-security`, posted once per day by the hourly `advisory-feed` workflow, which makes up missed runs (step 1.2) | Implemented |
 | 5.8 Information security in project management | Yes | Security in every plan step and spec; this statement kept current by each step | Implemented |
 | 5.9 Inventory of information and other associated assets | Yes | The [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md)'s asset inventory; the [supplier register](suppliers.md) | Implemented |
 | 5.10 Acceptable use of information and other associated assets | Yes | [Security policy](policy.md#acceptable-use) | Implemented |
