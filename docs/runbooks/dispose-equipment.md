@@ -130,7 +130,7 @@ Before purging its drive (Part 3), follow the workstation YubiKey setup guide's 
 ### Part 5: Reset the router
 
 1. **Export its configuration** first, if it is being replaced by a router that takes the same settings ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
-2. **Restore the factory defaults** from its web interface: **System Tools → Management → Factory Default Restore**, then **Factory Restore**. This removes the admin login, the WireGuard keys and the network's configuration.
+2. **Restore the factory defaults** from its web interface, signed in as in the [server network setup guide, Part 4, step 7](../phase-1-russetleaf-dev/setup/server-network.md#part-4-wireguard-for-the-workstation): **System Tools → Management → Factory Default Restore**, then **Factory Restore**. This removes the admin login, the WireGuard keys and the network's configuration.
 3. **Replace the WireGuard keys** on the new router and the workstation, rather than importing the old private keys, since the old router held them.
 4. **Delete or archive its Bitwarden items** (`rl-onprem-rt01 - admin login` and any other `rl-onprem-rt01 - ...` item), and delete the old configuration backups from the kit folders on Google Drive and OneDrive once the new router's backup is made.
 

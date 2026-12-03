@@ -64,7 +64,7 @@ The ER605's web interface is used in **standalone mode** throughout: no Omada co
     Leave **`10.10.0.10` unused**: it is the cluster's virtual IP. The reserved addresses are outside the DHCP range, which TP-Link allows as long as they are in the network's subnet. A node picks up its reserved address when it next renews its lease: unplug and reconnect its cable. Talos also sets these addresses statically in step 2.2.
 
 5. **Label the case** with the router's name, `rl-onprem-rt01`.
-6. **Set the time source** to Cloudflare's time servers, the same source the nodes use ([security policy](../../security/policy.md#time)), so the router's logs carry the same time as the cluster's: **System Tools → Time Settings → Time Settings**. In the **Time Settings** section, set **Time Config** to **Get automatically from the Internet**, **Time Zone** to the GMT (UTC) entry, with no offset, since machine time is UTC ([ADR 1062](../adr/1062-time-zones.md)), **Primary NTP Server** to `162.159.200.1` and **Secondary NTP Server** to `162.159.200.123` (the router takes addresses, not names; both are Cloudflare's, as `time.cloudflare.com` is), and select **Save**. Leave **Daylight Saving Time** off, since UTC has none. **Current Time** then shows UTC, within a few seconds of `date -u` on the workstation.
+6. **Set the time source** to Cloudflare's time servers, the same source the nodes use ([security policy](../../security/policy.md#time)), so the router's logs carry the same time as the cluster's: **System Tools → Time Settings → Time Settings**. In the **Time Settings** section, set **Time Config** to **Get automatically from the Internet**, **Time Zone** to **(UTC) Dublin, London** (the entry with no offset, as firmware 2.4.10 shows it), since machine time is UTC ([ADR 1062](../adr/1062-time-zones.md)), **Primary NTP Server** to `162.159.200.1` and **Secondary NTP Server** to `162.159.200.123` (the router takes addresses, not names; both are Cloudflare's, as `time.cloudflare.com` is), and select **Save**. In the **Daylight Saving Time** section, leave **DST Status** unchecked, since UTC has none. With **DST Status** unchecked, the router does not move to British Summer Time, so the time stays UTC all year. **Current Time** then shows UTC, within a few seconds of `date -u` on the workstation.
 
 ## Part 3: The firewall and remote access
 
@@ -170,16 +170,40 @@ The workstation's private key is generated on the workstation and never leaves i
 
 6. **Delete the key files; keep no copy of the private key:** NetworkManager keeps its own copy of the profile, readable only by root, so delete the files in `~/.config/wireguard/` (`rm ~/.config/wireguard/rl-mgmt.*`). The private key is not stored in Bitwarden or the break-glass kit: after a lost or rebuilt workstation, a new key pair is generated (step 1) and the peer's **Public Key** on the ER605 is replaced (step 3), signing in to the ER605 at `https://10.10.0.1` from a computer plugged into the server network's switch, with the admin login from the kit. Secrets that can be regenerated are regenerated rather than copied ([ADR 1018](../adr/1018-disaster-recovery.md)).
 
+7. **Sign in to the router from the workstation** this way every time, for every later step that opens `https://10.10.0.1` (backups, time settings, firmware, the runbooks). The tunnel does not connect on its own (step 5), so without step 7.1 the page does not open:
+    1. Bring the tunnel up and check that the router answers:
+
+        ```bash
+        nmcli connection up rl-mgmt
+        ping -c 3 10.10.0.1
+        ```
+
+        Expected: a line starting `Connection successfully activated (D-Bus active path:`, then three replies from `10.10.0.1`. If the ping gets no reply, run `sudo wg show`: no `latest handshake` line under the peer means the tunnel is not reaching the router's WAN address.
+    2. Open `https://10.10.0.1` in the browser. The router uses a self-signed certificate, so the browser warns once; accept the warning for this address only. Log in with the Bitwarden item `rl-onprem-rt01 - admin login`.
+    3. When finished, close the router's browser tab (the router also ends an idle session itself, after its **Web Idle Timeout** in **System Tools → Admin Setup → System Settings**), then take the tunnel down:
+
+        ```bash
+        nmcli connection down rl-mgmt
+        ```
+
+        Expected: a line starting `Connection 'rl-mgmt' successfully deactivated (D-Bus active path:`.
+
 ## Part 5: Backups and BIOS passwords
 
-1. **Back up the ER605's configuration:** with the tunnel up (Part 4), open `https://10.10.0.1` on the workstation, go to **System Tools → Management → Backup & Restore**, choose **Export unencrypted configuration file** in the **Backup** section, and download it. The router's own encryption is not used: it adds a password that would be stored beside the file anyway, and a backup that cannot be decrypted at restore time is worthless; the file is encrypted with the kit passphrase instead. The file (about 250 KB with firmware 2.4.10) is too large for a Bitwarden note, so it is kept **next to the vault exports**, in the same places and with the same encryption ([break-glass kit setup guide](break-glass-kit.md#part-4-the-encrypted-export-of-the-bitwarden-vault)):
-    1. **Encrypt it in memory** and prove the encrypted copy, removing the download from the disk:
+1. **Back up the ER605's configuration:** sign in to the router as in [Part 4, step 7](#part-4-wireguard-for-the-workstation), go to **System Tools → Management → Backup & Restore**, choose **Export unencrypted configuration file** in the **Backup** section, and download it. The router's own encryption is not used: it adds a password that would be stored beside the file anyway, and a backup that cannot be decrypted at restore time is worthless; the file is encrypted with the kit passphrase instead. The file (about 250 KB with firmware 2.4.10) is too large for a Bitwarden note, so it is kept **next to the vault exports**, in the same places and with the same encryption ([break-glass kit setup guide](break-glass-kit.md#part-4-the-encrypted-export-of-the-bitwarden-vault)):
+    1. **Encrypt it in memory** and prove the encrypted copy, removing the download from the disk. Use one terminal for steps 1 to 3, since they share its variables. First find the download, the newest file in `~/Downloads`:
+
+        ```bash
+        dl="$(ls -1t ~/Downloads/* | head -n 1)" && ls -l "${dl}"
+        ```
+
+        It shows the router's file, about 250 KB, with the time it was downloaded; if it shows another file, stop and move the router's file to be the newest. Then encrypt it; `gpg` asks for the kit passphrase twice, and once more for the check:
 
         ```bash
         rl_tmp="$(mktemp -d -p /dev/shm rl-router.XXXX)"
         cfg="${rl_tmp}/rl-onprem-rt01-config-$(date +%F).bin"
-        cp ~/Downloads/'<the downloaded file>' "${cfg}"
-        shred -u ~/Downloads/'<the downloaded file>'
+        cp "${dl}" "${cfg}"
+        shred -u "${dl}"
         gpg --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
           --output "${cfg}.gpg" "${cfg}"
         gpgconf --reload gpg-agent
@@ -188,21 +212,53 @@ The workstation's private key is generated on the workstation and never leaves i
         ```
 
         On an SSD, `shred` cannot guarantee that the old blocks are overwritten; full-disk encryption on the workstation covers what remains.
-    2. **Store it** like the exports: upload `rl-onprem-rt01-config-<date>.bin.gpg` from `${rl_tmp}` to the kit folders on Google Drive and OneDrive and check the uploaded copies ([break-glass kit setup guide](break-glass-kit.md#part-3-the-encrypted-copy-in-google-drive-and-onedrive), Part 3, step 4); then copy it to the USB stick, check the copy and unmount the stick (Part 4, step 5), and return it to the safe.
-    3. **Point to it from the router's Bitwarden item** (`rl-onprem-rt01 - admin login`), so the vault says where the backup is: with the CLI unlocked in the project's data folder (`export BW_SESSION="$(bw unlock --raw)"`, run on its own),
+    2. **Store it** like the exports, in the folder on **Google Drive** and the folder on **OneDrive** that hold `russetleaf-break-glass-kit.txt.gpg`. When an older `rl-onprem-rt01-config-<date>.bin.gpg` is there, delete it first, and then from the trash ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**). The browser (a snap package on Ubuntu) may not be allowed to read `/dev/shm`, so put a copy of the encrypted file, which is safe on disk, in a folder of its own in the home folder:
+
+        ```bash
+        mkdir -p ~/rl-router-upload && cp "${cfg}.gpg" ~/rl-router-upload/ && ls ~/rl-router-upload
+        ```
+
+        Upload `~/rl-router-upload/rl-onprem-rt01-config-<date>.bin.gpg` through each service's web page (in the browser's file dialog, Ctrl+L takes a typed path), then download both copies to `~/Downloads` and compare them with the original:
+
+        ```bash
+        for f in ~/Downloads/rl-onprem-rt01-config-*.gpg; do
+          cmp "${cfg}.gpg" "${f}" && echo "${f}: identical"
+        done
+        rm ~/Downloads/rl-onprem-rt01-config-*.gpg
+        rm -r ~/rl-router-upload
+        ```
+
+        Two files are reported as identical. Then plug in the USB stick (`RL-KIT`), replace the older backup on it with the new one, check the copy and unmount the stick, and return it to the safe:
+
+        ```bash
+        kit_usb="/media/${USER}/RL-KIT"
+        rm -f "${kit_usb}"/rl-onprem-rt01-config-*.bin.gpg
+        cp "${cfg}.gpg" "${kit_usb}/"
+        cmp "${cfg}.gpg" "${kit_usb}/$(basename "${cfg}").gpg" && echo "Copied to the USB stick"
+        udisksctl unmount --block-device "$(findmnt -no SOURCE "${kit_usb}")"
+        ```
+
+    3. **Point to it from the router's Bitwarden item** (`rl-onprem-rt01 - admin login`), so the vault says where the backup is. Unlock the CLI in the project's data folder (logged in once already, in the [workstation Bitwarden setup guide](workstation-bitwarden.md)), on its own, since it asks for the master password:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        export BW_SESSION="$(bw unlock --raw)"
+        ```
+
+        Then replace the note's backup line, lock the CLI and delete the folder in memory:
 
         ```bash
         bw sync      # the CLI's copy of the vault does not include items added since its last sync
         item_id="$(bw get item 'rl-onprem-rt01 - admin login' | jq -r .id)"
         bw get item "${item_id}" \
           | jq --arg f "$(basename "${cfg}").gpg" \
-            '.notes = ((.notes // "") + "\n\nConfiguration backup: " + $f + " (encrypted with the kit passphrase), in the kit folders on Google Drive and OneDrive and on the RL-KIT USB stick.")' \
-          | bw encode | bw edit item "${item_id}" >/dev/null && echo "Note added"
+            '.notes = (((.notes // "") | gsub("\n*Configuration backup: [^\n]*"; "")) + "\n\nConfiguration backup: " + $f + " (encrypted with the kit passphrase), in the kit folders on Google Drive and OneDrive and on the RL-KIT USB stick.")' \
+          | bw encode | bw edit item "${item_id}" >/dev/null && echo "Note updated"
         bw lock && unset BW_SESSION
         rm -rf "${rl_tmp}"
         ```
 
-    Repeat after every configuration change, replacing the older backup in all three places (deleting the old cloud copies from the trash too: [break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**) and its note. To restore: decrypt the file with the kit passphrase (`gpg --output /dev/shm/rl-onprem-rt01.bin --decrypt <file>`), and import it on the same page of the ER605.
+    Repeat all of step 1 (the export, then sub-steps 1 to 3) after every configuration change: sub-steps 2 and 3 replace the older backup in all three places and its line in the note. To restore: decrypt the file with the kit passphrase (`gpg --output /dev/shm/rl-onprem-rt01.bin --decrypt <file>`), and import it on the same page of the ER605.
 2. **BIOS administrator passwords** on all three nodes, so the firmware settings cannot be changed without one. Generate each in Bitwarden as a [firmware password](account-sign-in.md#generated-passwords-and-passphrases), **20 characters, only `a-z` and `0-9`** (the generator's **Password** type, **Length** 20, with only **a-z** and **0-9** on), the one format all three accept (the OptiPlex 3040's BIOS takes only lowercase letters, digits and a few symbols, up to 32 characters; the OptiPlex 5060's takes 4 to 32; the ThinkCentre's is not case sensitive), and save it in an item per node, named after its hostname (`rl-onprem-cp01 - firmware administrator`, `rl-onprem-cp02 - firmware administrator` and `rl-onprem-cp03 - firmware administrator`), before entering it. The other BIOS settings (Secure Boot, the TPM, power-on after a power cut) are part of step 2.2.
 
     | Node | Open setup | Set the password | Save and exit |
