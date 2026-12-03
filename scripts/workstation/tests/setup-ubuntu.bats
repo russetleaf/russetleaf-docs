@@ -21,8 +21,8 @@ load helpers
 # what each `sudo tee <file>` would write under ${BATS_TEST_TMPDIR}/tee/<file>.
 # Globals:
 #   BATS_TEST_TMPDIR, BIN (read)
-#   HOME, RL_DCONF_DIR, RL_CLAMD_CONF (set and exported, so ~/.bashrc, the dconf
-#   profile and clamd.conf are test files)
+#   HOME, RL_DCONF_DIR, RL_CLAMD_CONF, RL_CLAMAV_DB_DIR (set and exported, so
+#   ~/.bashrc, the dconf profile, clamd.conf and the signatures are test files)
 # Arguments:
 #   None
 ########################################
@@ -68,6 +68,9 @@ exit 255"
   export RL_DCONF_DIR="${BATS_TEST_TMPDIR}/dconf"
   printf '%s\n' 'LocalSocket /var/run/clamav/clamd.ctl' 'User clamav' >"${BATS_TEST_TMPDIR}/clamd.conf"
   export RL_CLAMD_CONF="${BATS_TEST_TMPDIR}/clamd.conf"
+  mkdir -p "${BATS_TEST_TMPDIR}/clamav"
+  touch "${BATS_TEST_TMPDIR}/clamav/main.cvd" "${BATS_TEST_TMPDIR}/clamav/daily.cld"
+  export RL_CLAMAV_DB_DIR="${BATS_TEST_TMPDIR}/clamav"
 }
 
 @test "a full run checks every repository key and succeeds" {
@@ -150,6 +153,24 @@ exit 0'
   grep -qx 'OnCalendar=Mon \*-\*-\* 12:00:00 America/New_York' "${BATS_TEST_TMPDIR}/.config/systemd/user/rl-clamav-weekly.timer"
   grep -qx -- '--user enable --now rl-clamav-weekly.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
   [ -d "${BATS_TEST_TMPDIR}/Downloads" ]
+  # freshclam starts first; clamd and clamonacc only once the signatures are there
+  if [[ -d /run/systemd/system ]]; then
+    [ "$(grep -n 'systemctl enable --now clamav-freshclam.service$' "${BATS_TEST_TMPDIR}/sudo.log" | cut -d: -f1)" -lt \
+      "$(grep -n 'systemctl enable --now clamav-daemon.socket clamav-daemon.service$' "${BATS_TEST_TMPDIR}/sudo.log" | cut -d: -f1)" ]
+    grep -qx 'systemctl restart clamav-clamonacc.service' "${BATS_TEST_TMPDIR}/sudo.log"
+  fi
+}
+
+@test "without ClamAV's signatures in time the run exits 75 and starts no scanner" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  [[ -d /run/systemd/system ]] || skip "the wait runs only with systemd"
+  stub_full_run
+  rm "${RL_CLAMAV_DB_DIR}/daily.cld"
+  RL_CLAMAV_DB_WAIT=0 run_isolated "${SETUP}"
+  [ "${status}" -eq 75 ]
+  [[ "${output}" == *"no ClamAV signatures in ${RL_CLAMAV_DB_DIR}"*"journalctl -u clamav-freshclam"* ]]
+  run grep -q 'clamav-daemon.service' "${BATS_TEST_TMPDIR}/sudo.log"
+  [ "${status}" -ne 0 ]
 }
 
 @test "a clamd.conf without a local socket exits 70 and says how to fix it" {
