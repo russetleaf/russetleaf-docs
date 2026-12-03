@@ -73,7 +73,7 @@ In order, it:
 5. Adds **Docker's** signed apt repository, after checking that the downloaded key has the fingerprint pinned in the script (`9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`, the key Docker has signed its repositories with since 2017; Docker's install page no longer prints it), and installs Docker Engine with the Buildx and Compose plugins (not the snap), then adds the user to the `docker` group.
 6. Raises the **file-watch limits** kind needs on Ubuntu (otherwise pods fail with "too many open files").
 7. Sets **CUPS**, the print service, to keep no copy of a document once it has printed (`PreserveJobFiles No` in `/etc/cups/cupsd.conf`; by default it keeps each one on disk for a day), since the break-glass kit is printed from memory so that it never stays on the disk.
-8. Installs **ClamAV** (decision log, 2026-12-01; [security policy](../security/policy.md#malware-protection)): each file in `~/Downloads` is scanned when it is opened, and a malicious one is blocked and moved to `/root/quarantine`, following ClamAV's on-access recipe for a downloads folder (`clamonacc` with `OnAccessPrevention`, run by the `clamav-clamonacc` service Ubuntu ships, with its own configuration in `/etc/clamav/rl-clamonacc.conf` so the package's `clamd.conf` is left as it is); the home folder is scanned every Monday at 12:00 New York time by the user timer `rl-clamav-weekly.timer` (`clamdscan`, its report in `~/.local/state/russetleaf/clamav-weekly.log`, and a desktop notification if anything is found); `freshclam`'s service keeps the signatures current.
+8. Installs **ClamAV** (decision log, 2026-12-01; [security policy](../security/policy.md#malware-protection)): each file in `~/Downloads` is scanned when it is opened, and a malicious one is blocked and moved to `/root/quarantine`, following ClamAV's on-access recipe for a downloads folder (`clamonacc` with `OnAccessPrevention`, run by the `clamav-clamonacc` service Ubuntu ships, with its own configuration in `/etc/clamav/rl-clamonacc.conf` so the package's `clamd.conf` is left as it is); the home folder is scanned every Monday at 12:00 New York time by the user timer `rl-clamav-weekly.timer` (`clamdscan`, its report in `~/.local/state/russetleaf/clamav-weekly.log`, and a desktop notification if anything is found); `freshclam`'s service keeps the signatures current. On the first run the script waits, up to 15 minutes, for `freshclam`'s first download of the signatures before it starts `clamd` and `clamonacc`, since Ubuntu's `clamd` units start only once the signatures exist; if they do not arrive, it exits with code 75 and names `freshclam`'s log.
 9. Adds **Anthropic's** signed apt repository for **Claude Code** (the stable channel), after checking that the downloaded key has the fingerprint Anthropic publishes (`31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`), and installs Claude Code, so it is updated with the rest of the system; a key with another fingerprint is removed, and the script stops.
 10. Adds **mise's** signed apt repository, after checking that the downloaded key has the fingerprint of mise's release key, as mise's documentation publishes it (`2485 3EC9 F655 CE80 B48E 6C3A 8B81 C9D1 7413 A06D`), and installs mise, so it is updated with the rest of the system, then adds the mise and direnv hooks to `~/.bashrc` (once, however often it runs).
 11. Sets up **Timewarrior** for the [roadmap's time tracking](roadmap.md#tracking-and-reporting): creates its database, adds the tag being tracked to the shell prompt, and installs the user timer `rl-timew-idle.timer`, which stops the tracking after 15 minutes without keyboard or mouse input.
@@ -188,6 +188,24 @@ PHP and Composer are not needed locally: the WordPress image installs plugins in
 scripts/workstation/check-tools.sh --system
 docker run --rm hello-world
 gh auth status
+# ClamAV: three lines, each "active"; the weekly scan's timer, next Monday at 12:00 New York time
+systemctl is-active clamav-freshclam clamav-daemon clamav-clamonacc
+systemctl --user list-timers rl-clamav-weekly.timer
+```
+
+Then check that ClamAV blocks a malicious file in `~/Downloads`, with the EICAR test file (harmless, and detected by every scanner by design). `clamonacc` scans a file when it is opened, so the test reads it: `cat` prints `Operation not permitted` (or `No such file or directory` when the desktop's file indexer opened it first), `ls` then finds no file, and `clamonacc`'s log shows a line ending in `FOUND` (the signature's name, `Win.Test.EICAR_HDB-1` or `Eicar-Signature`, depends on the signature files) and one ending in `moved to '/root/quarantine/eicar-test.txt'`; the last command deletes the quarantined copy and prints its path ([ClamAV on-access scanning](https://docs.clamav.net/manual/OnAccess.html)):
+
+```bash
+printf '%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > ~/Downloads/eicar-test.txt
+```
+
+```bash
+cat ~/Downloads/eicar-test.txt; sleep 2; ls -l ~/Downloads/eicar-test.txt
+```
+
+```bash
+sudo grep eicar-test /var/log/clamav/clamonacc.log
+sudo find /root/quarantine -name 'eicar-test.txt*' -print -delete
 ```
 
 **Later**, once the tools and accounts they need exist:
@@ -210,7 +228,7 @@ kubectl config delete-user admin@local-smoke
 aws sts get-caller-identity --profile rl-onprem-admin
 ```
 
-**Test:** the "now" checks pass in step 0.1, the step 1.1 checks pass in each new repo, and the AWS check passes in step 2.0; running `setup-ubuntu.sh` a second time changes nothing (no duplicate lines in `~/.bashrc` or apt sources).
+**Test:** the "now" checks pass in step 0.1, including the ClamAV test, the step 1.1 checks pass in each new repo, and the AWS check passes in step 2.0; running `setup-ubuntu.sh` a second time changes nothing (no duplicate lines in `~/.bashrc` or apt sources).
 
 ## Stage 0: Prerequisites and decisions
 
