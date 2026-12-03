@@ -81,6 +81,10 @@ function init_script() {
   readonly CLAMONACC_DROPIN="/etc/systemd/system/clamav-clamonacc.service.d/russetleaf.conf"
   # Where clamonacc moves a file it finds infected (the path Ubuntu's unit uses)
   readonly QUARANTINE_DIR="/root/quarantine"
+  # ClamAV's signature databases, which freshclam downloads on the first run; clamd's
+  # units start only once they exist. The tests point these at a test folder and wait.
+  readonly CLAMAV_DB_DIR="${RL_CLAMAV_DB_DIR:-/var/lib/clamav}"
+  readonly CLAMAV_DB_WAIT="${RL_CLAMAV_DB_WAIT:-900}" # seconds
   # The tests point this at a fake file, to check the Ubuntu 24.04 requirement
   readonly OS_RELEASE="${RL_OS_RELEASE:-/etc/os-release}"
 
@@ -89,6 +93,7 @@ function init_script() {
   readonly ERR_BAD_KEY=65     # A downloaded repository key has the wrong fingerprint
   readonly ERR_UNSUPPORTED=69 # Not Ubuntu 24.04
   readonly ERR_CLAMD=70       # clamd.conf names no local socket
+  readonly ERR_CLAMAV_DB=75   # freshclam did not download the signatures in time
   readonly ERR_ROOT=77        # Run as root
   readonly ERR_CONFLICT=78    # Docker snap or conflicting packages installed
 
@@ -159,6 +164,7 @@ Exit codes:
   65   A repository key does not have its expected fingerprint
   69   Not Ubuntu 24.04
   70   ClamAV's clamd.conf names no local socket
+  75   freshclam did not download ClamAV's signatures in time
   77   Run as root
   78   The Docker snap or a conflicting package is installed
   Any other non-zero code is that of the command that failed.
@@ -563,13 +569,60 @@ UNIT
 }
 
 ########################################
+# Whether ClamAV's main and daily signature databases are in CLAMAV_DB_DIR, as
+# clamd's units require (a .cvd or .cld file, or an .inc folder, for each)
+# Globals:
+#   CLAMAV_DB_DIR (read)
+# Arguments:
+#   None
+# Returns:
+#   0 if both are there, 1 otherwise
+########################################
+function clamav_db_ready() {
+  local db
+
+  for db in main daily; do
+    if [[ ! -e "${CLAMAV_DB_DIR}/${db}.cvd" && ! -e "${CLAMAV_DB_DIR}/${db}.cld" &&
+      ! -e "${CLAMAV_DB_DIR}/${db}.inc" ]]; then
+      return 1
+    fi
+  done
+}
+
+########################################
+# Wait, up to CLAMAV_DB_WAIT seconds, for freshclam's first download of the
+# signatures: until then clamd's units are skipped, and clamonacc would wait for a
+# socket that never appears
+# Globals:
+#   CLAMAV_DB_DIR, CLAMAV_DB_WAIT, ERR_CLAMAV_DB (read)
+# Arguments:
+#   None
+########################################
+function wait_for_clamav_db() {
+  local waited=0
+
+  if clamav_db_ready; then
+    return 0
+  fi
+  log_step "Waiting for freshclam's first download of the ClamAV signatures (up to $((CLAMAV_DB_WAIT / 60)) minutes)"
+  while ! clamav_db_ready; do
+    if ((waited >= CLAMAV_DB_WAIT)); then
+      die "${ERR_CLAMAV_DB}" "no ClamAV signatures in ${CLAMAV_DB_DIR} after ${CLAMAV_DB_WAIT} seconds; see freshclam's log with: journalctl -u clamav-freshclam --since today; then run this script again"
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+}
+
+########################################
 # Malware scanning with ClamAV (decision log, 2026-12-01): every file in ~/Downloads
 # is scanned as it is opened, and a malicious one is blocked and moved to
 # QUARANTINE_DIR (ClamAV's on-access recipe for a Downloads folder, through the
 # clamav-clamonacc service Ubuntu ships); the home folder is scanned every Monday at
 # 12:00 New York time by a user timer, with a desktop notification if anything is
 # found. clamd runs as clamav, which cannot read the home folder, so both scanners
-# pass it open files (--fdpass). freshclam's service keeps the signatures current.
+# pass it open files (--fdpass). freshclam's service keeps the signatures current;
+# clamd and clamonacc start after its first download.
 # Globals:
 #   CLAMD_CONF, CLAMONACC_CONF, CLAMONACC_DROPIN, ERR_CLAMD, HOME,
 #   QUARANTINE_DIR, SYSTEMD_USER_DIR (read)
@@ -623,7 +676,13 @@ UNIT
   # A container (the CI test) has no service manager to start the services in
   if [[ -d /run/systemd/system ]]; then
     sudo systemctl daemon-reload
-    sudo systemctl enable --now clamav-freshclam.service clamav-daemon.service clamav-clamonacc.service
+    sudo systemctl enable --now clamav-freshclam.service
+    wait_for_clamav_db
+    sudo systemctl enable --now clamav-daemon.socket clamav-daemon.service
+    # enable --now leaves a running clamonacc as it is; a restart applies a changed
+    # drop-in or rl-clamonacc.conf on a later run
+    sudo systemctl enable clamav-clamonacc.service
+    sudo systemctl restart clamav-clamonacc.service
   else
     log_warn "no systemd here; the ClamAV services are configured but not started"
   fi
