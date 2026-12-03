@@ -11,14 +11,19 @@ and posts them as one message through a Slack incoming webhook, or posts nothing
 are none. Kubernetes and WordPress reach the channel through Slack's RSS app instead
 (security policy, docs/security/policy.md).
 
-Each run covers whole days, so no state is kept between runs: the daily workflow
-(.github/workflows/advisory-feed.yml) reports the day before, and run by hand it reports
-the last seven days (--days 7), which covers a missed run, posting one message per day.
+Each run covers whole days and posts one message per day. On its hourly schedule the
+workflow (.github/workflows/advisory-feed.yml) runs with --catch-up: it asks GitHub's API for
+the workflow's last successful run, which posted every day up to the day before it started,
+and posts the days since then up to yesterday, at most seven, or nothing when they are already
+posted. GitHub starts scheduled runs late or drops them under load, so a dropped run is made up
+by the next one, and no state is kept outside GitHub. Run by hand, the workflow posts the last
+seven days again (--days 7).
 
 Usage:
   tools/advisory_feed.py --dry-run                   # print yesterday's message
   tools/advisory_feed.py --date 2026-11-26 --dry-run
   tools/advisory_feed.py --days 7 --dry-run          # the seven days up to yesterday
+  GITHUB_REPOSITORY=russetleaf/russetleaf-docs tools/advisory_feed.py --catch-up --dry-run
   SLACK_WEBHOOK_URL=... GITHUB_TOKEN=... tools/advisory_feed.py
 """
 import argparse
@@ -35,6 +40,8 @@ KEV_PAGE = 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog'
 USER_AGENT = 'russetleaf-advisory-feed'
 PAGE_SIZE = 30  # the API's default page size
 MAX_PAGES = 10
+WORKFLOW = 'advisory-feed.yml'
+CATCH_UP_DAYS = 7
 
 
 def fetch_json(url, token=None):
@@ -79,6 +86,28 @@ def kev_on(catalog, day):
     """The catalog's vulnerabilities added on the day, by CVE ID."""
     added = [v for v in catalog['vulnerabilities'] if v.get('dateAdded') == day.isoformat()]
     return sorted(added, key=lambda v: v['cveID'])
+
+
+def posted_through(repo, fetch):
+    """The last day posted: the day before the workflow's last successful run started.
+
+    None when the workflow has never succeeded on main.
+    """
+    found = fetch(f'{GITHUB_API}/repos/{repo}/actions/workflows/{WORKFLOW}/runs'
+                  f'?status=success&branch=main&per_page=1')
+    runs = found.get('workflow_runs') or []
+    if not runs:
+        return None
+    started = parse_time(runs[0]['run_started_at']).astimezone(dt.UTC)
+    return started.date() - dt.timedelta(days=1)
+
+
+def catch_up_days(last, through):
+    """The days after `through` up to `last`, at most CATCH_UP_DAYS; [last] when none was posted."""
+    if through is None:
+        return [last]
+    first = max(through + dt.timedelta(days=1), last - dt.timedelta(days=CATCH_UP_DAYS - 1))
+    return [first + dt.timedelta(days=n) for n in range((last - first).days + 1)]
 
 
 def escape(text):
@@ -126,6 +155,9 @@ def parse_args(argv):
                         help='the UTC day to report, YYYY-MM-DD (default: yesterday)')
     parser.add_argument('--days', type=int, default=1,
                         help='how many days to report, ending with --date (default: 1)')
+    parser.add_argument('--catch-up', action='store_true',
+                        help='report the days since the last successful run of the workflow, '
+                             f'at most {CATCH_UP_DAYS} (needs GITHUB_REPOSITORY)')
     parser.add_argument('--dry-run', action='store_true',
                         help='print the message instead of posting it')
     return parser.parse_args(argv)
@@ -137,12 +169,27 @@ def main(argv=None):
         print('--days must be from 1 to 31', file=sys.stderr)
         return 2
     last = args.date or (dt.datetime.now(dt.UTC).date() - dt.timedelta(days=1))
-    days = [last - dt.timedelta(days=n) for n in range(args.days - 1, -1, -1)]
     webhook_url = os.environ.get('SLACK_WEBHOOK_URL')
     if not args.dry_run and not webhook_url:
         print('SLACK_WEBHOOK_URL is not set', file=sys.stderr)
         return 1
     token = os.environ.get('GITHUB_TOKEN')
+    if args.catch_up:
+        repo = os.environ.get('GITHUB_REPOSITORY')
+        if not repo:
+            print('--catch-up needs GITHUB_REPOSITORY (owner/repo)', file=sys.stderr)
+            return 1
+        through = posted_through(repo, lambda url: fetch_json(url, token))
+        days = catch_up_days(last, through)
+        if not days:
+            print(f'Already posted through {through.isoformat()}.')
+            return 0
+        if through is not None and days[0] > through + dt.timedelta(days=1):
+            print(f'Only the last {CATCH_UP_DAYS} days are posted; the days after '
+                  f'{through.isoformat()} and before {days[0].isoformat()} are skipped.',
+                  file=sys.stderr)
+    else:
+        days = [last - dt.timedelta(days=n) for n in range(args.days - 1, -1, -1)]
     catalog = fetch_json(KEV_URL)
     for day in days:
         by_repo = {repo: advisories_on(repo, day, lambda url: fetch_json(url, token)) for repo in GITHUB_REPOS}

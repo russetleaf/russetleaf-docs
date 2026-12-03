@@ -67,6 +67,35 @@ class KevOn(unittest.TestCase):
         self.assertEqual([v['cveID'] for v in af.kev_on(catalog, DAY)], ['CVE-2026-1', 'CVE-2026-2'])
 
 
+class CatchUp(unittest.TestCase):
+    def test_posted_through_is_the_day_before_the_last_successful_run(self):
+        asked = []
+
+        def fetch(url):
+            asked.append(url)
+            return {'workflow_runs': [{'run_started_at': '2026-11-27T00:30:00Z'}]}
+        self.assertEqual(af.posted_through('o/r', fetch), DAY)
+        self.assertIn('/repos/o/r/actions/workflows/advisory-feed.yml/runs?status=success&branch=main', asked[0])
+
+    def test_posted_through_is_none_without_a_successful_run(self):
+        self.assertIsNone(af.posted_through('o/r', lambda url: {'total_count': 0, 'workflow_runs': []}))
+
+    def test_days_after_the_last_posted_one(self):
+        self.assertEqual(af.catch_up_days(DAY, DAY - dt.timedelta(days=3)),
+                         [DAY - dt.timedelta(days=2), DAY - dt.timedelta(days=1), DAY])
+
+    def test_nothing_when_already_posted(self):
+        self.assertEqual(af.catch_up_days(DAY, DAY), [])
+
+    def test_only_yesterday_without_a_successful_run(self):
+        self.assertEqual(af.catch_up_days(DAY, None), [DAY])
+
+    def test_at_most_seven_days(self):
+        days = af.catch_up_days(DAY, DAY - dt.timedelta(days=30))
+        self.assertEqual(len(days), af.CATCH_UP_DAYS)
+        self.assertEqual(days[-1], DAY)
+
+
 class FormatMessage(unittest.TestCase):
     def test_nothing_to_report(self):
         self.assertIsNone(af.format_message(DAY, {'o/r': []}, []))
@@ -102,6 +131,28 @@ class Main(unittest.TestCase):
     def test_posting_needs_the_webhook(self):
         with mock.patch.dict('os.environ', {}, clear=True), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(af.main(['--date', '2026-11-26']), 1)
+
+    def test_catch_up_needs_the_repository(self):
+        with mock.patch.dict('os.environ', {}, clear=True), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(af.main(['--catch-up', '--dry-run']), 1)
+
+    def test_catch_up_posts_only_the_missed_days(self):
+        catalog = {'vulnerabilities': [{'cveID': f'CVE-2026-{d}', 'dateAdded': f'2026-11-{d}'}
+                                       for d in (24, 25, 26)]}
+
+        def fake_fetch(url, token=None):
+            if url == af.KEV_URL:
+                return catalog
+            if '/actions/workflows/' in url:
+                return {'workflow_runs': [{'run_started_at': '2026-11-25T12:23:00Z'}]}
+            return []
+        env = {'SLACK_WEBHOOK_URL': 'https://hooks.example/x', 'GITHUB_REPOSITORY': 'o/r'}
+        with mock.patch.dict('os.environ', env, clear=True), \
+                mock.patch.object(af, 'fetch_json', fake_fetch), mock.patch.object(af, 'post') as post, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(af.main(['--date', '2026-11-26', '--catch-up']), 0)
+        self.assertEqual([c.args[1].split('*')[1] for c in post.call_args_list],
+                         ['Security advisories for 2026-11-25', 'Security advisories for 2026-11-26'])
 
     def test_each_day_with_news_is_posted_once(self):
         catalog = {'vulnerabilities': [{'cveID': 'CVE-2026-1', 'dateAdded': '2026-11-25'}]}

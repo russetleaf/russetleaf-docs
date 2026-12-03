@@ -167,7 +167,7 @@ Two free services watch the platform from outside, so a dead cluster or a broken
     gh workflow run advisory-feed.yml -R russetleaf/russetleaf-docs
     ```
 
-    After a minute, `gh run list --workflow advisory-feed.yml -R russetleaf/russetleaf-docs --limit 1` shows the run as `completed` and `success`. From then on it runs every day at 12:23 UTC and posts the day before. A day it missed is covered by running it by hand again within the week.
+    After a minute, `gh run list --workflow advisory-feed.yml -R russetleaf/russetleaf-docs --limit 1` shows the run as `completed` and `success`. From then on it runs every hour at minute 23 (UTC) and posts each day since its last successful run, up to yesterday, at most seven: GitHub starts scheduled runs late or drops them under load, so a dropped run is made up by the next one, and the runs that find every day posted post nothing. A gap longer than seven days is covered by running it by hand again.
 
 To stop a webhook that has leaked, create a new one, replace the Bitwarden item and the secret, then remove the old URL on the same **Incoming Webhooks** page with the trash icon at the end of its row under **Webhook URLs for Your Workspace** (as the screen showed it on 2026-12-02; [ADR 1061](../adr/1061-credential-rotation.md)). Revoking the bot token also removes its webhooks, but stops the bot too. <!-- style: allow -->
 
