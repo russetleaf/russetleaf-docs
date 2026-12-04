@@ -193,6 +193,7 @@ nav:
           - "3010 The AWS site on a subdomain of russetleaf.dev": phase-3-aws-russetleaf-dev/adr/3010-aws-site-on-a-subdomain.md
   - Step specs:
       - "Phase 1 step 1.2: Security and risk governance": specs/phase-1/1.2-security-governance.md
+      - "Phase 1 step 2.0: AWS Organization and accounts": specs/phase-1/2.0-aws-organization.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md

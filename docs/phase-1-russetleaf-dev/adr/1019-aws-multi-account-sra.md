@@ -1,10 +1,12 @@
 # ADR 1019: Multi-account AWS structure aligned with the AWS Security Reference Architecture
 
-- **Status:** Accepted; RCPs, Suspended and Policy Staging OUs, and declarative policies added 2026-11-03; russetleaf-onprem created new instead of invited, 2026-11-04; SIEM trigger updated by [ADR 1058](1058-security-detections-as-code.md)
+- **Status:** Accepted; RCPs, Suspended and Policy Staging OUs, and declarative policies added 2026-11-03; russetleaf-onprem created new instead of invited, 2026-11-04; Backup and russetleaf-infra moved to the Business Continuity and Deployments OUs, 2026-12-03; SIEM trigger updated by [ADR 1058](1058-security-detections-as-code.md)
 - **Date:** 2026-11-01
 - **Applies to:** all AWS usage by both sites
 - **Phase:** 1 (the Organization and all accounts except russetleaf-aws). Later: Phase 3 creates russetleaf-aws for aws.russetleaf.dev.
 - **Updates:** [ADR 1007](1007-prowler-not-threatmapper.md) (Security Hub now used; Prowler kept as a second opinion), [ADR 1017](1017-intrusion-detection-and-prevention.md) (organization CloudTrail and GuardDuty, delegated administration), [ADR 1018](1018-disaster-recovery.md) (a dedicated management account; CloudTrail logs in Log Archive)
+
+> **Update ([decision log](../plan.md#decision-log), 2026-12-03):** the **Backup** account moves to a **Business Continuity OU**, and **russetleaf-infra** to a **Deployments OU**, the OUs AWS's guide "Organizing your AWS environment using multiple accounts" names for backup and disaster recovery accounts and for the accounts that orchestrate deployments. The SRA itself defines no backup account, and its Infrastructure OU holds the Network and Shared Services accounts, neither of which this design has yet; the Infrastructure OU is created when a Network account is added (below, "When to revisit"). The guardrails are unchanged: the SCPs that protect the Backup buckets apply wherever the account sits.
 
 ## Context
 
@@ -12,7 +14,7 @@ The design used **one AWS account** for everything (the on-premises environment'
 
 ## Decision
 
-- **Accounts and OUs:** Management (dedicated, new); Security OU: Security Tooling, Log Archive, Backup; Infrastructure OU: russetleaf-infra (OpenTofu state and CI entry points); Workloads OU: russetleaf-onprem and russetleaf-aws. **Every account is created new by the Organization**, russetleaf-onprem included. Two further OUs from AWS's recommended structure, normally empty: **Policy Staging** (new SCPs and RCPs are attached here first, with a test account, before the real OUs) and **Suspended** (a deny-all SCP; moving a compromised account here is the first containment step).
+- **Accounts and OUs:** Management (dedicated, new); Security OU: Security Tooling, Log Archive; Business Continuity OU: Backup; Deployments OU: russetleaf-infra (OpenTofu state and CI entry points) (all three by the Update above; first, Backup was in the Security OU and russetleaf-infra in an Infrastructure OU); Workloads OU: russetleaf-onprem and russetleaf-aws. **Every account is created new by the Organization**, russetleaf-onprem included. Two further OUs from AWS's recommended structure, normally empty: **Policy Staging** (new SCPs and RCPs are attached here first, with a test account, before the real OUs) and **Suspended** (a deny-all SCP; moving a compromised account here is the first containment step).
 - **Guardrails:** SCPs (no leaving the Organization; no disabling security services; `us-east-1` and `us-west-2` only; no member-account root actions; no IAM users or access keys except a named exception for the on-premises cluster's scoped keys; Log Archive and Backup buckets protected); **resource control policies (RCPs)** forming a data perimeter (below); **declarative policies** for EC2 settings; centralized root access management; IAM Identity Center with MFA; tag policies; alternate security contacts; per-account and consolidated budgets.
 - **Resource control policies (RCPs)** on every OU, limiting who can access the Organization's resources whatever their own resource policies say:
     - **Organization-only access:** S3, KMS, SQS and Secrets Manager resources can be accessed only by identities in the Organization (`aws:PrincipalOrgID`).
