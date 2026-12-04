@@ -55,41 +55,54 @@ Have these ready:
 
 ## Part 2: Bootstrap the AWS Organization and Identity Center (step 2.0)
 
-OpenTofu manages the Organization from step 2.0, but it needs a way to sign in first. An organization-wide IAM Identity Center can only be **enabled in the console**, so this part is done by hand once, as root, and OpenTofu imports the result.
+OpenTofu manages the Organization from step 2.0, but it needs a way to sign in first. An organization-wide IAM Identity Center can only be **enabled in the console**, so this part is done by hand once, as root, and OpenTofu imports the result. Two settings in it **cannot be changed later**: the AWS access portal address (step 5) and the operator's Identity Center username (step 7).
 
-1. **Sign in as root** (with MFA), in region **`us-east-1`**.
-2. **Create the Organization:** open **AWS Organizations** and choose **Create an organization**, with **all features** enabled. If AWS asks to verify the management account's email address, follow the link it sends (it is needed before accounts can be invited).
-3. **Enable IAM Identity Center:** open **IAM Identity Center** and choose **Enable**, as an **organization instance** (with AWS Organizations). Its home region is **`us-east-1`**, which cannot be changed later without deleting the instance.
-4. **Identity source:** keep the default, the **Identity Center directory**.
-5. **The AWS access portal address:** under **Settings**, change the portal's subdomain to something memorable (for example `russetleaf`, giving `https://russetleaf.awsapps.com/start`), and record it in the break-glass kit.
-6. **MFA settings:** under **Settings → Authentication**, require MFA **every time users sign in**, require users to **register an MFA device at sign-in**, and allow **security keys and built-in authenticators** (passkeys) only, with **authenticator apps** turned off: Identity Center is signed in to daily, so it keeps phishing-resistant factors only (decision log, 2026-11-05).
-7. **The operator's user:** under **Users**, add a user for the operator (their name, and the Workspace address `<name>@russetleaf.dev`), and accept the invitation from the email: set a password (from the password manager) and register MFA devices: **`yubikey-primary`** for daily sign-in, and **`yubikey-backup`** as the backup; a phone passkey is optional ([account sign-in setup guide](account-sign-in.md#the-rule)). Then sign out of the access portal and sign in once with each key on its own.
-8. **A bootstrap admin permission set:** under **Permission sets**, create one from the predefined **AdministratorAccess** policy, named **`admin`** (the name OpenTofu manages it under from step 2.0), with a session duration of **4 hours**.
-9. **Assign it:** under **AWS accounts**, select the management account, and assign the operator's user with the **`admin`** permission set.
-10. **Sign in from the workstation:**
+1. **Sign in as root** (with MFA), and choose **US East (N. Virginia), `us-east-1`** in the console's region menu: Identity Center is created in the region the console shows.
+2. **Create the Organization:** open **AWS Organizations** and choose **Create an organization**. Every organization the console creates has **all features** enabled, and the console also turns on service control policies and attaches an SCP to the root that prevents member accounts from leaving the Organization or closing themselves; OpenTofu imports that SCP in step 12. If the account is on AWS's free plan, creating an organization moves it to the paid plan and its free credits expire at once; the design needs the Organization, so this is expected. If AWS emails the root address to verify it, follow the link within 24 hours (accounts can be created without it, but not invited).
+3. **Enable IAM Identity Center:** open **IAM Identity Center** and choose **Enable**. Under **Instance configuration**, choose **Single-Region instance** (a multi-Region instance adds a KMS key and its charges, which the design does not need), and leave **Enable multi-account permissions** on: without it, the **AWS accounts** page does not appear. Choose **Enable**. The instance's region, `us-east-1`, cannot be changed later without deleting the instance.
+4. **Identity source:** nothing to choose: a new instance uses the **Identity Center directory**, which the design uses.
+5. **The AWS access portal address:** choose **Dashboard**, then, in **Settings summary**, **Customize** below the AWS access portal URL; enter `russetleaf` (giving `https://russetleaf.awsapps.com/start`) and choose **Save**. This **cannot be changed again**. Record the address in the break-glass kit (Bitwarden).
+6. **MFA settings:** choose **Settings**, the **Authentication** tab, and **Configure** in the **Multi-factor authentication** section, then set, and choose **Save changes**:
+    - **Prompt users for MFA:** **Every time they sign in (always-on)**. A new instance may start with the context-aware option, so check that always-on is the one selected.
+    - **Users can authenticate with these MFA types:** **Security keys and built-in authenticators** on, **Authenticator apps** off: Identity Center is signed in to daily, so it keeps phishing-resistant factors only (decision log, 2026-11-05).
+    - **If a user does not yet have a registered MFA device:** **Require them to register an MFA device at sign in**.
+    - **Who can manage MFA devices:** **Users can add and manage their own MFA devices**, so the operator registers the backup key from the access portal.
+7. **The operator's user:** choose **Users**, then **Add user**, and enter: **Username** `<name>@russetleaf.dev`, the operator's Workspace address (it **cannot be changed later**); **Password**: **Send an email to this user with password setup instructions**; **Email address** and **Confirm email address**: the same Workspace address; **First name**, **Last name** and **Display name**: the operator's. Choose **Next**, **Next** again (no groups), and **Add user**. Then, in the operator's Workspace mailbox, open the invitation (its subject starts "Invitation to join"; it expires in seven days) and choose **Accept invitation**:
+    - **Password:** generate an [account password](account-sign-in.md#generated-passwords-and-passphrases) (24 characters: `A-Z`, `a-z`, `0-9` and `!@#$%^&*`) in a new Bitwarden item, **`aws-identity-center - operator login`**, with the username and the portal address; paste it twice and choose **Set new password**.
+    - **First MFA device:** at the first sign-in, Identity Center asks to register one: choose **Security key**, insert **`yubikey-primary`**, enter its PIN and touch it, and name the device `yubikey-primary`.
+    - **Backup key:** in the access portal, open **MFA devices**, choose **Register device**, then **Security key**, and register **`yubikey-backup`** the same way; name it `yubikey-backup` (**Rename**, then **Save**). A phone passkey is optional ([account sign-in setup guide](account-sign-in.md#the-rule)).
+    - Sign out of the access portal and sign in once with each key on its own.
+8. **A bootstrap admin permission set:** choose **Permission sets** (under **Multi-account permissions**), then **Create permission set**. Under **Permission set type**, choose **Predefined permission set**; under **Policy for predefined permission set**, choose **AdministratorAccess**, then **Next**. On **Specify permission set details**, set **Permission set name** to **`admin`** (the name OpenTofu manages it under) and **Session duration** to **4 hours**, then **Next** and **Create**.
+9. **Assign it:** choose **AWS accounts** (under **Multi-account permissions**), select the checkbox of the management account, and choose **Assign users or groups**. On the **Users** tab, select the operator's user, then **Next**; select the **`admin`** permission set, then **Next** and **Submit**. Leave the page open until the assignment finishes, which can take a few minutes.
+10. **Sign in from the workstation:** run the command below and answer its prompts as shown. AWS CLI 2.22 and later open the browser to sign in with **PKCE**: sign in to the access portal with a YubiKey, then allow access for the client whose name starts with `botocore-client-`. With one account and one role, the CLI selects both itself (it prints which) instead of asking.
 
     ```bash
     aws configure sso
-    #   SSO session name:        russetleaf
-    #   SSO start URL:           https://russetleaf.awsapps.com/start  (the portal address from step 5)
-    #   SSO region:              us-east-1
-    #   Registration scopes:     sso:account:access  (the default)
-    #   Then choose the management account and the admin role in the browser, and answer:
-    #   Default client region:   us-east-1
-    #   Output format:           json
-    #   Profile name:            rl-mgmt-admin
-    aws sso login --sso-session russetleaf
+    #   SSO session name (Recommended):                          russetleaf
+    #   SSO start URL [None]:                                     https://russetleaf.awsapps.com/start
+    #   SSO region [None]:                                        us-east-1
+    #   SSO registration scopes [None]:                           sso:account:access
+    #   (the browser opens: sign in, then allow botocore-client-...)
+    #   Default client Region [None]:                             us-east-1
+    #   CLI default output format (json if not specified) [None]: json
+    #   Profile name [<account-id>_admin]:                        rl-mgmt-admin
+    ```
+
+    Then check the profile:
+
+    ```bash
     aws sts get-caller-identity --profile rl-mgmt-admin
     ```
 
+    The `Arn` is `arn:aws:sts::<management account ID>:assumed-role/AWSReservedSSO_admin_<suffix>/<session name>`. Later sign-ins, once the session expires, use `aws sso login --sso-session russetleaf`.
 11. **Sign out of the root user.** From here on, people use the AWS access portal and the `rl-mgmt-admin` profile; root is used only for break-glass and root-only tasks.
-12. **Hand over to OpenTofu:** in `russetleaf-infra/envs/org/`, import the Organization, the `admin` permission set, the operator's user and the account assignment (for example with `import` blocks), so OpenTofu manages them from then on. Everything else in step 2.0 (OUs, accounts, SCPs, RCPs, the other permission sets) is created by OpenTofu.
+12. **Hand over to OpenTofu:** in `russetleaf-infra/envs/org/`, import the Organization, the SCP the console attached to the root (and its attachment), the `admin` permission set with its `AdministratorAccess` policy attachment (a separate resource, `aws_ssoadmin_managed_policy_attachment`), the operator's user and the account assignment, with `import` blocks, so OpenTofu manages them from then on. Everything else in step 2.0 (OUs, accounts, SCPs, RCPs, the other permission sets) is created by OpenTofu.
 
 **Checks:**
 
 - [ ] The Organization exists with **all features** enabled, and the management account is its only account so far.
-- [ ] Signing in to the **AWS access portal** asks for MFA, works with each YubiKey on its own, and shows the management account with the `admin` role.
-- [ ] `aws sts get-caller-identity --profile rl-mgmt-admin` returns the management account, with an `AWSReservedSSO_admin_...` role.
+- [ ] Signing in to the **AWS access portal** asks for MFA every time, works with each YubiKey on its own, and shows the management account with the `admin` role; **Settings → Authentication** shows **Every time they sign in (always-on)** and authenticator apps off.
+- [ ] `aws sts get-caller-identity --profile rl-mgmt-admin` returns the management account, with an `assumed-role/AWSReservedSSO_admin_...` ARN.
 - [ ] No IAM users exist in the management account, and root still has no access keys.
 - [ ] After the import, `tofu plan` in `envs/org` proposes no changes to the imported resources.
 
@@ -117,12 +130,18 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - AWS: ["Getting started with AWS Cost Anomaly Detection"](https://docs.aws.amazon.com/cost-management/latest/userguide/getting-started-ad.html), checked 2026-11-12
 - AWS: ["Editing your alert preferences (Cost Anomaly Detection)"](https://docs.aws.amazon.com/cost-management/latest/userguide/edit-alert-pref.html), checked 2026-11-12
 - AWS: ["Choosing your Region"](https://docs.aws.amazon.com/awsconsolehelpdocs/latest/gsg/select-region.html), checked 2026-11-12
-- AWS: ["Creating an organization with AWS Organizations"](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_org_create.html), checked 2026-11-12
-- AWS: ["Enable IAM Identity Center"](https://docs.aws.amazon.com/singlesignon/latest/userguide/enable-identity-center.html), checked 2026-11-12
-- AWS: ["Configure MFA in IAM Identity Center"](https://docs.aws.amazon.com/singlesignon/latest/userguide/mfa-configure.html), checked 2026-11-12
+- AWS: ["Creating an organization with AWS Organizations"](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_org_create.html), checked 2026-12-03
+- AWS: ["Enable IAM Identity Center"](https://docs.aws.amazon.com/singlesignon/latest/userguide/enable-identity-center.html), checked 2026-12-03
+- AWS: ["Configure MFA in IAM Identity Center"](https://docs.aws.amazon.com/singlesignon/latest/userguide/mfa-configure.html), checked 2026-12-03
 - AWS: ["Register an MFA device for users"](https://docs.aws.amazon.com/singlesignon/latest/userguide/how-to-register-device.html), checked 2026-11-12
-- AWS: ["Add users to your Identity Center directory"](https://docs.aws.amazon.com/singlesignon/latest/userguide/addusers.html), checked 2026-11-12
-- AWS: ["Create a permission set"](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtocreatepermissionset.html), checked 2026-11-12
-- AWS: ["Assign user or group access to AWS accounts"](https://docs.aws.amazon.com/singlesignon/latest/userguide/assignusers.html), checked 2026-11-12
-- AWS: ["Configuring IAM Identity Center authentication with the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/sso-configure-profile-token.html), checked 2026-11-12
+- AWS: ["Add users to your Identity Center directory"](https://docs.aws.amazon.com/singlesignon/latest/userguide/addusers.html), checked 2026-12-03
+- AWS: ["Create a permission set"](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtocreatepermissionset.html), checked 2026-12-03
+- AWS: ["Assign user or group access to AWS accounts"](https://docs.aws.amazon.com/singlesignon/latest/userguide/assignusers.html), checked 2026-12-03
+- AWS: ["Configuring IAM Identity Center authentication with the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/sso-configure-profile-token.html), checked 2026-12-03
 - AWS: ["AWS account root user (centrally manage root access for member accounts)"](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_root-user.html), checked 2026-11-12
+- AWS: ["Customize the AWS access portal URL"](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtochangeURL.html), checked 2026-12-03
+- AWS: ["Configure MFA device enforcement"](https://docs.aws.amazon.com/singlesignon/latest/userguide/how-to-configure-mfa-device-enforcement.html), checked 2026-12-03
+- AWS: ["Allow users to register their own MFA devices"](https://docs.aws.amazon.com/singlesignon/latest/userguide/how-to-allow-user-registration.html), checked 2026-12-03
+- AWS: ["Register MFA devices in the AWS access portal"](https://docs.aws.amazon.com/singlesignon/latest/userguide/user-device-registration.html), checked 2026-12-03
+- AWS: ["Accept the invitation to join IAM Identity Center"](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtoactivateaccount.html), checked 2026-12-03
+- Terraform AWS provider (the OpenTofu provider is the same code): ["aws_ssoadmin_managed_policy_attachment"](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssoadmin_managed_policy_attachment), checked 2026-12-03
