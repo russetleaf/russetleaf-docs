@@ -79,6 +79,7 @@ nav:
       - Statement of applicability: security/controls-matrix.md
       - Threat model: security/threat-model.md
       - Supplier register: security/suppliers.md
+      - Cryptography inventory: security/cryptography.md
   - Standards:
       - Bash scripts: standards/bash.md
       - Documentation: standards/documentation.md
