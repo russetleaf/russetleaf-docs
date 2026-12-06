@@ -1,6 +1,6 @@
 # Security policy
 
-The rules that protect RussetLeaf's systems and the information in them, and who is responsible for what. The [ADRs](../overview.md#architecture-decision-records) record how each rule is implemented and why; this policy states the rules in one place, as ISO/IEC 27001:2022 Annex A control 5.1 and the NIST Cybersecurity Framework 2.0's Policy category (GV.PO) expect. It is part of the security governance set up in [Phase 1 step 1.2](../phase-1-russetleaf-dev/plan.md#step-12-security-and-risk-governance), with the [risk register](risk-register.md), the [statement of applicability](controls-matrix.md), the [threat model](threat-model.md) and the [supplier register](suppliers.md).
+The rules that protect RussetLeaf's systems and the information in them, and who is responsible for what. The [ADRs](../overview.md#architecture-decision-records) record how each rule is implemented and why; this policy states the rules in one place, as ISO/IEC 27001:2022 Annex A control 5.1 and the NIST Cybersecurity Framework 2.0's Policy category (GV.PO) expect. It is part of the security governance set up in [Phase 1 step 1.2](../phase-1-russetleaf-dev/plan.md#step-12-security-and-risk-governance), with the [risk register](risk-register.md), the [statement of applicability](controls-matrix.md), the [threat model](threat-model.md), the [supplier register](suppliers.md) and the [cryptography inventory](cryptography.md).
 
 - **Owner:** the operator, who approves this policy and every change to it.
 - **Review:** yearly, and after a significant change to the system, an incident, or a finding of the yearly self-assessment.
@@ -21,6 +21,7 @@ The rules that protect RussetLeaf's systems and the information in them, and who
 - **Everything as code and through review:** every change to production is a pull request that passes the required checks ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)).
 - **Secrets never in Git, chat or logs:** they live in Bitwarden or AWS Secrets Manager ([ADR 1050](../phase-1-russetleaf-dev/adr/1050-secrets-manager-and-external-secrets.md)), and machine credentials are rotated on a schedule ([ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md)).
 - **Verified software:** images and tools are pinned, signed or checked against their published checksums ([ADR 1013](../phase-1-russetleaf-dev/adr/1013-image-supply-chain.md)), and open source by default ([ADR 1053](../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)).
+- **Cryptography is inventoried and kept current:** symmetric encryption at rest; post-quantum or hybrid key exchange wherever a tool offers it; every use of cryptography in the [cryptography inventory](cryptography.md), with its plan for the move to post-quantum algorithms (NIST IR 8547).
 - **Risks are assessed and treated, not ignored:** every known risk is in the [risk register](risk-register.md) with its treatment.
 
 ## Roles and responsibilities
