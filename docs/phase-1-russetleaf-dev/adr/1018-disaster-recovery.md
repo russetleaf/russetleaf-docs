@@ -1,6 +1,6 @@
 # ADR 1018: Disaster recovery with off-account immutable copies and a break-glass kit
 
-- **Status:** Accepted; updated by [ADR 1019](1019-aws-multi-account-sra.md); Kubernetes backup approach, Backup-account keys, monitoring and monthly copies added 2026-11-03; encryption changed from `age` to GPG, and the kit's storage set, 2026-11-05
+- **Status:** Accepted; updated by [ADR 1019](1019-aws-multi-account-sra.md); Kubernetes backup approach, Backup-account keys, monitoring and monthly copies added 2026-11-03; encryption changed from `age` to GPG, and the kit's storage set, 2026-11-05; the R2 copies encrypted with `age` and a post-quantum key, 2026-12-07
 - **Date:** 2026-11-01
 - **Applies to:** both sites, the AWS accounts, and the supporting services (GitHub, Cloudflare, Google, the domain registrar)
 - **Phase:** 1. Later: Phase 3 adds aws.russetleaf.dev's logical dump at `demo-down` and its restore drill.
@@ -8,6 +8,8 @@
 > **Update ([ADR 1019](1019-aws-multi-account-sra.md)):** The Organization now has a **dedicated management account** that runs nothing (rather than the workload account acting as management), and the Backup account sits in the **Security OU** alongside **Security Tooling** and **Log Archive**. CloudTrail logs are in the Log Archive account's locked buckets rather than replicated from a workload account. Member accounts have no root credentials (centralized root access management), so the break-glass kit holds only the management account's root access plus the Identity Center logins.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-11-05):** the copy outside AWS is encrypted with **GPG** instead of `age`, so one tool covers every encryption job; the private key is kept only in the break-glass kit, and can move onto a YubiKey later. The break-glass kit is kept in Bitwarden, as a printed copy in a safe, and as a passphrase-encrypted copy in Google Drive and OneDrive ([break-glass kit setup guide](../setup/break-glass-kit.md)).
+
+> **Update ([decision log](../plan.md#decision-log), 2026-12-07):** the copies in Cloudflare R2 are encrypted with **`age`** (1.3 or later) to a **post-quantum hybrid key** (ML-KEM-768 with X25519) instead of the GPG key, because they hold every Secret and could be recorded and decrypted once elliptic-curve cryptography is broken, and GnuPG's post-quantum keys are not yet in a stable release ([cryptography inventory](../../security/cryptography.md)). The cluster holds only the public key (the recipient); the private key (the identity) is kept only in the break-glass kit. The break-glass kit and the vault exports keep `gpg --symmetric` with the kit passphrase, which is not affected.
 
 > **Update ([ADR 1054](1054-opentofu-state-and-plan-encryption.md)):** OpenTofu encrypts its state before writing it, so the state copies in the Backup account are opened with the **state passphrase from the break-glass kit**, still without any access to the russetleaf-infra account or its keys.
 
