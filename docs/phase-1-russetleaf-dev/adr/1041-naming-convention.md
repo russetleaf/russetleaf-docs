@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-11-19):** the self-hosted site's code is **`onprem`** (on-premises), replacing `home`, so names say nothing about where the hardware is housed: `rl-onprem-cp01` and the cluster `rl-onprem`. Local names use `.internal` instead of `home.arpa`. No name had yet been applied to a device or account.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-07):** **Google Workspace groups** are named by their address: a group's name is the part of its email before the `@`, in lower case with words joined by hyphens (`russetleaf-backup` for `russetleaf-backup@russetleaf.dev`), and its Gmail label is the same name, nested under `AWS` for an AWS account's group ([Google Workspace setup guide, Part 4](../setup/google-workspace.md#part-4-groups)).
+
 ## Context
 
 The design referred to the on-premises servers as "box 1", "box 2" and "box 3", which is not how they appear anywhere real: in Talos, Kubernetes, DHCP, monitoring labels or the physical machines. The on-premises environment is about to be built (Phase 1 step 2.2), and names become hard to change once they are in certificates, node objects, dashboards and runbooks. The convention also has to work for future machines and for cloud nodes, whose names AWS assigns.

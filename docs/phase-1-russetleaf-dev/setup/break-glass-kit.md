@@ -39,7 +39,7 @@ Have these ready:
     - `RussetLeaf backups GPG key`
     - `YubiKey PINs`
 
-    Part 1 adds the **Secure note** item for the GPG key, `RussetLeaf backups GPG key`, with its passphrase in a hidden field and its fingerprint in a text field, and the public key in the notes.
+    Part 1 adds the **Note** item for the GPG key, `RussetLeaf backups GPG key`, with its passphrase in a hidden field and its fingerprint in a text field, and the public key in the notes.
 - **The Bitwarden CLI (`bw`) signed in** with the account's personal API key, since the CLI cannot use a security key: in the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the master password) shows the `client_id` and `client_secret`, which are saved in the vault as the item `Bitwarden - RussetLeaf API key` ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden), step 3); run `bw login --apikey` in the project's CLI data folder (set up below) and paste them when asked ([workstation configuration](../plan.md#4-configuration)). `bw status` then shows `locked` and the Workspace address.
 - **A USB stick** for the safe, used for nothing else, formatted as **exFAT** (which Linux, Windows and macOS all read and write, so any computer at hand can open it years later) and named **`RL-KIT`**. Formatting erases the stick. Disks offers exFAT once `exfatprogs` is installed, which the setup script does.
     1. Open **Disks**: press the Super key (the Windows-logo key), type `Disks`, and press **Enter**.
@@ -69,7 +69,7 @@ mkdir -m 700 "${GNUPGHOME}"
 
 ## Part 1: Create the GPG key
 
-1. **Create the key:** a primary key for certifying (it renews the key's expiry) and an encryption subkey, both expiring after two years. First create the item in Bitwarden: **New → Secure note**, named `RussetLeaf backups GPG key`, then generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number) and in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. When `gpg` asks for the key's passphrase (twice, in a passphrase window), paste it from the item.
+1. **Create the key:** a primary key for certifying (it renews the key's expiry) and an encryption subkey, both expiring after two years. First create the item in Bitwarden: **New → Note**, named `RussetLeaf backups GPG key`, then generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number) and in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. When `gpg` asks for the key's passphrase (twice, in a passphrase window), paste it from the item.
 
     ```bash
     gpg --quick-generate-key "RussetLeaf backups" ed25519 cert 2y
@@ -245,7 +245,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     bw list items | jq '[.[] | select((.attachments // []) | length > 0)] | length'
     ```
 
-    If it is not `0`, keep each attachment's content as a secure note instead (or export the vault in the `zip` format, which includes attachments, to `"${RL_KIT}"` and encrypt that file the same way). Items in the trash and Sends are never exported.
+    If it is not `0`, keep each attachment's content as a note (an item of the **Note** type) instead (or export the vault in the `zip` format, which includes attachments, to `"${RL_KIT}"` and encrypt that file the same way). Items in the trash and Sends are never exported.
 
 3. **Export and encrypt in one step,** so the plain export is never written to a file: with `--raw` and no output file, `bw` writes the export to standard output, which `gpg` encrypts with the same settings as the kit.
 

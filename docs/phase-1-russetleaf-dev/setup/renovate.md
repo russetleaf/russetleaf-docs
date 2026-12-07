@@ -80,7 +80,7 @@ Run every command in this part, and in Part 4, in one terminal, since each uses 
     client_id="$(gh api apps/russetleaf-renovate --jq .client_id)" && echo "${client_id}"
     ```
 
-5. **Store the key in Bitwarden,** in a new **Secure note** item named `GitHub - russetleaf-renovate App Private Key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The command stops if the Client ID is empty:
+5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub - russetleaf-renovate App Private Key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The command stops if the Client ID is empty:
 
     ```bash
     [ -n "${client_id}" ] && bw get template item \
