@@ -617,6 +617,7 @@ russetleaf-docs/
   tools/check_bash_style.py # the bash standard's structure checks (pre-commit, the hook and CI)
   tools/claude_bash_hook.py # the Claude Code hook: runs the bash checks on an edited shell file
   tools/claude_doc_hook.py  # the Claude Code hook: runs Vale and the doc checks on an edited Markdown file
+  tools/claude_guard_hook.py # the Claude Code hook: refuses commands that work around the security keys or read credential caches; every repo copies it
   scripts/lib/              # common.sh (the shared bash library) and bats-helpers.bash; other repos copy them
   scripts/templates/        # the starter script and its bats test, for every new script
   scripts/workstation/      # setup-ubuntu.sh (sets up the operator's workstation) and check-tools.sh

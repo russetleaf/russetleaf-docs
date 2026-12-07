@@ -12,7 +12,8 @@ name: bash checks
 # It runs shellcheck, shfmt and the style checker on the calling repo's tracked shell
 # files, runs its bats tests, and fails if the repo's copies of the shared files
 # (scripts/lib/common.sh, scripts/lib/bats-helpers.bash, tools/check_bash_style.py,
-# tools/claude_bash_hook.py) differ from the ones here.
+# tools/claude_bash_hook.py, tools/claude_guard_hook.py) differ from the ones here, or
+# if the repo lacks the guard hook or its PreToolUse entry in .claude/settings.json.
 on:
   workflow_call:
     inputs:
@@ -57,5 +58,17 @@ jobs:
               exit 1
             fi
           done
+      - name: The Claude Code guard hook is present and wired
+        if: github.repository != 'russetleaf/russetleaf-docs'
+        run: |
+          file=tools/claude_guard_hook.py
+          if ! diff -u ".standard/${file}" "${file}"; then
+            echo "::error file=${file}::${file} is missing or differs from russetleaf-docs; copy it from there"
+            exit 1
+          fi
+          if ! jq -e '.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[] | select(.command | test("claude_guard_hook\\.py"))' .claude/settings.json >/dev/null; then
+            echo "::error file=.claude/settings.json::.claude/settings.json has no PreToolUse entry on Bash for tools/claude_guard_hook.py (risk R18)"
+            exit 1
+          fi
       - name: bats tests
         run: git ls-files -z '*.bats' | xargs -0 -r bats
