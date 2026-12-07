@@ -10,11 +10,15 @@ set -Eeuo pipefail
 # fingerprint checked), kind's file-watch limits, no copies of printed documents
 # kept by CUPS, ClamAV (Downloads scanned on access, the home folder weekly),
 # Claude Code (from Anthropic's repository), mise and direnv with their shell hooks, the Bitwarden CLI and
-# desktop app, the GitHub CLI and Opengrep, and the Python tools installed with uv. Safe to run again: each step checks or overwrites its own files instead of appending. A
+# desktop app, the GitHub CLI and Opengrep, the Python tools installed with uv, and
+# two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
+# weekly notice of updates waiting in the vendors' apt repositories. Safe to run
+# again: each step checks or overwrites its own files instead of appending. A
 # rerun also upgrades the packages it installs, if newer versions exist.
 #
 # The per-repo CLI tools (tofu, kubectl, talosctl, ...) are installed later by
-# `mise install` in each repo, from the versions pinned in its .mise.toml.
+# `mise install` in each repo, from the versions pinned in its .mise.toml, and the
+# daily timer keeps them in step with the pins Renovate updates.
 #
 # See "Local workstation setup" in docs/phase-1-russetleaf-dev/plan.md.
 #
@@ -569,6 +573,59 @@ UNIT
 }
 
 ########################################
+# Write a systemd user service and timer pair, and enable the timer where a user
+# service manager runs (not in a container)
+# Globals:
+#   SYSTEMD_USER_DIR (read)
+# Arguments:
+#   $1 (required): Unit name, without .service or .timer
+#   $2 (required): The service's description
+#   $3 (required): The service's command line
+#   $4 (required): The timer's description
+#   $5 (required): The timer's OnCalendar value
+########################################
+function install_user_timer() {
+  local name="$1" service_desc="$2" command="$3" timer_desc="$4" calendar="$5"
+
+  mkdir -p "${SYSTEMD_USER_DIR}"
+  printf '%s\n' '[Unit]' "Description=${service_desc}" '' '[Service]' 'Type=oneshot' \
+    "ExecStart=${command}" >"${SYSTEMD_USER_DIR}/${name}.service"
+  printf '%s\n' '[Unit]' "Description=${timer_desc}" '' '[Timer]' "OnCalendar=${calendar}" \
+    'Persistent=true' '' '[Install]' 'WantedBy=timers.target' >"${SYSTEMD_USER_DIR}/${name}.timer"
+  if systemctl --user show-environment >/dev/null 2>&1; then
+    systemctl --user daemon-reload
+    systemctl --user enable --now "${name}.timer"
+  else
+    log_warn "no systemd user manager here; ${name}.timer is written but not enabled"
+  fi
+}
+
+########################################
+# Install the two update timers: mise-install-repos.sh daily, so each repo's pinned
+# tools follow the pins Renovate updates; and apt-vendor-updates.sh weekly, which
+# shows a desktop notification when the vendors' apt repositories (Claude Code,
+# Docker, mise) have updates waiting, since Ubuntu's unattended upgrades install only
+# Ubuntu's own
+# Globals:
+#   SCRIPT_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_update_timers() {
+  log_step "Update timers (rl-mise-install.timer, rl-apt-vendor-updates.timer)"
+  install_user_timer rl-mise-install \
+    "Install the tool versions each RussetLeaf repo pins with mise (RussetLeaf)" \
+    "${SCRIPT_DIR}/mise-install-repos.sh --no-color" \
+    "Install the RussetLeaf repos' pinned tools every day (RussetLeaf)" \
+    "*-*-* 08:00:00 America/New_York"
+  install_user_timer rl-apt-vendor-updates \
+    "Show the updates waiting in the vendors' apt repositories (RussetLeaf)" \
+    "${SCRIPT_DIR}/apt-vendor-updates.sh --no-color --notify" \
+    "Check the vendors' apt repositories for updates every Monday (RussetLeaf)" \
+    "Mon *-*-* 09:00:00 America/New_York"
+}
+
+########################################
 # Whether ClamAV's main and daily signature databases are in CLAMAV_DB_DIR, as
 # clamd's units require (a .cvd or .cld file, or an .inc folder, for each)
 # Globals:
@@ -754,8 +811,9 @@ function print_next_steps() {
 Next:
   1. ${first_step}
   2. Check what this script installed with: scripts/workstation/check-tools.sh --system
-  3. Later, in each code repo (from step 1.1), run "mise install" to get the tools
-     its .mise.toml pins, then check them too with: scripts/workstation/check-tools.sh
+  3. Later, in each code repo (from step 1.1), run "mise trust" and "mise install" to
+     get the tools its .mise.toml pins (the daily rl-mise-install timer keeps them
+     current), then check them too with: scripts/workstation/check-tools.sh
 EOF
 }
 
@@ -793,6 +851,7 @@ function main() {
   install_opengrep
   install_vale
   install_python_tools
+  install_update_timers
   print_next_steps
 }
 

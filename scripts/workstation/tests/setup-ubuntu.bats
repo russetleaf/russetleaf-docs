@@ -124,6 +124,22 @@ exit 255"
   grep -qx -- '--user enable --now rl-timew-idle.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
 }
 
+@test "the update timers are written and enabled: mise install daily, vendor updates weekly" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  stub_script systemctl "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/systemctl.log'"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local units="${BATS_TEST_TMPDIR}/.config/systemd/user"
+  grep -qx "ExecStart=${SCRIPTS_DIR}/mise-install-repos.sh --no-color" "${units}/rl-mise-install.service"
+  grep -qx 'OnCalendar=\*-\*-\* 08:00:00 America/New_York' "${units}/rl-mise-install.timer"
+  grep -qx "ExecStart=${SCRIPTS_DIR}/apt-vendor-updates.sh --no-color --notify" "${units}/rl-apt-vendor-updates.service"
+  grep -qx 'OnCalendar=Mon \*-\*-\* 09:00:00 America/New_York' "${units}/rl-apt-vendor-updates.timer"
+  grep -qx 'Persistent=true' "${units}/rl-apt-vendor-updates.timer"
+  grep -qx -- '--user enable --now rl-mise-install.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
+  grep -qx -- '--user enable --now rl-apt-vendor-updates.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
+}
+
 @test "without a systemd user manager the idle timer is written but not enabled" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run
