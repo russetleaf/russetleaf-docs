@@ -64,7 +64,7 @@ Have these ready:
 OpenTofu manages the Organization from step 2.0, but it needs a way to sign in first. An organization-wide IAM Identity Center can only be **enabled in the console**, so this part is done by hand once, as root, and OpenTofu imports the result. Two settings in it **cannot be changed later**: the AWS access portal address (step 5) and the operator's Identity Center username (step 7).
 
 1. **Sign in as root** (with MFA), and choose **US East (N. Virginia), `us-east-1`** in the console's region menu: Identity Center is created in the region the console shows. **Check the starting state first:** **AWS Organizations** offers **Create an organization**, and **IAM Identity Center** offers **Enable**. If an organization or an Identity Center instance already exists, stop: the steps below assume a standalone account from Part 1, and an account created with "Sign up for AWS (new)" carries AWS-managed policies and accounts that this design cannot use.
-2. **Create the Organization:** open **AWS Organizations** and choose **Create an organization**. Every organization the console creates has **all features** enabled, and the console also turns on service control policies and attaches an SCP to the root that prevents member accounts from leaving the Organization or closing themselves; OpenTofu imports that SCP in step 12. If AWS emails the root address to verify it, follow the link within 24 hours (accounts can be created without it, but not invited).
+2. **Create the Organization:** open **AWS Organizations** and choose **Create an organization**. Every organization the console creates has **all features** enabled, and the console also turns on service control policies, leaving AWS's `FullAWSAccess` attached to the root, and creates an SCP named `DenyLeaveAndCloseAccount` that prevents member accounts from leaving the Organization or closing themselves, attached to nothing; OpenTofu imports that SCP in step 12 and attaches it with the other SCPs. If AWS emails the root address to verify it, follow the link within 24 hours (accounts can be created without it, but not invited).
 3. **Enable IAM Identity Center:** open **IAM Identity Center** and choose **Enable**. Under **Instance configuration**, choose **Single-Region instance** (a multi-Region instance adds a KMS key and its charges, which the design does not need). Choose **Enable**. The console shows no separate option for multi-account permissions. The instance's region, `us-east-1`, cannot be changed later without deleting the instance.
 4. **Identity source:** nothing to choose: a new instance uses the **Identity Center directory**, which the design uses.
 5. **The AWS access portal address:** choose **Dashboard**, then, in **Settings summary**, **Go to settings**; on the **Identity source** tab, open the **Actions** menu and choose **Customize AWS access portal URL**; enter `russetleaf` (giving `https://russetleaf.awsapps.com/start`) and choose **Save**. This **cannot be changed again**. Record the address in the break-glass kit (Bitwarden).
@@ -92,7 +92,11 @@ OpenTofu manages the Organization from step 2.0, but it needs a way to sign in f
     #   Default client Region [None]:                             us-east-1
     #   CLI default output format (json if not specified) [None]: json
     #   Profile name [<account-id>_admin]:                        rl-mgmt-admin
+    #   (the CLI prints how to use the profile, then asks:)
+    #   Configure AWS skills and the AWS MCP server for your AI coding agent(s)? [y/n/never]: never
     ```
+
+    The last question, asked by recent versions of the AWS CLI, would set up an AWS MCP server and AWS skills for AI coding agents on the workstation, Claude Code among them, giving an agent its own way into AWS; changes to AWS go through OpenTofu and pull requests instead, so the answer is `never`, which the CLI records in `~/.aws/cli/agent-toolkit/state.json` so the question is not asked again.
 
     Then check the profile:
 
@@ -102,7 +106,7 @@ OpenTofu manages the Organization from step 2.0, but it needs a way to sign in f
 
     The `Arn` is `arn:aws:sts::<management account ID>:assumed-role/AWSReservedSSO_admin_<suffix>/<session name>`. Later sign-ins, once the session expires, use `aws sso login --sso-session russetleaf`.
 11. **Sign out of the root user.** From here on, people use the AWS access portal and the `rl-mgmt-admin` profile; root is used only for break-glass and root-only tasks.
-12. **Hand over to OpenTofu:** in `russetleaf-infra/envs/org/`, import the Organization, the SCP the console attached to the root (and its attachment), the `admin` permission set with its `AdministratorAccess` policy attachment (a separate resource, `aws_ssoadmin_managed_policy_attachment`), the operator's user and the account assignment, with `import` blocks, so OpenTofu manages them from then on. Everything else in step 2.0 (OUs, accounts, SCPs, RCPs, the other permission sets) is created by OpenTofu.
+12. **Hand over to OpenTofu:** in `russetleaf-infra/envs/org/`, import the Organization, the `DenyLeaveAndCloseAccount` SCP the console created, the `admin` permission set with its `AdministratorAccess` policy attachment (a separate resource, `aws_ssoadmin_managed_policy_attachment`), the operator's user and the account assignment, with `import` blocks that look up each ID (so no ID is written in the repo), so OpenTofu manages them from then on; the import also adds the project's default tags to the SCP and the permission set, and `tofu plan` shows no changes afterwards. Everything else in step 2.0 (OUs, accounts, SCPs, RCPs, the other permission sets) is created by OpenTofu.
 
 **Checks:**
 
