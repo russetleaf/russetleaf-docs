@@ -64,7 +64,7 @@ Every script sources **`scripts/lib/common.sh`** right after `init_script`, then
 | `install_traps` | A failed command is reported with its line number and exit code; Ctrl+C and `kill` stop the script (exit codes 130 and 143) instead of letting it carry on |
 | `enable_trace` | `--verbose`: trace every command with the file name and line number |
 
-The library is kept in `russetleaf-docs`. Other repos keep identical copies of `scripts/lib/` and of the two tools the local checks run (`tools/check_bash_style.py` and `tools/claude_bash_hook.py`), and CI fails if any copy differs: they are changed here first, then copied.
+The library is kept in `russetleaf-docs`. Other repos keep identical copies of `scripts/lib/` and of the two tools the local checks run (`tools/check_bash_style.py` and `tools/claude_bash_hook.py`), and CI fails if any copy differs: they are changed here first, then copied. Every repo also keeps a copy of `tools/claude_guard_hook.py`, the Claude Code hook that refuses commands working around the security keys or reading credential caches, wired as a `PreToolUse` hook on Bash in its `.claude/settings.json`; CI fails if it is missing, differs or is not wired (risk R18).
 
 ## Tests
 
