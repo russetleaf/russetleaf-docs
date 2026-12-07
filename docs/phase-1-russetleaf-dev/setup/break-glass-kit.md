@@ -284,8 +284,12 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     ```bash
     bw lock
     unset BW_SESSION
+    gpgconf --kill gpg-agent
     rm -rf "${RL_KIT}"
+    unset GNUPGHOME
     ```
+
+    Stopping `gpg-agent` first ends the agent started for the keyring in memory, which would otherwise keep running after its folder is deleted; `unset GNUPGHOME` returns `gpg` in the same terminal to the workstation's own keyring.
 
 **Reading the exports without Bitwarden:** on any computer with GnuPG, decrypt each into memory (`gpg --output /dev/shm/vault.json --decrypt russetleaf-vault-export.json.gpg`), read the entries with a text editor or `jq` (for example `jq '.items[] | {name, login}' /dev/shm/vault.json`), and delete the file when done. The same file imports into a new password manager that reads Bitwarden's JSON format, Bitwarden included.
 
@@ -317,7 +321,14 @@ Put the USB stick back in the safe afterwards.
 
 ## Keeping the kit current
 
-- **When a kit item changes** (one of the seven items, or Bitwarden's recovery code: for example a replaced YubiKey's PIN, a used or regenerated backup code, a rotated API key; [ADR 1061](../adr/1061-credential-rotation.md)): update Bitwarden, then repeat Part 2, steps 1 to 4, and Part 3 with the GPG exports from the USB stick, replace both cloud copies (see **Replacing a cloud copy** below), and replace the printed kit pages (shredding the old ones). Make a new vault export at the same time (Part 4), replacing the old copies. A change to any other item needs no refresh: it is in Bitwarden at once, and in the next vault export (below).
+- **When a kit item changes** (one of the seven items, or Bitwarden's recovery code: for example a replaced YubiKey's PIN, a used or regenerated backup code, a rotated API key; [ADR 1061](../adr/1061-credential-rotation.md)): update Bitwarden, then refresh the whole kit in one sitting:
+    1. Run the setup lines in [Before starting](#before-starting), plug in the USB stick, and copy the GPG key's three exports from it into memory, since Part 2 prints them and appends them to the kit file: `cp "/media/${USER}/RL-KIT"/gpg-{public-key.asc,secret-key.asc,paperkey.txt} "${RL_KIT}/"`.
+    2. Repeat Part 2, steps 1 to 4 (Part 2, step 5 is skipped, as the stick already holds the key's exports), and Part 3, steps 1 and 2.
+    3. Make a new vault export (Part 4, steps 1 to 4), so the kit and the exports are replaced together.
+    4. Replace the three files (the kit and both exports) in both cloud folders in one pass (see **Replacing a cloud copy** below), and check the six downloaded copies as in Part 3, step 4.
+    5. Copy the exports to the USB stick and clean up (Part 4, steps 5 and 6), then replace the printed pages in the safe and shred the old ones.
+
+    A change to any other item needs no refresh: it is in Bitwarden at once, and in the next vault export (below).
 - **The vault export** is renewed (Part 4, steps 1 to 6) **after each piece of work that adds or changes items** (a plan step, an improvement, a rotation, a new subsystem's credentials: one export at its end, however many items changed), and **quarterly** regardless. The export is what restores the vault if Bitwarden is lost or the memorized master password is forgotten, so a change not yet exported would have to be redone; the new exports replace the old ones in both cloud folders (see below) and on the USB stick.
 - **Replacing a cloud copy** (a refreshed kit, new vault exports, a new router configuration backup): **delete the old file first**, then upload the new one, since uploading over a file can keep the old one as an earlier version; then delete the old file from the trash too, where both services otherwise keep it for 30 days, so a superseded copy does not linger:
     - **Google Drive** (`drive.google.com`): in the folder, select the file and delete it; then **Trash** in the left panel, select the file, and **Delete forever** (**Empty trash** deletes everything in the trash).
