@@ -241,3 +241,4 @@ LEDs
 [Pp]reshared
 Ventoy
 Secure Boot
+Forecasted
