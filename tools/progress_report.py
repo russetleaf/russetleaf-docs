@@ -5,9 +5,11 @@
 Reads Timewarrior's intervals (`timew export`; each tagged with the plan step it was spent
 on, or `pm`), the phase's plan and roadmap, and which step issues are closed, then prints:
   - the hours tracked in the last seven days, per step
-  - each step's actual hours so far, and the performance factor: actual hours of the steps
-    finished since the roadmap's baseline date divided by the midpoints of their estimates
-    (1.0 until one is finished, since estimates made before the baseline were replaced)
+  - each step's actual hours so far, and the performance factor: actual hours of the measured
+    steps divided by the midpoints of their estimates. A step is measured when it is finished
+    and its first tracked hour is on or after the roadmap's baseline date, so its estimate was
+    set before work on it began; the factor stays 1.0 until three steps are measured, since one
+    or two steps say little about the estimates (decision log, 2026-12-07)
   - each milestone's forecast finish: its unfinished steps' estimate midpoints, times the
     performance factor, at the pace of the last four weeks (or the roadmap's planned pace,
     until four weeks of tracking exist), compared with its target and latest dates
@@ -102,10 +104,15 @@ def main():
     closed = {i['title']: (i['closedAt'] or '')[:10] for i in issues if i['state'] == 'CLOSED'}
     title = {s['num']: f"[P{phase_num}] {s['num']} {s['title']}" for s in steps}
     done = {n for n, t in title.items() if t in closed}
-    measured = {n for n in done if done_on.get(n, closed[title[n]]) >= baseline}
-
     intervals = tracked_intervals()
     now = dt.datetime.now(dt.UTC)
+    first_hour = {}
+    for start, _, tags in intervals:
+        for tag in tags:
+            first_hour[tag] = min(first_hour.get(tag, start), start)
+    since = dt.datetime.fromisoformat(baseline).replace(tzinfo=dt.UTC)
+    finished = {n for n in done if done_on.get(n, closed[title[n]]) >= baseline}
+    measured = {n for n in finished if first_hour.get(n, now) >= since}
     actual = hours_by_tag(intervals)
     week = hours_by_tag(intervals, now - dt.timedelta(days=7))
     four_weeks = hours_by_tag(intervals, now - dt.timedelta(days=28))
@@ -121,7 +128,8 @@ def main():
 
     done_mid = sum(midpoint(s['estimate']) for s in steps if s['num'] in measured)
     done_actual = sum(actual.get(s['num'], 0.0) for s in steps if s['num'] in measured)
-    factor = done_actual / done_mid if done_mid and done_actual else 1.0
+    min_measured = 3
+    factor = done_actual / done_mid if len(measured) >= min_measured and done_mid and done_actual else 1.0
 
     # Agent use (decision log, 2026-12-01): the performance factor of the finished steps that
     # used the prep agent against those that did not, and the share of hours spent on rework
@@ -131,7 +139,6 @@ def main():
         mid = sum(midpoint(s['estimate']) for s in steps if s['num'] in group)
         return sum(actual.get(n, 0.0) for n in group) / mid if mid else None
 
-    since = dt.datetime.fromisoformat(baseline).replace(tzinfo=dt.UTC)
     tracked = [(s, e, tags) for s, e, tags in intervals if 'reconstructed' not in tags]
     all_since = sum(h for t, h in hours_by_tag(tracked, since).items() if t in step_nums or t == 'pm')
     rework = hours_by_tag(tracked, since).get('rework', 0.0)
@@ -165,12 +172,13 @@ def main():
         f'**Weekly progress review, {today:%a, %b %-d, %Y}: {label}**', '',
         (f"Hours tracked in the last seven days: **{sum(h for t, h in week.items() if t in step_nums or t == 'pm'):.1f}**"
          f' (planned pace {planned_pace:.0f}). Forecasts use {pace_note} and a performance factor of'
-         f' **{factor:.1f}** (actual hours of the {len(measured)} steps finished since the baseline of {baseline}'
-         ' over the midpoints of their estimates; 1.0 until one is finished).'),
+         f' **{factor:.1f}** (actual hours over the estimate midpoints of the steps both started and finished'
+         f' since the baseline of {baseline}: {len(measured)} so far; 1.0 until {min_measured}).'),
         '', '| Step | Hours this week |', '|---|---|', *(week_rows or ['| (none) | 0 |']), '',
         '| Milestone | Hours left (forecast) | Forecast finish | Target | Latest | |', '|---|---|---|---|---|---|', *lines,
         '', agent_line,
-        '', 'Off track calls for re-baselining the roadmap this week (roadmap, "Re-baselining").'])
+        *(['', 'Off track calls for re-baselining the roadmap this week (roadmap, "Re-baselining").']
+          if status == 'OFF_TRACK' else [])])
     print(report)
 
     if not a.apply:
