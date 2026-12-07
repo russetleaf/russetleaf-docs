@@ -22,7 +22,7 @@ No infrastructure code exists yet (`russetleaf-infra` is written from step 2.0),
 - **OpenTofu** (1.13 or later, pinned per repo with `mise` as `opentofu`) replaces Terraform for everything [ADR 1051](1051-terraform-for-infrastructure-as-code.md) covered; its decision otherwise stands (one repo, a root module per environment, the gated pipeline, imports of anything made by hand).
 - **Commands** are `tofu` (`tofu plan`, `tofu apply`, `tofu test` and the rest). File names stay the same (`*.tf`, `.terraform.lock.hcl`), as does the `terraform { }` block in the configuration, which OpenTofu reads unchanged.
 - **Providers** come from OpenTofu's registry (`registry.opentofu.org`), pinned with hashes for every platform in `.terraform.lock.hcl` (`tofu providers lock`).
-- **State** stays in the S3 bucket in the russetleaf-infra account, with built-in S3 locking (`use_lockfile = true`).
+- **State** stays in the S3 bucket in the russetleaf-shared-services account, with built-in S3 locking (`use_lockfile = true`).
 - **The checks** run as before; the `pre-commit-terraform` hooks are pointed at `tofu` (`--hook-config=--tf-path=tofu`).
 - **The `ManagedBy` tag** on every resource is `opentofu`, and the Checkov policy that requires it checks that value.
 - **OpenTofu's state encryption** encrypts the state and saved plans ([ADR 1054](1054-opentofu-state-and-plan-encryption.md)).
