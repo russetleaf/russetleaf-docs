@@ -65,7 +65,7 @@ The dates are not fixed: a faster pace, a re-estimate or a re-baseline can leave
 | 30 days of events in Loki's `security` tenant, for step 7.15's test ("a security event from 30 days earlier is still searchable") | Step 7.1, which sets the tenant's 90-day retention and sends Falco's events to it | Step 7.15's test | 30 days | Not started |
 | The `security` tenant's daily volume and Loki's memory, a week after step 7.15 | Step 7.15 | A follow-up a week later, recorded in [ADR 1058](adr/1058-security-detections-as-code.md); step 7.15 closes without it | 7 days of events | Not started |
 | DMARC reports showing only Google and SES as senders, before tightening the policy ([improvement I1-5](improvements.md)) | Step 5.2, when WordPress starts sending through SES | Step 9.3, the post go-live review | 14 days of daily reports | Not started |
-| The cost allocation tags activated in the management account, after step 2.3 creates the first tagged resources (a tag must exist on a resource first; step 2.0 activates any that already do) | Step 2.3 | Step 7.3, costs by tag | 1 day: activation can take up to a day to show ([design](design.md)) | Not started |
+| The cost allocation tags activated in the management account (a tag must exist on a resource first) | Step 2.0, where the OUs, policies and permission sets already carry `Env`, `ManagedBy`, `Project` and `Site` | Step 7.3, costs by tag | 1 day: activation can take up to a day to show ([design](design.md)) | Done 2026-12-08 for those four (russetleaf-infra #17); `Stack`, first used in Phase 3, is in that plan's lead times |
 
 ## Tracking and reporting
 
