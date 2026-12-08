@@ -25,7 +25,16 @@ Every step in the [progress checklist](#progress-checklist) has a **tier** and a
 | **Advanced** | The feedback loop and data versioning (DVC); fine-tuning on a rented GPU, the fine-tuned challenger, and drift-triggered retraining; the AI operations assistant (kagent), and AI diagnosis with remediation proposed as pull requests. | 4.7–4.10, 5.2b, 5.2c | **~64–104** |
 | **Total** | | | **~147–244** |
 
-**Calendar time:** about **7–12 weeks at ~20 hours a week** (about 3.5–5.5 months at ~10), after Phase 1's Core tier. Allow a few days for Bedrock model access.
+**Calendar time:** about **7–12 weeks at ~20 hours a week** (about 3.5–5.5 months at ~10), after Phase 1's Core tier.
+
+**Lead times:** started by the earliest step that allows them, as in the Phase 1 [roadmap's lead times](../phase-1-russetleaf-dev/roadmap.md#lead-times). When the phase's roadmap is written, these rows move into its lead-times table, in that table's format, so each weekly review recalculates their dates from the forecast:
+
+| Item | Starts in | Needed by | Lead time |
+|---|---|---|---|
+| Anthropic's first-time use case details for Claude Haiku on Bedrock: AWS says "Anthropic requires first-time customers to submit use case details before invoking a model earlier than Claude Opus 4.7, once per account or once at the organization's management account" ([Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)) | Step 1.1, from the management account, so every account inherits it | Step 1.2's test (`aws bedrock-runtime converse`) | Usually at once; otherwise the agreement stays pending until AWS emails |
+| The G and VT Spot vCPU quota in russetleaf-onprem (AWS's default is **0**) | Step 1.2 | Step 4.8, the first fine-tuning run | An AWS review: "larger requests are submitted to Support" |
+| Meta's approval for Llama 3.2 3B on Hugging Face, if it is the chosen model (the model is gated, with each request reviewed by hand; Qwen2.5-3B is not gated) | Step 1.1, when the model is chosen | Step 3.1 | Meta's review |
+| A week of online evaluation before a challenger is promoted (step 4.9, and step 4.10's retrained challengers) | When the challenger is deployed | Its promotion | A week |
 
 **Recommended order:** Stage 1, then the Core steps of Stages 2 and 4 (a working, evaluated pipeline), then 5.1 and 5.3; add the Extended steps after that. The fine-tuning steps (4.8–4.10) come last; request the GPU quota early (step 1.2), since approval can take days.
 
@@ -43,7 +52,7 @@ ADRs for this phase: 2001 (MLOps lifecycle), 2002 (summary pipeline architecture
 
 ### Step 1.1: The `russetleaf-llm-summarizer` repo
 
-**Do:** create **`russetleaf-llm-summarizer`** the same way as the Phase 1 repos (Phase 1 step 1.1): README, `.gitignore`, the GPL v3.0 `LICENSE`, its GitLab mirror, its `#rl-deploys` subscription in Slack, branch protection, gitleaks with a full-history scan, then **make it public** with secret scanning and push protection; **OpenSSF Scorecard**, **zizmor**, **dependency review**, **Checkov** (workflows first) and **Renovate** (Python lock file, base images, GitHub Actions, `.mise.toml`). Add the GitHub organization settings for it in `russetleaf-infra/envs/github/`. Layout: `src/`, `prompts/`, `evals/`, `guardrails/`, `chart/`, `ci/`, `demo/`, `online-eval/` (see the [Phase 2 design](design.md#repository-russetleaf-llm-summarizer)).
+**Do:** start the phase's lead times (above): submit Anthropic's use case details for Bedrock from the management account, and choose the self-hosted model for step 3.1, requesting access now if it is gated. Then create **`russetleaf-llm-summarizer`** the same way as the Phase 1 repos (Phase 1 step 1.1): README, `.gitignore`, the GPL v3.0 `LICENSE`, its GitLab mirror, its `#rl-deploys` subscription in Slack, branch protection, gitleaks with a full-history scan, then **make it public** with secret scanning and push protection; **OpenSSF Scorecard**, **zizmor**, **dependency review**, **Checkov** (workflows first) and **Renovate** (Python lock file, base images, GitHub Actions, `.mise.toml`). Add the GitHub organization settings for it in `russetleaf-infra/envs/github/`. Layout: `src/`, `prompts/`, `evals/`, `guardrails/`, `chart/`, `ci/`, `demo/`, `online-eval/` (see the [Phase 2 design](design.md#repository-russetleaf-llm-summarizer)).
 
 **Test:** the repo is public with a clean history scan and push protection on; a test pull request runs the secret scan and Checkov; Renovate opens its onboarding pull request.
 
@@ -63,7 +72,7 @@ ADRs for this phase: 2001 (MLOps lifecycle), 2002 (summary pipeline architecture
 
 ### Step 1.2: AWS resources for the AI pipeline
 
-**Do:** in `russetleaf-infra`, add the **`sqs-queue`** (with dead-letter queue) and **`bedrock-access`** modules, then in `envs/onprem`: the **summary queue** and dead-letter queue (production and staging), the **model mirror bucket** (with `prevent_destroy`), the **Bedrock budget alert**, and credentials for WordPress (send to the queue), the summarizer (read from the queue) and LiteLLM (`bedrock:InvokeModel` on the chosen models only), each in Secrets Manager (or pod roles, if Phase 1 step 9.1 is done). Confirm access to Claude Haiku and Amazon Nova Lite in the chosen region (Anthropic models may need a one-time use-case form in the console). Extend the ci stand-ins with SQS (LocalStack, or **ElasticMQ** if LocalStack's terms do not suit). Request a **GPU quota** for G-family spot instances in russetleaf-onprem now if the fine-tuning steps (4.8–4.10) are planned; approval can take days.
+**Do:** in `russetleaf-infra`, add the **`sqs-queue`** (with dead-letter queue) and **`bedrock-access`** modules, then in `envs/onprem`: the **summary queue** and dead-letter queue (production and staging), the **model mirror bucket** (with `prevent_destroy`), the **Bedrock budget alert**, and credentials for WordPress (send to the queue), the summarizer (read from the queue) and LiteLLM (`bedrock:InvokeModel` on the chosen models only), each in Secrets Manager (or pod roles, if Phase 1 step 9.1 is done). Confirm access to Claude Haiku and Amazon Nova Lite in the chosen region: in commercial Regions "access to most models is enabled on first use", given the AWS Marketplace permissions (`aws-marketplace:Subscribe`, `Unsubscribe` and `ViewSubscriptions`) and a payment method; Anthropic's use case details were submitted in step 1.1 (the lead times above). Extend the ci stand-ins with SQS (LocalStack, or **ElasticMQ** if LocalStack's terms do not suit). Request a **GPU quota** for G-family spot instances in russetleaf-onprem now if the fine-tuning steps (4.8–4.10) are planned; approval can take days.
 
 **Test:** each credential's allowed action works and a disallowed one fails (for example, the summarizer cannot send to the queue); `aws bedrock-runtime converse` with the LiteLLM credential returns a response; the budget alert exists; deleting the model mirror bucket is refused by the plan.
 

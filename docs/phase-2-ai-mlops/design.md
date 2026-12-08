@@ -45,7 +45,7 @@ flowchart LR
 4. Failed messages are retried and, after several attempts, moved to an **SQS dead-letter queue**, which has an alert on it.
 5. A daily **CronJob sweep** re-queues any posts still missing a summary, as a backstop.
 
-The summarizer authenticates to WordPress with an **application password** stored in **Secrets Manager** and synced by External Secrets. It reaches SQS with a scoped IAM key, or an IAM role once Phase 1 step 9.1 (keyless AWS access) is done. **Bedrock model access** must be enabled for each chosen model in the region.
+The summarizer authenticates to WordPress with an **application password** stored in **Secrets Manager** and synced by External Secrets. It reaches SQS with a scoped IAM key, or an IAM role once Phase 1 step 9.1 (keyless AWS access) is done. **Bedrock access:** in commercial Regions, access to most models "is enabled on first use", given the AWS Marketplace permissions and a payment method; Anthropic models earlier than Claude Opus 4.7, Claude Haiku among them, need first-time use case details, submitted once from the management account for the whole Organization ([Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)).
 
 ### LLM gateway and model serving
 

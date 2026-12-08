@@ -16,6 +16,12 @@ on, or `pm`), the phase's plan and roadmap, and which step issues are closed, th
   - the status: on track (every forecast by its target date), at risk (a forecast after a
     target date) or off track (a forecast after a latest date, which calls for re-baselining
     the roadmap that week)
+  - the open lead times: each row of the roadmap's "Lead times" table whose status does not
+    start with "Done", with the date it is ready (its start step's forecast finish, or the date
+    it was requested, plus its lead time) against the forecast start of the step that needs it,
+    recalculated from this week's forecast, so a faster pace or a re-estimate that leaves too
+    little time shows at once; a lead time that no longer fits makes the status at least at
+    risk (decision log, 2026-12-08)
 
 With --apply it also sets each step's Actual hours on the --project board, and posts the
 status, with the report, as the board's status update. It is a dry run otherwise.
@@ -78,6 +84,69 @@ def add_workdays(day, hours, pace):
         if day.weekday() != 5:
             hours -= per_day
     return day
+
+
+def open_lead_times(roadmap):
+    """The rows of the roadmap's "Lead times" table that are not done, as
+    (item, starts in, needed by, lead time, status)."""
+    section = re.search(r'^## Lead times\n(.*?)(?=^## |\Z)', roadmap, re.MULTILINE | re.DOTALL)
+    rows = []
+    for line in (section.group(1) if section else '').splitlines():
+        cells = [c.strip() for c in line.strip().strip('|').split('|')]
+        if len(cells) != 5 or cells[0] == 'Item' or set(cells[0]) <= {'-'}:
+            continue
+        if not cells[4].startswith('Done'):
+            rows.append(tuple(cells))
+    return rows
+
+
+def step_of(cell):
+    """The step a lead-time cell starts with ("Step 7.1, which ..."), or None."""
+    m = re.match(r'\s*Step (\d+\.\d+[a-z]?)\b', cell)
+    return m.group(1) if m else None
+
+
+def lead_days(cell):
+    """A lead-time cell's length in whole days, from the number it starts with, or None."""
+    m = re.match(r'\s*(\d+) (hour|day|week)s?\b', cell)
+    if not m:
+        return None
+    n = int(m.group(1))
+    return {'hour': -(-n // 24), 'day': n, 'week': 7 * n}[m.group(2)]
+
+
+def check_lead_time(row, dates, done, today):
+    """Whether one lead time is ready before the step that needs it, at this week's forecast.
+
+    `dates` maps each unfinished step to its forecast (start, finish). The wait begins when its
+    start step finishes, or on the date it was requested ("Requested YYYY-MM-DD" in its status),
+    and must end by the forecast start of the step that needs it. Returns (text, late)."""
+    _, starts, needed, lead, status = row
+    start_step, needed_step, days = step_of(starts), step_of(needed), lead_days(lead)
+    if start_step is None or days is None:
+        return 'cannot check: "Starts in" must start with a step and "Lead time" with a number of days', True
+    if needed_step is None:
+        if start_step in done:
+            return f'follow-up: {days} days after step {start_step}, which is done', False
+        return f'follow-up: {days} days after step {start_step} finishes ({dates[start_step][1]:%a, %b %-d})', False
+    if needed_step in done:
+        return f'step {needed_step} is done', False
+    if needed_step == start_step:
+        return f"inside step {needed_step}: allow {days} day{'s' if days != 1 else ''} before its test", False
+    requested = re.match(r'Requested (\d{4}-\d{2}-\d{2})', status)
+    if requested:
+        ready, basis = dt.date.fromisoformat(requested.group(1)) + dt.timedelta(days=days), 'requested'
+    elif start_step in done:
+        ready, basis = today + dt.timedelta(days=days), f'not started although step {start_step} is done: start it now'
+    else:
+        ready, basis = dates[start_step][1] + dt.timedelta(days=days), f'after step {start_step}'
+    needed_on = max(dates[needed_step][0], today)
+    slack = (needed_on - ready).days
+    if slack < 0:
+        advice = 'follow the request up' if requested else 'start it in an earlier step, or now'
+        return (f'**late by {-slack} days**: ready {ready:%a, %b %-d} ({basis}), needed {needed_on:%a, %b %-d} '
+                f'by step {needed_step}; {advice}', True)
+    return f'ready {ready:%a, %b %-d} ({basis}), needed {needed_on:%a, %b %-d}: {slack} days to spare', False
 
 
 def main():
@@ -151,6 +220,15 @@ def main():
     today = dt.datetime.now().date()
     lines, status, cursor = [], 'ON_TRACK', today
     by_num = {s['num']: s for s in steps}
+    # Each unfinished step's forecast start and finish, in milestone order, for the lead times
+    dates, hours_ahead = {}, 0.0
+    for m in milestones:
+        for n in m['steps']:
+            if n in done or n in dates:
+                continue
+            begin = add_workdays(today, hours_ahead, pace) if hours_ahead else today
+            hours_ahead += max(midpoint(by_num[n]['estimate']) * factor - actual.get(n, 0.0), 0.0)
+            dates[n] = (begin, add_workdays(today, hours_ahead, pace) if hours_ahead else today)
     for m in milestones:
         remaining = sum(max(midpoint(by_num[n]['estimate']) * factor - actual.get(n, 0.0), 0.0)
                         for n in m['steps'] if n not in done)
@@ -166,6 +244,11 @@ def main():
         lines.append(f"| {m['title']} | {remaining:.0f} | {cursor:%a, %b %-d, %Y} | {m['target']} | "
                      f"{m['due']:%a, %b %-d, %Y} | {mark} |")
 
+    lead_rows = []
+    for row in open_lead_times(roadmap):
+        check, late = check_lead_time(row, dates, done, today)
+        lead_rows.append(f'| {row[0]} | {row[4]} | {check} |')
+        status = 'AT_RISK' if late and status == 'ON_TRACK' else status
     label = {'ON_TRACK': 'On track', 'AT_RISK': 'At risk', 'OFF_TRACK': 'Off track'}[status]
     week_rows = [f'| {t} | {h:.1f} |' for t, h in sorted(week.items()) if t in step_nums or t == 'pm']
     report = '\n'.join([
@@ -177,6 +260,8 @@ def main():
         '', '| Step | Hours this week |', '|---|---|', *(week_rows or ['| (none) | 0 |']), '',
         '| Milestone | Hours left (forecast) | Forecast finish | Target | Latest | |', '|---|---|---|---|---|---|', *lines,
         '', agent_line,
+        '', 'Open lead times (roadmap, "Lead times"), at this week\'s forecast; check each request\'s status too:', '',
+        '| Item | Status | Forecast |', '|---|---|---|', *(lead_rows or ['| (none) | | |']),
         *(['', 'Off track calls for re-baselining the roadmap this week (roadmap, "Re-baselining").']
           if status == 'OFF_TRACK' else [])])
     print(report)
