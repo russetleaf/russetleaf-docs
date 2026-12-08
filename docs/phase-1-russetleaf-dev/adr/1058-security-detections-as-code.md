@@ -61,4 +61,5 @@ A full SIEM is recorded in the [improvements list](../improvements.md) (I1-4), w
 
 ## Open items
 
+- Phase 1 step 7.1: the `security` tenant's 90-day retention and Falco's events, so step 7.15's test finds security events 30 days old ([decision log](../plan.md#decision-log), 2026-12-08).
 - Phase 1 step 7.15: check the licenses of `sigma-cli` and the pySigma Loki backend against [ADR 1053](1053-open-source-tools-by-default.md), and the license of any SigmaHQ community rule adapted (the Detection Rule License requires attribution); record the security tenant's daily volume and Loki's memory after a week.

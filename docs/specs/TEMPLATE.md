@@ -20,7 +20,7 @@ One or two sentences: what exists when this step is done, and why it matters.
 
 - Design: the sections of the phase design this step implements (links).
 - Decisions: the ADRs it implements or depends on (for example, [ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md)), and any open items it resolves.
-- Depends on: earlier steps that must be done, and anything to check first (versions, quotas, access).
+- Depends on: earlier steps that must be done, and anything to check first (versions, quotas, access). **Lead times:** anything the step needs that waits on someone else or on time passing (a quota or limit compared with the design, a provider's review, a delivery, data that has to build up before a test can pass), each started by the earliest step that allows it and added to the phase's lead-time table.
 
 ## Scope
 

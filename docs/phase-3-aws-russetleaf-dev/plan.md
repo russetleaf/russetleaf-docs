@@ -41,7 +41,17 @@ Every step in the [progress checklist](#progress-checklist) has a **tier** and a
 | **Advanced** | Load, stress and spike tests for the capacity plan, EKS as a second spoke of the Argo CD hub, and the Istio ambient and Tetragon experiments. | 4.3, 4.4, 5.4, 5.5 | **~16–25** |
 | **Total** | | | **~104–170** |
 
-**Calendar time:** about **5–9 weeks at ~20 hours a week** for the whole plan, after Phase 1's Core tier is done (this plan depends on it). Allow for waiting: **SES production access** in the new account.
+**Calendar time:** about **5–9 weeks at ~20 hours a week** for the whole plan, after Phase 1's Core tier is done (this plan depends on it).
+
+**Lead times:** started by the earliest step that allows them, as in the Phase 1 [roadmap's lead times](../phase-1-russetleaf-dev/roadmap.md#lead-times). When the phase's roadmap is written, these rows move into its lead-times table, in that table's format, so each weekly review recalculates their dates from the forecast. Quotas are per account and per Region, so each applies to `russetleaf-aws` in `us-east-1`:
+
+| Item | Starts in | Needed by | Lead time |
+|---|---|---|---|
+| The Organization's account quota covers russetleaf-aws (8 accounts; a closed account counts "until it is permanently closed") | Step 0.1, before the account is added | Step 0.1 | Checked against the applied quota; days if it must be raised |
+| "Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances" raised from AWS's default of **5 vCPUs** to 16: the managed node group (2 × t3.medium) and Karpenter's general pool (about 3 × t3.medium) need about 10 | Step 0.1 | Step 1.4, the EKS cluster | An AWS review: "Plan to request any quota increases in advance of the time that you'll need them" |
+| "All Standard (A, C, D, H, I, M, R, T, Z) Spot Instance Requests" raised from **5 vCPUs** to 16, for Karpenter's spot capacity | Step 0.1 | Step 2.3, the Karpenter NodePool | As above |
+| SES production access for aws.russetleaf.dev | Step 1.2, once its domain identity shows **Verified** ("up to 72 hours") | Step 3.1's test (the password-reset email) | AWS Support's "initial response … within 96 hours" |
+| Cost Anomaly Detection on the new account: a new monitor "can take 24 hours to begin detecting", and a new service needs "10 days of historical service usage data" | Step 0.1 | The demos: alerts on a service begin about ten days after its first use | 1–10 days |
 
 **Money:** the stack costs about **$0.70 an hour** while running, so batch work into focused sessions and run `demo-down` at the end of each; record each session's cost in the checklist.
 
@@ -71,7 +81,7 @@ These steps must be done first, because this plan builds on them:
 **Do:**
 
 - **All of aws.russetleaf.dev lives in its own account, `russetleaf-aws`** (Workloads OU), created in this step by adding it to `russetleaf-infra/envs/org` (the Organization itself is from Phase 1 step 2.0; see the Phase 1 design's [AWS account structure](../phase-1-russetleaf-dev/design.md#aws-account-structure-and-best-practices-security-reference-architecture) and [ADR 1019](../phase-1-russetleaf-dev/adr/1019-aws-multi-account-sra.md)). Quotas and SES sandbox status are **per account**, so the items below apply to `russetleaf-aws`.
-- **SES production access** (or a verified test address) for aws.russetleaf.dev.
+- **Quotas** (the lead times above): check the Organization's account quota before adding the account, then request the On-Demand and Spot Standard vCPU quotas of 16 in `russetleaf-aws` (`aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-1216C47A --desired-value 16`, and `L-34B43A08` for Spot), checking the codes with `aws service-quotas list-service-quotas --service-code ec2` first.
 - **Backup account:** the disaster-recovery backup account and replication (Phase 1 step 2.5) must exist first; add the aws.russetleaf.dev media and backup buckets to its replication in step 1.2.
 - **AWS Config for the new account** (`envs/security`): the organization's focused recording, with **daily recording** for the high-churn demo resource types (EC2 instances, network interfaces, security groups, volumes) and continuous recording for IAM, S3 and KMS ([ADR 1019](../phase-1-russetleaf-dev/adr/1019-aws-multi-account-sra.md)).
 - **Budget guardrails:** the **russetleaf-aws** account's budget (from `envs/org`, for example, alerts at $20 and $40 per month), and a **Cost Anomaly Detection** monitor. Send both to an **SNS topic** connected to Slack `#rl-costs` through **Amazon Q Developer in chat applications** (formerly AWS Chatbot), as well as by email. (Created by hand here; OpenTofu's `alerting` module takes over in step 1.7.)
@@ -118,7 +128,7 @@ Record each answer in the [decision log](#decision-log).
 - CloudFront's managed **`SecurityHeadersPolicy`** response-headers policy adding HSTS and the other security headers (custom policies are not part of the Free plan; the WordPress `security-headers` plugin supplies Content-Security-Policy and Permissions-Policy) ([ADR 1032](../phase-1-russetleaf-dev/adr/1032-defense-in-depth.md)).
 - CloudFront distribution on the **flat-rate Free plan** ([ADR 3009](adr/3009-edge-waf-on-cloudfront-free-plan.md); subscribe with OpenTofu if the AWS provider supports it, otherwise once with the CLI, recorded in the decision log), with the Route 53 hosted zone attached to the plan and an **edge web ACL** of five rules: the AWS managed core rule set, known bad inputs and Amazon IP reputation list, a rate-based rule on `/wp-login.php`, and a rule blocking `/xmlrpc.php`. Behaviors: default → `origin.aws.russetleaf.dev` (all methods, HTTPS only, the `X-Origin-Verify` secret header, **uncached** with the managed `CachingDisabled` cache policy and the managed `AllViewerExceptHostHeader` origin-request policy, so Host is not forwarded but cookies and query strings are); `/wp-content/uploads/*` → media bucket; `/offline/*` → offline bucket; custom error responses 502/503/504 → `/offline/index.html` with status 503; 10-second error caching; origin timeout 2 s, 1 attempt.
 - The secret header value in Secrets Manager.
-- SES domain identity for aws.russetleaf.dev, with DKIM records in Route 53.
+- SES domain identity for aws.russetleaf.dev, with DKIM records in Route 53; once it shows **Verified**, request **SES production access** for `russetleaf-aws` (`aws sesv2 put-account-details --production-access-enabled --mail-type TRANSACTIONAL --website-url https://aws.russetleaf.dev --contact-language EN`), which step 3.1's test needs (the lead times above).
 - **`prevent_destroy`** on the hosted zone, CloudFront distribution, the media, log and trace buckets, and Secrets Manager entries, so no plan (including a revert's) can delete them without a deliberate change (see the Phase 1 design's [Rollback strategy](../phase-1-russetleaf-dev/design.md#rollback-strategy)).
 - A **aws.russetleaf.dev backup bucket** for the logical dumps taken at `demo-down`, and **replication** of it and the media bucket to the backup account (`envs/dr`).
 - Outputs for `envs/aws` (zone ID, certificate ARNs, secret ARN, bucket names).
