@@ -97,20 +97,23 @@ The OUs follow the Security Reference Architecture (SRA): its Security OU holds 
     - deny leaving the Organization
     - deny disabling or modifying CloudTrail, GuardDuty, Config, Security Hub and Access Analyzer
     - allow only **`us-east-1`** and **`us-west-2`** (global services such as IAM, CloudFront, Route 53 excepted)
-    - deny actions by member accounts' root users
+    - deny actions by member accounts' root users, except root sessions from the management account (centralized root access)
+    - deny changing or deleting IAM Identity Center's SAML provider
     - deny creating IAM users and access keys, with a narrow, named exception in `russetleaf-onprem` for the on-premises cluster's scoped keys until keyless OIDC access (Phase 1 step 9.1, [ADR 1033](adr/1033-identity-and-access.md)) removes them
-    - deny deleting or weakening the Log Archive and Backup buckets (and their Object Lock settings)
+    - deny deleting or weakening the Log Archive and Backup buckets (and their Object Lock settings), written with the buckets (steps 2.0b and 2.5)
+    - the security-services SCP excepts the operator's `admin` and `break-glass` sessions, which set the services up; the Region SCP excepts no role
 - **Resource control policies (RCPs)** on the OUs, the other half of a **data perimeter**: SCPs limit what the Organization's identities can do; RCPs limit **who can reach its resources**, whatever a bucket, key or secret policy says:
-    - S3, KMS, SQS and Secrets Manager resources can be accessed only by identities in the Organization (`aws:PrincipalOrgID`)
+    - S3, KMS, SQS, Secrets Manager, CloudWatch Logs, SNS and EventBridge resources, and STS role assumption, can be reached only by identities in the Organization (`aws:PrincipalOrgID`) or by AWS services; RCPs must name each service
     - AWS service principals (CloudFront serving media, S3 replication, CloudTrail and Config delivery) only when acting for the Organization (`aws:SourceOrgID`), preventing confused-deputy access
     - TLS required for every request to those services (`aws:SecureTransport`)
-    - STS: roles can be assumed only by the Organization's identities or the federation the design uses (the GitHub OIDC provider, IAM Identity Center, and from step 9.1 the on-premises cluster's OIDC issuer)
+    - federation: OIDC sign-in only from the project's GitHub organization (the token's `sub` claim) and, from step 9.1, the on-premises cluster's OIDC issuer; Identity Center's SAML sign-in is protected by the SCP on its SAML provider
+    - three RCPs (identity perimeter, confused-deputy protection, TLS only), as a target holds at most four besides `RCPFullAWSAccess`
 - Every cross-account access the design needs stays inside the Organization, so the RCPs block nothing intended. SCPs and RCPs do not apply to the management account, which is why it runs nothing.
-- **Declarative policies** for EC2: public access to AMIs and EBS snapshots blocked and IMDSv2 required by default across the Organization, even if an account's own settings are changed.
+- **Declarative policies** for EC2: new public sharing of AMIs blocked (AWS cannot block an AMI already public), all public access to EBS snapshots blocked, and IMDSv2 required by default across the Organization, even if an account's own settings are changed; they need trusted access for EC2. Declarative, tag, AI services opt-out and chat applications policies apply to the management account too.
 - **Policy rollout:** every new or changed SCP or RCP is attached to the **Policy Staging** OU first and tested there, then to the real OUs.
 - **Centralized root access management:** root credentials are **removed from member accounts**, so only the management account's root login needs to be in the break-glass kit.
 - **IAM Identity Center** for all human access: permission sets for **admin**, **read-only** and **break-glass**, with MFA required; no IAM users for people.
-- **Tag policies** enforcing `Project`, `Site`, `Env` and `ManagedBy` values (`Site`: `dev`, `aws` or `shared`; `Env`: `prod`, `staging` or `shared`).
+- **Tag policies** enforcing the values of `Project`, `Site`, `Env` and `ManagedBy` (a tag policy does not report untagged resources; the Checkov custom policies require the tags in the code) (`Site`: `dev`, `aws` or `shared`; `Env`: `prod`, `staging` or `shared`).
 - **AI services opt-out policy:** AWS AI services may not store or use the Organization's content to improve their models (relevant once Phase 2 uses Bedrock and other AI services).
 - **Chat applications policy:** Amazon Q Developer in chat applications may connect only to the project's **Slack workspace**, with other chat platforms blocked, so a compromised account cannot route alerts or commands elsewhere.
 - **Alternate security contacts** set on every account (security, billing, operations).
