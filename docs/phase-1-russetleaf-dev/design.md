@@ -354,7 +354,7 @@ Detection (Falco, the audit alerts, GuardDuty, Hubble) says a container is compr
 - **`rl-forensics`**, a small toolkit image (`gdb`, `procps`, `iproute2`, `lsof`, `tcpdump`, `tar`), signed and attested like the WordPress image.
 - An empty **`forensics` namespace** with a Kyverno `PolicyException` for that image's digest only (`hostPID`, `privileged`, read-only `/var`); only `platform-admin` can create pods there, and each use raises `KubeWorkloadCreatedOutsideArgoCD`.
 - The **quarantine policy**, a `CiliumClusterwideNetworkPolicy` with `ingressDeny` and `egressDeny` rules, matching no pods until one is labeled.
-- An **evidence bucket** (`rl-forensic-evidence`) in the **Log Archive** account with Object Lock and 1-year retention, written from the workstation through a write-only permission set. Memory dumps can contain personal data, so it is in the record of processing.
+- An **evidence bucket** (`rl-forensic-evidence-<suffix>`) in the **Log Archive** account with Object Lock and 1-year retention, written from the workstation through a write-only permission set. Memory dumps can contain personal data, so it is in the record of processing.
 
 **Talos limits what can be collected:** no shell or SSH (`talosctl` and the toolkit pod instead), signed kernel modules only (so no whole-node memory capture), and disks sealed to each node's TPM (so no disk images; files are copied from the running node). **gVisor** pods are captured with gVisor's own tools (`runsc debug`, `runsc checkpoint`). If a **node** is suspected, it is disconnected from the network after capture; etcd keeps quorum with the other two.
 
@@ -915,7 +915,7 @@ One Slack workspace for the project. The free plan is enough: it keeps 90 days o
 | Channel | What goes there | Sources |
 |---|---|---|
 | `#rl-critical` | Critical alerts from **both** sites: site down, database down, backups failing, monitoring dead. The only channel with phone notifications on. | Alertmanager (both clusters), dead man's switch, external uptime checks |
-| `#rl-dev-alerts` | All russetleaf.dev warning and critical alerts | Alertmanager (on-premises), Cloudflare notifications |
+| `#rl-onprem-alerts` | All russetleaf.dev warning and critical alerts | Alertmanager (on-premises), Cloudflare notifications |
 | `#rl-deploys` | Syncs, failed syncs, unhealthy apps, canary progress and automatic rollbacks, merged version-bump pull requests | Argo CD Notifications, Argo Rollouts notifications, GitHub |
 | `#rl-security` | Falco alerts, Kyverno policy violations, critical vulnerabilities in running images, Kubernetes API audit alerts, GuardDuty and Security Hub findings, DMARC failures and Google Workspace sign-in and admin alerts (step 7.16) | Falcosidekick, Policy Reporter (Kyverno's reporting add-on), Trivy Operator metrics → Alertmanager, Loki ruler, EventBridge → SNS → Amazon Q Developer |
 | `#rl-costs` | AWS Budgets, Cost Anomaly Detection, Bedrock budget, OpenCost-based alerts (`NamespaceDailyCostSpike`), the weekly OpenCost summary, the per-demo actual-cost report, the demo safety net | Amazon Q Developer in chat applications (formerly AWS Chatbot), Alertmanager, scheduled workflows |
@@ -946,7 +946,7 @@ A cluster cannot report that it is completely down, so two outside checks back u
 ### AWS and Cloudflare alerts
 
 - **AWS:** CloudWatch alarms (ALB 5xx, RDS CPU/storage/connections, ElastiCache memory), AWS Budgets and Cost Anomaly Detection publish to **SNS** topics, which **Amazon Q Developer in chat applications** forwards to Slack. All of it is defined in `russetleaf-infra` OpenTofu (an `alerting` module).
-- **Cloudflare:** notifications for tunnel health and security events go to a Slack webhook (`#rl-dev-alerts`).
+- **Cloudflare:** notifications for tunnel health and security events go to a Slack webhook (`#rl-onprem-alerts`).
 
 ### Alerts as code
 
@@ -1270,7 +1270,7 @@ The database is protected in two ways. Against a **node failure**, MariaDB Opera
 | Backup type | **Logical** (`mariadb-dump`, plain SQL, gzip-compressed). It can be restored into the on-premises MariaDB **and** into RDS for MariaDB. Physical backups (`mariadb-backup`) cannot be restored into RDS. |
 | Schedule | **Every 6 hours**, giving a recovery point of at most 6 hours of lost changes (the on-premises cluster has no replicated storage; see [ADR 1010](adr/1010-local-storage-no-ceph.md)) |
 | Retention | 14 days (the operator's `maxRetention`), plus an S3 lifecycle rule as a safety net |
-| Bucket | `russetleaf-dev-db-backups` (example name), created in `russetleaf-infra/envs/onprem` with the `s3-backups` module: versioning on, **SSE-KMS with a customer-managed key** (only the backup, restore and staging-data roles and replication may use it; [ADR 1043](adr/1043-database-encryption.md)), public access blocked, objects and old versions expire after 30 days |
+| Bucket | `rl-db-backups-<suffix>` ([ADR 1065](adr/1065-naming-standard.md); the suffix comes from OpenTofu's outputs), created in `russetleaf-infra/envs/onprem` with the `s3-backups` module: versioning on, **SSE-KMS with a customer-managed key** (only the backup, restore and staging-data roles and replication may use it; [ADR 1043](adr/1043-database-encryption.md)), public access blocked, objects and old versions expire after 30 days |
 | Credentials | IAM key allowed only to write to and read from that bucket, kept in Secrets Manager and synced by External Secrets (or a keyless IAM role once keyless OIDC access (Phase 1 step 9.1) is done) |
 | Monitoring | The `Backup` runs as a Kubernetes CronJob, so kube-state-metrics reports its last success. Alertmanager alerts if the last successful backup is more than 7 hours old. |
 | Restore test | Monthly: restore the latest backup into a scratch MariaDB instance in the cluster (the operator's `Restore` resource, or a new `MariaDB` that bootstraps from the backup), check the post count, then delete it |
@@ -1293,7 +1293,7 @@ spec:
   compression: gzip
   storage:
     s3:
-      bucket: russetleaf-dev-db-backups
+      bucket: rl-db-backups-<suffix>   # from envs/onprem's outputs
       prefix: mariadb
       endpoint: s3.us-east-1.amazonaws.com
       region: us-east-1

@@ -85,7 +85,7 @@ The two sites are **fully independent**: each has its own URL, database, cache, 
 | Bedrock | None | Same models through the gateway, with its own budget alert |
 | OpenTofu environment (`russetleaf-infra`) | `envs/aws-edge` (always on) + `envs/aws` (demo stack) | `envs/onprem` |
 | GitOps overlay (`russetleaf-gitops`) | `overlays/aws` | `overlays/onprem` |
-| Alerts (Slack) | `#rl-aws-alerts` (+ `#rl-critical` for critical alerts) | `#rl-dev-alerts` (+ `#rl-critical` for critical alerts) |
+| Alerts (Slack) | `#rl-aws-alerts` (+ `#rl-critical` for critical alerts) | `#rl-onprem-alerts` (+ `#rl-critical` for critical alerts) |
 | Environments | prod only (demo); versions arrive after passing on-premises staging and russetleaf.dev | local → ci → staging (on demand) → prod |
 | Availability | **Highly available design within one region while running** (EKS control plane, nodes across zones, RDS Multi-AZ, ElastiCache replica, multi-zone ALB, CloudFront), with one demo cut (one NAT Gateway); runs **only during demos** | **Highly available for a single node failure**: three control-plane nodes, replicated MariaDB with automatic failover, WordPress and cloudflared spread across nodes, the gateway on every node; still **one site power supply and internet connection** |
 | Recovery targets | While running: seconds to minutes for a node, zone or database failure; between demos: content kept in the final snapshot | Node failure: seconds of data at most (replication lag), about a minute to recover (failover); disaster (on-premises lost): ≤ 6 hours of data (backup interval), 1–2 days with new hardware; damage found late: up to a month, from the monthly copies kept 12 months |
@@ -96,7 +96,7 @@ Running MariaDB and Valkey inside the on-premises cluster, instead of RDS and El
 
 ## Naming
 
-Machines, nodes and clusters are named `<project>-<site>-<role><nn>`, for example `rl-onprem-cp03` (RussetLeaf, on-premises environment, control-plane node, number 3). Names describe what kind of machine it is, never its hardware or workload, and numbers are never reused. Clusters are `rl-onprem` (Talos) and `rl-use1` (EKS in `us-east-1`); EKS node names come from AWS, so cloud nodes are identified by their node group, NodePool and `Name` tag instead. The full convention, and when each name is applied, is in [ADR 1041](phase-1-russetleaf-dev/adr/1041-naming-convention.md); the on-premises inventory is in the Phase 1 design's [On-premises hardware](phase-1-russetleaf-dev/design.md#on-premises-hardware). AWS resources are also tagged `Project`, `Site`, `Env` and `ManagedBy`.
+Machines, nodes and clusters are named `<project>-<site>-<role><nn>`, for example `rl-onprem-cp03` (RussetLeaf, on-premises environment, control-plane node, number 3). Names describe what kind of machine it is, never its hardware or workload, and numbers are never reused. Clusters are `rl-onprem` (Talos) and `rl-use1` (EKS in `us-east-1`); EKS node names come from AWS, so cloud nodes are identified by their node group, NodePool and `Name` tag instead. The full convention, and when each name is applied, is in [ADR 1041](phase-1-russetleaf-dev/adr/1041-naming-convention.md); the on-premises inventory is in the Phase 1 design's [On-premises hardware](phase-1-russetleaf-dev/design.md#on-premises-hardware). Everything else the project names (AWS accounts and resources, repos and branches, Kubernetes objects, Bitwarden items, alerts, dashboards, channels) follows the [naming standard](standards/naming.md) ([ADR 1065](phase-1-russetleaf-dev/adr/1065-naming-standard.md)): `russetleaf-` for the top-level containers and identities (`russetleaf-onprem`), `rl-` for everything inside them (`rl-github-plan`). AWS resources are also tagged `Project`, `Site`, `Env` and `ManagedBy`.
 
 ## Defense in depth
 
@@ -716,6 +716,7 @@ Every decision, in number order. Each lives in the `adr/` folder of the phase th
 | [1062](phase-1-russetleaf-dev/adr/1062-time-zones.md) | Time zones: UTC for machine time, New York time for schedules people set | 1 |
 | [1063](phase-1-russetleaf-dev/adr/1063-change-management.md) | Change management through pull requests, with standard, normal and emergency changes | 1 |
 | [1064](phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md) | Server power: surge protection, without an uninterruptible power supply | 1 |
+| [1065](phase-1-russetleaf-dev/adr/1065-naming-standard.md) | One naming standard for the whole project | 1 |
 | [2001](phase-2-ai-mlops/adr/2001-mlops-lifecycle.md) | Full MLOps lifecycle: tracking and registry, guardrails, online evaluation, data versioning and feedback | 2 |
 | [2002](phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md) | Summary pipeline: event-driven summarizer behind an LLM gateway | 2 |
 | [2003](phase-2-ai-mlops/adr/2003-self-hosted-model-on-cp02.md) | Self-hosted model on rl-onprem-cp02 (CPU llama.cpp), dedicated by taint | 2 |

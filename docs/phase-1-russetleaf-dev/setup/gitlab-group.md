@@ -57,7 +57,7 @@ The workflow pushes with a **fine-grained personal access token** of the operato
 4. Under **Group and project access**, select **Only specific groups or projects I have access to**, and add the mirror project only, for example `russetleaf/russetleaf-docs`.
     <!-- vale on -->
 5. Under **Add resource permissions**, on the **Group and project** tab, select the **Repository** checkbox; the **Code** permission then appears under it: choose **Push** for it. Select nothing else: pushing over HTTPS needs only this permission.
-6. Select **Generate token**, and copy the token at once into a new Bitwarden item named `GitLab - russetleaf/<repo> Personal Access Token` (for example `GitLab - russetleaf/russetleaf-gitops Personal Access Token`): GitLab does not show it again. Record its expiry date in the item's notes; the credential inventory (step 4.2) lists it for renewal.
+6. Select **Generate token**, and copy the token at once into a new Bitwarden item named `GitLab russetleaf/<repo> - personal access token` (for example `GitLab russetleaf/russetleaf-gitops - personal access token`): GitLab does not show it again. Record its expiry date in the item's notes; the credential inventory (step 4.2) lists it for renewal.
 
 ## Part 5: Give the workflow its secrets (for each repo)
 
@@ -92,7 +92,7 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
     bw sync      # the CLI's copy of the vault does not include items added since its last sync
     gh secret set GITLAB_URL --env gitlab-sync -R "russetleaf/${repo}" --body "https://gitlab.com/russetleaf/${repo}.git"
     gh secret set GITLAB_USERNAME --env gitlab-sync -R "russetleaf/${repo}"     # type the GitLab username
-    pat="$(bw get password "GitLab - russetleaf/${repo} Personal Access Token")" && [ -n "${pat}" ] \
+    pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
       && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
       && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
     unset pat
@@ -116,7 +116,7 @@ The mirror part of the step 1.1 test:
 - [ ] A push to `main` on GitHub appears in the GitLab mirror within minutes, and the **Backup to GitLab** run succeeds.
 - [ ] In each mirror, the **Branch rules** for `main` show **Maintainers** for **Allowed to merge** and **Allowed to push and merge**, with **Allowed to force push** off, and the workflow sets no `force_push` input.
 - [ ] In each repo, `gh secret list --env gitlab-sync -R russetleaf/<repo>` lists `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME`; `gh secret list -R russetleaf/<repo>` lists none of them; and `gh api repos/russetleaf/<repo>/environments/gitlab-sync/deployment-branch-policies --jq '.branch_policies[].name'` returns only `main`.
-- [ ] Each token is a fine-grained token limited to its one mirror project, with only **Repository → Code: Push**; it is in its Bitwarden item, `GitLab - russetleaf/<repo> Personal Access Token`, with its expiry recorded.
+- [ ] Each token is a fine-grained token limited to its one mirror project, with only **Repository → Code: Push**; it is in its Bitwarden item, `GitLab russetleaf/<repo> - personal access token`, with its expiry recorded.
 
 ## If something goes wrong
 

@@ -31,16 +31,16 @@ Have these ready:
 
 - **The workstation**, set up with [`setup-ubuntu.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh), which installs `gnupg` and `paperkey`.
 - **The project's Bitwarden account open,** with the kit's seven items, as text in each item's fields or notes (not as attachments, which the kit cannot read). The generator in Part 2 finds them by these names, so each item is named exactly so (capitals aside); what each is for is in the [disaster recovery plan](../disaster-recovery.md#break-glass-kit). Three of them are in the `Shared accounts` collection of the project's organization ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden)):
-    - `AWS Root - russetleaf-management`
-    - `Bitwarden - RussetLeaf API key`
-    - `Google Personal - Operator`
-    - `Google Workspace - RussetLeaf`
-    - `Microsoft Personal - Operator`
-    - `RussetLeaf backups GPG key`
-    - `YubiKey PINs`
+    - `AWS russetleaf-management - root login`
+    - `Bitwarden - API key`
+    - `Google personal - operator login`
+    - `Google Workspace - operator login`
+    - `Microsoft - operator login`
+    - `Backups - GPG key`
+    - `YubiKeys - PINs`
 
-    Part 1 adds the **Note** item for the GPG key, `RussetLeaf backups GPG key`, with its passphrase in a hidden field and its fingerprint in a text field, and the public key in the notes.
-- **The Bitwarden CLI (`bw`) signed in** with the account's personal API key, since the CLI cannot use a security key: in the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the master password) shows the `client_id` and `client_secret`, which are saved in the vault as the item `Bitwarden - RussetLeaf API key` ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden), step 3); run `bw login --apikey` in the project's CLI data folder (set up below) and paste them when asked ([workstation configuration](../plan.md#4-configuration)). `bw status` then shows `locked` and the Workspace address.
+    Part 1 adds the **Note** item for the GPG key, `Backups - GPG key`, with its passphrase in a hidden field and its fingerprint in a text field, and the public key in the notes.
+- **The Bitwarden CLI (`bw`) signed in** with the account's personal API key, since the CLI cannot use a security key: in the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the master password) shows the `client_id` and `client_secret`, which are saved in the vault as the item `Bitwarden - API key` ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden), step 3); run `bw login --apikey` in the project's CLI data folder (set up below) and paste them when asked ([workstation configuration](../plan.md#4-configuration)). `bw status` then shows `locked` and the Workspace address.
 - **A USB stick** for the safe, used for nothing else, formatted as **exFAT** (which Linux, Windows and macOS all read and write, so any computer at hand can open it years later) and named **`RL-KIT`**. Formatting erases the stick. Disks offers exFAT once `exfatprogs` is installed, which the setup script does.
     1. Open **Disks**: press the Super key (the Windows-logo key), type `Disks`, and press **Enter**.
     2. In the list of devices on the left, select the USB stick. Check its size and model, so the right device is erased.
@@ -69,7 +69,7 @@ mkdir -m 700 "${GNUPGHOME}"
 
 ## Part 1: Create the GPG key
 
-1. **Create the key:** a primary key for certifying (it renews the key's expiry) and an encryption subkey, both expiring after two years. First create the item in Bitwarden: **New → Note**, named `RussetLeaf backups GPG key`, then generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number) and in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. When `gpg` asks for the key's passphrase (twice, in a passphrase window), paste it from the item.
+1. **Create the key:** a primary key for certifying (it renews the key's expiry) and an encryption subkey, both expiring after two years. First create the item in Bitwarden: **New → Note**, named `Backups - GPG key`, then generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number) and in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. When `gpg` asks for the key's passphrase (twice, in a passphrase window), paste it from the item.
 
     ```bash
     gpg --quick-generate-key "RussetLeaf backups" ed25519 cert 2y
@@ -101,7 +101,7 @@ mkdir -m 700 "${GNUPGHOME}"
 
     The decryption prints `backup test` after asking for the key's passphrase.
 
-4. **Save the public key in Bitwarden:** paste the contents of `gpg-public-key.asc` (`cat "${RL_KIT}/gpg-public-key.asc"`) into the notes of `RussetLeaf backups GPG key`, and save. Step 2.5 gives it to the cluster's backup job.
+4. **Save the public key in Bitwarden:** paste the contents of `gpg-public-key.asc` (`cat "${RL_KIT}/gpg-public-key.asc"`) into the notes of `Backups - GPG key`, and save. Step 2.5 gives it to the cluster's backup job.
 5. **Close the keyring in memory,** so the key exists only as the export:
 
     ```bash
@@ -124,9 +124,9 @@ The kit file is generated from Bitwarden rather than typed, so every password an
 
     ```bash
     bw sync
-    kit_items='["AWS Root - russetleaf-management", "Bitwarden - RussetLeaf API key",
-      "Google Personal - Operator", "Google Workspace - RussetLeaf",
-      "Microsoft Personal - Operator", "RussetLeaf backups GPG key", "YubiKey PINs"]'
+    kit_items='["AWS russetleaf-management - root login", "Bitwarden - API key",
+      "Google personal - operator login", "Google Workspace - operator login",
+      "Microsoft - operator login", "Backups - GPG key", "YubiKeys - PINs"]'
     bw list items \
       | jq --argjson names "${kit_items}" \
         '($names | map(ascii_downcase)) as $want | [.[] | select((.name | ascii_downcase) as $n | $want | index($n))]' \

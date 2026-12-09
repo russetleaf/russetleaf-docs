@@ -83,6 +83,7 @@ nav:
   - Standards:
       - Bash scripts: standards/bash.md
       - Documentation: standards/documentation.md
+      - Naming: standards/naming.md
   - "Phase 1: russetleaf.dev":
       - Design: phase-1-russetleaf-dev/design.md
       - Plan: phase-1-russetleaf-dev/plan.md
@@ -167,6 +168,7 @@ nav:
           - "1062 Time zones": phase-1-russetleaf-dev/adr/1062-time-zones.md
           - "1063 Change management": phase-1-russetleaf-dev/adr/1063-change-management.md
           - "1064 Server power without a UPS": phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md
+          - "1065 One naming standard": phase-1-russetleaf-dev/adr/1065-naming-standard.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md

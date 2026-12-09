@@ -80,12 +80,12 @@ Run every command in this part, and in Part 4, in one terminal, since each uses 
     client_id="$(gh api apps/russetleaf-renovate --jq .client_id)" && echo "${client_id}"
     ```
 
-5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub - russetleaf-renovate App Private Key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The command stops if the Client ID is empty:
+5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub russetleaf-renovate - app private key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The command stops if the Client ID is empty:
 
     ```bash
     [ -n "${client_id}" ] && bw get template item \
       | jq --arg notes "$(cat "${pem}")" --arg cid "${client_id}" \
-        '.type = 2 | .secureNote = {type: 0} | .name = "GitHub - russetleaf-renovate App Private Key"
+        '.type = 2 | .secureNote = {type: 0} | .name = "GitHub russetleaf-renovate - app private key"
          | .notes = $notes | .fields = [{name: "Client ID", value: $cid, type: 0}] | .login = null' \
       | bw encode | bw create item >/dev/null && echo "Item created" || echo "Item not created"
     bw sync
@@ -115,7 +115,7 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 2. **Add the two secrets** from the Bitwarden item, in the terminal from Part 2, with the CLI still unlocked; each value is checked before it is sent, since `bw` prints nothing when it is locked or in the wrong data folder:
 
     ```bash
-    item="GitHub - russetleaf-renovate App Private Key"
+    item="GitHub russetleaf-renovate - app private key"
     cid="$(bw get item "${item}" | jq -r '.fields[] | select(.name == "Client ID") | .value')" && [ -n "${cid}" ] \
       && gh secret set RENOVATE_APP_CLIENT_ID --env renovate -R russetleaf/russetleaf-docs --body "${cid}" \
       && echo "RENOVATE_APP_CLIENT_ID set" || echo "RENOVATE_APP_CLIENT_ID not set"

@@ -1,0 +1,146 @@
+# Naming standard
+
+Every name the project chooses, for anything anyone creates, follows this standard ([ADR 1065](../phase-1-russetleaf-dev/adr/1065-naming-standard.md)). Machines, nodes and clusters follow [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md), summarized here. A step that creates something named gives its exact name from this standard ([documentation style guide](documentation.md)); something this standard does not cover gets a rule here first, proposed to the operator and recorded in the decision log, and only then a name.
+
+## General rules
+
+- **Lower case, words joined by hyphens,** ASCII letters, digits and hyphens only, unless the system requires otherwise (then its own convention, said in its section below).
+- **A name says what the thing is for,** not what runs it, who made it or what hardware it is on, so it stays true when the implementation changes ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s rule for machines, for everything).
+- **No secrets, account IDs, personal names or personal email addresses** in a name: the repos are public. A personal account's own sign-in name is the one exception, and stays out of the repos.
+- **Numbers are never reused:** a replacement gets the next number, so old logs and records keep pointing at the old thing.
+- **The project code:** `russetleaf` names the project's top-level containers and identities, the few names read outside any one system (the GitHub organization and repos, the AWS accounts, the Google groups); `rl` names everything inside them. The short code is defined once, in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md).
+- **Site codes** ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)): `onprem` (the on-premises environment, russetleaf.dev), `use1` and `usw2` (the AWS Regions), and `aws` for aws.russetleaf.dev as a whole. "dev" in russetleaf.dev is part of the domain, never a site or environment code.
+- **Environment codes:** `prod`, `staging`, `shared`, as the `Env` tag already uses.
+
+## Machines, nodes and clusters
+
+`rl-<site>-<role><nn>`, for example `rl-onprem-cp03`; clusters `rl-<site>` (`rl-onprem`, `rl-use1`). The roles, rules and inventory are in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md).
+
+## AWS
+
+**Accounts** are `russetleaf-<name>`, each with a code used in profiles and as a qualifier:
+
+| Account | Code | Workstation profiles |
+|---|---|---|
+| `russetleaf-management` | `mgmt` | `rl-mgmt-admin`, `rl-mgmt-readonly` |
+| `russetleaf-security-tooling` | `security` | `rl-security-admin`, `rl-security-readonly` |
+| `russetleaf-log-archive` | `logs` | `rl-logs-admin`, `rl-logs-readonly` |
+| `russetleaf-backup` | `backup` | `rl-backup-admin`, `rl-backup-readonly` |
+| `russetleaf-shared-services` | `shared` | `rl-shared-admin`, `rl-shared-readonly` |
+| `russetleaf-onprem` | `onprem` | `rl-onprem-admin`, `rl-onprem-readonly` |
+| `russetleaf-policy-test` | `policytest` | `rl-policytest-admin`, `rl-policytest-readonly` |
+| `russetleaf-aws` (Phase 3) | `aws` | `rl-aws-admin`, `rl-aws-readonly` |
+
+**Resources** are `rl-<purpose>[-<qualifier>]`, at most 63 characters and within the service's own limit. A qualifier (an account code, a site code or an environment code) is added only where the same purpose exists more than once. The account is not repeated in the name: every ARN already shows it.
+
+| Resource | Format | Example |
+|---|---|---|
+| S3 bucket | `rl-<purpose>-<suffix>`: 8 random lowercase letters and digits from OpenTofu's `random_string`, kept in state; the name is read from OpenTofu's outputs | `rl-opentofu-state-k3x9q2ab` |
+| KMS key alias | `alias/rl-<purpose>` | `alias/rl-opentofu-state` |
+| IAM role or customer-managed policy | `rl-<who uses it>-<purpose>` | `rl-github-plan` |
+| Secrets Manager secret | `rl/<area>/<name>`; a cluster's secrets `rl/<cluster>/<namespace>/<name>` | `rl/opentofu/state-passphrase`, `rl/rl-onprem/wordpress/rest-api` |
+| CloudWatch log group | `/rl/<area>/<name>` (`/aws/…` is AWS's) | `/rl/alerts/sign-in` |
+| SNS topic, SQS queue, EventBridge rule, CloudTrail trail, Config aggregator and conformance pack, Access Analyzer analyzer, Security Hub CSPM configuration policy | `rl-<purpose>[-<qualifier>]` | `rl-security-findings`, `rl-org-trail`, `rl-post-summaries` |
+| Budget | `rl-budget-<account code>`, or `rl-budget-org` for the consolidated one | `rl-budget-onprem` |
+| Cost Anomaly Detection monitor and subscription | `rl-anomaly-<what it watches, or how often it alerts>` | `rl-anomaly-services`, `rl-anomaly-daily` |
+| A resource with no name of its own (VPC, subnet, security group, EC2 instance) | Its `Name` tag: [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) for a machine, otherwise `rl-<site>-<purpose>` | `rl-use1-wk`, `rl-use1-private-a` |
+
+**Exceptions:** organizational units keep the Security Reference Architecture's names (`Security`, `Infrastructure`, `Workloads`, `Policy Staging`, `Suspended`), so they match AWS's guidance word for word; Organization policies (SCPs, RCPs, declarative, tag, AI services opt-out and chat applications policies) are named in PascalCase by their effect (`DenyIAMUsers`), like AWS's own (`FullAWSAccess`); IAM Identity Center permission sets keep plain names (`admin`, `break-glass`, `read-only`), which the access portal shows and from which AWS builds the role names (`AWSReservedSSO_admin_…`). Tag keys are PascalCase (`Project`, `Site`, `Env`, `ManagedBy`, `Stack`), as the tag policy enforces.
+
+## Bitwarden
+
+- **Items:** `<subject> - <purpose>`. The subject is a machine's hostname, or the service as its provider writes it, followed by the account or resource where the service has more than one (`AWS russetleaf-management`, `Slack #rl-security`). The purpose is lower case except for proper nouns.
+
+    | Kind | Example |
+    |---|---|
+    | A machine's | `rl-onprem-cp01 - firmware administrator` |
+    | An account's sign-in | `AWS russetleaf-management - root login`, `AWS Identity Center - operator login` |
+    | A token or key | `Slack - bot token`, `GitHub russetleaf-renovate - app private key` |
+    | A project secret not tied to one service | `OpenTofu - state passphrase` |
+
+- **Collections** in the project's Bitwarden organization: sentence case, by what they hold (`Shared accounts`).
+- **Generations** (a rotated passphrase kept for a while) add the generation: `OpenTofu - state passphrase v1`.
+- **The break-glass kit** is generated from the vault by these names ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)), so a kit item is renamed in Bitwarden and in that guide together; a rename alone needs no new printed copy.
+
+## Git and GitHub
+
+- **Repos:** `russetleaf-<what it holds>` (`russetleaf-infra`); the GitLab mirrors keep the same names.
+- **Branches:** `<step>-<short description>` for plan-step work and `pm-<short description>` for work that belongs to no step, the same tags as Timewarrior's (`2.0b-specs`, `pm-naming-standard`), at most 50 characters. The prep agent's branches add `prep-` in front (`prep-6.1-kyverno-policies`); Renovate's are its own (`renovate/…`).
+- **Pull request titles:** `Step <n>: <what changed>`, or the change alone for work outside a step.
+- **Releases and tags:** `v<major>.<minor>.<patch>` ([Semantic Versioning](https://semver.org/)) for the repos that release something (the WordPress chart and image, the summarizer); the other repos are not tagged.
+- **Issue labels** come from `tools/plan_to_issues.py`: `phase-<n>`, `tier:<tier>`, `stage:<n>`.
+- **Environments:** by what they guard, in lower case (`apply`, `promote-prod`).
+- **Actions secrets and variables:** upper case with underscores, the service first (`CLOUDFLARE_API_TOKEN`, `AWS_ROLE_PLAN`).
+- **Workflow files:** `<what it does>.yml` in lower case with hyphens (`doc-checks.yml`, `staging-test.yml`); a job's ID likewise.
+- **GitHub Apps:** `russetleaf-<purpose>` (`russetleaf-renovate`, `russetleaf-bot`): they act for the project as a whole.
+
+## OpenTofu
+
+- **Root modules:** `bootstrap/` and `envs/<target>` (`envs/org`, `envs/security`, `envs/onprem`); **modules** `modules/<kind>-<purpose>` (`s3-backups`); **files** by concern (`scps.tf`, `budgets.tf`).
+- **Resource labels, variables and outputs:** snake case; `this` for the only one of its type in a module, otherwise what it is (`aws_budgets_budget.monthly`).
+- **State keys:** the root module's path, `<path>/terraform.tfstate` (`envs/org/terraform.tfstate`).
+- **Encryption key names:** generations, `v1`, `v2` ([ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md)).
+
+## Cloudflare
+
+- **Tunnels:** the cluster's name (`rl-onprem`).
+- **Public hostnames** under russetleaf.dev name the service, not the software behind it (`docs`, `staging`, `aws`, `origin.aws`).
+- **API tokens:** `rl-<who uses it>-<purpose>` (`rl-opentofu-onprem`).
+- **Access applications:** the hostname they protect.
+
+## Kubernetes and Argo CD
+
+- **Namespaces:** the directory name in `russetleaf-gitops` (`platform/monitoring/` → `monitoring`); a staging copy adds `-staging` (`wordpress-staging`); a temporary test `-test`.
+- **Argo CD Applications:** the directory name, with the cluster's site code where both clusters run it (`monitoring-onprem`); the root Applications `root-<site>`; projects `platform`, `apps` and one per tenant.
+- **Helm releases:** the Application's name.
+- **Labels:** `app.kubernetes.io/name`, `app.kubernetes.io/part-of` and `env`, which Kyverno requires; placement labels as [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) gives them (`role=main`, `workload=llm`).
+- **ServiceAccounts, Secrets, ConfigMaps:** `<app>-<purpose>` (`wordpress-db`); an ExternalSecret has its Secret's name.
+- **ClusterRoles for people:** `platform-admin`, `operator`, `read-only`, bound to the Dex groups of the same names.
+
+## Container images and Helm charts
+
+- **Images:** `ghcr.io/russetleaf/<repo>` ([ADR 1004](../phase-1-russetleaf-dev/adr/1004-ghcr-not-ecr.md)), or `ghcr.io/russetleaf/rl-<purpose>` for an image with no repo of its own (`rl-forensics`); tagged with the release (`v1.4.0`) and the commit (`sha-<7 characters>`), and always deployed by digest.
+- **Charts:** the repo's name (`russetleaf-wordpress`).
+
+## Observability and detection
+
+- **Alerts:** PascalCase, the component then the condition (`FalcoNotRunning`, `KubeBreakGlassAdminUsed`); each alert's runbook is `docs/runbooks/<alert>.md` ([runbook index](../runbooks.md)).
+- **Recording rules:** Prometheus's `level:metric:operations` form.
+- **Grafana:** folders by area (`Platform`, `Applications`, `Security`, `SLOs`, `Costs`); dashboard titles in sentence case naming the subject, with a fixed UID `rl-<subject>` so links do not break; data sources by backend (`Prometheus`, `Loki`, `Tempo`).
+- **Loki tenants:** by the kind of data, one word (`security`).
+- **Sigma rules:** the file `<log source>-<what it detects>.yml`, a sentence-case title, and the UUID Sigma requires as its ID.
+- **Falco rules:** a sentence-case title in Falco's own style, the project's custom rules tagged `russetleaf`.
+
+## Google Workspace
+
+- **Groups:** named by their address, the part before the `@` ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s Update of 2026-12-07).
+- **OAuth clients and service accounts:** `rl-<app>-<site>` (`rl-wordpress-onprem`, `rl-dex-onprem`).
+
+## Slack
+
+- **Channels:** `#rl-<topic>`, or `#rl-<site>-<topic>` where both sites have one (`#rl-security`, `#rl-onprem-alerts`, `#rl-aws-alerts`).
+- **Apps and webhooks:** named in Bitwarden by their channel (`Slack #rl-security - incoming webhook`).
+
+## The router
+
+The ER605 refuses hyphens in every name, taking only letters, digits and underscores ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)), so its names use underscores:
+
+- **Networks and IP groups:** `<network>_net` (`main_net`, `server_net`).
+- **Access-control rules:** `<from>_to_<to>_<action>` (`servers_to_main_deny`).
+- **The WireGuard interface:** `rl_<purpose>`, the workstation's connection name with underscores (`rl_mgmt` for `rl-mgmt`).
+- **WireGuard peers:** the machine's hostname with underscores (`rl_onprem_ws01`).
+
+## The workstation
+
+- **systemd user units:** `rl-<purpose>.service` and `.timer`; reminders `rl-reminder-<subject>`.
+- **WireGuard connections:** `rl-<purpose>`, the profile file `~/.config/wireguard/rl-<purpose>.conf` (`rl-mgmt`).
+- **Scripts** follow the [bash script standard](bash.md); **SSH keys** carry the year ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md)); **YubiKeys** are `yubikey-primary` and `yubikey-backup`.
+
+## Documents and tracking
+
+Documents follow the [documentation style guide](documentation.md) (a file is its title in lower case with hyphens); ADRs are `<number>-<title>.md`; specs `docs/specs/phase-<n>/<step>-<short name>.md`; runbooks are listed in the [runbook index](../runbooks.md); Timewarrior tags are the plan step, or `pm`, plus `rework` or `agents` ([roadmap](../phase-1-russetleaf-dev/roadmap.md#tracking-and-reporting)).
+
+## Phase 2
+
+- **MLflow:** experiments by what is trained or evaluated (`post-summarizer`); registered models `rl-<purpose>` (`rl-post-summarizer`).
+- **DVC remotes:** `rl-<purpose>` (`rl-training-data`).
