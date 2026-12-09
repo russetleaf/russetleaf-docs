@@ -70,7 +70,7 @@ The ER605's web interface is used in **standalone mode** throughout: no Omada co
 
 1. **The two networks as IP groups:** a rule in the **LAN->WAN** direction names its source and destination by IP groups, not by LAN networks (the **Network** type is offered only for **LAN->LAN** rules). **Preferences → IP Group → IP Address**, then **Add**, twice, each with **OK**: `rl_onprem_main_net`, the network `192.168.1.0` with mask `24` (the form takes the prefix length); and `rl_onprem_server_net`, `10.10.0.0` with mask `24`. Then, on the **IP Group** tab of the same page, **Add**, twice, each with **OK**: `rl_onprem_main`, with the address `rl_onprem_main_net`; and `rl_onprem_servers`, with `rl_onprem_server_net`.
 
-    **Names on the router** take only letters, digits and underscores, for IP groups, access-control rules and the WireGuard interface alike: the router refuses hyphens.
+    **Names on the router** take only letters, digits and underscores, for IP groups, access-control rules and the WireGuard interface alike: the router refuses hyphens. They follow the [naming standard](../../standards/naming.md#the-router). With firmware 2.4.10, the **Name** of an IP address entry, an IP group or an access-control rule cannot be changed once saved (the field is greyed out under **Edit**), so a name is checked before **OK**; changing one later means adding the new object, moving whatever uses the old one to it, and then deleting the old one. A WireGuard tunnel's name can be edited.
 2. **Block the server network from the main network:** **Firewall → Access Control**, then **Add**:
 
     | Field | Value |
@@ -212,23 +212,18 @@ The workstation's private key is generated on the workstation and never leaves i
         ```
 
         On an SSD, `shred` cannot guarantee that the old blocks are overwritten; full-disk encryption on the workstation covers what remains.
-    2. **Store it** like the exports, in the folder on **Google Drive** and the folder on **OneDrive** that hold `russetleaf-break-glass-kit.txt.gpg`. When an older `rl-onprem-rt01-config-<date>.bin.gpg` is there, delete it first, and then from the trash ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**). The browser (a snap package on Ubuntu) may not be allowed to read `/dev/shm`, so put a copy of the encrypted file, which is safe on disk, in a folder of its own in the home folder:
+    2. **Store it** like the exports, in the folder on **Google Drive** and the folder on **OneDrive** that hold `russetleaf-break-glass-kit.txt.gpg`. When an older `rl-onprem-rt01-config-<date>.bin.gpg` is there, delete it first, and then from the trash ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**). Upload `${cfg}.gpg` from memory through each service's web page (in the browser's file dialog, Ctrl+L takes a typed path; `echo "${cfg}.gpg"` prints it), then download both copies to `~/Downloads` (the browser names the second one with a number) and compare them with the original; they are deleted only if both match:
 
         ```bash
-        mkdir -p ~/rl-router-upload && cp "${cfg}.gpg" ~/rl-router-upload/ && ls ~/rl-router-upload
-        ```
-
-        Upload `~/rl-router-upload/rl-onprem-rt01-config-<date>.bin.gpg` through each service's web page (in the browser's file dialog, Ctrl+L takes a typed path), then download both copies to `~/Downloads` and compare them with the original:
-
-        ```bash
+        n=0
         for f in ~/Downloads/rl-onprem-rt01-config-*.gpg; do
-          cmp "${cfg}.gpg" "${f}" && echo "${f}: identical"
+          [ -e "${f}" ] && cmp "${cfg}.gpg" "${f}" && echo "${f}: identical" && n=$((n + 1))
         done
-        rm ~/Downloads/rl-onprem-rt01-config-*.gpg
-        rm -r ~/rl-router-upload
+        echo "${n} identical"
+        [ "${n}" -eq 2 ] && rm ~/Downloads/rl-onprem-rt01-config-*.gpg && echo "Downloads removed"
         ```
 
-        Two files are reported as identical. Then plug in the USB stick (`RL-KIT`), replace the older backup on it with the new one, check the copy and unmount the stick, and return it to the safe:
+        It ends with `2 identical` and `Downloads removed`; with fewer, find where the browser saved the copies before going on. Then plug in the USB stick (`RL-KIT`), replace the older backup on it with the new one, check the copy and unmount the stick, and return it to the safe:
 
         ```bash
         kit_usb="/media/${USER}/RL-KIT"
