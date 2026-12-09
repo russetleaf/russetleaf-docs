@@ -20,7 +20,7 @@ OpenTofu can encrypt the state and plan files itself, before they are written ([
 - **Every root module encrypts its state and its saved plans** with OpenTofu's `encryption` block: the **`pbkdf2` key provider** (a key derived from a passphrase) and the **`aes_gcm`** method, with **`enforced = true`** on both `state` and `plan`, so OpenTofu refuses to write either unencrypted.
 - **The passphrase** is a random string of 64 characters (`A-Z`, `a-z` and `0-9`), generated in Bitwarden, and passed in a sensitive variable, `state_passphrase`; it is never in Git or in a file in the repo.
 - **Where it lives:**
-    - **AWS Secrets Manager** in the russetleaf-shared-services account (`rl/opentofu/state-passphrase`), readable only by the plan and apply roles; `bootstrap/` creates the secret with a **write-only** value, so the passphrase is not stored in `bootstrap/`'s own state.
+    - **AWS Secrets Manager** in the russetleaf-shared-services account (`rl/org/opentofu/state-passphrase`), readable only by the plan and apply roles; `bootstrap/` creates the secret with a **write-only** value, so the passphrase is not stored in `bootstrap/`'s own state.
     - **The break-glass kit:** Bitwarden, the printed copy and the encrypted cloud copies ([break-glass kit setup guide](../setup/break-glass-kit.md)).
 - **How each run gets it:**
     - **CI:** the job reads it with its OIDC role (`aws secretsmanager get-secret-value`), masks it in the log (`::add-mask::`), and exports it as `TF_VAR_state_passphrase`; no GitHub secret holds it.

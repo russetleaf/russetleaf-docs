@@ -68,20 +68,20 @@ The ER605's web interface is used in **standalone mode** throughout: no Omada co
 
 ## Part 3: The firewall and remote access
 
-1. **The two networks as IP groups:** a rule in the **LAN->WAN** direction names its source and destination by IP groups, not by LAN networks (the **Network** type is offered only for **LAN->LAN** rules). **Preferences → IP Group → IP Address**, then **Add**, twice, each with **OK**: `main_net`, the network `192.168.1.0` with mask `24` (the form takes the prefix length); and `server_net`, `10.10.0.0` with mask `24`. Then, on the **IP Group** tab of the same page, **Add**, twice, each with **OK**: `main`, with the address `main_net`; and `servers`, with `server_net`.
+1. **The two networks as IP groups:** a rule in the **LAN->WAN** direction names its source and destination by IP groups, not by LAN networks (the **Network** type is offered only for **LAN->LAN** rules). **Preferences → IP Group → IP Address**, then **Add**, twice, each with **OK**: `rl_onprem_main_net`, the network `192.168.1.0` with mask `24` (the form takes the prefix length); and `rl_onprem_server_net`, `10.10.0.0` with mask `24`. Then, on the **IP Group** tab of the same page, **Add**, twice, each with **OK**: `rl_onprem_main`, with the address `rl_onprem_main_net`; and `rl_onprem_servers`, with `rl_onprem_server_net`.
 
     **Names on the router** take only letters, digits and underscores, for IP groups, access-control rules and the WireGuard interface alike: the router refuses hyphens.
 2. **Block the server network from the main network:** **Firewall → Access Control**, then **Add**:
 
     | Field | Value |
     |---|---|
-    | Name | `servers_to_main_deny` |
+    | Name | `rl_onprem_servers_to_main_deny` |
     | **Policy** | **BLOCK** |
     | **IP Type** | IPv4 |
     | **Protocols** | **ALL** (the default) |
     | **Direction** | **LAN->WAN** (the main network is on the ER605's WAN side) |
-    | Source **Type** | **IP Group**: `servers` |
-    | Destination **Type** | **IP Group**: `main` |
+    | Source **Type** | **IP Group**: `rl_onprem_servers` |
+    | Destination **Type** | **IP Group**: `rl_onprem_main` |
     | **Effective Time** | Any |
     | **States** | **New**, **Established**, **Related** and **Invalid**, all selected (the default) |
 
@@ -104,16 +104,16 @@ The workstation's private key is generated on the workstation and never leaves i
 
     ```bash
     mkdir -p ~/.config/wireguard && chmod 700 ~/.config/wireguard
-    wg genkey | tee ~/.config/wireguard/rl-mgmt.key | wg pubkey > ~/.config/wireguard/rl-mgmt.pub
-    chmod 600 ~/.config/wireguard/rl-mgmt.key
-    cat ~/.config/wireguard/rl-mgmt.pub      # the public key, for the router
+    wg genkey | tee ~/.config/wireguard/rl-onprem-vpn.key | wg pubkey > ~/.config/wireguard/rl-onprem-vpn.pub
+    chmod 600 ~/.config/wireguard/rl-onprem-vpn.key
+    cat ~/.config/wireguard/rl-onprem-vpn.pub      # the public key, for the router
     ```
 
 2. **The tunnel on the ER605:** **VPN → Site-to-Site VPN**, then **Add**, with **WireGuard** as the type. Firmware 2.4.x has no separate WireGuard menu: its **VPN → VPN Server** also offers WireGuard, but generates each client's key pair on the router (the client's **Public Key** cannot be entered, in either **Authorization** mode), so the client's private key would be stored on the router and exported in a file. A site-to-site tunnel takes the other side's public key instead, and the workstation is that other side. The tunnel:
 
     | Field | Value |
     |---|---|
-    | **Name** | `rl_mgmt` (the router's name; the workstation's side is `rl-mgmt`) |
+    | **Name** | `rl_onprem_vpn` (the router's name; the workstation's side is `rl-onprem-vpn`) |
     | **Status** | Enabled |
     | **Interface** | **WAN1** |
     | Port | `51820` (the default) |
@@ -133,7 +133,7 @@ The workstation's private key is generated on the workstation and never leaves i
     | **Status** | Enabled |
 
     Save the peer, then the tunnel.
-4. **The client profile:** on the workstation, write `~/.config/wireguard/rl-mgmt.conf` (mode `600`). It is a **split tunnel**: only the server network's traffic goes through it, so there is no `DNS` line and `AllowedIPs` lists only the server subnet.
+4. **The client profile:** on the workstation, write `~/.config/wireguard/rl-onprem-vpn.conf` (mode `600`). It is a **split tunnel**: only the server network's traffic goes through it, so there is no `DNS` line and `AllowedIPs` lists only the server subnet.
 
     Write it with the private key read from its file, so the key is never shown or typed; the router's public key is copied from the tunnel's **Public Key** field on the ER605 (it is not secret):
 
@@ -142,9 +142,9 @@ The workstation's private key is generated on the workstation and never leaves i
     wan_address='<the ER605 WAN address>'
     (
       umask 077
-      cat > ~/.config/wireguard/rl-mgmt.conf <<EOF
+      cat > ~/.config/wireguard/rl-onprem-vpn.conf <<EOF
     [Interface]
-    PrivateKey = $(cat ~/.config/wireguard/rl-mgmt.key)
+    PrivateKey = $(cat ~/.config/wireguard/rl-onprem-vpn.key)
     Address = 10.10.99.2/24
 
     [Peer]
@@ -154,27 +154,27 @@ The workstation's private key is generated on the workstation and never leaves i
     PersistentKeepalive = 25
     EOF
     )
-    grep -v PrivateKey ~/.config/wireguard/rl-mgmt.conf   # check everything but the key
+    grep -v PrivateKey ~/.config/wireguard/rl-onprem-vpn.conf   # check everything but the key
     ```
 
 5. **Import it into NetworkManager,** and keep it off until needed:
 
     ```bash
-    nmcli connection import type wireguard file ~/.config/wireguard/rl-mgmt.conf
-    nmcli connection modify rl-mgmt connection.autoconnect no
-    nmcli connection up rl-mgmt        # when working on the cluster
-    nmcli connection down rl-mgmt
+    nmcli connection import type wireguard file ~/.config/wireguard/rl-onprem-vpn.conf
+    nmcli connection modify rl-onprem-vpn connection.autoconnect no
+    nmcli connection up rl-onprem-vpn        # when working on the cluster
+    nmcli connection down rl-onprem-vpn
     ```
 
-    Then test it: with the tunnel up, `ping -c 3 10.10.0.1` answers and `ip route get 1.1.1.1` shows the Wi-Fi interface, not `rl-mgmt` (a split tunnel); with it down, `ping -c 3 10.10.0.1` gets no reply. The import works on Ubuntu 24.04 (NetworkManager 1.46; confirmed 2026-11-22), although the `nmcli` manual describes `connection import` only for VPN plugins.
+    Then test it: with the tunnel up, `ping -c 3 10.10.0.1` answers and `ip route get 1.1.1.1` shows the Wi-Fi interface, not `rl-onprem-vpn` (a split tunnel); with it down, `ping -c 3 10.10.0.1` gets no reply. The import works on Ubuntu 24.04 (NetworkManager 1.46; confirmed 2026-11-22), although the `nmcli` manual describes `connection import` only for VPN plugins.
 
-6. **Delete the key files; keep no copy of the private key:** NetworkManager keeps its own copy of the profile, readable only by root, so delete the files in `~/.config/wireguard/` (`rm ~/.config/wireguard/rl-mgmt.*`). The private key is not stored in Bitwarden or the break-glass kit: after a lost or rebuilt workstation, a new key pair is generated (step 1) and the peer's **Public Key** on the ER605 is replaced (step 3), signing in to the ER605 at `https://10.10.0.1` from a computer plugged into the server network's switch, with the admin login from the kit. Secrets that can be regenerated are regenerated rather than copied ([ADR 1018](../adr/1018-disaster-recovery.md)).
+6. **Delete the key files; keep no copy of the private key:** NetworkManager keeps its own copy of the profile, readable only by root, so delete the files in `~/.config/wireguard/` (`rm ~/.config/wireguard/rl-onprem-vpn.*`). The private key is not stored in Bitwarden or the break-glass kit: after a lost or rebuilt workstation, a new key pair is generated (step 1) and the peer's **Public Key** on the ER605 is replaced (step 3), signing in to the ER605 at `https://10.10.0.1` from a computer plugged into the server network's switch, with the admin login from the kit. Secrets that can be regenerated are regenerated rather than copied ([ADR 1018](../adr/1018-disaster-recovery.md)).
 
 7. **Sign in to the router from the workstation** this way every time, for every later step that opens `https://10.10.0.1` (backups, time settings, firmware, the runbooks). The tunnel does not connect on its own (step 5), so without step 7.1 the page does not open:
     1. Bring the tunnel up and check that the router answers:
 
         ```bash
-        nmcli connection up rl-mgmt
+        nmcli connection up rl-onprem-vpn
         ping -c 3 10.10.0.1
         ```
 
@@ -183,10 +183,10 @@ The workstation's private key is generated on the workstation and never leaves i
     3. When finished, close the router's browser tab (the router also ends an idle session itself, after its **Web Idle Timeout** in **System Tools → Admin Setup → System Settings**), then take the tunnel down:
 
         ```bash
-        nmcli connection down rl-mgmt
+        nmcli connection down rl-onprem-vpn
         ```
 
-        Expected: a line starting `Connection 'rl-mgmt' successfully deactivated (D-Bus active path:`.
+        Expected: a line starting `Connection 'rl-onprem-vpn' successfully deactivated (D-Bus active path:`.
 
 ## Part 5: Backups and BIOS passwords
 
@@ -294,7 +294,7 @@ The test for step 0.3:
         ping 192.168.1.1              # Request timed out
         ```
 
-- [ ] From the **workstation with WireGuard up**: `ping 10.10.0.1` answers, and ordinary internet traffic does not go through the tunnel (`ip route get 1.1.1.1` shows the Wi-Fi interface, not `rl-mgmt`).
+- [ ] From the **workstation with WireGuard up**: `ping 10.10.0.1` answers, and ordinary internet traffic does not go through the tunnel (`ip route get 1.1.1.1` shows the Wi-Fi interface, not `rl-onprem-vpn`).
 - [ ] With **WireGuard down**: `10.10.0.1` is **not** reachable.
 - [ ] From **another device on the main network**: the server network is not reachable.
 - [ ] The router has **no port forwards**, **UPnP is off** and **remote management is off**.

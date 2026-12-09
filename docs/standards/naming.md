@@ -11,6 +11,7 @@ Every name the project chooses, for anything anyone creates, follows this standa
 - **The project code:** `russetleaf` names the project's top-level containers and identities, the few names read outside any one system (the GitHub organization and repos, the AWS accounts, the Google groups); `rl` names everything inside them. The short code is defined once, in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md).
 - **Site codes** ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)): `onprem` (the on-premises environment, russetleaf.dev), `use1` and `usw2` (the AWS Regions), and `aws` for aws.russetleaf.dev as a whole. "dev" in russetleaf.dev is part of the domain, never a site or environment code.
 - **Environment codes:** `prod`, `staging`, `shared`, as the `Env` tag already uses.
+- **Scope comes first:** a name's scope follows the project code, `rl-<scope>-<purpose>[-<detail>]`, as in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s `rl-onprem-cp01`. The scope is a site code for anything that belongs to one site, even while only one site exists and even inside a container that belongs to that site; names for things that serve the whole organization carry no site. Inside AWS every name carries a scope (below). The one exception is objects inside a Kubernetes cluster (below).
 
 ## Machines, nodes and clusters
 
@@ -31,19 +32,25 @@ Every name the project chooses, for anything anyone creates, follows this standa
 | `russetleaf-policy-test` | `policytest` | `rl-policytest-admin`, `rl-policytest-readonly` |
 | `russetleaf-aws` (Phase 3) | `aws` | `rl-aws-admin`, `rl-aws-readonly` |
 
-**Resources** are `rl-<purpose>[-<qualifier>]`, at most 63 characters and within the service's own limit. A qualifier (an account code, a site code or an environment code) is added only where the same purpose exists more than once. The account is not repeated in the name: every ARN already shows it.
+**Resources** are `rl-<scope>-<purpose>[-<detail>]`, at most 63 characters and within the service's own limit, and **every one carries a scope**, because AWS's organization-wide views (the organization trail, the Config aggregator, Cost Explorer, Security Hub) list every account's resources together:
+
+- **a site code** for anything that belongs to one site: `onprem` for the resources russetleaf.dev uses from AWS (its buckets, secrets, mail and queues, in russetleaf-onprem), `aws` for aws.russetleaf.dev's (Phase 3); resources tied to one Region there (the network, the cluster, its nodes) take the Region's site code from [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) instead (`use1`);
+- **an account code** for anything that belongs to one account that is not a site's (`security`, `logs`, `backup`, `shared`, `mgmt`, `policytest`);
+- **`org`** for anything that serves the whole organization: the Organization's foundations, guardrails, security services, cost controls and OpenTofu state.
+
+A site's workload account has the site's own code (`russetleaf-onprem` is `onprem`), so a name scoped to that account and one scoped to that site are the same.
 
 | Resource | Format | Example |
 |---|---|---|
-| S3 bucket | `rl-<purpose>-<suffix>`: 8 random lowercase letters and digits from OpenTofu's `random_string`, kept in state; the name is read from OpenTofu's outputs | `rl-opentofu-state-k3x9q2ab` |
-| KMS key alias | `alias/rl-<purpose>` | `alias/rl-opentofu-state` |
-| IAM role or customer-managed policy | `rl-<who uses it>-<purpose>` | `rl-github-plan` |
-| Secrets Manager secret | `rl/<area>/<name>`; a cluster's secrets `rl/<cluster>/<namespace>/<name>` | `rl/opentofu/state-passphrase`, `rl/rl-onprem/wordpress/rest-api` |
-| CloudWatch log group | `/rl/<area>/<name>` (`/aws/…` is AWS's) | `/rl/alerts/sign-in` |
-| SNS topic, SQS queue, EventBridge rule, CloudTrail trail, Config aggregator and conformance pack, Access Analyzer analyzer, Security Hub CSPM configuration policy | `rl-<purpose>[-<qualifier>]` | `rl-security-findings`, `rl-org-trail`, `rl-post-summaries` |
-| Budget | `rl-budget-<account code>`, or `rl-budget-org` for the consolidated one | `rl-budget-onprem` |
-| Cost Anomaly Detection monitor and subscription | `rl-anomaly-<what it watches, or how often it alerts>` | `rl-anomaly-services`, `rl-anomaly-daily` |
-| A resource with no name of its own (VPC, subnet, security group, EC2 instance) | Its `Name` tag: [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) for a machine, otherwise `rl-<site>-<purpose>` | `rl-use1-wk`, `rl-use1-private-a` |
+| S3 bucket | `rl-<scope>-<purpose>-<suffix>`: 8 random lowercase letters and digits from OpenTofu's `random_string`, kept in state; the name is read from OpenTofu's outputs | `rl-org-opentofu-state-k3x9q2ab`, `rl-onprem-db-backups-<suffix>` |
+| KMS key alias | `alias/rl-<scope>-<purpose>` | `alias/rl-org-opentofu-state` |
+| IAM role or customer-managed policy | `rl-<scope>-<who uses it>-<purpose>` | `rl-onprem-github-plan`, `rl-shared-github-apply` |
+| Secrets Manager secret | `rl/<scope>/<area>/<name>`; a cluster's secrets `rl/<site>/<namespace>/<name>` | `rl/org/opentofu/state-passphrase`, `rl/onprem/wordpress/rest-api` |
+| CloudWatch log group | `/rl/<scope>/<area>/<name>` (`/aws/…` is AWS's) | `/rl/org/alerts/sign-in` |
+| SNS topic, SQS queue, EventBridge rule, CloudTrail trail, Config aggregator and conformance pack, Access Analyzer analyzer, Security Hub CSPM configuration policy | `rl-<scope>-<purpose>` | `rl-org-security-findings`, `rl-org-trail`, `rl-onprem-post-summaries` |
+| Budget | `rl-<scope>-budget`: the consolidated one `rl-org-budget`, each account's `rl-<account code>-budget` | `rl-org-budget`, `rl-onprem-budget`, `rl-security-budget` |
+| Cost Anomaly Detection monitor and subscription | `rl-org-anomaly-<what it watches, or how often it alerts>` | `rl-org-anomaly-services`, `rl-org-anomaly-daily` |
+| A resource with no name of its own (VPC, subnet, security group, EC2 instance) | Its `Name` tag: [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) for a machine, otherwise `rl-<Region site code>-<purpose>` | `rl-use1-wk`, `rl-use1-private-a` |
 
 **Exceptions:** organizational units keep the Security Reference Architecture's names (`Security`, `Infrastructure`, `Workloads`, `Policy Staging`, `Suspended`), so they match AWS's guidance word for word; Organization policies (SCPs, RCPs, declarative, tag, AI services opt-out and chat applications policies) are named in PascalCase by their effect (`DenyIAMUsers`), like AWS's own (`FullAWSAccess`); IAM Identity Center permission sets keep plain names (`admin`, `break-glass`, `read-only`), which the access portal shows and from which AWS builds the role names (`AWSReservedSSO_admin_…`). Tag keys are PascalCase (`Project`, `Site`, `Env`, `ManagedBy`, `Stack`), as the tag policy enforces.
 
@@ -85,13 +92,15 @@ Every name the project chooses, for anything anyone creates, follows this standa
 
 - **Tunnels:** the cluster's name (`rl-onprem`).
 - **Public hostnames** under russetleaf.dev name the service, not the software behind it (`docs`, `staging`, `aws`, `origin.aws`).
-- **API tokens:** `rl-<who uses it>-<purpose>` (`rl-opentofu-onprem`).
+- **API tokens:** `rl-<scope>-<who uses it>` (`rl-onprem-opentofu`).
 - **Access applications:** the hostname they protect.
 
 ## Kubernetes and Argo CD
 
+**The exception to the scope rule:** objects inside a cluster carry no site. The same manifests run on both clusters (one base per component, with small per-site overlays), and namespace names appear in those bases, in NetworkPolicies, RBAC bindings, Kyverno exceptions, ServiceMonitor selectors and in-cluster DNS names (`grafana.monitoring.svc.cluster.local`); a site in them would mean a copy of every base per site. The cluster's own name (`rl-onprem`) and the `cluster` label on every metric and log carry the site instead. Names seen across clusters, such as Argo CD Applications deployed from one Argo CD to several clusters, carry the site first.
+
 - **Namespaces:** the directory name in `russetleaf-gitops` (`platform/monitoring/` → `monitoring`); a staging copy adds `-staging` (`wordpress-staging`); a temporary test `-test`.
-- **Argo CD Applications:** the directory name, with the cluster's site code where both clusters run it (`monitoring-onprem`); the root Applications `root-<site>`; projects `platform`, `apps` and one per tenant.
+- **Argo CD Applications:** `<site>-<directory name>` (`onprem-monitoring`); the root Applications `<site>-root`; projects `platform`, `apps` and one per tenant.
 - **Helm releases:** the Application's name.
 - **Labels:** `app.kubernetes.io/name`, `app.kubernetes.io/part-of` and `env`, which Kyverno requires; placement labels as [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) gives them (`role=main`, `workload=llm`).
 - **ServiceAccounts, Secrets, ConfigMaps:** `<app>-<purpose>` (`wordpress-db`); an ExternalSecret has its Secret's name.
@@ -114,26 +123,27 @@ Every name the project chooses, for anything anyone creates, follows this standa
 ## Google Workspace
 
 - **Groups:** named by their address, the part before the `@` ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s Update of 2026-12-07).
-- **OAuth clients and service accounts:** `rl-<app>-<site>` (`rl-wordpress-onprem`, `rl-dex-onprem`).
+- **OAuth clients and service accounts:** `rl-<site>-<app>` (`rl-onprem-wordpress`, `rl-onprem-dex`).
 
 ## Slack
 
-- **Channels:** `#rl-<topic>`, or `#rl-<site>-<topic>` where both sites have one (`#rl-security`, `#rl-onprem-alerts`, `#rl-aws-alerts`).
+- **Channels:** `#rl-<site>-<topic>` for a channel whose messages come from one site (`#rl-onprem-alerts`, `#rl-onprem-staging`, `#rl-aws-alerts`), and `#rl-<topic>` for one that serves the whole project (`#rl-security`, `#rl-critical`, `#rl-costs`).
 - **Apps and webhooks:** named in Bitwarden by their channel (`Slack #rl-security - incoming webhook`).
 
 ## The router
 
-The ER605 refuses hyphens in every name, taking only letters, digits and underscores ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)), so its names use underscores:
+The ER605 refuses hyphens in every name, taking only letters, digits and underscores ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)), and limits an access-control rule's name to 50 characters; so its names are the general form with underscores, `rl_<site>_<purpose>`:
 
-- **Networks and IP groups:** `<network>_net` (`main_net`, `server_net`).
-- **Access-control rules:** `<from>_to_<to>_<action>` (`servers_to_main_deny`).
-- **The WireGuard interface:** `rl_<purpose>`, the workstation's connection name with underscores (`rl_mgmt` for `rl-mgmt`).
+- **IP address entries:** `rl_<site>_<network>_net` (`rl_onprem_main_net`, `rl_onprem_server_net`).
+- **IP groups:** `rl_<site>_<network>` (`rl_onprem_main`, `rl_onprem_servers`).
+- **Access-control rules:** `rl_<site>_<from>_to_<to>_<action>` (`rl_onprem_servers_to_main_deny`).
+- **WireGuard interfaces:** the workstation's connection name with underscores (`rl_onprem_vpn` for `rl-onprem-vpn`).
 - **WireGuard peers:** the machine's hostname with underscores (`rl_onprem_ws01`).
 
 ## The workstation
 
 - **systemd user units:** `rl-<purpose>.service` and `.timer`; reminders `rl-reminder-<subject>`.
-- **WireGuard connections:** `rl-<purpose>`, the profile file `~/.config/wireguard/rl-<purpose>.conf` (`rl-mgmt`).
+- **WireGuard connections:** `rl-<site>-vpn`, the profile file `~/.config/wireguard/rl-<site>-vpn.conf` (`rl-onprem-vpn`).
 - **Scripts** follow the [bash script standard](bash.md); **SSH keys** carry the year ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md)); **YubiKeys** are `yubikey-primary` and `yubikey-backup`.
 
 ## Documents and tracking
@@ -142,5 +152,5 @@ Documents follow the [documentation style guide](documentation.md) (a file is it
 
 ## Phase 2
 
-- **MLflow:** experiments by what is trained or evaluated (`post-summarizer`); registered models `rl-<purpose>` (`rl-post-summarizer`).
-- **DVC remotes:** `rl-<purpose>` (`rl-training-data`).
+- **MLflow** runs in the cluster, so its names follow the Kubernetes exception: experiments by what is trained or evaluated (`post-summarizer`), registered models `rl-<purpose>` (`rl-post-summarizer`).
+- **DVC remotes:** the bucket's name without its suffix (`rl-onprem-training-data`); the bucket follows the AWS rule.
