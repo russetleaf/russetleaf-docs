@@ -220,13 +220,15 @@ The kit file is generated from Bitwarden rather than typed, so every password an
 4. **Check the uploaded copies:** download the file from Google Drive and from OneDrive (to `~/Downloads`, where the browser names the second one with a number), and compare each with the file decrypted in step 2. A copy with the same bytes decrypts the same way, so the kit's contents never need to be shown on screen:
 
     ```bash
+    n=0
     for f in ~/Downloads/russetleaf-break-glass-kit*.gpg; do
-      cmp "${RL_KIT}/russetleaf-break-glass-kit.txt.gpg" "${f}" && echo "${f}: identical"
+      [ -e "${f}" ] && cmp "${RL_KIT}/russetleaf-break-glass-kit.txt.gpg" "${f}" && echo "${f}: identical" && n=$((n + 1))
     done
-    rm ~/Downloads/russetleaf-break-glass-kit*.gpg
+    echo "${n} identical"
+    [ "${n}" -eq 2 ] && rm ~/Downloads/russetleaf-break-glass-kit*.gpg && echo "Downloads removed"
     ```
 
-    Two files are reported as identical.
+    It ends with `2 identical` and `Downloads removed`; with fewer, find where the browser saved the copies before going on (the copies are deleted only when both match).
 
 ## Part 4: The encrypted export of the Bitwarden vault
 
