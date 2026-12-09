@@ -140,7 +140,7 @@ The ER605 refuses hyphens in every name, taking only letters, digits and undersc
 - **WireGuard interfaces:** the workstation's connection name with underscores (`rl_onprem_vpn` for `rl-onprem-vpn`).
 - **WireGuard peers:** the machine's hostname with underscores (`rl_onprem_ws01`).
 
-With firmware 2.4.10, the names of IP address entries, IP groups and access-control rules cannot be edited once saved, so a rename means a new object that replaces the old one ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md#part-3-the-firewall-and-remote-access)).
+With firmware 2.4.10, the names of IP address entries, IP groups and access-control rules cannot be edited once saved, so a rename means a new object that replaces the old one; a WireGuard tunnel's and its peers' names can be edited ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md#part-3-the-firewall-and-remote-access)).
 
 ## The workstation
 
