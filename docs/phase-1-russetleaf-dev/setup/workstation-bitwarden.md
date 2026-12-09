@@ -11,7 +11,7 @@ Have these ready:
 - **The setup script run** ([`setup-ubuntu.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh)), which installs the desktop app (the official snap, connected to the desktop's secret service) and the CLI, `bw`, with mise.
 - **The project's Bitwarden account** (`<name>@russetleaf.dev`, on Bitwarden's cloud in the United States, `bitwarden.com`) and its **memorized master password**.
 - **Both YubiKeys**, for the account's two-step login.
-- The account's **API key** (`client_id` and `client_secret`), in the vault item `Bitwarden - RussetLeaf API key`; it is read from the desktop app in Part 2.
+- The account's **API key** (`client_id` and `client_secret`), in the vault item `Bitwarden - API key`; it is read from the desktop app in Part 2.
 
 ## Part 1: The desktop app
 
@@ -43,7 +43,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     bw config server             # shows https://bitwarden.com (the default)
     ```
 
-2. **Log in with the API key:** in the desktop app, open the item `Bitwarden - RussetLeaf API key`, then run:
+2. **Log in with the API key:** in the desktop app, open the item `Bitwarden - API key`, then run:
 
     ```bash
     bw login --apikey            # asks for client_id and client_secret; paste each from the app
@@ -64,7 +64,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 - [ ] The desktop app is signed in to the project's account, and a log-in with each YubiKey on its own succeeded.
 - [ ] **File → Settings → Preferences** shows **Clear clipboard** at **2 minutes**; a copied password is gone from the clipboard after 2 minutes.
 - [ ] **File → Settings → Security** shows the session timeout at **15 minutes** and **Timeout action** at **Lock**.
-- [ ] With `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows the Workspace address; after `bw unlock` and `bw sync`, `bw get item 'Bitwarden - RussetLeaf API key'` finds the item.
+- [ ] With `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows the Workspace address; after `bw unlock` and `bw sync`, `bw get item 'Bitwarden - API key'` finds the item.
 - [ ] Without `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows `unauthenticated` (or the personal account, if one is signed in there), so the project's sign-in stays in its own folder.
 
 ## If something goes wrong

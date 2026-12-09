@@ -125,7 +125,7 @@ Before purging its drive (Part 3), follow the workstation YubiKey setup guide's 
 
 1. **Remove its WireGuard peer** from the router (**VPN → Site-to-Site VPN**, [server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
 2. **Sign out of its sessions** from each account's own device or session list: Bitwarden (**Settings → Security → Devices**), the Google Accounts, GitHub and Slack ([break-glass kit compromise runbook](break-glass-kit-compromise.md), which lists where each account shows its sessions).
-3. **Delete or archive its Bitwarden items** (`rl-onprem-ws01 - login`, `rl-onprem-ws01 - disk encryption`, `rl-onprem-ws01 - RussetLeaf Git signing key`, and any other `rl-onprem-ws01 - ...` item).
+3. **Delete or archive its Bitwarden items** (`rl-onprem-ws01 - login`, `rl-onprem-ws01 - disk encryption`, `rl-onprem-ws01 - Git signing key`, and any other `rl-onprem-ws01 - ...` item).
 
 ### Part 5: Reset the router
 
@@ -148,7 +148,7 @@ Before purging its drive (Part 3), follow the workstation YubiKey setup guide's 
 
     `ykman fido reset` "wipes all FIDO credentials on the YubiKey" and "removes the PIN code"; the reset "is triggered immediately after the YubiKey is inserted, and it requires that the YubiKey be touched", so follow what the screen asks, without delay, and touch the key. `ykman openpgp reset` sets the OpenPGP PINs back to their defaults (Yubico: "The attestation key and certificate are not reset"). Each command asks for confirmation (none is given `--force`). If `ykman piv reset` is not available in the installed `ykman` (Yubico notes it is not in version 5.4.0), record that and skip it: the project stores nothing in PIV.
 
-3. **Remove the key's PIN** from the `YubiKey PINs` item in Bitwarden, and update [ADR 1056](../phase-1-russetleaf-dev/adr/1056-aws-root-mfa-two-security-keys.md)'s key names if a replacement takes a new name.
+3. **Remove the key's PIN** from the `YubiKeys - PINs` item in Bitwarden, and update [ADR 1056](../phase-1-russetleaf-dev/adr/1056-aws-root-mfa-two-security-keys.md)'s key names if a replacement takes a new name.
 
 ### Part 7: Destroy
 

@@ -9,6 +9,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-07):** **Google Workspace groups** are named by their address: a group's name is the part of its email before the `@`, in lower case with words joined by hyphens (`russetleaf-backup` for `russetleaf-backup@russetleaf.dev`), and its Gmail label is the same name, nested under `AWS` for an AWS account's group ([Google Workspace setup guide, Part 4](../setup/google-workspace.md#part-4-groups)).
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-09):** everything else the project names follows the [naming standard](../../standards/naming.md) ([ADR 1065](1065-naming-standard.md)), which uses this ADR's project code and site codes: `russetleaf-` for the top-level containers and identities (accounts, repos, Google groups), `rl-` for everything inside them, as for the machines here. This ADR stays the decision for machines, nodes and clusters.
+
 ## Context
 
 The design referred to the on-premises servers as "box 1", "box 2" and "box 3", which is not how they appear anywhere real: in Talos, Kubernetes, DHCP, monitoring labels or the physical machines. The on-premises environment is about to be built (Phase 1 step 2.2), and names become hard to change once they are in certificates, node objects, dashboards and runbooks. The convention also has to work for future machines and for cloud nodes, whose names AWS assigns.

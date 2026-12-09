@@ -25,7 +25,7 @@ The step-by-step procedure for the Slack workspace, the bot that posts alerts, a
     | `#rl-costs` | Budgets, cost anomalies and cost reports |
     | `#rl-critical` | Critical alerts from both sites; the only channel with phone notifications |
     | `#rl-deploys` | Syncs, rollouts, rollbacks and version bumps |
-    | `#rl-dev-alerts` | russetleaf.dev warning and critical alerts |
+    | `#rl-onprem-alerts` | russetleaf.dev warning and critical alerts |
     | `#rl-mlops` | The AI components (Phase 2) |
     | `#rl-security` | Falco, Kyverno, audit alerts, GuardDuty and Security Hub findings |
     | `#rl-staging` | Staging runs and staging alerts |
@@ -137,7 +137,7 @@ Two free services watch the platform from outside, so a dead cluster or a broken
 
 3. **Check the subscriptions:** in `#rl-security`, send `/feed list`. Slackbot answers, visible only to the sender, with both feeds, each with an ID number and its title ("Kubernetes Vulnerability Announcements - CVE Feed" and "Security | WordPress News"); `/feed remove <ID>` removes one.
 
-4. **Create the incoming webhook** on `russetleaf-bot` (the operator must be a member of `#rl-security`, which is private): at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar, and turn **Activate Incoming Webhooks** on. Slack then shows "You've changed the permission scopes your app uses. Please reinstall your app for these changes to take effect" (as the screen showed it on 2026-12-02), since a webhook adds a permission. Select **Add New Webhook** (some of Slack's pages call it **Add New Webhook to Workspace**), pick `#rl-security`, and select **Allow** (some of Slack's pages call it **Authorize**). The new URL appears under **Webhook URLs for Your Workspace**, with `rl-security` in its **Channel** column, and the reinstall message is gone. The page's **Sample curl request to post to a channel** shows a webhook URL in full, so the page is never captured in a screenshot or shared. It is a secret (it posts to the channel without any other sign-in): copy it into a new Bitwarden item, **Note** type, named `Slack - rl-security incoming webhook`, with the URL as the note, and add it to the credential inventory when that is written (step 4.2). The second person in **Webhook URLs for Your Workspace** is the label Slack shows. <!-- style: allow -->
+4. **Create the incoming webhook** on `russetleaf-bot` (the operator must be a member of `#rl-security`, which is private): at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar, and turn **Activate Incoming Webhooks** on. Slack then shows "You've changed the permission scopes your app uses. Please reinstall your app for these changes to take effect" (as the screen showed it on 2026-12-02), since a webhook adds a permission. Select **Add New Webhook** (some of Slack's pages call it **Add New Webhook to Workspace**), pick `#rl-security`, and select **Allow** (some of Slack's pages call it **Authorize**). The new URL appears under **Webhook URLs for Your Workspace**, with `rl-security` in its **Channel** column, and the reinstall message is gone. The page's **Sample curl request to post to a channel** shows a webhook URL in full, so the page is never captured in a screenshot or shared. It is a secret (it posts to the channel without any other sign-in): copy it into a new Bitwarden item, **Note** type, named `Slack #rl-security - incoming webhook`, with the URL as the note, and add it to the credential inventory when that is written (step 4.2). The second person in **Webhook URLs for Your Workspace** is the label Slack shows. <!-- style: allow -->
 5. **Put it in the workflow's environment,** `slack-security` in `russetleaf-docs`, which only `main` can use, as for Renovate ([Renovate setup guide, Part 4](renovate.md#part-4-the-workflows-secrets-in-the-renovate-environment-once)). In a terminal:
 
     ```bash
@@ -153,7 +153,7 @@ Two free services watch the platform from outside, so a dead cluster or a broken
     gh api -X POST repos/russetleaf/russetleaf-docs/environments/slack-security/deployment-branch-policies \
       -f name=main -f type=branch
     bw sync      # the CLI's copy of the vault does not include items added since its last sync
-    url="$(bw get notes "Slack - rl-security incoming webhook")" && [ -n "${url}" ] \
+    url="$(bw get notes "Slack #rl-security - incoming webhook")" && [ -n "${url}" ] \
       && printf '%s' "${url}" | gh secret set SLACK_WEBHOOK_URL --env slack-security -R russetleaf/russetleaf-docs \
       && echo "SLACK_WEBHOOK_URL set" || echo "SLACK_WEBHOOK_URL not set"
     unset url
@@ -175,14 +175,14 @@ To stop a webhook that has leaked, create a new one, replace the Bitwarden item 
 
 The test for step 0.1:
 
-- [ ] A test message from the bot appears in `#rl-dev-alerts`. Run it without saving the token in the shell history:
+- [ ] A test message from the bot appears in `#rl-onprem-alerts`. Run it without saving the token in the shell history:
 
     ```bash
     read -rsp 'Bot token: ' SLACK_BOT_TOKEN && echo
     curl -sS -X POST https://slack.com/api/chat.postMessage \
       -H "Authorization: Bearer ${SLACK_BOT_TOKEN}" \
       -H 'Content-type: application/json; charset=utf-8' \
-      --data '{"channel":"<the #rl-dev-alerts channel ID>","text":"[dev] Test message from russetleaf-bot (Phase 1 step 0.1)"}'
+      --data '{"channel":"<the #rl-onprem-alerts channel ID>","text":"[dev] Test message from russetleaf-bot (Phase 1 step 0.1)"}'
     unset SLACK_BOT_TOKEN
     ```
 
