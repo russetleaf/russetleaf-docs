@@ -57,7 +57,7 @@ Bitwarden holds the working copy of everything else. The thief holds its recover
 4. **Replace the recovery code by using it:** at `https://vault.bitwarden.com/#/recover-2fa/`, enter the account email, the **new** master password and the current recovery code (shown under **Settings → Security → Two-step login → View recovery code**), and select **Submit**. Bitwarden turns off every two-step login method, which removes both keys, signs in, and generates a new recovery code. The thief's copy of the old code is then useless, and so is `yubikey-backup`.
 5. **Register `yubikey-primary` again at once:** **Settings → Security → Two-step login**, the **Passkey** option, **Manage** (it asks for the master password), the **Name** `yubikey-primary`, **Read Key** (touch the key, with its PIN), **Save** and **Close**. Then log out and log in once with it.
 6. **Note the new recovery code** in the incident record's sealed part, or leave it in Bitwarden to copy into the new kit (Part 15); it is never saved in the vault.
-7. **Rotate the API key:** **Settings → Security → Keys → View API key** (it asks for the master password), then **Rotate API Key**. Only the `client_secret` changes, and the CLI sessions using the old one end. Update the item `Bitwarden - API key`, then sign the CLI in again in the project's data folder: `bw logout`, then `bw login --apikey`.
+7. **Rotate the API key:** **Settings → Security → Keys → View API key** (it asks for the master password), then **Rotate API Key**. Only the `client_secret` changes, and the CLI sessions using the old one end. Update the item `Bitwarden russetleaf - API key`, then sign the CLI in again in the project's data folder: `bw logout`, then `bw login --apikey`.
 8. **Check the organization:** in the `RussetLeaf` organization, the members are still the project account (Owner) and the operator's personal account, and the `Shared accounts` collection holds its five items.
 
 ### Part 2: Google Workspace
@@ -180,10 +180,10 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
     The run succeeds, which shows the new token works. `gh secret set` replaces a secret of the same name (GitHub's API creates or updates it); the check before it keeps an empty token from being saved when `bw` prints nothing.
 2. **The Renovate app's private key** (`RENOVATE_APP_PRIVATE_KEY`, in the item `GitHub russetleaf-renovate - app private key`): generate a new key and store it as in the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once), Part 2, replacing the item's note; set the secret again (Part 4 of that guide); run the workflow, `gh workflow run renovate -R russetleaf/russetleaf-docs`, and check that it succeeds; then delete the old key in the app's **Credentials → Key pairs** (**Delete**, then confirm). GitHub allows the deletion only once another key exists, and the old key works until it is deleted.
-3. **The Slack bot token** (item `Slack - bot token`): revoke it, which also deactivates the bot and removes it from its channels, then install the app again for a new one:
+3. **The Slack bot token** (item `Slack russetleaf - bot token`): revoke it, which also deactivates the bot and removes it from its channels, then install the app again for a new one:
 
     ```bash
-    curl -sS -H "Authorization: Bearer $(bw get password 'Slack - bot token')" https://slack.com/api/auth.revoke
+    curl -sS -H "Authorization: Bearer $(bw get password 'Slack russetleaf - bot token')" https://slack.com/api/auth.revoke
     ```
 
     The response shows `"revoked": true`. In the app's settings (`https://api.slack.com/apps`, `russetleaf-bot`), open **Install App** and install it to the workspace again; the new **Bot token** is under **OAuth Tokens** on **OAuth & Permissions**. Update the item, add the bot to every channel again ([Slack setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), Part 2, step 3), and post a test message as in that guide's checks.

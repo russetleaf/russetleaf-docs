@@ -56,17 +56,18 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 ## Bitwarden
 
-- **Items:** `<subject> - <purpose>`. The subject is a machine's hostname, or the service as its provider writes it, followed by the account or resource where the service has more than one (`AWS russetleaf-management`, `Slack #rl-security`). The purpose is lower case except for proper nouns.
+- **Items:** `<subject> - <purpose>`, the purpose in lower case except for proper nouns. The subject is a machine's or device's name (`rl-onprem-cp01`, `YubiKeys`), or, for an account, `<provider> <account>`, **always with the account**, as the provider writes its name: `personal` for the operator's own accounts, `russetleaf` for the project's own account, organization or workspace, or the account's exact name where the provider shows one (an AWS account, a GitLab project, a GitHub App). A retired account keeps `(retired)` after its name until it is deleted. A Slack channel's item adds the channel after the account.
 
     | Kind | Example |
     |---|---|
-    | A machine's | `rl-onprem-cp01 - firmware administrator` |
-    | An account's sign-in | `AWS russetleaf-management - root login`, `AWS Identity Center - operator login` |
-    | A token or key | `Slack - bot token`, `GitHub russetleaf-renovate - app private key` |
-    | A project secret not tied to one service | `OpenTofu - state passphrase` |
+    | A machine's or device's | `rl-onprem-cp01 - firmware administrator`, `YubiKeys - PINs` |
+    | An account's sign-in | `GitHub personal - operator login`, `Slack russetleaf - operator login`, `AWS russetleaf-management - root login`, `AWS Identity Center russetleaf - operator login` |
+    | A token or key | `Slack russetleaf - bot token`, `Slack russetleaf #rl-security - incoming webhook`, `GitHub russetleaf-renovate - app private key`, `GitLab russetleaf/russetleaf-infra - personal access token` |
+    | A project secret used with a tool | `OpenTofu russetleaf - state passphrase`, `GnuPG russetleaf - backups key` |
+    | A retired account | `AWS russetleaf-management (retired) - root login` |
 
 - **Collections** in the project's Bitwarden organization: sentence case, by what they hold (`Shared accounts`).
-- **Generations** (a rotated passphrase kept for a while) add the generation: `OpenTofu - state passphrase v1`.
+- **Generations** (a rotated passphrase kept for a while) add the generation: `OpenTofu russetleaf - state passphrase v1`.
 - **The break-glass kit** is generated from the vault by these names ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)), so a kit item is renamed in Bitwarden and in that guide together; a rename alone needs no new printed copy.
 
 ## Git and GitHub
@@ -128,7 +129,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 ## Slack
 
 - **Channels:** `#rl-<site>-<topic>` for a channel whose messages come from one site (`#rl-onprem-alerts`, `#rl-onprem-staging`, `#rl-aws-alerts`), and `#rl-<topic>` for one that serves the whole project (`#rl-security`, `#rl-critical`, `#rl-costs`).
-- **Apps and webhooks:** named in Bitwarden by their channel (`Slack #rl-security - incoming webhook`).
+- **Apps and webhooks:** named in Bitwarden by their channel (`Slack russetleaf #rl-security - incoming webhook`).
 
 ## The router
 
