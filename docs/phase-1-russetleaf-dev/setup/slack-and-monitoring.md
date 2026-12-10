@@ -35,8 +35,15 @@ The step-by-step procedure for the Slack workspace, the bot that posts alerts, a
 5. **Phone notifications,** only for `#rl-critical`. Slack has no setting for no mobile notifications at all; the lowest level, **Mentions and direct messages**, is enough, since the bot mentions no one. In the Slack app on the phone:
     1. Select the profile picture, then **Preferences**, then **Notifications**: leave **Mobile notifications** on, and under "What to notify you about", choose **Mentions and direct messages**.
     2. In `#rl-critical`, select the channel name at the top, then **Settings & Details**, then **Notifications**, and choose **All new posts**.
+    3. Critical alerts notify at any hour, so Slack's notification schedule must allow the whole day: a schedule or a pause holds every notification, `#rl-critical` included. Select the profile picture, then **Notifications**; under **Notification schedule**, select **Allow notifications**, choose **Every day**, and set the start time to **12:00 AM** and the end time to **11:59 PM**, the latest the app accepts (an end time of 12:00 AM changes to 12:30 AM). If the profile picture shows **Pause notifications** as active, select it and then **Resume notifications**.
+    4. In the phone's own settings, let Slack's notifications through the phone's do-not-disturb mode, which otherwise silences them at night; the path differs by phone maker and Android version.
 
-    Everything else is read when convenient. **Pause notifications** (under the profile picture) is a temporary do-not-disturb, not this setting. While a pause or Slack's notification schedule is in effect, `#rl-critical` raises no phone notification either, so the phone test in the checks is run outside it.
+    <!-- vale off -->
+    <!-- The setting's labels on Slack's screen use "I". -->
+    In the browser on the workstation, select the profile picture, then **Preferences**, then **Notifications**, and under **When I'm not active on desktop** choose **Immediately, even if I'm active**, so the phone notifies while Slack is open on the workstation. <!-- style: allow -->
+    <!-- vale on -->
+
+    Everything else is read when convenient.
 
 ## Part 2: The bot (`russetleaf-bot`)
 
@@ -188,7 +195,7 @@ The test for step 0.1:
 
     The response starts with `{"ok":true`; `not_in_channel` means the bot was not invited to that channel.
 
-- [ ] A test message to `#rl-critical` raises a phone notification, and one to another channel does not.
+- [ ] A test message to `#rl-critical` raises a phone notification, also with the phone's do-not-disturb mode on and Slack open in the workstation's browser, and one to another channel does not.
 - [ ] In a private window, Slack signs in with the Workspace account through "Continue with Google", asking for a YubiKey and then the authenticator code; the heartbeat service asks for a YubiKey, and logs in with each of the two on its own; the uptime checker asks for its second factor (with each YubiKey on its own, if it takes security keys).
 - [ ] The heartbeat service and the uptime checker can each send a test notification to `#rl-critical`.
 - [ ] The workspace has only invited members, `#rl-critical` and `#rl-security` are private, and **Sign-in settings** require two-factor authentication with authenticator apps only.
@@ -205,6 +212,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Slack: ["Manage how people join your workspace"](https://slack.com/help/articles/115004856503-Manage-how-people-join-your-workspace), checked 2026-11-12
 - Slack: ["Create a channel"](https://slack.com/help/articles/201402297-Create-a-channel), checked 2026-11-12
 - Slack: ["Convert a channel to private"](https://slack.com/help/articles/213185467-Convert-a-channel-to-private), checked 2026-12-09
+- Slack: ["Pause your Slack notifications"](https://slack.com/help/articles/214908388-Pause-notifications-with-Do-Not-Disturb) (the notification schedule and resuming a pause), checked 2026-12-09
 - Slack: ["Configure your Slack notifications"](https://slack.com/help/articles/201355156-Configure-your-Slack-notifications), checked 2026-11-12
 - Slack: ["Manage notifications for specific channels and direct messages"](https://slack.com/help/articles/360056534254-Manage-notifications-for-specific-channels-and-direct-messages), checked 2026-11-12
 - Slack: ["Configuring apps with app manifests"](https://docs.slack.dev/app-manifests/configuring-apps-with-app-manifests), checked 2026-11-16
