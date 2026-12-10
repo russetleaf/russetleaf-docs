@@ -13,7 +13,7 @@ OpenTofu state holds secret values in plain text: the **Talos machine secrets** 
 
 The state bucket is already encrypted with KMS, private, limited to the CI roles' own keys, and replicated to the Backup account ([ADR 1018](1018-disaster-recovery.md)). But that is **storage** encryption: anyone who can read the objects and use the bucket's key reads the contents, and several roles can read state copies (the plan and apply roles, the replication and monthly-copy roles, the freshness check, break-glass access). Plan artifacts are protected only by GitHub's access to the run.
 
-OpenTofu can encrypt the state and plan files itself, before they are written ([ADR 1052](1052-opentofu-instead-of-terraform.md)). The constraint is recovery: the state copies in the Backup account must stay readable **without the russetleaf-infra account or its keys**, because that is what they protect against ([ADR 1018](1018-disaster-recovery.md)).
+OpenTofu can encrypt the state and plan files itself, before they are written ([ADR 1052](1052-opentofu-instead-of-terraform.md)). The constraint is recovery: the state copies in the Backup account must stay readable **without the russetleaf-shared-services account or its keys**, because that is what they protect against ([ADR 1018](1018-disaster-recovery.md)).
 
 ## Decision
 

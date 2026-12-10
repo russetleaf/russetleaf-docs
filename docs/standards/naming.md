@@ -79,7 +79,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 - **Issue labels** come from `tools/plan_to_issues.py`: `phase-<n>`, `tier:<tier>`, `stage:<n>`.
 - **Environments:** by what they guard, in lower case (`apply`, `promote-prod`).
 - **Actions secrets and variables:** upper case with underscores, the service first (`CLOUDFLARE_API_TOKEN`, `AWS_ROLE_PLAN`).
-- **Workflow files:** `<what it does>.yml` in lower case with hyphens (`doc-checks.yml`, `staging-test.yml`); a job's ID likewise.
+- **Workflow files:** `<what it does>.yml` in lower case with hyphens (`doc-checks.yml`, `staging-test.yml`); the workflow's `name:` is the file name without `.yml` (`opentofu-drift`), since AWS trust policies match it through GitHub's `workflow` claim; a job's ID likewise.
 - **GitHub Apps:** `russetleaf-<purpose>` (`russetleaf-renovate`, `russetleaf-bot`): they act for the project as a whole.
 
 ## OpenTofu
