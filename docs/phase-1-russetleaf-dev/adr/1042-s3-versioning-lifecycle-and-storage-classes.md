@@ -5,6 +5,8 @@
 - **Applies to:** every S3 bucket in `russetleaf-infra` (the shared `s3-*` modules, `envs/security`, `envs/dr`, `envs/onprem`, `envs/aws-edge`)
 - **Phase:** 1. Phase 2 applies it to the MLflow and DVC buckets; Phase 3 applies it to aws.russetleaf.dev's buckets.
 
+> **Update (2026-12-09, [step 2.0b spec](../../specs/phase-1/2.0b-organization-security-services.md#decisions)):** AWS Config cannot deliver to a bucket with Object Lock default retention, so the Config bucket in Log Archive has none; and in a versioned bucket, expiring the current version only adds a delete marker, so the Log Archive rules also remove expired delete markers.
+
 ## Context
 
 The buckets had versioning where it mattered and lifecycle rules that delete short-lived data, but no rule ever moved data to a cheaper storage class, and some buckets had no lifecycle rule at all: old versions of media files were kept forever, and the one-year audit-log archive stayed in S3 Standard. Cheaper classes are not free, though. Standard-IA and Glacier Instant Retrieval charge for at least 30 and 90 days of storage, Glacier Flexible Retrieval for 90 days and Deep Archive for 180, and Intelligent-Tiering does not tier objects under 128 KB. Moving data that is deleted soon, or that is small, can cost more than leaving it in Standard. (Minimum durations and sizes are from AWS's documentation at the time of writing; confirm them when building.)
@@ -21,7 +23,7 @@ The buckets had versioning where it mattered and lifecycle rules that delete sho
 | Database backups | Deleted after 30 days | Deleted after 30 days | Standard |
 | Backup account copies (Object Lock, 30 days) | Deleted after **35 days** (after the lock ends) | Deleted after 1 day, once unlocked | Standard |
 | Backup account monthly copies (Object Lock, 365 days; [ADR 1018](1018-disaster-recovery.md)) | Deleted after **366 days** (after the lock ends) | Deleted after 1 day, once unlocked | **Glacier Instant Retrieval** from the start |
-| Log Archive (CloudTrail, Config, Kubernetes audit logs, VPC flow logs, Route 53 Resolver query logs; Object Lock) | **Glacier Instant Retrieval after 30 days**; deleted after **1 year** (CloudTrail kept longer only if a requirement appears) | Deleted after 1 day, once unlocked | Standard, then **Glacier Instant Retrieval** |
+| Log Archive (CloudTrail, Config, Kubernetes audit logs, VPC flow logs, Route 53 Resolver query logs; Object Lock where the writing service supports it, not on Config's bucket) | **Glacier Instant Retrieval after 30 days**; deleted after **1 year** (CloudTrail kept longer only if a requirement appears) | Deleted after 1 day, once unlocked; expired delete markers removed | Standard, then **Glacier Instant Retrieval** |
 | MLflow artifacts and DVC data | Kept | Deleted after 30 days | Standard |
 | Loki and Tempo | Deleted when their retention ends (3–14 days) | n/a | Standard |
 

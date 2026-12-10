@@ -442,8 +442,8 @@ russetleaf-infra/
                             #   SCPs, RCPs, declarative policies, IAM Identity Center permission sets, tag
                             #   policies, centralized root access management, alternate contacts,
                             #   delegated administrators, budgets, cost allocation tag activation
-  envs/security/            # Security Tooling + Log Archive: organization CloudTrail trail, GuardDuty (with EKS
-                            #   audit-log monitoring), Security Hub (FSBP + CIS), Config (focused recording,
+  envs/security/            # Security Tooling + Log Archive: organization CloudTrail trail, GuardDuty (S3 Protection;
+                            #   plans by org policy), Security Hub (FSBP + CIS), Config (focused recording,
                             #   conformance pack, aggregator), Access Analyzer, KMS keys; findings to Slack via
                             #   EventBridge, SNS and Amazon Q Developer
   modules/                  # reusable modules shared by both environments
