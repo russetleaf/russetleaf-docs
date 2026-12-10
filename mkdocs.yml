@@ -170,6 +170,7 @@ nav:
           - "1064 Server power without a UPS": phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md
           - "1065 One naming standard": phase-1-russetleaf-dev/adr/1065-naming-standard.md
           - "1066 Critical alerts on Slack free": phase-1-russetleaf-dev/adr/1066-critical-alerts-on-slack-free.md
+          - "1067 Talos Secure Boot keys": phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md
@@ -198,6 +199,9 @@ nav:
   - Step specs:
       - "Phase 1 step 1.2: Security and risk governance": specs/phase-1/1.2-security-governance.md
       - "Phase 1 step 2.0: AWS Organization and accounts": specs/phase-1/2.0-aws-organization.md
+      - "Phase 1 step 2.0b: Organization security services": specs/phase-1/2.0b-organization-security-services.md
+      - "Phase 1 step 2.1: OpenTofu bootstrap": specs/phase-1/2.1-opentofu-bootstrap.md
+      - "Phase 1 step 2.2: Talos cluster": specs/phase-1/2.2-talos-cluster.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md
