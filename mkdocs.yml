@@ -169,6 +169,7 @@ nav:
           - "1063 Change management": phase-1-russetleaf-dev/adr/1063-change-management.md
           - "1064 Server power without a UPS": phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md
           - "1065 One naming standard": phase-1-russetleaf-dev/adr/1065-naming-standard.md
+          - "1066 Critical alerts on Slack free": phase-1-russetleaf-dev/adr/1066-critical-alerts-on-slack-free.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md
