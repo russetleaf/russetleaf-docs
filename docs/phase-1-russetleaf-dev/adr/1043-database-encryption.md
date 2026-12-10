@@ -34,7 +34,7 @@ Cilium's WireGuard encryption already protects pod traffic between on-premises n
 
 **At rest: encrypted everywhere, with keys under the project's control where the data leaves the cluster.**
 
-- **On-premises:** the database volumes come from local-path-provisioner under `/var/local-path-provisioner`, which lies on Talos's **encrypted, TPM-sealed** partition ([ADR 1031](1031-kubernetes-component-hardening.md)). A test confirms this, so a volume cannot end up on an unencrypted disk.
+- **On-premises:** the database volumes come from local-path-provisioner under `/var/mnt/local-path-provisioner`, a Talos user volume on its own **encrypted, TPM-sealed** partition ([ADR 1031](1031-kubernetes-component-hardening.md)). A test confirms this, so a volume cannot end up on an unencrypted disk.
 - **RDS:** `storage_encrypted = true` with a **customer-managed KMS key** in russetleaf-aws. Automated backups, final snapshots and instances restored from them are encrypted with the same key.
 - **Database backups in S3:** **SSE-KMS with a customer-managed key** and an **S3 Bucket Key** (fewer KMS requests, lower cost). The key policy lets only the backup role (write), the restore and staging-data Jobs (read) and S3 replication use it. The Backup account's copies already use their own customer-managed key.
 
@@ -42,7 +42,7 @@ Cilium's WireGuard encryption already protects pod traffic between on-premises n
 
 - A client with TLS turned off (`--ssl=0` or `--skip-ssl`, depending on the client) is refused, on every server.
 - `SHOW STATUS LIKE 'Ssl_cipher'` is non-empty for WordPress, replication, backup and MLflow sessions.
-- `talosctl` shows the partition holding `/var/local-path-provisioner` as encrypted.
+- `talosctl` shows the partition holding `/var/mnt/local-path-provisioner` as encrypted.
 - Security Hub's RDS encryption check passes.
 - Reading a backup object with a role outside the key policy fails.
 

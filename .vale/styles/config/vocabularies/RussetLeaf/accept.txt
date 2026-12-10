@@ -243,3 +243,4 @@ Ventoy
 Secure Boot
 Forecasted
 ntfy
+Sidero Labs

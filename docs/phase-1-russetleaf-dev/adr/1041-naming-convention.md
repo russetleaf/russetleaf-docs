@@ -57,7 +57,7 @@ The numbers follow the order the machines joined. Of the two 8 GB machines, the 
 
 - **Phase 1 step 0.3 (Nov 3–4):** the router is named `rl-onprem-rt01`; address reservations for the nodes are created under their hostnames; hostname labels go on the machines.
 - **Workstation:** named when Ubuntu is installed, on the installer's **Account** screen ([workstation install setup guide](../setup/workstation-install.md)).
-- **Phase 1 step 2.2 (Nov 5):** each node's hostname is set in its Talos machine config (`machine.network.hostname`), which also becomes its Kubernetes node name; the cluster is named `rl-onprem`.
+- **Phase 1 step 2.2 (Nov 5):** each node's hostname is set in its Talos machine config (a `HostnameConfig` document since Talos 1.12; `machine.network.hostname` before), which also becomes its Kubernetes node name; the cluster is named `rl-onprem`.
 - **Phase 3 steps 1.4 and 2.3:** the EKS cluster, node group, NodePools and `Name` tags.
 
 ## Alternatives considered

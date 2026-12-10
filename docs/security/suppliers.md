@@ -17,6 +17,7 @@ Every outside service RussetLeaf depends on: what it holds or does, how critical
 | **GitLab** | The private mirrors of every repository | Medium | GitLab's trust center | Another mirror host; the repositories remain on GitHub and in the clones |
 | **Slack** | Alerts, deploy notifications and the incident threads | Medium | Slack's trust center | Alerts by email to the Workspace address until another chat service is set up |
 | **The outside monitoring services** | The uptime check and the dead man's switch for alerting ([Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md)) | Medium | The services' published security pages | Another monitoring service; until then, outages are noticed only by visiting the site |
+| **Sidero Labs** | Image Factory: the signed Talos images the nodes install and upgrade from, and the Secure Boot keys the nodes trust ([ADR 1067](../phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md)) | Medium | Sidero Labs' security page | The nodes keep running; upgrades wait, or images are built and signed with the project's own keys through Talos's `imager` |
 | **Microsoft** | OneDrive, which holds one encrypted copy of the break-glass kit | Low | Microsoft's service trust portal | The other copies of the kit (Google Drive, the printed copy) |
 
 ## References
