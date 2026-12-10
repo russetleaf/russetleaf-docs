@@ -479,7 +479,7 @@ Everything in this stage is built with OpenTofu ([ADR 1052](adr/1052-opentofu-in
 
 **Schedule:** the [roadmap](roadmap.md) gives this step about two and a half weeks: **getting the cluster up** (Talos on all three nodes, etcd, the virtual IP, Cilium and Argo CD) first, then **hardening and testing**.
 
-**Before starting (hardware):** the hardware is listed in the Phase 1 design's [On-premises hardware](design.md#on-premises-hardware). On each node, update the BIOS; turn on **power on after AC loss**, virtualization and **TPM 2.0** (all three nodes have it); and put Secure Boot into **setup mode** so the Talos keys can be enrolled. Put a printed **hostname label** on each machine. The current single-node Talos install (and the old test Argo CD Application on it) is wiped and replaced.
+**Before starting (hardware):** the hardware is listed in the Phase 1 design's [On-premises hardware](design.md#on-premises-hardware). On each node, update the BIOS; turn on **power on after AC loss**, virtualization and **TPM 2.0** (all three nodes have it); and put Secure Boot into **setup mode** so the Talos keys can be enrolled. Put a printed **hostname label** on each machine. The procedure is the [Talos nodes setup guide](setup/talos-nodes.md). The current single-node Talos install (and the old test Argo CD Application on it) is wiped and replaced.
 
 **Do** (`russetleaf-infra/envs/onprem/`, applied locally over WireGuard; uses the `siderolabs/talos` provider):
 
