@@ -717,6 +717,7 @@ Every decision, in number order. Each lives in the `adr/` folder of the phase th
 | [1063](phase-1-russetleaf-dev/adr/1063-change-management.md) | Change management through pull requests, with standard, normal and emergency changes | 1 |
 | [1064](phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md) | Server power: surge protection, without an uninterruptible power supply | 1 |
 | [1065](phase-1-russetleaf-dev/adr/1065-naming-standard.md) | One naming standard for the whole project | 1 |
+| [1066](phase-1-russetleaf-dev/adr/1066-critical-alerts-on-slack-free.md) | Critical alerts through Slack's free plan, with a one-minute daily gap | 1 |
 | [2001](phase-2-ai-mlops/adr/2001-mlops-lifecycle.md) | Full MLOps lifecycle: tracking and registry, guardrails, online evaluation, data versioning and feedback | 2 |
 | [2002](phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md) | Summary pipeline: event-driven summarizer behind an LLM gateway | 2 |
 | [2003](phase-2-ai-mlops/adr/2003-self-hosted-model-on-cp02.md) | Self-hosted model on rl-onprem-cp02 (CPU llama.cpp), dedicated by taint | 2 |
