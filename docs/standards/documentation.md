@@ -59,6 +59,7 @@ The project follows the [Google developer documentation style guide](https://dev
 
 - **Fenced code blocks** always name their language: `bash`, `yaml`, `hcl`, `json`, `python`, or `text` for directory trees, diagrams drawn in characters and command output.
 - **Commands are copyable:** no `$` prompt, one command per line, and output in a separate `text` block.
+- **Files are edited with `vim`,** the editor the [workstation setup script](../phase-1-russetleaf-dev/plan.md#1-run-the-setup-script) installs: every step that has the operator open a file to edit it gives the `vim` command (`vim <path>`, saved with `:wq`), in guides and in step-by-step instructions given in a chat session alike, never another editor.
 - **Placeholders** use angle brackets with lowercase words joined by hyphens: `<owner>`, `<account-id>`. Placeholders replace every private value ([private details](#private-details)).
 - **Inline code** for commands, file names and paths, repo names, packages and tools whose names are written in lowercase (`kube-prometheus-stack`, `terraform-docs`, `apache_exporter`), settings and values, labels and tags (`Site=dev`), environment variables, AWS regions (`us-east-1`) and Slack channels (`#rl-critical`).
 - **Product names** stay in plain text and are spelled as their makers spell them: OpenTofu, GitHub, Argo CD, YubiKey, Google Account, Cloudflare Tunnel. The [word list](#word-list) and the Vale vocabulary hold the project's spellings.
