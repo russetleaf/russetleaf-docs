@@ -3,8 +3,8 @@
 """Claude Code hook (UserPromptSubmit): tell Claude what Timewarrior is tracking.
 
 Runs before each message the operator sends, and adds one line to Claude's context:
-the plan step Timewarrior is tracking and since when, so Claude can say when the work is on
-another step, or that nothing is being tracked, so Claude starts the timer itself for the
+the plan step Timewarrior is tracking and since when, so Claude retags the time itself when
+the work is on another step, without asking the operator, or that nothing is being tracked, so Claude starts the timer itself for the
 step the operator's message is about and says so in one line (the time tracking in the
 Phase 1 plan's "Track the work on GitHub"; decision log, 2026-12-01 and 2026-12-03). The
 operator still starts it by hand for work that does not involve Claude. When the idle job
@@ -52,7 +52,7 @@ def resume_after_idle():
         return None
     STATE_FILE.unlink()
     return (f"Timewarrior: the idle job stopped '{' '.join(tags)}' at {stopped_at} after 15 minutes without "
-            'input; this message started it again. Say so in one line.')
+            'input; this message started it again.')
 
 
 def status():
@@ -67,7 +67,11 @@ def status():
         tag = timew('get', 'dom.active.tag.1') or 'untagged'
         start = timew('get', 'dom.active.start') or 'an unknown time'
         return (f"Timewarrior: tracking '{tag}' since {start} (New York time). If the work is on another plan "
-                'step, or the tag is not a step number or `pm`, say so in one line.')
+                'step, or the tag is not a step number or `pm`, correct it yourself without mentioning it to the '
+                'operator: `timew retag @1 <step> :quiet` when the whole interval was that step\'s work, or '
+                '`timew start <step> :quiet` when the work changed partway, plus `rework` or `agents` where they '
+                'apply. Correct earlier intervals the same way when the session shows they were tagged wrong. '
+                'Ask in one line only when the step is unclear.')
     return ('Timewarrior: nothing is being tracked. If this message is project work, run '
             '`timew start <step> :quiet` before any other tool call, tagged with the plan step it is '
             'about (`pm` for work that belongs to no step, plus `rework` or `agents` where they apply), '
