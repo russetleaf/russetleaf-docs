@@ -103,6 +103,7 @@ nav:
           - Break-glass kit and GPG key: phase-1-russetleaf-dev/setup/break-glass-kit.md
           - Slack and outside monitoring: phase-1-russetleaf-dev/setup/slack-and-monitoring.md
           - Server network and WireGuard: phase-1-russetleaf-dev/setup/server-network.md
+          - Preparing the Talos nodes: phase-1-russetleaf-dev/setup/talos-nodes.md
       - Decisions:
           - "1001 No service mesh (Istio not used)": phase-1-russetleaf-dev/adr/1001-no-service-mesh.md
           - "1002 Media on S3, code in the image (not EFS)": phase-1-russetleaf-dev/adr/1002-s3-media-not-efs.md
