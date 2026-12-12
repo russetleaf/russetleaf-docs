@@ -1216,7 +1216,7 @@ The three nodes are small-form-factor business PCs with 35 W Intel "T" processor
 | Hostname | Model | CPU | RAM (max) | Disk | Network | Address | Role |
 |---|---|---|---|---|---|---|---|
 | `rl-onprem-cp01` | Lenovo ThinkCentre M710q Tiny | Intel Core i5-6400T, 4 cores, 2.2 GHz | 8 GB DDR4 (32 GB) | 256 GB SSD | 1 GbE, Intel | `10.10.0.11` | Control plane + **secondary workloads**: a WordPress replica, the **MariaDB replica**, the second cloudflared replica |
-| `rl-onprem-cp02` | Dell OptiPlex 3040 Micro | Intel Core i5-6500T, 4 cores, 2.5 GHz | 8 GB DDR4 (16 GB) | 256 GB SSD | 1 GbE, Intel | `10.10.0.12` | Control plane + general workloads: the CI runners and staging runs. In Phase 2 it becomes the **dedicated LLM node** (it has the faster of the two 4-core CPUs) |
+| `rl-onprem-cp02` | Dell OptiPlex 3050 Micro | Intel Core i5-6500T, 4 cores, 2.5 GHz | 8 GB DDR4 (32 GB) | 256 GB SSD | 1 GbE, Intel | `10.10.0.12` | Control plane + general workloads: the CI runners and staging runs. In Phase 2 it becomes the **dedicated LLM node** (it has the faster of the two 4-core CPUs) |
 | `rl-onprem-cp03` | Dell OptiPlex 5060 Micro | Intel Core i5-8500T, 6 cores, 2.1 GHz | 16 GB DDR4 (32 GB) | 256 GB NVMe SSD | 1 GbE, Intel | `10.10.0.13` | Control plane + **main workloads**: Argo CD, monitoring, Loki, Tempo, platform services, a WordPress replica, the **MariaDB primary** |
 | (virtual IP) | — | — | — | — | — | `10.10.0.10` | The Kubernetes API, held by one healthy node at a time |
 | `rl-onprem-rt01` | TP-Link ER605 (v2) | — | — | — | 1 GbE, 5 ports | `10.10.0.1` (LAN) | Server network router, firewall and WireGuard server |
@@ -1224,7 +1224,7 @@ The three nodes are small-form-factor business PCs with 35 W Intel "T" processor
 | `rl-onprem-ws01` | Dell OptiPlex 9020 | — | — | — | — | Main network (DHCP) | The operator's Ubuntu workstation; reaches the server network over WireGuard ([ADR 1040](adr/1040-server-network-and-wireguard.md)) |
 | (main network) | TP-Link TL-PA4010 KIT (two AV600 powerline adapters, paired) | — | — | — | Over the electrical wiring; 1 × 10/100 Mbps Ethernet each | — | Carries the server network's internet traffic from the ER605 to the ISP router (SAX1V1K), passing the ER605's own MAC address; limits it to 100 Mbps |
 
-The numbers follow the order the machines joined the on-premises environment; `rl-onprem-cp03` was bought for the three-node cluster ([ADR 1020](adr/1020-three-node-ha-onprem-cluster.md)). The maximum memory figures are the manufacturers' published limits as recalled at the time of writing; check them before buying memory.
+The numbers follow the order the machines joined the on-premises environment; `rl-onprem-cp03` was bought for the three-node cluster ([ADR 1020](adr/1020-three-node-ha-onprem-cluster.md)). The maximum memory figures are the manufacturers' published limits (`rl-onprem-cp02`'s from Dell's OptiPlex 3050 Micro manual, checked 2026-12-11; the others as recalled at the time of writing); check them before buying memory. The models are those each node's firmware setup shows, not its case label.
 
 **Network cards:** all three are Intel (I219-series on these models), so the Talos image needs no extra network firmware.
 

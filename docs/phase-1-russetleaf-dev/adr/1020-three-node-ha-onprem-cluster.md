@@ -20,7 +20,7 @@ The on-premises environment had two nodes with 8 GB of RAM each: `rl-onprem-cp01
 |---|---|---|
 | **`rl-onprem-cp03`** (new) | Dell OptiPlex 5060 Micro, i5-8500T (6 cores), 16 GB, NVMe | Control plane + **main workloads**: Argo CD, monitoring, Loki, Tempo, platform services, a WordPress replica, the **MariaDB primary** |
 | **`rl-onprem-cp01`** | Lenovo M710q, i5-6400T (4 cores), 8 GB | Control plane + **secondary workloads**: a WordPress replica, the **MariaDB replica**, the second cloudflared replica, staging runs |
-| **`rl-onprem-cp02`** | Dell OptiPlex 3040, i5-6500T (4 cores), 8 GB | Control plane + **dedicated LLM** (label `workload=llm`, taint `dedicated=llm:NoSchedule`) and the CI runners |
+| **`rl-onprem-cp02`** | Dell OptiPlex 3050, i5-6500T (4 cores), 8 GB | Control plane + **dedicated LLM** (label `workload=llm`, taint `dedicated=llm:NoSchedule`) and the CI runners |
 
 - **Protect etcd on `rl-onprem-cp02`:** llama.cpp gets a **CPU limit leaving about one core free**, and every node sets Talos's **system and kubelet reservations** (CPU and memory), so the model cannot starve etcd or the kubelet. **All three nodes must use SSD or NVMe storage** (etcd now runs on every node and is sensitive to disk latency); check `rl-onprem-cp01` and `rl-onprem-cp02`, and replace a spinning disk with an inexpensive SATA SSD before installing Talos.
 - **Database HA through replication, not distributed storage:** MariaDB Operator **primary–replica replication** (primary on `rl-onprem-cp03`, replica on `rl-onprem-cp01`) with **automatic failover**; the 6-hourly S3 backups stay for disasters. Valkey stays single (it is a cache; WordPress falls back to the database).

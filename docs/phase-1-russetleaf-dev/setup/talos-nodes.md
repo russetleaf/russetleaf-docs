@@ -2,12 +2,12 @@
 
 The step-by-step procedure for preparing the three nodes of the on-premises cluster `rl-onprem` before Talos is installed (Phase 1 [step 2.2](../plan.md#step-22-talos-cluster-three-control-plane-nodes)): reading each node's firmware, updating it, setting the firmware options Talos needs, erasing any old system, putting Secure Boot into setup mode, labeling the machines, and starting each node from the Talos Secure Boot ISO so that it enrolls the keys and waits for its configuration. The reasoning is in the [step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md) and [ADR 1067](../adr/1067-talos-secure-boot-keys.md); the hardware is listed in the design's [on-premises hardware](../design.md#on-premises-hardware).
 
-**Note:** the firmware labels in this guide are those Dell's and Lenovo's manuals give, and those the screens showed when the procedure was last carried out. Firmware updates change the menus without notice, and the manuals can lag behind them. Lenovo publishes no setup menu reference for the ThinkCentre M710q, so its labels come from the survey in Part 1. Where a screen differs, follow what it shows and fix this guide to match.
+**Note:** the firmware labels in this guide are those Dell's and Lenovo's manuals give, and those the screens showed when the procedure was last carried out. Firmware updates change the menus without notice, and the manuals can lag behind them. Lenovo publishes no setup menu reference for the ThinkCentre M710q, so its labels are those its screens showed during the survey in Part 1, with firmware M1AKT59A. Where a screen differs, follow what it shows and fix this guide to match.
 
 | Node | Model | Setup key | One-time boot menu | Disk |
 |---|---|---|---|---|
 | `rl-onprem-cp01` | Lenovo ThinkCentre M710q Tiny | **F1**, pressed repeatedly while it starts | **F12**, pressed repeatedly: **Startup Device Menu** | 256 GB SSD |
-| `rl-onprem-cp02` | Dell OptiPlex 3040 Micro | **F2**, as soon as the Dell logo appears | **F12**, as soon as the Dell logo appears | 256 GB SSD |
+| `rl-onprem-cp02` | Dell OptiPlex 3050 Micro | **F2**, as soon as the Dell logo appears | **F12**, as soon as the Dell logo appears | 256 GB SSD |
 | `rl-onprem-cp03` | Dell OptiPlex 5060 Micro | **F2**, as soon as the Dell logo appears | **F12**, as soon as the Dell logo appears | 256 GB NVMe SSD |
 
 ## Before starting
@@ -20,31 +20,27 @@ The step-by-step procedure for preparing the three nodes of the on-premises clus
 
 ## Part 1: Survey each node
 
-Read-only: nothing is changed. Open each node's setup and record what it shows in the table at the end of this part; Parts 2 to 6 depend on it, and the Lenovo's rows in Parts 3 and 5 are completed from it before they are followed.
+Read-only: nothing is changed. Open each node's setup and record what it shows in the table at the end of this part; Parts 2 to 6 depend on it. The model shown in setup is the one that counts: a used computer's case label can name a different model than the board inside it.
 
 1. Start the node, press its **setup key**, and enter its firmware administrator password from Bitwarden.
 2. **Firmware version:**
-    - Dell: **General → System Information** shows **BIOS Version**.
-    - Lenovo: not documented; record where the screen shows it (usually the first page).
+    - Dell: **General → System Information** shows **BIOS Version**, with the model name in the title at the top of the setup screen.
+    - Lenovo: **Main** (the first page) shows **BIOS Revision Level** (for example `M1AKT59A`, the form Lenovo's README uses), with **BIOS Date** and **Boot Block Revision Level**.
 3. **TPM:** Talos's disk encryption needs **TPM 2.0**, and Dell shipped some computers built between 2015 and 2018 with TPM firmware 1.2.
     - Dell: **Security → TPM 2.0 Security** is the label Dell's manual gives for TPM 2.0 firmware; if the screen shows another TPM label, record it, and check whether Dell's **TPM 2.0 firmware update utility** is offered on the model's support page ([Dell KB 000132583](https://www.dell.com/support/kbdoc/en-us/000132583)).
-    - Lenovo: not documented; record the menu and the TPM version shown under **Security**.
-4. **The network card's MAC address:** Dell: **General → System Information → Device Information → LOM MAC Address**. Lenovo: not documented; record where it appears. It identifies the node in the router's address reservations.
-5. **Lenovo only, the labels Lenovo does not document:** record the exact menu path and the current value of:
-    - Intel virtualization (VT-x) and VT-d;
-    - the security chip (TPM) setting;
-    - Secure Boot, and the options that reset its keys or put it into setup mode;
-    - the legacy boot or CSM setting, and the boot mode (UEFI).
+    - Lenovo: **Security → TCG Feature Setup → Discrete TPM FW Switch** shows **Discrete TPM 2.0**.
+4. **The network card's MAC address:** Dell: **General → System Information → Device Information → LOM MAC Address**. Lenovo: **Main → Ethernet MAC address**. It identifies the node in the router's address reservations.
+5. **Lenovo only, the settings Parts 3 and 5 change:** record the current value of each; their paths are in Part 3's table and Part 5.
 6. **Whether the disk holds a system:** leave setup without saving (Dell: `Esc`, and do not save; Lenovo: **Exit → Discard Changes and Exit**), and let the node start with no USB stick. A node that starts an operating system (an old Talos install shows its dashboard) needs Part 4.
-7. Record the latest firmware version for the model:
-    - Dell: [Dell support](https://www.dell.com/support) → enter the service tag (shown under **System Information**) → **Drivers & Downloads**, with **BIOS** as the category;
-    - Lenovo: the **Flash BIOS update - CD-ROM ISO image version** package for the M710q on [Lenovo support](https://support.lenovo.com), which covers the ThinkCentre M910t, M910s, M910q, M910x and M710q and the ThinkStation P320 Tiny; its [README](https://download.lenovo.com/pccbbs/thinkcentre_bios/m1aj95ausa.txt) lists the version.
+7. **The latest firmware version for the model,** looked up away from the node. A coding agent working with the operator does this lookup itself rather than handing it over ([`AGENTS.md`](https://github.com/russetleaf/russetleaf-docs/blob/main/AGENTS.md)):
+    - Dell: Dell's public driver catalog, [`CatalogPC.cab`](https://downloads.dell.com/catalog/CatalogPC.cab), lists every model's newest **System BIOS** with its release date, and needs no service tag; in a browser, [Dell support](https://www.dell.com/support) → the model's page → **Drivers & Downloads**, with **BIOS** as the category, shows the same;
+    - Lenovo: the **Flash BIOS update - CD-ROM ISO image version** package for the M710q on [Lenovo support](https://support.lenovo.com), which covers the ThinkCentre M910t, M910s, M910q, M910x and M710q and the ThinkStation P320 Tiny; its [README](https://download.lenovo.com/pccbbs/thinkcentre_bios/m1aj95ausa.txt) lists the versions and what each changes.
 
-| Node | Firmware version (latest) | TPM | MAC address | Starts a system | Lenovo labels (step 5) |
+| Node | Model in setup | Firmware version (latest) | TPM | MAC address | Starts a system |
 |---|---|---|---|---|---|
-| `rl-onprem-cp01` | | | | | |
-| `rl-onprem-cp02` | | | | | — |
-| `rl-onprem-cp03` | | | | | — |
+| `rl-onprem-cp01` | ThinkCentre M710q | M1AKT59A (M1AKT5AA, which only fixes the P320 Tiny) | 2.0 | `6c:4b:90:4b:fd:48` | Yes, Talos |
+| `rl-onprem-cp02` | OptiPlex 3050 | 1.32.0 (1.32.0) | 2.0 | `b8:85:84:9a:67:79` | Yes, Talos |
+| `rl-onprem-cp03` | OptiPlex 5060 | 1.32.0 (1.32.0) | 2.0 | `00:4e:01:9e:49:12` | Yes, Windows |
 
 **Stop here** if a node shows TPM 1.2: Talos's disk encryption "requires TPM 2.0", and Dell's tool that moves the firmware to 2.0 needs "a bootable DOS USB drive" ([Dell KB 000126503](https://www.dell.com/support/kbdoc/en-us/000126503)), so it needs its own procedure before the node can encrypt its disk.
 
@@ -54,7 +50,7 @@ Only for a node whose version is older than the latest. A firmware update can re
 
 **Dell (`rl-onprem-cp02`, `rl-onprem-cp03`):**
 
-1. Download the model's latest BIOS file (an `.exe`) from Dell support as in Part 1, step 7. On the OptiPlex 3040, Dell recommends "not to update the BIOS version for more than 3 revisions" at once: when the gap is larger, download the intermediate version Dell's list shows too, and repeat these steps for each, oldest first.
+1. Download the model's latest BIOS file (an `.exe`) from Dell support as in Part 1, step 7.
 2. Format the first USB stick as FAT32: in **Disks** on the workstation (as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick), steps 1 to 3), select the stick, then **Drive Options** (⋮) → **Format Disk…**, with **Partitioning** set to **Compatible with all systems and devices (MBR / DOS)** and **Erase** left at its default, the quick option that does not overwrite the data, then **Format…** and confirm. Then choose **+** (**Create partition in unallocated space**), keep the full size, and give it the **Volume Name** `RLBIOS` and the type **For use with all systems and devices (FAT)**. Dell's update needs FAT32, which Disks does not show as a choice, so check it in a terminal:
 
     ```bash
@@ -71,13 +67,13 @@ Only for a node whose version is older than the latest. A firmware update can re
 
 Open setup on each node and set the options below, then save (Dell: `Esc`, then **Y** to save; Lenovo: **F10**, then **Yes**).
 
-| Setting | Dell OptiPlex 3040 and 5060 | Lenovo ThinkCentre M710q |
+| Setting | Dell OptiPlex 3050 and 5060 | Lenovo ThinkCentre M710q |
 |---|---|---|
 | Start again after a power cut | **Power Management → AC Recovery: Power On** | **Power → After Power Loss: Power On** |
-| Virtualization | **Virtualization Support → Virtualization**: **Enable Intel Virtualization Technology** on, and **VT for Direct I/O** on | From the Part 1 survey |
-| TPM 2.0 | **Security → TPM 2.0 Security**: **TPM On**, **Attestation Enable** and **Key Storage Enable** on | From the Part 1 survey |
-| UEFI only | **General → Boot Sequence: UEFI**; **General → Advanced Boot Options**: **Enable Legacy Option ROMs** off, and on the 5060 **Enable Attempt Legacy Boot** off | From the Part 1 survey |
-| Start from USB | **System Configuration → USB Configuration**: **Enable Boot Support**, **Enable Front USB Ports** and **Enable Rear USB Ports** on (the default) | From the Part 1 survey |
+| Virtualization | **Virtualization Support → Virtualization**: **Enable Intel Virtualization Technology** on, and **VT for Direct I/O** on | **Advanced → CPU Setup**: **Intel (R) Virtualization Technology: Enabled**, and **VT-d: Enabled** |
+| TPM 2.0 | **Security → TPM 2.0 Security**: **TPM On**, **Attestation Enable** and **Key Storage Enable** on | **Security → TCG Feature Setup → Discrete TPM FW Switch: Discrete TPM 2.0** |
+| UEFI only | **General → Boot Sequence: UEFI**; **General → Advanced Boot Options**: **Enable Legacy Option ROMs** off, and on the 5060 **Enable Attempt Legacy Boot** off | **Startup → Boot Mode: UEFI Only**, and **Startup → CSM: Disabled** |
+| Start from USB | **System Configuration → USB Configuration**: **Enable Boot Support**, **Enable Front USB Ports** and **Enable Rear USB Ports** on (the default) | **Startup → Primary Boot Sequence** lists **USB KEY**, **USB HDD**, **USB FDD** and **USB CDROM**; the one-time boot menu chooses the stick |
 
 ## Part 4: Erase an old system
 
@@ -109,13 +105,18 @@ Talos enrolls its keys only while the firmware is in **setup mode**, with all Se
 **Dell:** in setup, under **Secure Boot**:
 
 1. **Secure Boot Enable:** on. On the 5060, **Secure Boot Mode: Deployed Mode**.
-2. **Expert Key Management** (**Expert key Management** on the 3040): turn on **Enable Custom Mode**, then choose **Delete All Keys** and confirm.
+2. **Expert Key Management** (**Expert key Management** in the 3050's manual): turn on **Enable Custom Mode**, then choose **Delete All Keys** and confirm.
 3. Leave **Enable Custom Mode** on: Dell warns that turning it off erases the changes and restores the default keys.
 4. Save and exit.
 
 Dell's manuals do not use the words "setup mode": that deleting all keys leaves the firmware in it is checked in Part 6, when Talos offers to enroll its keys.
 
-**Lenovo:** from the Part 1 survey, the option that deletes all Secure Boot keys or resets them to setup mode, with Secure Boot itself on.
+**Lenovo:** in setup, open **Security → Secure Boot**:
+
+1. **Secure Boot:** **Enabled**.
+2. **Secure Boot Status** (shown, not set) must read **Setup Mode**: the firmware holds no keys, so Talos can enroll its own.
+3. If it reads **User Mode** instead, keys are already enrolled. The page offers no option to delete them, only **Restore Factory Keys**, which installs the factory keys and does not give setup mode: do not choose it. Look for an option on the screen that deletes the keys or resets to setup mode; if there is none, stop, since Lenovo documents no other way.
+4. Save and exit: **F10**, then **Yes**.
 
 ## Part 6: Start Talos and enroll its keys
 
@@ -165,7 +166,7 @@ Put a printed label with the node's hostname (`rl-onprem-cp01`, `rl-onprem-cp02`
 
 ## References
 
-- Dell: ["OptiPlex 3040 Micro Owner's Manual"](https://www.dell.com/support/home/en-us/product-support/product/optiplex-3040-desktop/docs) (System Setup options; Updating the BIOS), checked 2026-12-10
+- Dell: ["OptiPlex 3050 Micro Owner's Manual"](https://www.dell.com/support/manuals/en-us/optiplex-3050-micro/optiplex_3050-mff_om/system-setup-options?guid=guid-f361d412-af33-44be-a275-37e871f705fc&lang=en-us) (System Setup options; Updating the BIOS from the F12 One-Time boot menu), checked 2026-12-11
 - Dell: ["OptiPlex 5060 Setup and Specifications"](https://www.dell.com/support/manuals/en-us/optiplex-5060-desktop/optiplex_5060_mt_setup_and_specs/) (System Setup options; the Tower model's guide, as the Micro's could not be read), checked 2026-12-10
 - Dell: ["How to Update the Dell BIOS in a UEFI Environment Using the F12 One-Time Boot Menu"](https://www.dell.com/support/kbdoc/en-us/000123870), checked 2026-12-10
 - Dell: ["Dell Systems That Can Be Upgraded from TPM Version 1.2 to 2.0"](https://www.dell.com/support/kbdoc/en-us/000132583), checked 2026-12-10
@@ -177,7 +178,8 @@ Put a printed label with the node's hostname (`rl-onprem-cp01`, `rl-onprem-cp02`
 - Sidero Labs: ["Image Factory"](https://docs.siderolabs.com/talos/v1.14/learn-more/image-factory) and the [Image Factory API](https://github.com/siderolabs/image-factory/blob/main/docs/api.md), checked 2026-12-10
 - Sidero Labs: ["The insecure flag"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/system-configuration/insecure) and ["Physical interfaces"](https://docs.siderolabs.com/talos/v1.14/networking/configuration/physical), checked 2026-12-10
 - Dell: ["TPM Firmware Update Utility"](https://www.dell.com/support/kbdoc/en-us/000126503), checked 2026-12-10
-- Lenovo: ["Flash BIOS update - CD-ROM ISO image version" README](https://download.lenovo.com/pccbbs/thinkcentre_bios/m1aj95ausa.txt), checked 2026-12-10
+- Lenovo: ["Flash BIOS update - CD-ROM ISO image version" README](https://download.lenovo.com/pccbbs/thinkcentre_bios/m1aj95ausa.txt), checked 2026-12-11
+- Dell: [driver catalog `CatalogPC.cab`](https://downloads.dell.com/catalog/CatalogPC.cab) (catalog version 26.06.12: OptiPlex 3050 System BIOS 1.32.0, October 8, 2024; OptiPlex 5060 System BIOS 1.32.0, November 11, 2024), checked 2026-12-11
 - Canonical: ["Install Ubuntu Desktop"](https://ubuntu.com/tutorials/install-ubuntu-desktop), checked 2026-12-10
 - GNOME: ["Wipe everything off a removable disk"](https://help.gnome.org/users/gnome-help/stable/disk-format.html.en), checked 2026-12-10
 - util-linux: [`wipefs`](https://manpages.ubuntu.com/manpages/noble/en/man8/wipefs.8.html) and [`lsblk`](https://manpages.ubuntu.com/manpages/noble/en/man8/lsblk.8.html) manual pages, checked 2026-12-10
