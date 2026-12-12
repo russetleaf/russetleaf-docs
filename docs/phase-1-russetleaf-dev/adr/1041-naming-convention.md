@@ -43,13 +43,13 @@ The design referred to the on-premises servers as "box 1", "box 2" and "box 3", 
 | Hostname | Machine | Address |
 |---|---|---|
 | `rl-onprem-cp01` | Lenovo ThinkCentre M710q Tiny (i5-6400T, 8 GB) | `10.10.0.11` |
-| `rl-onprem-cp02` | Dell OptiPlex 3040 Micro (i5-6500T, 8 GB) | `10.10.0.12` |
+| `rl-onprem-cp02` | Dell OptiPlex 3050 Micro (i5-6500T, 8 GB) | `10.10.0.12` |
 | `rl-onprem-cp03` | Dell OptiPlex 5060 Micro (i5-8500T, 16 GB) | `10.10.0.13` |
 | `rl-onprem-rt01` | TP-Link ER605 v2 | `10.10.0.1` |
 | `rl-onprem-sw01` | TP-Link TL-SG105 (5-port gigabit, unmanaged) | — |
 | `rl-onprem-ws01` | Dell OptiPlex 9020 (the operator's Ubuntu workstation) | Main network (DHCP); reaches the server network over WireGuard |
 
-The numbers follow the order the machines joined. Of the two 8 GB machines, the faster CPU (the OptiPlex 3040's i5-6500T) is `rl-onprem-cp02`, the node that runs the model in Phase 2.
+The numbers follow the order the machines joined. Of the two 8 GB machines, the faster CPU (the OptiPlex 3050's i5-6500T) is `rl-onprem-cp02`, the node that runs the model in Phase 2.
 
 **Cloud nodes (Phase 3):** EKS sets each node's Kubernetes name from its EC2 instance, so node names do not follow this convention. Use **resource-based names** (the instance ID, for example, `i-0abc123def4567890.ec2.internal`) rather than IP-based ones, so a name never refers to a different node later. The convention applies where the project chooses the name: the EKS cluster (`rl-use1`), the managed node group (`rl-use1-sys`), the Karpenter NodePool (`general`), and the EC2 **`Name` tag** set through the node class (`rl-use1-wk`), alongside the existing `Project`, `Site` and `Env` tags.
 
