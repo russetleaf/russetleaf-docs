@@ -6,7 +6,7 @@ The step-by-step procedure for preparing the three nodes of the on-premises clus
 
 | Node | Model | Setup key | One-time boot menu | Disk |
 |---|---|---|---|---|
-| `rl-onprem-cp01` | Lenovo ThinkCentre M710q Tiny | **F1**, pressed repeatedly while it starts | **F12**, pressed repeatedly: **Startup Device Menu** | 256 GB SSD |
+| `rl-onprem-cp01` | Lenovo ThinkCentre M710q Tiny | **F1**, pressed repeatedly while it starts | **F12**, pressed repeatedly: **Startup Device Menu** | 256 GB NVMe SSD |
 | `rl-onprem-cp02` | Dell OptiPlex 3050 Micro | **F2**, as soon as the Dell logo appears | **F12**, as soon as the Dell logo appears | 256 GB SSD |
 | `rl-onprem-cp03` | Dell OptiPlex 5060 Micro | **F2**, as soon as the Dell logo appears | **F12**, as soon as the Dell logo appears | 256 GB NVMe SSD |
 
@@ -80,23 +80,27 @@ Open setup on each node and set the options below, then save (Dell: `Esc`, then 
 Only for a node that started an operating system in Part 1, step 6: a Talos ISO started on a computer with Talos already on its disk starts the installed system instead of waiting for a new configuration, and an old system's partitions would otherwise remain. The disk is erased from Ubuntu's live system, which needs no credentials for the old system.
 
 1. Write the Ubuntu 24.04 image to the second USB stick, as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick).
-2. Plug it into the node, press the **one-time boot menu** key while it starts, and choose the USB stick under the **UEFI** options. When the installer offers the choice to try or install Ubuntu, choose **Try Ubuntu**.
-3. Open a terminal (**Ctrl+Alt+T**) and list the disks:
+2. Plug it into the node, press the **one-time boot menu** key while it starts, and choose the USB stick under the **UEFI** options. The stick's entry carries the stick's own name (on the Dells it showed as **UEFI: 0000…**); an entry with a disk model in it (such as Micron's **MTF…**) is the internal disk, and **Windows Boot Manager** is an old Windows entry kept in the firmware. If it is unclear, leave the menu, turn the node off, unplug the stick and open the menu again: the entry that is gone is the stick.
+3. On the Dells, the firmware asks for the **Admin Password** before starting the stick, because an administrator password is set: enter the node's `firmware administrator` password from Bitwarden. The ThinkCentre did not ask.
+4. At Ubuntu's boot menu, choose **Try or Install Ubuntu**, then **Try Ubuntu** in the installer window, and close the installer.
+5. Open a terminal (**Ctrl+Alt+T**) and list the disks:
 
     ```bash
     lsblk -d -o NAME,SIZE,MODEL,TRAN
     ```
 
-    Expected: the node's internal disk, about 256 GB (`nvme0n1` on `rl-onprem-cp03`, usually `sda` on the others), and the USB stick, whose `TRAN` is `usb`. The internal disk is the one that is not `usb`.
-4. Erase the signatures in every partition, then the partition table, on the internal disk, with its name from step 3 (here `sda`). `lsblk` lists the disk first and its partitions after it, and `tac` reverses the list, so the partitions are erased before the table that describes them, as in the man page's example `wipefs -a /dev/sdc1 /dev/sdc2 /dev/sdc`:
+    Expected: the node's internal disk, about 256 GB, and the USB stick, whose `TRAN` is `usb`. The internal disk is the one that is not `usb`: `nvme0n1` on `rl-onprem-cp01` and `rl-onprem-cp03`, and `sda` on `rl-onprem-cp02`, where the stick is then `sdb`. On `rl-onprem-cp01` the stick is `sda`, so the name alone does not tell them apart. The `loop` devices are the live system's own images; leave them alone.
+6. Erase the signatures in every partition, then the partition table, on the internal disk, with its name from step 5 (here `nvme0n1`; on `rl-onprem-cp02`, `sda`). `lsblk` lists the disk first and its partitions after it, and `tac` reverses the list, so the partitions are erased before the table that describes them, as in the man page's example `wipefs -a /dev/sdc1 /dev/sdc2 /dev/sdc`. `wipefs` with no options then lists any signature left, and `blockdev --rereadpt` makes the kernel read the empty table, since it otherwise goes on listing the old partitions:
 
     ```bash
-    sudo wipefs --all --force $(lsblk -nrpo NAME /dev/sda | tac)
-    lsblk /dev/sda
+    sudo wipefs --all --force $(lsblk -nrpo NAME /dev/nvme0n1 | tac)
+    sudo wipefs /dev/nvme0n1
+    sudo blockdev --rereadpt /dev/nvme0n1
+    lsblk /dev/nvme0n1
     ```
 
-    Expected: `lsblk` shows the disk with no partitions.
-5. Turn the node off from Ubuntu's menu and remove the stick.
+    Expected: the first `wipefs` reports the bytes it erased, the second prints nothing, and `lsblk` shows the disk with no partitions. If a command reports a busy device, unmount the partition it names (`sudo umount <partition>`) and run the block again.
+7. Turn the node off from Ubuntu's menu and remove the stick.
 
 ## Part 5: Secure Boot in setup mode
 
