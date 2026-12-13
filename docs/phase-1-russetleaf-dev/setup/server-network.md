@@ -61,6 +61,19 @@ The ER605's web interface is used in **standalone mode** throughout: no Omada co
     | `rl-onprem-cp02` | `10.10.0.12` |
     | `rl-onprem-cp03` | `10.10.0.13` |
 
+    **Or import them all at once,** before the nodes start, with the MAC addresses from the [Talos nodes setup guide](talos-nodes.md)'s survey: on **Network → LAN → Address Reservation**, **Export** downloads an empty template (its header row only, not the current list), and **Import** reads a file in that template's format. Write the file on the workstation:
+
+    ```bash
+    printf '%s\n' \
+      'Network Name,MAC,IP,Option60,Option66,Option138,Option150,Option159,Option160,Option176,Option242,Status,Export to IP-MAC Binding,Description' \
+      'LAN,6C-4B-90-4B-FD-48,10.10.0.11,,,,,,,,,Enable,Disable,rl-onprem-cp01' \
+      'LAN,B8-85-84-9A-67-79,10.10.0.12,,,,,,,,,Enable,Disable,rl-onprem-cp02' \
+      'LAN,00-4E-01-9E-49-12,10.10.0.13,,,,,,,,,Enable,Disable,rl-onprem-cp03' \
+      > ~/Downloads/rl-onprem-address-reservations.csv
+    ```
+
+    `LAN` is the name **Network → LAN → LAN** shows for the network; the empty columns are DHCP options, not used. Then **Import** on the same page and select the file. Expected: the three entries, each **Enabled**; the red **X** in each row's **Status** column is the button that disables the entry, not an error. With firmware 2.4.10, the import was accepted with exactly these values.
+
     Leave **`10.10.0.10` unused**: it is the cluster's virtual IP. The reserved addresses are outside the DHCP range, which TP-Link allows as long as they are in the network's subnet. A node picks up its reserved address when it next renews its lease: unplug and reconnect its cable. Talos also sets these addresses statically in step 2.2.
 
 5. **Label the case** with the router's name, `rl-onprem-rt01`.
