@@ -109,7 +109,7 @@ Talos enrolls its keys only while the firmware is in **setup mode**, with all Se
 **Dell:** in setup, under **Secure Boot**:
 
 1. **Secure Boot Enable:** on. On the 5060, **Secure Boot Mode: Deployed Mode**.
-2. **Expert Key Management** (**Expert key Management** in the 3050's manual): turn on **Enable Custom Mode**, then choose **Delete All Keys** and confirm.
+2. **Expert Key Management** (as both Dells' screens show it; the 3050's manual writes **Expert key Management**): turn on **Enable Custom Mode**, then choose **Delete All Keys** and confirm.
 3. Leave **Enable Custom Mode** on: Dell warns that turning it off erases the changes and restores the default keys.
 4. Save and exit.
 
@@ -124,7 +124,16 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
 
 ## Part 6: Start Talos and enroll its keys
 
-1. **Get the Secure Boot ISO** for the project's schematic, with the extensions `siderolabs/gvisor` and `siderolabs/intel-ucode` (the [step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md#approach)). On the workstation, ask Image Factory for the schematic's ID, then download the ISO for Talos 1.14.8:
+1. **The network:** the router (`rl-onprem-rt01`) and the switch (`rl-onprem-sw01`) powered on and linked, each node cabled from its network port to the switch, and the WireGuard tunnel up on the workstation:
+
+    ```bash
+    nmcli connection up rl-onprem-vpn
+    ping -c 3 10.10.0.1
+    ```
+
+    Expected: `Connection successfully activated` and three replies.
+2. **Reserve the nodes' addresses before they start,** with the MAC addresses from Part 1's table, so that each node gets its address the first time: import them into the router as in the server network guide's [Part 2, step 4](server-network.md#part-2-wan-lan-and-addresses), then check **Network → LAN → Address Reservation** lists `rl-onprem-cp01`, `rl-onprem-cp02` and `rl-onprem-cp03` at `10.10.0.11`, `10.10.0.12` and `10.10.0.13`, each **Enabled**.
+3. **Get the Secure Boot ISO** for the project's schematic, with the extensions `siderolabs/gvisor` and `siderolabs/intel-ucode` (the [step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md#approach)). On the workstation, ask Image Factory for the schematic's ID, then download the ISO for Talos 1.14.8:
 
     ```bash
     cd "$(mktemp -d)"
@@ -135,11 +144,10 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
     ```
 
     Expected: a 64-character hexadecimal ID (the form of every ID in Image Factory's documentation), and an ISO of a few hundred MB. OpenTofu's `talos_image_factory_schematic` in `envs/onprem` creates the same schematic and gets the same ID.
-2. Write the ISO to the second USB stick with **Disks**, as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick), selecting `metal-amd64-secureboot.iso` as the image.
-3. Plug it into the node, start it with the **one-time boot menu**, and choose the USB stick under the **UEFI** options. As the Talos boot loader starts, press `Esc` to bring up its boot menu, and choose **Enroll Secure Boot keys: auto**. The node enrolls the keys, then either restarts or goes on to start Talos: Talos's documentation says it starts Talos, and the boot loader's own documentation says it restarts by default.
-4. If it restarted, start it from the USB stick again. Talos starts in **maintenance mode**, waiting for its configuration, and its console shows a dashboard with its address.
-5. **The address reservation:** in the router, reserve the node's address, as in the server network guide's [Part 2, step 4](server-network.md#part-2-wan-lan-and-addresses), then restart the node from the stick so that it takes the reserved address (`10.10.0.11`, `10.10.0.12` or `10.10.0.13`).
-6. **Record the node's network interface and disk** from the workstation, over WireGuard, with the node's address:
+4. Write the ISO to the second USB stick with **Disks**, as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick), selecting `metal-amd64-secureboot.iso` as the image.
+5. Plug it into the node, start it with the **one-time boot menu**, and choose the USB stick under the **UEFI** options, as in Part 4 (the Dells ask for the **Admin Password** first). As the Talos boot loader starts, press `Esc` to bring up its boot menu, and choose **Enroll Secure Boot keys: auto**. The node enrolls the keys, then either restarts or goes on to start Talos: Talos's documentation says it starts Talos, and the boot loader's own documentation says it restarts by default.
+6. If it restarted, start it from the USB stick again. Talos starts in **maintenance mode**, waiting for its configuration, and its console shows a dashboard with its address: the reserved one (`10.10.0.11`, `10.10.0.12` or `10.10.0.13`). If it shows another address, check the reservation's MAC address against the node's, then restart the node from the stick.
+7. **Record the node's network interface and disk** from the workstation, over WireGuard, with the node's address:
 
     ```bash
     talosctl get securitystate --insecure --nodes 10.10.0.11
@@ -148,7 +156,7 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
     ```
 
     Expected: `SECUREBOOT` `true`; among the links, one with `TYPE` `ether`, an empty `KIND` and `OPER STATE` `up`, the physical Ethernet interface (its name, for example `enp1s0`, goes in `LinkConfig` and `Layer2VIPConfig`); if `get links` is refused in maintenance mode, `talosctl get rd --insecure --nodes 10.10.0.11` lists the resources that are available; and one disk of about 256 GB. Record both in the table below.
-7. Leave the node in maintenance mode with the stick plugged in, and repeat Parts 4 to 6 for the next node. The stick is removed once OpenTofu has installed Talos on the disk; otherwise the node starts from the stick again.
+8. Leave the node running in maintenance mode, move the stick to the next node, and repeat steps 5 to 7. A running node does not need the stick; one that restarts before OpenTofu has installed Talos on its disk is started from the stick again.
 
 | Node | Address | Network interface | Disk |
 |---|---|---|---|
