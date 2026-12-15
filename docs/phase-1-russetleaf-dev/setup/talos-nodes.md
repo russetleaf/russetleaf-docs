@@ -73,6 +73,7 @@ Open setup on each node and set the options below, then save (Dell: `Esc`, then 
 | Virtualization | **Virtualization Support → Virtualization**: **Enable Intel Virtualization Technology** on, and **VT for Direct I/O** on | **Advanced → CPU Setup**: **Intel (R) Virtualization Technology: Enabled**, and **VT-d: Enabled** |
 | TPM 2.0 | **Security → TPM 2.0 Security**: **TPM On**, **Attestation Enable** and **Key Storage Enable** on | **Security → TCG Feature Setup → Discrete TPM FW Switch: Discrete TPM 2.0** |
 | UEFI only | **General → Boot Sequence: UEFI**; **General → Advanced Boot Options**: **Enable Legacy Option ROMs** off, and on the 5060 **Enable Attempt Legacy Boot** off | **Startup → Boot Mode: UEFI Only**, and **Startup → CSM: Disabled** |
+| Password for the one-time boot menu | Asked for by default once the **Admin Password** is set | **Security → Require Admin. Pass. for F12 Boot: Yes** (set with the password in step 0.3) |
 | Start from USB | **System Configuration → USB Configuration**: **Enable Boot Support**, **Enable Front USB Ports** and **Enable Rear USB Ports** on (the default) | **Startup → Primary Boot Sequence** lists **USB KEY**, **USB HDD**, **USB FDD** and **USB CDROM**; the one-time boot menu chooses the stick |
 
 ## Part 4: Erase an old system
@@ -80,8 +81,8 @@ Open setup on each node and set the options below, then save (Dell: `Esc`, then 
 Only for a node that started an operating system in Part 1, step 6: a Talos ISO started on a computer with Talos already on its disk starts the installed system instead of waiting for a new configuration, and an old system's partitions would otherwise remain. The disk is erased from Ubuntu's live system, which needs no credentials for the old system.
 
 1. Write the Ubuntu 24.04 image to the second USB stick, as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick).
-2. Plug it into the node, press the **one-time boot menu** key while it starts, and choose the USB stick under the **UEFI** options. The stick's entry carries the stick's own name (on the Dells it showed as **UEFI: 0000…**); an entry with a disk model in it (such as Micron's **MTF…**) is the internal disk, and **Windows Boot Manager** is an old Windows entry kept in the firmware. If it is unclear, leave the menu, turn the node off, unplug the stick and open the menu again: the entry that is gone is the stick.
-3. On the Dells, the firmware asks for the **Admin Password** before starting the stick, because an administrator password is set: enter the node's `firmware administrator` password from Bitwarden. The ThinkCentre did not ask.
+2. Plug it into the node, press the **one-time boot menu** key while it starts, and choose the USB stick under the **UEFI** options. The stick's entry carries the stick's own name (on all three it showed as **UEFI: 0000…**); an entry with a disk model in it (such as Micron's **MTF…**) is the internal disk, and **Windows Boot Manager** is an old Windows entry kept in the firmware. If it is unclear, leave the menu, turn the node off, unplug the stick and open the menu again: the entry that is gone is the stick.
+3. The firmware asks for the administrator password before starting the stick (the Dells' prompt reads **Admin Password**): enter the node's `firmware administrator` password from Bitwarden. The Dells ask because an administrator password is set; the ThinkCentre asks because of **Require Admin. Pass. for F12 Boot**, set with its password ([server network setup guide](server-network.md#part-5-backups-and-bios-passwords)).
 4. At Ubuntu's boot menu, choose **Try or Install Ubuntu**, then **Try Ubuntu** in the installer window, and close the installer.
 5. Open a terminal (**Ctrl+Alt+T**) and list the disks:
 
@@ -145,8 +146,8 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
 
     Expected: a 64-character hexadecimal ID (the form of every ID in Image Factory's documentation), and an ISO of a few hundred MB. OpenTofu's `talos_image_factory_schematic` in `envs/onprem` creates the same schematic and gets the same ID.
 4. Write the ISO to the second USB stick with **Disks**, as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick), selecting `metal-amd64-secureboot.iso` as the image.
-5. Plug it into the node, start it with the **one-time boot menu**, and choose the USB stick under the **UEFI** options, as in Part 4 (the Dells ask for the **Admin Password** first). As the Talos boot loader starts, press `Esc` to bring up its boot menu, and choose **Enroll Secure Boot keys: auto**. The node enrolls the keys, then either restarts or goes on to start Talos: Talos's documentation says it starts Talos, and the boot loader's own documentation says it restarts by default.
-6. If it restarted, start it from the USB stick again. Talos starts in **maintenance mode**, waiting for its configuration, and its console shows a dashboard with its address: the reserved one (`10.10.0.11`, `10.10.0.12` or `10.10.0.13`). If it shows another address, check the reservation's MAC address against the node's, then restart the node from the stick.
+5. Plug it into the node, start it with the **one-time boot menu**, choose **UEFI: 0000…**, and enter the administrator password, as in Part 4. The Talos boot loader's menu opens by itself, with **Enroll Secure Boot keys: auto** among its entries while the firmware is in setup mode. Choose it, press `Enter` once, and then **press nothing**: the boot loader shows a warning that counts down, and any key pressed before it ends aborts the enrollment and returns to the menu, which leaves the firmware in setup mode. When the countdown ends, it confirms the enrollment and the node restarts.
+6. Start it from the USB stick again, with the password, and choose the normal Talos entry; **Enroll Secure Boot keys** is no longer offered once the keys are in. Talos starts in **maintenance mode**, waiting for its configuration, and its console shows a dashboard with its address: the reserved one (`10.10.0.11`, `10.10.0.12` or `10.10.0.13`). If it shows another address, check the reservation's MAC address against the node's, then restart the node from the stick.
 7. **Record the node's network interface and disk** from the workstation, over WireGuard, with the node's address:
 
     ```bash
@@ -155,14 +156,14 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
     talosctl get disks --insecure --nodes 10.10.0.11
     ```
 
-    Expected: `SECUREBOOT` `true`; among the links, one with `TYPE` `ether`, an empty `KIND` and `OPER STATE` `up`, the physical Ethernet interface (its name, for example `enp1s0`, goes in `LinkConfig` and `Layer2VIPConfig`); if `get links` is refused in maintenance mode, `talosctl get rd --insecure --nodes 10.10.0.11` lists the resources that are available; and one disk of about 256 GB. Record both in the table below.
+    Expected: `SECUREBOOT` `true` (`false` means the keys did not enroll, and the menu still offers **Enroll Secure Boot keys**: repeat steps 5 and 6, pressing nothing during the countdown); among the links, one with `TYPE` `ether`, an empty `KIND` and `OPER STATE` `up`, the physical Ethernet interface (its name, for example `enp1s0`, goes in `LinkConfig` and `Layer2VIPConfig`); if `get links` is refused in maintenance mode, `talosctl get rd --insecure --nodes 10.10.0.11` lists the resources that are available; and one disk of about 256 GB. Record both in the table below.
 8. Leave the node running in maintenance mode, move the stick to the next node, and repeat steps 5 to 7. A running node does not need the stick; one that restarts before OpenTofu has installed Talos on its disk is started from the stick again.
 
 | Node | Address | Network interface | Disk |
 |---|---|---|---|
-| `rl-onprem-cp01` | `10.10.0.11` | | |
-| `rl-onprem-cp02` | `10.10.0.12` | | |
-| `rl-onprem-cp03` | `10.10.0.13` | | |
+| `rl-onprem-cp01` | `10.10.0.11` | `enp0s31f6` | `nvme0n1`, Toshiba KXG50ZNV256G, 256 GB |
+| `rl-onprem-cp02` | `10.10.0.12` | `enp1s0` | `sda`, Micron MTFDDAK256TDL, 256 GB |
+| `rl-onprem-cp03` | `10.10.0.13` | `eno1` | `nvme0n1`, KIOXIA KBG40ZNS256G, 256 GB |
 
 ## Part 7: Labels
 

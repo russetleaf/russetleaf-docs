@@ -271,11 +271,11 @@ The workstation's private key is generated on the workstation and never leaves i
 
     | Node | Open setup | Set the password | Save and exit |
     |---|---|---|---|
-    | `rl-onprem-cp01` (ThinkCentre M710q) | Repeatedly press **F1** while it starts | **Security** → **Set Administrator Password**, then follow the instructions on the right of the screen | **F10**, then **Yes** |
+    | `rl-onprem-cp01` (ThinkCentre M710q) | Repeatedly press **F1** while it starts | **Security** → **Set Administrator Password**, then follow the instructions on the right of the screen; then **Security** → **Require Admin. Pass. for F12 Boot**: **Yes** | **F10**, then **Yes** |
     | `rl-onprem-cp02` (OptiPlex 3050 Micro) | Press **F2** as soon as the Dell logo appears | **Security** → **Admin Password**: **Enter the new password**, then **Confirm new password** | **Exit** |
     | `rl-onprem-cp03` (OptiPlex 5060 Micro) | Press **F2** as soon as the Dell logo appears | **Security** → **Admin Password**: **Enter the new password**, then **Confirm new password** | **Exit** |
 
-    Open setup again on each node afterwards: it now asks for the password. Lenovo's procedure comes from the guide for the same generation of Tiny models (the M700 and M900), since the M710q's own guides have no setup chapter; Dell's from each model's manual. Leave **Admin Setup Lockout** (Dell) off: with it on, setup cannot be opened at all while the password is set.
+    Open setup again on each node afterwards: it now asks for the password, and so does each node's one-time boot menu (**F12**) before it starts anything. The Dells ask there by default once the password is set; the ThinkCentre only with **Require Admin. Pass. for F12 Boot** on, so that without the password nobody at the machine can start it from a USB stick. Lenovo's procedure comes from the guide for the same generation of Tiny models (the M700 and M900), since the M710q's own guides have no setup chapter; Dell's from each model's manual. Leave **Admin Setup Lockout** (Dell) off: with it on, setup cannot be opened at all while the password is set.
 
 ## Checks
 

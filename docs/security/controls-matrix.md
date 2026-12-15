@@ -70,7 +70,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 7.1 Physical security perimeters | Yes | The equipment is in one room of a private home; theft or damage is risk R12 in the [risk register](risk-register.md) | Implemented |
 | 7.2 Physical entry | Yes | A private home's locked entry; risk R12 | Implemented |
 | 7.3 Securing offices, rooms and facilities | Yes | A private home; risk R12 | Implemented |
-| 7.4 Physical security monitoring | Yes | No monitoring, accepted with risk R12; node disks are encrypted | Implemented |
+| 7.4 Physical security monitoring | Yes | No monitoring, accepted with risk R12; node disks are encrypted, and each node's firmware asks for its administrator password before setup or its one-time boot menu opens, so a USB stick cannot be started without it ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md#part-5-backups-and-bios-passwords)) | Implemented |
 | 7.5 Protecting against physical and environmental threats | Yes | Surge protection ([ADR 1064](../phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md)) | Implemented |
 | 7.6 Working in secure areas | No | No secure areas beyond the home | Not applicable |
 | 7.7 Clear desk and clear screen | Yes | The screen locks after 10 minutes ([security policy](policy.md#acceptable-use)) | Implemented |
