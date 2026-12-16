@@ -1214,7 +1214,7 @@ Phase 1 builds most of what these need: the shared OpenTofu modules, the base ma
 | 2.3 AWS + Cloudflare resources | Core | 14–22 | ☐ | | | | |
 | 2.4 `russetleaf-infra` CI | Core | 14–22 | ☐ | | | | |
 | 2.5 Disaster recovery copies | Extended | 14–22 | ☐ | | | | |
-| 3.1 GitOps structure + Argo CD | Core | 14–22 | ☐ | | | | |
+| 3.1 GitOps structure + Argo CD | Core | 14–22 | ☑ | 2026-12-16 | 5 | | All checks passed: Argo CD manages Cilium, itself and the root Application, handed over from Talos and verified by a real `upgrade-k8s` and a node restart; Notifications to `#rl-deploys`; CI renders, validates and scans every overlay ([spec](../specs/phase-1/3.1-gitops-argocd.md)) |
 | 4.1 Storage | Core | 2–4 | ☐ | | | | |
 | 4.2 Secrets + internal certificates | Core | 14–22 | ☐ | | | | |
 | 4.3 Gateway + tunnel | Core | 6–12 | ☐ | | | | |
