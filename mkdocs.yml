@@ -72,6 +72,7 @@ nav:
   - Runbooks:
       - Runbook index: runbooks.md
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
+      - Roll back a broken Cilium change: runbooks/rollback-cilium.md
   - Exercise program: exercises.md
   - Security:
       - Security policy: security/policy.md
