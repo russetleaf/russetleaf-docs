@@ -62,6 +62,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
     |---|---|
     | A machine's or device's | `rl-onprem-cp01 - firmware administrator`, `YubiKeys - PINs` |
     | An account's sign-in | `GitHub personal - operator login`, `Slack russetleaf - operator login`, `AWS russetleaf-management - root login`, `AWS Identity Center russetleaf - operator login` |
+    | A key file on a machine, named the way its comment names the key (the comment `rl-onprem-ws01 russetleaf git signing`, also its title on GitHub and GitLab) | `rl-onprem-ws01 - RussetLeaf Git signing key` |
     | A token or key | `Slack russetleaf - bot token`, `Slack russetleaf #rl-security - incoming webhook`, `GitHub russetleaf-renovate - app private key`, `GitLab russetleaf/russetleaf-infra - personal access token` |
     | A project secret used with a tool | `OpenTofu russetleaf - state passphrase`, `GnuPG russetleaf - backups key` |
     | A retired account | `AWS russetleaf-management (retired) - root login` |

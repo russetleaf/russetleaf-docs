@@ -125,7 +125,7 @@ Before purging its drive (Part 3), follow the workstation YubiKey setup guide's 
 
 1. **Remove its WireGuard peer** from the router (**VPN → Site-to-Site VPN**, [server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
 2. **Sign out of its sessions** from each account's own device or session list: Bitwarden (**Settings → Security → Devices**), the Google Accounts, GitHub and Slack ([break-glass kit compromise runbook](break-glass-kit-compromise.md), which lists where each account shows its sessions).
-3. **Delete or archive its Bitwarden items** (`rl-onprem-ws01 - login`, `rl-onprem-ws01 - disk encryption`, `rl-onprem-ws01 - Git signing key`, and any other `rl-onprem-ws01 - ...` item).
+3. **Delete or archive its Bitwarden items** (`rl-onprem-ws01 - login`, `rl-onprem-ws01 - disk encryption`, `rl-onprem-ws01 - RussetLeaf Git signing key`, and any other `rl-onprem-ws01 - ...` item).
 
 ### Part 5: Reset the router
 
