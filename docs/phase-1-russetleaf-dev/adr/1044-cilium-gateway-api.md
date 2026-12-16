@@ -34,7 +34,7 @@ The cluster already runs **Cilium** with kube-proxy replacement ([ADR 1027](1027
 
 - One component fewer on premises: networking, policy, observability and ingress all come from Cilium.
 - The Gateway API is the current Kubernetes standard for ingress; the Ingress API is frozen and receives no new features.
-- Ingress on premises now depends on Cilium, already the highest-risk component ([ADR 1016](1016-rollback-strategy.md)); its manual-sync and `helm rollback` recovery path covers this too.
+- Ingress on premises now depends on Cilium, already the highest-risk component ([ADR 1016](1016-rollback-strategy.md)); its manual-sync recovery path from the workstation ([Cilium rollback runbook](../../runbooks/rollback-cilium.md)) covers this too.
 - The two sites differ: `HTTPRoute`s on premises, an `Ingress` on AWS; the chart handles both.
 
 ## When to revisit

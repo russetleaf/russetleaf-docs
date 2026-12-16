@@ -5,6 +5,8 @@
 - **Applies to:** both sites
 - **Phase:** 1. Later: Phase 2 adds model-routing rollback and re-summarizing; Phase 3 adds the demo-stack and edge rollbacks.
 
+> **Update (step 3.1, 2026-12-15):** Argo CD uses Helm only to render charts and keeps no Helm release, so `helm rollback` does not apply to Cilium or Argo CD. The recovery path from the workstation is `kubectl rollout undo` of their workloads, then a revert in Git synced once Argo CD works ([Cilium rollback runbook](../../runbooks/rollback-cilium.md)).
+
 > **Update ([ADR 1046](1046-incident-response-and-runbook-index.md)):** when the Git path is unavailable (GitHub down, Argo CD broken) or too slow to contain an attack, a **SEV1** may change the cluster directly through the `emergency-change.md` runbook: auto-sync off for the affected apps, every command recorded in the incident thread, and a pull request that records or reverts the change within 24 hours.
 
 ## Context
@@ -25,7 +27,7 @@ Rollback mechanisms existed in pieces (Argo Rollouts canaries, Git reverts, `tal
 - **Default mechanism: Git revert**, synced by Argo CD (applications, platform, configuration, model routing, OpenTofu).
 - **Automatic rollback** for application releases through **Argo Rollouts** canary analysis.
 - **Schema changes:** CI labels releases that change WordPress's database version; the promotion workflow takes an **on-demand backup** (a manual RDS snapshot on AWS) before such a release can be merged; recovery is restore-and-roll-back or fix forward, decided within 15 minutes.
-- **High-risk components:** Cilium on manual sync with a workstation recovery path (`helm rollback`); Kyverno's webhooks exclude `kube-system`, `kyverno` and `argocd`, with an emergency webhook-removal procedure; Argo CD recoverable with `helm rollback`.
+- **High-risk components:** Cilium on manual sync with a workstation recovery path (`kubectl rollout undo`, then a revert in Git); Kyverno's webhooks exclude `kube-system`, `kyverno` and `argocd`, with an emergency webhook-removal procedure; Argo CD recoverable from the workstation the same way.
 - **OpenTofu:** `prevent_destroy` on stateful resources; reverts go through a reviewed saved plan, stopping on any destructive change to stateful resources.
 - **Talos:** `talosctl rollback`; Kubernetes minor downgrades are not supported, so restore from the pre-upgrade etcd snapshot.
 - **EKS demo stack:** rebuild with previous versions; RDS point-in-time restore for data mistakes.
@@ -58,6 +60,6 @@ Rollback mechanisms existed in pieces (Argo Rollouts canaries, Git reverts, `tal
 
 - Phase 1 step 5.7: the `schema-change` label and the pre-promotion backup.
 - Phase 1 step 6.1: Kyverno webhook exclusions and the emergency procedure, tested.
-- Phase 1 step 3.1: Cilium on manual sync, and the `helm rollback` recovery path tested locally.
+- Phase 1 step 3.1: Cilium on manual sync, and the recovery path from the workstation tested locally.
 - Phase 2 step 2.4: the re-summarize job.
 - Phase 1 step 7.8: the first set of rollback drills, with timings.
