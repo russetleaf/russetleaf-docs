@@ -42,4 +42,4 @@
 ## Open items
 
 - Phase 1 step 4.5: confirm the 6-hourly backups run within their window and record the backup size.
-- Phase 1 step 4.1: confirm local-path-provisioner is the only StorageClass.
+- ~~Phase 1 step 4.1: confirm local-path-provisioner is the only StorageClass~~: done 2026-12-16 ([step 4.1 spec](../../specs/phase-1/4.1-storage.md#outcome)).
