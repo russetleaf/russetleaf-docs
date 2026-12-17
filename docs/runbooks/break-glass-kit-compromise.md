@@ -187,14 +187,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     ```
 
     The response shows `"revoked": true`. In the app's settings (`https://api.slack.com/apps`, `russetleaf-bot`), open **Install App** and install it to the workspace again; the new **Bot token** is under **OAuth Tokens** on **OAuth & Permissions**. Update the item, add the bot to every channel again ([Slack setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), Part 2, step 3), and post a test message as in that guide's checks.
-4. **Credentials added in later steps** are replaced by the planned `docs/runbooks/credential-leak.md`, from the credential inventory (step 4.2). Until that runbook is written, the table lists them:
-
-    | Credential | Added in | Replaced by |
-    |---|---|---|
-    | Google OAuth client secrets | Step 4.7 | A new secret in the Google Cloud console, then the Secrets Manager entry |
-    | OpenTofu state passphrase | Step 2.0 | [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md): a new [state passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) (64 characters: `A-Z`, `a-z` and `0-9`), with the previous one kept for 12 months |
-    | Scoped IAM access keys | Step 2.0 | A new key, then deleting the old one |
-    | Talos secrets bundle and break-glass kubeconfig | Step 2.2 | The planned `docs/runbooks/rotate-cluster-ca.md` |
+4. **Credentials added in later steps** are replaced with the [credential leak runbook](credential-leak.md): its inventory lists every long-lived credential, and its fixes revoke and replace each one.
 
 ### Part 13: The GPG key
 
@@ -228,7 +221,7 @@ The thief holds the secret key (on the USB stick and the `paperkey` page) and it
 ## Escalation
 
 - **An account cannot be secured,** because the thief changed its password or second factor first: use the provider's account recovery, as described in each guide's "If something goes wrong" section ([account sign-in](../phase-1-russetleaf-dev/setup/account-sign-in.md#if-something-goes-wrong), [Google Workspace](../phase-1-russetleaf-dev/setup/google-workspace.md#if-something-goes-wrong), [AWS management account](../phase-1-russetleaf-dev/setup/aws-management-account.md#if-something-goes-wrong)), and contact the provider's support.
-- **An account shows activity the operator did not perform:** the incident is an account takeover as well as an exposure; follow the planned `docs/runbooks/credential-leak.md` for what that account could reach, and the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#scenarios) for AWS.
+- **An account shows activity the operator did not perform:** the incident is an account takeover as well as an exposure; follow the [credential leak runbook](credential-leak.md) for what that account could reach, and the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#scenarios) for AWS.
 - **Personal data may have been reached** (once the site holds any): the planned `docs/runbooks/personal-data-breach.md`, which has a 72-hour notification deadline.
 
 ## Related

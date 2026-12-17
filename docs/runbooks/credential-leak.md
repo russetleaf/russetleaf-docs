@@ -1,0 +1,242 @@
+# Runbook: a credential may have leaked
+
+**Note:** the click paths in this runbook come from each provider's documentation, checked on the dates in [References](#references). Providers change their consoles without notice, and their own documentation can lag behind the console. Where the screen differs, follow what the screen shows, and correct this runbook afterwards.
+
+## Summary
+
+A **credential** here is anything that grants access without a person signing in each time: a token, a key, a passphrase, a certificate or a kubeconfig. Short-lived sessions (AWS IAM Identity Center sessions, GitHub Actions' OIDC tokens) are left out, since they expire on their own. Passwords that a person types, with a security key as the second factor, are changed by the rule in [ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md), and the root credentials in the break-glass kit by the [break-glass kit compromise runbook](break-glass-kit-compromise.md).
+
+The rule for any leak is **revoke first, then investigate**: a leaked credential is revoked and replaced before the search for what was done with it, because the search takes longer than an attacker needs ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)). The [credential inventory](#credential-inventory) below lists every credential, where it lives, what it reaches, when it is rotated and what breaks while it is replaced; [Fixes](#fixes) has the steps for each.
+
+## Symptoms
+
+- GitHub's secret scanning or push protection reports a token in a commit, pull request, issue or log.
+- A credential appears in a file, a shell history, a screenshot, a paste, a chat or a log where it should not be, or on a computer that is not the workstation.
+- A provider reports a breach, or emails about an unexpected use of a token (GitHub's "A personal access token was used", GitLab's token notifications, Slack's app notifications).
+- GuardDuty, CloudTrail or the cluster's audit logs show a credential used from an address or at a time that does not match the project's own use.
+- The workstation is lost, stolen or may be compromised: then every credential stored on it is treated as leaked.
+
+## Impact
+
+| Exposed | Severity |
+|---|---|
+| A credential that reaches the cluster as an administrator (the Talos secrets bundle, the `os:admin` talosconfig, the break-glass kubeconfig), the OpenTofu state passphrase together with a copy of the state, or the internal CA root's key | SEV1 |
+| A credential that can change code or configuration (the Renovate app's key, the GitHub CLI token, a GitLab token, the signing key), or that reads secrets (the External Secrets key, from step 4.2's AWS half) | SEV2 |
+| A credential that can only post messages or report status (the Slack bot token, a webhook, the heartbeat URL) | SEV3 |
+
+The severities are those of the planned incident response runbook (`docs/runbooks/incident-response.md` in `russetleaf-gitops`).
+
+## Credential inventory
+
+Every credential that is not a short-lived session, in alphabetical order. **Rotation** is the schedule from [ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md), or "on events" for a credential replaced only when it may have leaked. A credential that a later step creates is listed with that step; the step fills in its row and its fix when it creates the credential.
+
+| Credential | Where it lives | What it reaches | Rotation | What breaks while it is replaced |
+|---|---|---|---|---|
+| Bitwarden API key | Bitwarden item `Bitwarden russetleaf - API key`; the break-glass kit | Signs the Bitwarden CLI in to the project's account; the vault still needs the master password to unlock | On events | The CLI on the workstation, until it signs in with the new key |
+| Git signing key | The workstation (`~/.ssh/`, its passphrase in `rl-onprem-ws01 - RussetLeaf Git signing key`); its public part on GitHub and GitLab | Commits that show as verified | On events | Signed commits, until the new key is added |
+| GitHub CLI token | The workstation: the system keyring, or `~/.config/gh/hosts.yml` when there is none (`gh auth status` shows which) | The operator's GitHub account, with the scopes granted at `gh auth login` | On events | `gh` on the workstation, until it signs in again |
+| GitLab personal access tokens, one per repo | Bitwarden items `GitLab russetleaf/<repo> - personal access token`; the `GITLAB_PAT` secret of each repo's `gitlab-sync` environment | Pushing code to that one mirror project | Yearly (they expire after 12 months) | That repo's mirror to GitLab; it catches up at the next push |
+| GPG backup key | Bitwarden item `GnuPG russetleaf - backups key`; the break-glass kit | Decrypting the backup copies in Cloudflare R2 and the kit's cloud copies | Its expiry is extended every 2 years | Nothing, until the backups are encrypted to a new key |
+| Internal CA root | The Secret `internal-ca-root` in `cert-manager` on `rl-onprem`; Bitwarden item `rl-onprem - internal root CA` | Issuing any certificate that the cluster's internal TLS clients trust | On events; replaced by the CA rotation runbook (step 7.2) | Internal TLS connections, until every certificate is reissued from the new root and every client has the new bundle |
+| OpenTofu state passphrase | Bitwarden item `OpenTofu russetleaf - state passphrase`; the break-glass kit | Decrypting the OpenTofu state, which holds resource attributes and secrets ([ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md)) | Yearly, and at once after a suspected leak | OpenTofu plans and applies, during the rotation |
+| Renovate app private key | Bitwarden item `GitHub russetleaf-renovate - app private key`; the `RENOVATE_APP_PRIVATE_KEY` secret of the `renovate` environment in `russetleaf-docs` | Acting as the `russetleaf-renovate` app on the four repos: contents, pull requests, issues and workflows | Yearly | Renovate's runs, until the new key is saved |
+| Slack bot token | Bitwarden item `Slack russetleaf - bot token`; the Secret `argocd-notifications-secret` (key `slack-token`) in `argocd` on `rl-onprem` | Posting to the Slack channels the bot was invited to | On events | Argo CD's notifications to `#rl-deploys`; revoking the token also removes the bot's webhooks |
+| Slack incoming webhook for `#rl-security` | Bitwarden item `Slack russetleaf #rl-security - incoming webhook`; the `SLACK_WEBHOOK_URL` secret of the `slack-security` environment in `russetleaf-docs` | Posting to `#rl-security` | On events | The security advisory feed's posts, until the new URL is saved |
+| SSH keys (`ed25519-sk`) | The key handles on the workstation (`~/.ssh/`); the keys themselves on `yubikey-primary` and `yubikey-backup` | Git over SSH to GitHub and GitLab, with a touch of the YubiKey | Yearly | Nothing, while the other YubiKey's key is still registered |
+| Talos client credentials: the `os:admin` talosconfig and the break-glass kubeconfig | The workstation (`~/.talos/config`, `~/.kube/config`); Bitwarden items `rl-onprem - talosconfig` and `rl-onprem - break-glass kubeconfig` | The Talos API and the Kubernetes API of `rl-onprem` as administrator | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2) | The cluster's API clients, during the CA rotation |
+| Talos secrets bundle | Bitwarden items `rl-onprem - Talos secrets bundle, part <n> of <total>`; the OpenTofu state of `envs/onprem` | Every CA of `rl-onprem`: anyone holding it can create administrator credentials | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2), or by rebuilding the cluster with new secrets | The cluster, during the rotation or the rebuild |
+| WireGuard key of the workstation | The workstation (`~/.config/wireguard/rl-onprem-vpn.key`); its public part on the router `rl-onprem-rt01` | The server network, through the router | On events | The tunnel, until the router has the new public key |
+| *From step 4.2's AWS half (with step 2.3):* External Secrets bootstrap key | The Secret `external-secrets-aws-key` in `external-secrets`; the OpenTofu state | Reading the russetleaf.dev entries in Secrets Manager | Every 90 days, until step 9.1 | Secret refreshes, until the new key is in the Secret; existing Kubernetes Secrets keep working |
+| *From step 2.3:* other scoped IAM access keys | The OpenTofu state, and where each is used | Each key's policy | Every 90 days, until step 9.1 | Whatever uses the key |
+| *From step 4.3:* Cloudflare API token and the tunnel's credentials | Secrets Manager and the cluster | DNS and the tunnel for russetleaf.dev | On events | The site's traffic through the tunnel |
+| *From step 4.4:* the heartbeat URL | Secrets Manager and Alertmanager | Reporting the cluster alive to healthchecks.io | On events | The dead man's switch, which alerts until the new URL is in use |
+| *From step 4.5:* MariaDB and Valkey passwords; WordPress keys and salts | The cluster | The databases; WordPress's sessions | Quarterly ([ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)) | Revoked by running the rotation job by hand |
+| *From steps 4.7 and 5.8:* Google OAuth client secrets | Secrets Manager | Google sign-in for Dex and WordPress | Yearly | Google sign-in, until the new secret is synced |
+| *From step 5.5:* the self-hosted runners' GitHub App key | Secrets Manager and the cluster | Registering runners for the organization's repos | On events | CI jobs on the self-hosted runners |
+| *From steps 6.1 and 7.1:* Policy Reporter's and Falcosidekick's webhooks | Secrets Manager | Posting to their Slack channels | On events | Their alerts |
+| *From Phase 3:* the ElastiCache AUTH token | Secrets Manager | The demo's cache | Replaced by regenerating it, or by the next `demo-up` | The demo's cache |
+
+## Checks
+
+1. **Record the start:** the date and time the leak was found, which credential, where it was exposed and since when (the commit, the paste, the screenshot), and every action from now on with its time. Keep the record in a file on the workstation, not in the channels a leaked token can post to.
+2. **Find the credential in the inventory,** and note its severity from [Impact](#impact). A credential that is not in the inventory is added to it after the incident.
+3. **Revoke and replace it now,** with its steps under [Fixes](#fixes), before looking for what was done with it.
+4. **Then look for use of it,** from the time it was exposed until it was revoked:
+    - **GitHub:** the organization's audit log (the organization's **Settings → Archive → Logs → Audit log**), filtered by the actor or the app.
+    - **GitLab:** a token's usage dates and its last five addresses under the avatar, then **Edit profile → Access → Personal access tokens**; browser sign-ins under **Edit profile → Access → Active sessions**; and the mirror project's **Manage → Activity**.
+    - **AWS:** CloudTrail for the access key ID, from the account that owns the key, once for each Region the key could reach (`aws cloudtrail lookup-events --region <Region> --lookup-attributes AttributeKey=AccessKeyId,AttributeValue=<key ID>`; it covers management events of the last 90 days), and GuardDuty's findings in the Security Tooling account.
+    - **The cluster:** the Kubernetes audit log for the user or service account, and Argo CD's history for unexpected syncs.
+    - **Slack:** unexpected messages in the channels the bot can post to.
+5. **Remove the exposure** where it can be removed (delete the paste, the message or the file), and for a credential in a commit, leave the history as it is: the credential is revoked, and rewriting a public repo's history does not remove copies already made.
+
+## Likely causes
+
+- A credential printed to a terminal, a log or a chat, or pasted into a coding agent's session, against the security rules in `AGENTS.md`.
+- A credential written to a file in a repo and committed, which push protection did not catch.
+- A workstation lost, stolen or running malware.
+- A provider's own breach.
+
+## Fixes
+
+Each fix revokes the old credential first and then replaces it. After any fix that changes a Bitwarden item, refresh the break-glass kit ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)).
+
+Commands that read from Bitwarden need the CLI unlocked in the project's data folder, a prompt in its own block:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+export BW_SESSION="$(bw unlock --raw)"
+```
+
+and once the fix is done:
+
+```bash
+bw lock
+unset BW_SESSION
+```
+
+### Bitwarden API key
+
+1. **Revoke:** in the Bitwarden web app, signed in to the project's account, open **Settings → Security → Keys** and select **Rotate API Key**. Rotating changes only the `client_secret`, and invalidates the old key and every session that used it.
+2. **Replace:** select **View API key**, enter the master password, and update the item `Bitwarden russetleaf - API key` with the new `client_secret`. Then sign the CLI in again in the project's data folder; `bw login --apikey` prompts for the `client_id` and the `client_secret`:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw logout
+    bw login --apikey
+    ```
+
+    The CLI is then unlocked with `bw unlock` as above ([workstation Bitwarden setup guide](../phase-1-russetleaf-dev/setup/workstation-bitwarden.md#part-2-the-cli)).
+
+### Git signing key
+
+1. **Revoke:** on GitHub, the avatar, then **Settings → SSH and GPG keys**, and **Delete** the signing key in its list of keys. GitHub keeps the **Verified** mark on commits it verified before, including any signed with the leaked key before the deletion, so check the commits made since the leak. On GitLab, the avatar, then **Edit profile → Access → SSH keys**, select **Revoke** next to the key, then **Revoke** in the dialog: GitLab then marks every commit the key signed as **Unverified**, which is the point after a leak (**Remove** would leave them verified).
+2. **Replace:** create a new key and register it ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md)), and delete the old key file from `~/.ssh/`.
+
+### GitHub CLI token
+
+1. **Revoke:** on GitHub, the avatar, then **Settings → Applications → Authorized OAuth Apps**; next to **GitHub CLI**, select the **…** menu, then **Revoke**.
+2. **Replace:** on the workstation, `gh auth login`, and check with `gh auth status`.
+
+### GitLab personal access tokens
+
+1. **Revoke:** on GitLab, the avatar, then **Edit profile → Access → Personal access tokens**; next to the token named after the repo, select the vertical ellipsis (**⋮**), then **Revoke**, and **Revoke** again in the dialog.
+2. **Replace:** create a new token and save it in the repo's environment, as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo) (Parts 4 and 5), and update the Bitwarden item with the token and its expiry date.
+3. **Check:** run the mirror workflow with `gh workflow run gitlab-sync.yml -R russetleaf/<repo>`, and check that GitLab's copy of `main` matches GitHub's.
+
+### GPG backup key
+
+The key decrypts every backup copy, so its leak is handled as a break-glass kit compromise: follow the [break-glass kit compromise runbook](break-glass-kit-compromise.md), which replaces the key and re-encrypts the copies.
+
+### Internal CA root
+
+The root cannot be revoked: internal clients trust it until their bundle no longer holds it. Until the CA rotation runbook exists (step 7.2), issue a new root, intermediate and certificates, so the leaked key no longer signs anything trusted:
+
+1. **Issue a new root, then a new intermediate from it:** with the tunnel up (`nmcli connection up rl-onprem-vpn`) and the operator's kubeconfig. Deleting the root's Secret is the only way to give it a new key, since its `rotationPolicy: Never` keeps the key on any other renewal; cert-manager generates a key only when none exists. The intermediate is deleted after the new root exists, so its request does not fail against a missing CA:
+
+    ```bash
+    kubectl -n cert-manager delete secret internal-ca-root
+    kubectl -n cert-manager wait --for=create secret/internal-ca-root --timeout=120s
+    kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256
+    kubectl -n cert-manager delete secret internal-ca-intermediate
+    kubectl -n cert-manager wait --for=create secret/internal-ca-intermediate --timeout=120s
+    kubectl -n cert-manager get certificates
+    ```
+
+    Expected: the root's Secret deleted and created again, with a fingerprint different from the one in the Bitwarden item's `SHA-256 fingerprint` field; then the intermediate's Secret deleted and created again; then every certificate `READY` `True`. trust-manager sends the new root to every labeled namespace by itself.
+
+2. **Reissue every certificate from `internal-ca`:** a new CA certificate does not reissue the certificates it signed. cert-manager recommends `cmctl renew` for this, which the workstation does not install; deleting each certificate's Secret makes cert-manager issue it again as well, from the new intermediate:
+
+    ```bash
+    kubectl get certificates -A -o json \
+      | jq -r '.items[] | select(.spec.issuerRef.name == "internal-ca" and .spec.issuerRef.kind == "ClusterIssuer") | "\(.metadata.namespace) \(.spec.secretName)"' \
+      | while read -r ns secret; do kubectl -n "${ns}" delete secret "${secret}"; done
+    ```
+
+    Then restart the workloads that read those Secrets only at start-up.
+
+3. **Replace the Bitwarden item** with the new root, with the **A new root** commands in the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#bootstrap-order-from-zero).
+
+### OpenTofu state passphrase
+
+Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md) sets out, with a new [state passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) (64 characters: `A-Z`, `a-z` and `0-9`) generated in Bitwarden: add the new passphrase as the primary key with the old one as the fallback, run `tofu apply -refresh-only` in every root module, check that each plans cleanly with the new passphrase alone, then remove the old key from the configuration. The old passphrase still opens the state copies made before the rotation; it stays in the kit for 12 months, as the ADR requires, and the copies made with it are the part of the leak that cannot be undone.
+
+### Renovate app private key
+
+1. **Add a new key first** (GitHub refuses to delete an app's only key): in the organization's **Settings → Developer settings → GitHub Apps**, select **Edit** next to `russetleaf-renovate`, then **Credentials** in the left sidebar, then **Key pairs**, then **New key**; the browser downloads it.
+2. **Revoke the old key:** under **Key pairs**, select **Delete** to the right of the old key, recognized by its fingerprint.
+3. **Replace:** note the old Bitwarden item's ID:
+
+    ```bash
+    bw list items --search 'GitHub russetleaf-renovate - app private key' \
+      | jq -r '.[] | select(.name == "GitHub russetleaf-renovate - app private key") | .id'
+    ```
+
+    Then save the new key as in Part 2 of the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once), which creates a new item; move the old item to the trash with `bw delete item <old ID>`, so only one item has the name; then set the environment's secret as in Part 4, and `shred -u` the downloaded file.
+4. **Check:** run the Renovate workflow by hand (`gh workflow run renovate.yml -R russetleaf/russetleaf-docs`), and check that it succeeds.
+
+### Slack bot token
+
+1. **Revoke** with Slack's `auth.revoke` method, the token read from Bitwarden and sent in a header, never printed:
+
+    ```bash
+    token="$(bw get password 'Slack russetleaf - bot token')" && [ -n "${token}" ] \
+      && curl -s -X POST https://slack.com/api/auth.revoke -H "Authorization: Bearer ${token}" | jq '{ok, revoked}'
+    unset token
+    ```
+
+    Expected: `"ok": true` and `"revoked": true`. Revoking deactivates the bot user, removes it from every channel, and removes the app's incoming webhooks; the app itself stays installed.
+2. **Replace:** at `https://api.slack.com/apps`, select `russetleaf-bot`, reinstall it to the workspace from **Install App**, copy the new bot token (it starts with `xoxb-`) into the item `Slack russetleaf - bot token`, and add the bot to every channel again ([Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), steps 2 and 3). Then put the token in the cluster, piped from Bitwarden so it is never on a command line:
+
+    ```bash
+    bw sync
+    token="$(bw get password 'Slack russetleaf - bot token')" && [ -n "${token}" ] \
+      && printf '%s' "${token}" | kubectl -n argocd create secret generic argocd-notifications-secret \
+           --from-file=slack-token=/dev/stdin --dry-run=client -o yaml | kubectl apply -f - \
+      && echo "Token saved" || echo "Token not saved"
+    unset token
+    ```
+
+3. **Replace every webhook** on the app, since the revocation removed them all: today the `#rl-security` webhook below, and from steps 6.1 and 7.1 those of Policy Reporter and Falcosidekick.
+
+### Slack incoming webhook for `#rl-security`
+
+Create a new webhook, save it in the item and in the `slack-security` environment, then remove the old URL, as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security) (Part 5, steps 4 and 5, and its paragraph on a leaked webhook).
+
+### SSH keys
+
+A key handle alone is useless without its YubiKey. A lost or stolen YubiKey is handled by the [break-glass kit compromise runbook](break-glass-kit-compromise.md) (its YubiKey steps), which removes the key from GitHub and GitLab.
+
+### Talos client credentials and the secrets bundle
+
+These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak of the talosconfig or the break-glass kubeconfig is a SEV1: treat the cluster as possibly compromised, follow the **On-premises cluster compromised** row of the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#scenarios), and rebuild with new Talos secrets if there is any sign of use. A leak of the secrets bundle needs that rebuild in any case.
+
+### WireGuard key of the workstation
+
+1. **Revoke:** on the router `rl-onprem-rt01`, remove the workstation's peer, or replace its public key ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
+2. **Replace:** on the workstation, generate a new key pair as in that guide, give the router the new public key, and check the tunnel with `nmcli connection up rl-onprem-vpn` and `ping -c 3 10.10.0.1`.
+
+## Escalation
+
+- A leak that reached the cluster's administrator credentials, the state passphrase with a copy of the state, or the internal CA root: SEV1, handled by the operator at once, with the incident thread in `#rl-critical`.
+- A provider's own breach: follow the provider's notice, and rotate every credential with that provider.
+- If a revocation fails or the provider's console is unreachable: the provider's support, with the account's recovery details from the break-glass kit.
+
+## Related
+
+- [ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md): when credentials change.
+- [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md): incident response and the runbook index.
+- [Break-glass kit compromise](break-glass-kit-compromise.md).
+- [Disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md).
+- `docs/runbooks/rotate-cluster-ca.md` in `russetleaf-gitops` (step 7.2).
+
+## References
+
+- Bitwarden: ["Personal API Key for CLI Authentication"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-17
+- GitHub: ["Reviewing your authorized OAuth apps"](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps), checked 2026-12-17
+- GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), checked 2026-12-17
+- GitHub: ["Reviewing the audit log for your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/reviewing-the-audit-log-for-your-organization), checked 2026-12-17
+- GitLab: ["Personal access tokens"](https://docs.gitlab.com/user/profile/personal_access_tokens/), ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), ["Use SSH keys to communicate with GitLab"](https://docs.gitlab.com/user/ssh/) and ["Sign commits with SSH keys"](https://docs.gitlab.com/user/project/repository/signed_commits/ssh/), checked 2026-12-17
+- Slack: ["auth.revoke"](https://docs.slack.dev/reference/methods/auth.revoke), ["Installing with OAuth"](https://docs.slack.dev/authentication/installing-with-oauth) (revoking tokens removes their webhooks) and ["Token types"](https://docs.slack.dev/authentication/tokens/), checked 2026-12-17
+- AWS: ["lookup-events"](https://docs.aws.amazon.com/cli/latest/reference/cloudtrail/lookup-events.html) (AWS CLI), checked 2026-12-17
+- GitHub: ["About commit signature verification"](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (persistent verification), checked 2026-12-17
+- cert-manager: ["Certificate resource"](https://cert-manager.io/docs/usage/certificate/) and ["CA"](https://cert-manager.io/docs/configuration/ca/) (a new CA certificate does not reissue leaf certificates), checked 2026-12-17
