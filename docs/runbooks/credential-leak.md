@@ -48,7 +48,8 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | WireGuard key of the workstation | The workstation (`~/.config/wireguard/rl-onprem-vpn.key`); its public part on the router `rl-onprem-rt01` | The server network, through the router | On events | The tunnel, until the router has the new public key |
 | *From step 4.2's AWS half (with step 2.3):* External Secrets bootstrap key | The Secret `external-secrets-aws-key` in `external-secrets`; the OpenTofu state | Reading the russetleaf.dev entries in Secrets Manager | Every 90 days, until step 9.1 | Secret refreshes, until the new key is in the Secret; existing Kubernetes Secrets keep working |
 | *From step 2.3:* other scoped IAM access keys | The OpenTofu state, and where each is used | Each key's policy | Every 90 days, until step 9.1 | Whatever uses the key |
-| *From step 4.3:* Cloudflare API token and the tunnel's credentials | Secrets Manager and the cluster | DNS and the tunnel for russetleaf.dev | On events | The site's traffic through the tunnel |
+| Cloudflare API token `rl-onprem-opentofu` (from step 4.3) | Bitwarden item `Cloudflare russetleaf - rl-onprem-opentofu API token` (with the account ID); the operator's terminal while OpenTofu runs | The account's tunnels, Access applications, policies and identity providers, and russetleaf.dev's DNS | Yearly (it expires after a year) | OpenTofu's plans and applies for `envs/onprem`, until the new token is saved |
+| *From step 4.3:* the tunnel's token | The OpenTofu state of `envs/onprem`; the Secret `cloudflared-tunnel-token` in `cloudflared` | Running a connector for the tunnel `rl-onprem`, and so receiving russetleaf.dev's traffic | On events | The site, while cloudflared restarts with the new token |
 | *From step 4.4:* the heartbeat URL | Secrets Manager and Alertmanager | Reporting the cluster alive to healthchecks.io | On events | The dead man's switch, which alerts until the new URL is in use |
 | *From step 4.5:* MariaDB and Valkey passwords; WordPress keys and salts | The cluster | The databases; WordPress's sessions | Quarterly ([ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)) | Revoked by running the rotation job by hand |
 | *From steps 4.7 and 5.8:* Google OAuth client secrets | Secrets Manager | Google sign-in for Dex and WordPress | Yearly | Google sign-in, until the new secret is synced |
@@ -106,6 +107,12 @@ unset BW_SESSION
     ```
 
     The CLI is then unlocked with `bw unlock` as above ([workstation Bitwarden setup guide](../phase-1-russetleaf-dev/setup/workstation-bitwarden.md#part-2-the-cli)).
+
+### Cloudflare API token `rl-onprem-opentofu`
+
+1. **Revoke:** in the Cloudflare dashboard, **Manage account → Access management → Account API tokens**; in the token's **⋯** menu, select **Roll**, then **Confirm**, which invalidates the old value, or **Delete** to revoke it. Cloudflare documents these labels for user tokens; if the account token list differs, use the API's Roll Token or Delete Token for account tokens.
+2. **Replace:** after a roll, save the new value in the item; after a delete, create a new token as in the [Cloudflare Zero Trust setup guide](../phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once) (Parts 3 and 4).
+3. **Check:** run Part 4 of that guide, then search the account's audit log (**Manage Account → Audit Logs**) for actions by the token since the leak: actor type `account`, with the token's ID.
 
 ### Git signing key
 
