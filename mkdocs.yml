@@ -71,6 +71,7 @@ nav:
   - Overview: overview.md
   - Runbooks:
       - Runbook index: runbooks.md
+      - A credential may have leaked: runbooks/credential-leak.md
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
   - Exercise program: exercises.md
