@@ -114,6 +114,24 @@ unset BW_SESSION
 2. **Replace:** after a roll, save the new value in the item; after a delete, create a new token as in the [Cloudflare Zero Trust setup guide](../phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once) (Parts 3 and 4).
 3. **Check:** run Part 4 of that guide, then search the account's audit log (**Manage Account → Audit Logs**) for actions by the token since the leak: actor type `account`, with the token's ID.
 
+### The tunnel's token
+
+The token lets anyone run a connector for the tunnel `rl-onprem` and so receive russetleaf.dev's traffic. A new tunnel replaces it, which also changes the DNS records' target; the site is down for the few minutes between the apply and cloudflared's restart.
+
+1. **Stop cloudflared,** so the old tunnel has no connections when it is deleted: `kubectl -n cloudflared scale deployment/cloudflared --replicas=0`.
+2. **Revoke and replace,** in `russetleaf-infra/envs/onprem`, with the secrets loaded as in Part 1 of its README: `tofu plan -replace=cloudflare_zero_trust_tunnel_cloudflared.this -out=onprem.tfplan`, read the plan (the tunnel, its configuration and the four `CNAME` records replaced or updated, nothing else), then `tofu apply onprem.tfplan`. Deleting the old tunnel ends its token.
+3. **Put the new token in the cluster,** from the state, in the same terminal, and start cloudflared again:
+
+    ```bash
+    tofu output -raw tunnel_token \
+      | kubectl -n cloudflared create secret generic cloudflared-tunnel-token --from-file=token=/dev/stdin \
+          --dry-run=client -o yaml | kubectl apply -f -
+    kubectl -n cloudflared scale deployment/cloudflared --replicas=2
+    kubectl -n cloudflared rollout status deployment/cloudflared --timeout=120s
+    ```
+
+4. **Check:** `https://russetleaf.dev` loads, and the Cloudflare dashboard shows the new tunnel healthy and no old one.
+
 ### Git signing key
 
 1. **Revoke:** on GitHub, the avatar, then **Settings → SSH and GPG keys**, and **Delete** the signing key in its list of keys. GitHub keeps the **Verified** mark on commits it verified before, including any signed with the leaked key before the deletion, so check the commits made since the leak. On GitLab, the avatar, then **Edit profile → Access → SSH keys**, select **Revoke** next to the key, then **Revoke** in the dialog: GitLab then marks every commit the key signed as **Unverified**, which is the point after a leak (**Remove** would leave them verified).

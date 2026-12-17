@@ -46,6 +46,6 @@ The cluster already runs **Cilium** with kube-proxy replacement ([ADR 1027](1027
 
 ## Open items
 
-- Phase 1 step 4.3: the Gateway API CRDs, Cilium's Gateway API, the Gateway and routes (the Service type decided: `NodePort`, above).
+- Phase 1 step 4.3: the Gateway API CRDs, Cilium's Gateway API, the Gateway and routes (the Service type decided: `NodePort`, above). Done 2026-12-17 ([step 4.3 spec](../../specs/phase-1/4.3-gateway-and-tunnel.md#outcome)).
 - Phase 1 step 6.2: the Argo Rollouts Gateway API plugin and the analysis metrics.
 - Phase 1 step 7.9: CrowdSec's log sources and parsers.
