@@ -96,6 +96,9 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 - **Public hostnames** under russetleaf.dev name the service, not the software behind it (`docs`, `staging`, `aws`, `origin.aws`).
 - **API tokens:** `rl-<scope>-<who uses it>` (`rl-onprem-opentofu`).
 - **Access applications:** the hostname they protect.
+- **Admin hostnames** follow the public hostname rule: `deploy` (Argo CD), `network` (the Hubble UI), `monitoring` (Grafana).
+- **The Zero Trust team name:** the account's name (`russetleaf`, so the sign-in page is `russetleaf.cloudflareaccess.com`).
+- **Access policies:** whom they allow (`operator`).
 
 ## Kubernetes and Argo CD
 
@@ -106,7 +109,8 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 - **Helm releases:** the Application's name.
 - **Labels:** `app.kubernetes.io/name`, `app.kubernetes.io/part-of` and `env`, which Kyverno requires; placement labels as [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) gives them (`role=main`, `workload=llm`). A label key the project defines is `russetleaf.dev/<purpose>`, with the value `"true"` for an opt-in (`russetleaf.dev/internal-ca: "true"` on a namespace that receives the internal CA's bundle).
 - **ServiceAccounts, Secrets, ConfigMaps:** `<app>-<purpose>` (`wordpress-db`), where a platform component's `<app>` is its directory name (`internal-ca-root`); an ExternalSecret has its Secret's name.
-- **Cluster-scoped objects a component defines** (ClusterIssuers, trust-manager Bundles, ClusterSecretStores and the like): `<directory name>-<purpose>` (`internal-ca-root`, `external-secrets-aws`), or the directory name alone for the component's main one (the ClusterIssuer `internal-ca`).
+- **Gateway API objects:** a `Gateway`, a `CiliumGatewayClassConfig` and a `ReferenceGrant` are `<directory name>-<purpose>` (`ingress-public`, `ingress-nodeport`, `ingress-hubble-ui`); an `HTTPRoute` is named after the app it routes to (`smoke`, `argocd`, `hubble-ui`); the namespace label that lets a namespace's routes attach to the public `Gateway` is `russetleaf.dev/gateway`.
+- **Cluster-scoped objects a component defines** (ClusterIssuers, trust-manager Bundles, ClusterSecretStores, GatewayClasses and the like): `<directory name>-<purpose>` (`internal-ca-root`, `external-secrets-aws`), or the directory name alone for the component's main one (the ClusterIssuer `internal-ca`, the GatewayClass `ingress`).
 - **ClusterRoles for people:** `platform-admin`, `operator`, `read-only`, bound to the Dex groups of the same names.
 
 ## Container images and Helm charts
