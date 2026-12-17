@@ -5,6 +5,8 @@
 - **Applies to:** russetleaf.dev (the on-premises cluster's ingress, canaries, SLIs and CrowdSec). aws.russetleaf.dev keeps the ALB through the AWS Load Balancer Controller.
 - **Phase:** 1
 
+> **Update (Phase 1 step 4.3, 2026-12-17):** Cilium 1.20 cannot give a `Gateway` a `ClusterIP` Service ("Only LoadBalancer and NodePort are supported"), so the Gateway's Service is a **`NodePort`**, set through a `CiliumGatewayClassConfig` that the project's own `GatewayClass` `ingress` names ([step 4.3 spec](../../specs/phase-1/4.3-gateway-and-tunnel.md#decisions)); its node ports answer only on the server network, and Kyverno's NodePort rule gets this one named exception (step 6.1).
+
 ## Context
 
 The design used **ingress-nginx** as the on-premises cluster's ingress controller, between cloudflared and WordPress. The Kubernetes project announced ingress-nginx's retirement in late 2025, with best-effort maintenance ending in March 2026; after that it receives no releases or security fixes. (From the project's announcement as recalled at the time of writing; confirm its current status.) An internet-facing component without security fixes does not fit the design. Ingress-nginx also fed the Argo Rollouts canary analysis, the site's availability and latency SLIs, and CrowdSec.
@@ -44,6 +46,6 @@ The cluster already runs **Cilium** with kube-proxy replacement ([ADR 1027](1027
 
 ## Open items
 
-- Phase 1 step 4.3: the Gateway API CRDs, Cilium's Gateway API, the Gateway and routes, the Service type.
+- Phase 1 step 4.3: the Gateway API CRDs, Cilium's Gateway API, the Gateway and routes (the Service type decided: `NodePort`, above).
 - Phase 1 step 6.2: the Argo Rollouts Gateway API plugin and the analysis metrics.
 - Phase 1 step 7.9: CrowdSec's log sources and parsers.
