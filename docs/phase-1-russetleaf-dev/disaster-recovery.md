@@ -32,6 +32,7 @@ Everyday availability targets are in [ADR 1014](adr/1014-availability-levels.md)
 | CloudTrail logs | Organization trail in the **Log Archive** account's Object Lock bucket (separate from every workload account) | Already isolated; optionally replicated to `us-west-2` | 30-day lock (longer retention by lifecycle) | No |
 | Cluster state (etcd snapshots; contain every Secret) | Weekly snapshots in the KMS-encrypted backup bucket (russetleaf-onprem), readable only by the backup role | **Replicated** to the Backup account (Object Lock), plus a **GPG-encrypted copy in Cloudflare R2** (bucket lock) | 30-day lock, deleted after 35 days; **no** monthly copies (each holds every Secret, and an old snapshot is no use for recovery) | Not needed for a rebuild, which uses GitOps; used only to recover a lost control plane (`etcd-recovery.md`), never after a compromise |
 | Talos machine secrets, talosconfig and the break-glass kubeconfig | OpenTofu state (the secrets, imported from the bundle); the workstation (`~/.talos/config`, `~/.kube/config`) | Bitwarden: the bundle in parts, `rl-onprem - Talos secrets bundle, part <n> of <total>`, and `rl-onprem - talosconfig` and `rl-onprem - break-glass kubeconfig`; the encrypted vault exports kept with the break-glass kit | Until rotated | No (losing them means rebuilding the cluster from scratch). There is no recovery for a node's disk encryption: a node whose TPM no longer unlocks is reinstalled |
+| The internal CA root (certificate and key; [ADR 1028](adr/1028-internal-pki.md)) | The Secret `internal-ca-root` in the `cert-manager` namespace of `rl-onprem` | Bitwarden: `rl-onprem - internal root CA` (the certificate, then the key, in PEM; its SHA-256 fingerprint in a field), and so the break-glass kit's vault exports | Until the root is replaced (the CA rotation runbook, step 7.2) | **Yes**, but restoring it keeps every client's trust unchanged; a new root is issued if it is not restored, and trust-manager sends it to the namespaces that verify internal certificates |
 | Secrets in Secrets Manager | The workload accounts (russetleaf-onprem; russetleaf-aws in Phase 3) | Most are **regenerated** rather than copied (see below) | — | Mostly yes |
 | Account access (root logins, recovery codes, MFA device notes) | Bitwarden (the password manager) | The root credentials in the break-glass kit (a printed copy in the safe, and a GPG-encrypted copy in Google Drive and OneDrive); all of them in the encrypted vault exports kept with it | Until changed | No |
 | Logs and traces (Loki, Tempo) | S3 | None (short-lived operational data) | — | Not needed |
@@ -103,7 +104,7 @@ The kit file is **generated from Bitwarden**, and holds only the **root credenti
 - The **server network router** (ER605) admin login, and its configuration backup, a file encrypted with the kit passphrase and kept next to the vault exports (the workstation's WireGuard key is not kept: a new one is generated and its public key replaces the old one on the ER605)
 - Talos secrets bundle (`secrets.yaml`, in parts: `rl-onprem - Talos secrets bundle, part <n> of <total>`), the `os:admin` talosconfig (`rl-onprem - talosconfig`), and the Talos-generated **break-glass admin kubeconfig** (`rl-onprem - break-glass kubeconfig`; use of it raises an alert)
 - Slack workspace owner: Google sign-in (OIDC) with the Workspace account; password sign-in and the **backup codes** are the fallback
-- The **internal CA root** (certificate and key) from cert-manager ([ADR 1028](adr/1028-internal-pki.md))
+- The **internal CA root** (certificate and key) from cert-manager, `rl-onprem - internal root CA` ([ADR 1028](adr/1028-internal-pki.md))
 - The **workstation's** login (user name and password) and its **disk encryption passphrase**: the workstation is dedicated to the project, holds the signing key and the YubiKey SSH key handles, and is the machine the recovery is run from
 - Logins for the **outside monitoring services** (the heartbeat service behind the dead man's switch, and the uptime checker), so monitoring can be repaired when the cluster is down
 
@@ -131,7 +132,7 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
 | **Google Workspace account lost** (both keys lost, or the subscription lapses) | None (mail sent while it is down may bounce) | Hours to days | Sign in with a backup code from the kit; otherwise Google's account recovery through the personal Google Account, or its administrator recovery, which proves ownership of russetleaf.dev with a DNS record at Cloudflare (Cloudflare uses Google sign-in with the personal Google Account, or its own password sign-in, so it stays reachable). Meanwhile Slack's owner password, the AWS root password with its YubiKeys, and IAM Identity Center keep working ([Google Workspace setup guide](setup/google-workspace.md#if-something-goes-wrong)). |
 | **Bitwarden master password forgotten** | Vault changes since the last export (at most one piece of work, or a quarter) | Hours | Bitwarden cannot reset it. Create a new Bitwarden account with a new address (an alias of the Workspace account, since the old account still holds the Workspace address), and import the latest encrypted vault export and `Shared accounts` export, decrypted in memory with the kit passphrase ([break-glass kit setup guide](setup/break-glass-kit.md#part-4-the-encrypted-export-of-the-bitwarden-vault)); then redo what changed since that export, register both YubiKeys, and make a new kit. |
 | **A namespace, volume or resource deleted by mistake** | Up to 6 hours of database changes, if a database volume was deleted | Minutes (objects); up to an hour (data) | Let Argo CD recreate the objects from Git; restore any lost data from its backup; **do not** restore an etcd snapshot, which would rewind the whole cluster. Follow `restore-deleted-resources.md`. |
-| **On-premises cluster compromised** (cluster-admin or root on a node) | Changes since the last backup **from before** the compromise | 1–2 days | Contain and preserve evidence first (`compromised-container.md`). Then **rebuild from zero** with **new** Talos secrets (the bootstrap order below), not by repair: do **not** restore an etcd snapshot, which holds the attacker's changes and every Secret. Restore data from a backup taken before the compromise began, rotate every credential in the inventory (`credential-leak.md`), and check the repos and images for tampering (`supply-chain-compromise.md`). Follow `cluster-compromise.md`. |
+| **On-premises cluster compromised** (cluster-admin or root on a node) | Changes since the last backup **from before** the compromise | 1–2 days | Contain and preserve evidence first (`compromised-container.md`). Then **rebuild from zero** with **new** Talos secrets (the bootstrap order below), not by repair: do **not** restore an etcd snapshot, which holds the attacker's changes and every Secret. Do **not** restore the internal CA root either: let the rebuilt cluster issue a new one, and replace the Bitwarden item with it (the steps under the bootstrap order). Restore data from a backup taken before the compromise began, rotate every credential in the inventory (`credential-leak.md`), and check the repos and images for tampering (`supply-chain-compromise.md`). Follow `cluster-compromise.md`. |
 | **Damage found more than 35 days later** (slow corruption, a late-discovered compromise) | Up to a month | Days | The daily copies have expired; restore from the newest **monthly copy** from before the damage, re-apply the erasure log, then replay anything since that can be recovered (posts from the repos or exports). |
 | **Ransomware or malicious deletion of backups** | Up to the last locked copy | 1–2 days | The Object Lock copies cannot be deleted or overwritten for 30 days; restore from them. |
 
@@ -143,6 +144,65 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
 4. **Account foundations:** apply `russetleaf-infra/envs/org/` (Organization, accounts, SCPs, Identity Center) and `envs/security/` (CloudTrail, GuardDuty, Security Hub, Config), then `bootstrap/` (state bucket, CI roles).
 5. **On-premises infrastructure:** restore the server network router's configuration (or redo step 0.3), connect over WireGuard, prepare the nodes with the [Talos nodes setup guide](setup/talos-nodes.md), import the Talos secrets bundle from Bitwarden into the state (the restore at the end of Part 2 of `envs/onprem`'s README), then apply `russetleaf-infra/envs/onprem` with **`bootstrap_inline_manifests = true`** (Talos on all three nodes with Cilium, Argo CD and the root Application as inline manifests, Cloudflare, the AWS resources used from the on-premises cluster; [ADR 1039](adr/1039-bootstrap-through-talos-inline-manifests.md)).
 6. **Secrets:** create or regenerate the entries in Secrets Manager; create the External Secrets bootstrap credential.
+
+    **The internal CA root,** restored before Argo CD syncs the `internal-ca` Application, which waits for cert-manager and so comes a few minutes after the cluster's API answers. Restoring it keeps the root that every client already trusts; if cert-manager has already issued a new root by then, keep the new one and replace the Bitwarden item with it, as after a compromise. In the operator's own terminal, with the tunnel up and the new cluster's kubeconfig:
+
+    First check that cert-manager has not issued a root yet; this changes nothing:
+
+    ```bash
+    kubectl -n cert-manager get secret internal-ca-root
+    kubectl -n cert-manager get certificate internal-ca-root
+    ```
+
+    Expected: `Error from server (NotFound)` for both (or, for the second, that the server has no resource type `certificate`, while cert-manager is still being installed). If either exists, cert-manager has already issued a root: skip the restore and follow **A new root** below. Otherwise unlock Bitwarden, a prompt in its own block:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    ```bash
+    item="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .notes')"
+    [ -n "${item}" ] && printf '%s\n' "${item}" | grep -q 'BEGIN EC PRIVATE KEY' && echo "Item found" || echo "Item not found: stop here"
+    ```
+
+    Expected: `Item found`. If it prints `Item not found: stop here`, run `unset item`, `bw lock` and `unset BW_SESSION`, and follow **A new root** once cert-manager has issued one. Then restore the Secret:
+
+    ```bash
+    kubectl get namespace cert-manager >/dev/null 2>&1 || kubectl create namespace cert-manager
+    kubectl -n cert-manager create secret generic internal-ca-root --type=kubernetes.io/tls \
+      --from-file=tls.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
+      --from-file=ca.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
+      --from-file=tls.key=<(printf '%s\n' "${item}" | awk '/BEGIN EC PRIVATE KEY/,/END EC PRIVATE KEY/')
+    kubectl -n cert-manager annotate secret internal-ca-root cert-manager.io/issuer-name=internal-ca-selfsigned \
+      cert-manager.io/issuer-kind=ClusterIssuer cert-manager.io/issuer-group=cert-manager.io
+    unset item
+    bw lock
+    unset BW_SESSION
+    ```
+
+    The issuer annotations are what cert-manager checks before it accepts a Secret it did not write; without them, it issues a new root. Once Argo CD has synced `internal-ca`, `kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256` shows the fingerprint in the item's `SHA-256 fingerprint` field.
+
+    **A new root** (after a compromise, or when the restore came too late) replaces the item. Unlock Bitwarden as above, then save the cluster's root as a new item and only then move the old one to the trash, where Bitwarden keeps it for 30 days; nothing prints the key:
+
+    ```bash
+    old_id="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .id')"
+    crt="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.crt}' | base64 -d)"
+    key="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.key}' | base64 -d)"
+    fp="$(printf '%s\n' "${crt}" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)"
+    [ -n "${crt}" ] && [ -n "${key}" ] && [ -n "${fp}" ] && bw get template item \
+      | jq --arg notes "${crt}"$'\n'"${key}" --arg fp "${fp}" \
+        '.type = 2 | .secureNote = {type: 0} | .name = "rl-onprem - internal root CA"
+         | .notes = $notes | .fields = [{name: "SHA-256 fingerprint", value: $fp, type: 0}] | .login = null' \
+      | bw encode | bw create item >/dev/null && echo "Item created" || echo "Item not created"
+    [ -n "${old_id}" ] && bw delete item "${old_id}" && echo "Old item deleted"
+    unset old_id crt key fp
+    bw sync
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Item created`, then `Old item deleted` (nothing, when there was no old item), then `Syncing complete.` and `Your vault is locked.` The same commands, without the `old_id` lines, made the first copy after step 4.2's first sync. `bw create item` prints the item, key included, so its output goes to `/dev/null`.
 7. **GitOps:** Talos creates the inline manifests' objects but never changes existing ones, so a manifest changed on a running cluster is synced with `talosctl upgrade-k8s --to <the Kubernetes version>`. Argo CD is already running from the inline manifests and syncs `russetleaf-gitops/bootstrap/onprem`; let the platform come up in sync-wave order. Once Argo CD has adopted Cilium and itself, set `bootstrap_inline_manifests` back to `false` and apply again.
 8. **Data:** restore MariaDB from the latest backup (from russetleaf-onprem or the Backup account; after a compromise, the latest from **before** it), and in Phase 2 MLflow's database, artifacts and DVC data; then **re-apply the erasure log** so people who asked to be erased stay erased ([ADR 1036](adr/1036-compliance-frameworks-and-privacy.md)); **re-apply the current passwords** by running the rotation job, since the restore brought back old user accounts ([ADR 1047](adr/1047-in-cluster-credentials-and-rotation.md)); **flush the object cache**; confirm media is present (or copy it back).
 9. **Images:** if GHCR is unavailable, rebuild and re-sign the images from source, and update the version pins.
