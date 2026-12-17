@@ -169,6 +169,33 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
 
 Put a printed label with the node's hostname (`rl-onprem-cp01`, `rl-onprem-cp02` or `rl-onprem-cp03`) on the front of each case, so the right machine is turned off or replaced during repairs and drills ([ADR 1041](../adr/1041-naming-convention.md)).
 
+## Seeing a running node's console
+
+A node shows Talos's console only on a monitor that was connected when it started: the firmware turns on a display output only for a monitor it finds at power-on, and Talos has no driver to turn one on later (its image has no Intel graphics extension), so a monitor plugged into a running node stays at "no signal". To see the console of a running node:
+
+1. Plug the monitor and the USB keyboard into the node, then press `Alt+F1`, wait a few seconds, and press `Alt+F2`. If the screen shows the kernel log, then Talos's dashboard, stop here.
+2. If the monitor still shows no signal, check from the workstation that the cluster can lose the node for a few minutes; this changes nothing:
+
+    ```bash
+    nmcli -t -f NAME connection show --active | grep -x rl-onprem-vpn || nmcli connection up rl-onprem-vpn
+    talosctl config contexts
+    kubectl get nodes
+    talosctl -n 10.10.0.11,10.10.0.12,10.10.0.13 -e 10.10.0.12 etcd status
+    ```
+
+    Expected: `rl-onprem-vpn`; the `*` on the `rl-onprem` context; all three nodes `Ready`; three etcd rows with the same `LEADER` and an empty `ERRORS` column (a node that cannot be reached has no row, and the command ends with `error from node <address>`). If a node is not `Ready` or a row shows an error, do not restart the node.
+
+3. Restart the node with the monitor connected (here `rl-onprem-cp01`; `10.10.0.12` for `rl-onprem-cp02`, `10.10.0.13` for `rl-onprem-cp03`):
+
+    ```bash
+    talosctl -n 10.10.0.11 -e 10.10.0.11 reboot
+    kubectl get node rl-onprem-cp01
+    ```
+
+    Expected: the firmware's logo, then Talos's dashboard on the monitor; the node `Ready` again (if it shows `NotReady`, run the last line again after a minute).
+
+On the console, `Alt+F1` shows the kernel log and `Alt+F2` the dashboard, whose screens are on `F1` (Summary) and `F2` (Monitor). Leave the later screens alone: **Network Config** has a **Save** button that changes the node (a **Config URL** screen, with **Save** and **Delete**, appears only when a node starts with a `talos.config=` address that asks for a code, which these nodes do not). Restarting `rl-onprem-cp01` this way on 2026-12-17 showed the cause in its kernel log: with no monitor at power-on the console stays a "dummy device", and with one it switches to the firmware's frame buffer (`simpledrm`).
+
 ## Checks
 
 - [ ] Every node's firmware is at the latest version recorded in Part 1, and setup asks for the administrator password.
@@ -187,6 +214,7 @@ Put a printed label with the node's hostname (`rl-onprem-cp01`, `rl-onprem-cp02`
 - Lenovo: ["M710q User Guide and Hardware Maintenance Manual"](https://download.lenovo.com/pccbbs/thinkcentre_pdf/m710q_ug_hmm_en.pdf), checked 2026-12-10
 - Sidero Labs: ["Secure Boot"](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/secureboot), checked 2026-12-10
 - Sidero Labs: ["ISO"](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/iso), checked 2026-12-10
+- Sidero Labs: ["Interactive Dashboard"](https://docs.siderolabs.com/talos/v1.14/deploy-and-manage-workloads/interactive-dashboard) and ["Kernel"](https://docs.siderolabs.com/talos/v1.14/reference/kernel) (the kernel log on `/dev/tty1`, the dashboard on `/dev/tty2`, switched with `Alt+F1` and `Alt+F2`; the dashboard's screens on `F1` to `Fn`), checked 2026-12-17
 - Sidero Labs: ["Resetting a machine"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/lifecycle-management/resetting-a-machine), checked 2026-12-10
 - Sidero Labs: ["Image Factory"](https://docs.siderolabs.com/talos/v1.14/learn-more/image-factory) and the [Image Factory API](https://github.com/siderolabs/image-factory/blob/main/docs/api.md), checked 2026-12-10
 - Sidero Labs: ["The insecure flag"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/system-configuration/insecure) and ["Physical interfaces"](https://docs.siderolabs.com/talos/v1.14/networking/configuration/physical), checked 2026-12-10
