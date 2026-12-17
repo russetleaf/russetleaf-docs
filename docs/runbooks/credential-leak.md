@@ -158,7 +158,7 @@ The root cannot be revoked: internal clients trust it until their bundle no long
 
 ### OpenTofu state passphrase
 
-Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md) sets out: add the new passphrase as the primary key with the old one as the fallback, run `tofu apply -refresh-only` in every root module, check that each plans cleanly with the new passphrase alone, then remove the old key from the configuration. The old passphrase still opens the state copies made before the rotation; it stays in the kit for 12 months, as the ADR requires, and the copies made with it are the part of the leak that cannot be undone.
+Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md) sets out, with a new [state passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) (64 characters: `A-Z`, `a-z` and `0-9`) generated in Bitwarden: add the new passphrase as the primary key with the old one as the fallback, run `tofu apply -refresh-only` in every root module, check that each plans cleanly with the new passphrase alone, then remove the old key from the configuration. The old passphrase still opens the state copies made before the rotation; it stays in the kit for 12 months, as the ADR requires, and the copies made with it are the part of the leak that cannot be undone.
 
 ### Renovate app private key
 
