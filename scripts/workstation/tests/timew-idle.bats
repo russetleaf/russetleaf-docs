@@ -149,3 +149,107 @@ echo "(uint64 ${IDLE_MS},)"'
   [ "${status}" -eq 64 ]
   [[ "${output}" == *"--hold needs a duration"* ]]
 }
+
+########################################
+# Record a Claude Code session's activity, as tools/claude_activity_hook.py does
+# Globals:
+#   BATS_TEST_TMPDIR (read)
+# Arguments:
+#   $1 (required): The session's file name
+#   $2 (required): busy or done
+#   $3 (required): How long ago, as date -d understands it (for example "-5 minutes")
+########################################
+function claude_activity() {
+  mkdir -p "${BATS_TEST_TMPDIR}/state/russetleaf/claude-activity"
+  printf '%s %s\n' "$2" "$(date -d "$3" +%s)" >"${BATS_TEST_TMPDIR}/state/russetleaf/claude-activity/$1"
+}
+
+########################################
+# Check that the timer was stopped at a time the given moment ago, give or take
+# the seconds the run took
+# Globals:
+#   BATS_TEST_TMPDIR (read)
+# Arguments:
+#   $1 (required): How long ago, as date -d understands it
+#   $2 (required): The same moment, read before the run, in seconds since the epoch
+########################################
+function assert_stopped_at() {
+  local stopped after
+
+  after="$(date -d "$1" +%s)"
+  stopped="$(sed -n 's/^stop \(.*\) :quiet$/\1/p' "${BATS_TEST_TMPDIR}/timew.log")"
+  [ -n "${stopped}" ]
+  [ "$(date -d "${stopped}" +%s)" -ge "$(($2 - 1))" ]
+  [ "$(date -d "${stopped}" +%s)" -le "$((after + 1))" ]
+}
+
+@test "a busy Claude session keeps the timer running past 15 minutes without input" {
+  stub_idle_run
+  claude_activity session-a busy '-2 minutes'
+  TIMEW_ACTIVE=1 IDLE_MS=3600000 TIMEW_START="$(date -d '-2 hours' +%Y-%m-%dT%H:%M:%S)" run_isolated "${IDLE}"
+  [ "${status}" -eq 0 ]
+  run grep -q '^stop' "${BATS_TEST_TMPDIR}/timew.log"
+  [ "${status}" -ne 0 ]
+}
+
+@test "one busy session keeps the timer running while another is done" {
+  stub_idle_run
+  claude_activity session-a 'done' '-40 minutes'
+  claude_activity session-b busy '-1 minute'
+  TIMEW_ACTIVE=1 IDLE_MS=3600000 TIMEW_START="$(date -d '-2 hours' +%Y-%m-%dT%H:%M:%S)" run_isolated "${IDLE}"
+  [ "${status}" -eq 0 ]
+  run grep -q '^stop' "${BATS_TEST_TMPDIR}/timew.log"
+  [ "${status}" -ne 0 ]
+}
+
+@test "the idle time counts from when Claude finished, when that came after the last input" {
+  stub_idle_run
+  claude_activity session-a 'done' '-5 minutes'
+  TIMEW_ACTIVE=1 IDLE_MS=3600000 TIMEW_START="$(date -d '-2 hours' +%Y-%m-%dT%H:%M:%S)" run_isolated "${IDLE}"
+  [ "${status}" -eq 0 ]
+  run grep -q '^stop' "${BATS_TEST_TMPDIR}/timew.log"
+  [ "${status}" -ne 0 ]
+}
+
+@test "15 minutes after Claude finished, the timer stops at the moment Claude finished" {
+  local before
+
+  stub_idle_run
+  claude_activity session-a 'done' '-20 minutes'
+  before="$(date -d '-20 minutes' +%s)"
+  TIMEW_ACTIVE=1 IDLE_MS=3600000 TIMEW_START="$(date -d '-2 hours' +%Y-%m-%dT%H:%M:%S)" run_isolated "${IDLE}" --no-color
+  [ "${status}" -eq 0 ]
+  assert_stopped_at '-20 minutes' "${before}"
+  [[ "${output}" == *"when the input and Claude's work stopped"* ]]
+}
+
+@test "the timer stops at the last input when that came after Claude finished" {
+  local before
+
+  stub_idle_run
+  claude_activity session-a 'done' '-50 minutes'
+  before="$(date -d '-20 minutes' +%s)"
+  TIMEW_ACTIVE=1 IDLE_MS=1200000 TIMEW_START="$(date -d '-2 hours' +%Y-%m-%dT%H:%M:%S)" run_isolated "${IDLE}"
+  [ "${status}" -eq 0 ]
+  assert_stopped_at '-20 minutes' "${before}"
+}
+
+@test "a busy session not heard from for 30 minutes no longer holds the timer, which stops at its last activity" {
+  local before
+
+  stub_idle_run
+  claude_activity session-a busy '-45 minutes'
+  before="$(date -d '-45 minutes' +%s)"
+  TIMEW_ACTIVE=1 IDLE_MS=3600000 TIMEW_START="$(date -d '-2 hours' +%Y-%m-%dT%H:%M:%S)" run_isolated "${IDLE}"
+  [ "${status}" -eq 0 ]
+  assert_stopped_at '-45 minutes' "${before}"
+}
+
+@test "a malformed activity file is ignored" {
+  stub_idle_run
+  mkdir -p "${BATS_TEST_TMPDIR}/state/russetleaf/claude-activity"
+  printf 'busy soon\n' >"${BATS_TEST_TMPDIR}/state/russetleaf/claude-activity/session-a"
+  TIMEW_ACTIVE=1 IDLE_MS=1200000 TIMEW_START="$(date -d '-2 hours' +%Y-%m-%dT%H:%M:%S)" run_isolated "${IDLE}"
+  [ "${status}" -eq 0 ]
+  grep -q '^stop' "${BATS_TEST_TMPDIR}/timew.log"
+}

@@ -5,8 +5,11 @@ set -Eeuo pipefail
 # timew-idle.sh
 #
 # Stops Timewarrior when the workstation has been idle (no keyboard or mouse input)
-# for 15 minutes, back-dating the stop to when the input stopped, so time away is
-# not counted as project work. It saves the tags it was tracking, and the Claude
+# and Claude Code has not been working for 15 minutes, back-dating the stop to the
+# later of the two, so time away is not counted as project work, but time Claude
+# works while the operator is away is. The Claude Code hook
+# tools/claude_activity_hook.py records each session as busy or done; a busy session
+# heard from in the last 30 minutes keeps the timer running. It saves the tags it was tracking, and the Claude
 # Code hook (tools/claude_timew_hook.py) starts them again with the operator's next
 # message. A systemd user timer, installed by setup-ubuntu.sh, runs it every minute.
 # It does nothing when Timewarrior is not tracking, or when no desktop session
@@ -32,6 +35,8 @@ function init_script() {
   readonly STATE_FILE="${XDG_STATE_HOME:-${HOME}/.local/state}/russetleaf/timew-idle-stopped"
   # While this file holds a future time, the timer is not stopped for idleness
   readonly HOLD_FILE="${XDG_STATE_HOME:-${HOME}/.local/state}/russetleaf/timew-idle-hold"
+  readonly ACTIVITY_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/russetleaf/claude-activity"
+  readonly STALE_BUSY_MINUTES=30
   # The longest hold, so a forgotten one cannot keep the timer running for days
   readonly MAX_HOLD_MINUTES=720
 
@@ -110,9 +115,11 @@ function usage() {
 Usage: ${SCRIPT_NAME} [-h|--help] [--idle-minutes N] [--hold DURATION | --release]
                     [-n|--no-color] [-v|--verbose]
 
-Stops Timewarrior when the workstation has been idle for N minutes, back-dating
-the stop to when the keyboard and mouse input stopped, and saves the tags it was
-tracking for the Claude Code hook to start again. Run every minute by the systemd
+Stops Timewarrior when the workstation has had no keyboard or mouse input, and
+Claude Code has not been working, for N minutes, back-dating the stop to the later
+of the two, and saves the tags it was tracking for the Claude Code hook to start
+again. A Claude Code session heard from as busy in the last 30 minutes keeps the
+timer running. Run every minute by the systemd
 user timer rl-timew-idle.timer. With --hold, it instead keeps the timer running
 through work away from the keyboard until the hold expires or the operator's next
 message to Claude ends it; --release ends a hold.
@@ -167,7 +174,40 @@ function idle_seconds() {
 }
 
 ########################################
-# Stop the tracked interval at the moment the input stopped, and save its tags
+# Read how long Claude Code has not been working, from the activity hook's files
+# Globals:
+#   ACTIVITY_DIR, STALE_BUSY_MINUTES (read)
+# Arguments:
+#   None
+# Outputs:
+#   Writes 0 when a session is busy and was heard from in the last 30 minutes,
+#   otherwise the seconds since the latest activity of any session; nothing when
+#   no session has recorded any
+########################################
+function claude_idle_seconds() {
+  local file state epoch now since least=""
+
+  now="$(date +%s)"
+  for file in "${ACTIVITY_DIR}"/*; do
+    [[ -f "${file}" && "${file}" != *.tmp ]] || continue
+    read -r state epoch <"${file}" || continue
+    [[ "${epoch}" =~ ^[0-9]+$ ]] || continue
+    since="$((now - epoch))"
+    ((since < 0)) && since=0
+    if [[ "${state}" == busy ]] && ((since < STALE_BUSY_MINUTES * 60)); then
+      printf '0\n'
+      return 0
+    fi
+    if [[ -z "${least}" ]] || ((since < least)); then
+      least="${since}"
+    fi
+  done
+  [[ -z "${least}" ]] || printf '%s\n' "${least}"
+}
+
+########################################
+# Stop the tracked interval at the moment the input and Claude's work stopped,
+# and save its tags
 # Globals:
 #   idle_minutes, STATE_FILE (read)
 # Arguments:
@@ -176,7 +216,7 @@ function idle_seconds() {
 #   Writes what it stopped to stdout
 ########################################
 function stop_if_idle() {
-  local idle start_epoch end_epoch end count i
+  local idle claude_idle start_epoch end_epoch end count i
   local -a tags=()
 
   [[ "$(timew_get dom.active || true)" == 1 ]] || return 0
@@ -187,6 +227,10 @@ function stop_if_idle() {
     rm -f "${HOLD_FILE}"
   fi
   idle="$(idle_seconds)" || return 0
+  claude_idle="$(claude_idle_seconds)"
+  if [[ -n "${claude_idle}" ]] && ((claude_idle < idle)); then
+    idle="${claude_idle}"
+  fi
   ((idle >= idle_minutes * 60)) || return 0
 
   count="$(timew_get dom.active.tag.count)"
@@ -201,11 +245,11 @@ function stop_if_idle() {
   printf '%s\n' "${end}" "${tags[@]}" >"${STATE_FILE}"
   if ((end_epoch > start_epoch)); then
     timew stop "${end}" :quiet </dev/null
-    log_ok "Stopped '${tags[*]}' at ${end}, when the input stopped"
+    log_ok "Stopped '${tags[*]}' at ${end}, when the input and Claude's work stopped"
   else
-    # The input stopped before this interval began, so none of it was work
+    # The input and Claude's work stopped before this interval began, so none of it was work
     timew cancel :quiet </dev/null
-    log_ok "Cancelled '${tags[*]}': no input since it started"
+    log_ok "Cancelled '${tags[*]}': no input or Claude work since it started"
   fi
 }
 

@@ -17,6 +17,16 @@
             "statusMessage": "Checking the Markdown file against the documentation style guide"
           }
         ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py\" busy",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -26,6 +36,15 @@
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_timew_hook.py\"",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py\" busy",
+            "timeout": 5
           }
         ]
       }
@@ -39,6 +58,27 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_guard_hook.py\"",
             "timeout": 10,
             "statusMessage": "Checking the command against the security rules"
+          }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py\" busy",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py\" done",
+            "timeout": 5
           }
         ]
       }

@@ -8,8 +8,8 @@ the work is on another step, without asking the operator, or that nothing is bei
 step the operator's message is about and says so in one line (the time tracking in the
 Phase 1 plan's "Track the work on GitHub"; decision log, 2026-12-01 and 2026-12-03). The
 operator still starts it by hand for work that does not involve Claude. When the idle job
-(scripts/workstation/timew-idle.sh) stopped the timer because the workstation had no input
-for 15 minutes, the operator's message means they are back, so the hook starts the saved
+(scripts/workstation/timew-idle.sh) stopped the timer because the workstation had no input,
+and Claude was not working, for 15 minutes, the operator's message means they are back, so the hook starts the saved
 tags again and says so; a timer the operator stopped is not resumed with its old tags. A hold set for work
 away from the keyboard (timew-idle.sh --hold) ends with the operator's message. Timewarrior never
 reads from the terminal here, so the hook cannot wait on its first-run question, and the
@@ -52,7 +52,7 @@ def resume_after_idle():
         return None
     STATE_FILE.unlink()
     return (f"Timewarrior: the idle job stopped '{' '.join(tags)}' at {stopped_at} after 15 minutes without "
-            'input; this message started it again.')
+            'input or Claude working; this message started it again.')
 
 
 def status():
