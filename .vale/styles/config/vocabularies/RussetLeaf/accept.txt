@@ -245,3 +245,4 @@ Forecasted
 ntfy
 Sidero Labs
 ROMs
+nftables
