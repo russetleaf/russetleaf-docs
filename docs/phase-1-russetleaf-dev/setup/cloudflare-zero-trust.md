@@ -53,7 +53,8 @@ The token belongs to the account, not to the operator's user, so it keeps workin
     - **Password:** the token, with the **Copy** button on Cloudflare's page, then pasted
     - **Notes:** `Expires <date>`, the expiry date from the summary
 10. **Add the account ID:** in Cloudflare, press `Ctrl+K`, enter `Copy account ID`, and select the result. In the Bitwarden item, under **Custom fields**, choose the type **Text** and select **New custom field**; name it `Account ID` and paste the ID as its value. The account ID is not secret, but it stays out of the repos, like every account ID.
-11. Select **Save**.
+11. **Add the zone ID:** in Cloudflare, go to **Domains**, select `russetleaf.dev`, and on its **Overview** page, in the **API** section near the bottom, select the copy button next to **Zone ID**. In the Bitwarden item, add a second **Text** custom field named `Zone ID` with it. OpenTofu reads the zone by this ID, since the token's DNS permission can read a zone by its ID but not list zones by name (that needs **Zone Read**).
+12. Select **Save**.
 
 ## Part 4: Check the token (changes nothing)
 
@@ -89,7 +90,7 @@ Expected: `Syncing complete.`, then `"success": true` and `"status": "active"`, 
 
 - [ ] **Zero Trust → Settings** shows the team name `russetleaf`, and the plan is the Free plan.
 - [ ] **Manage account → Access management → Account API tokens** lists `rl-onprem-opentofu`, with its two policies and an expiry one year away.
-- [ ] Bitwarden has the item `Cloudflare russetleaf - rl-onprem-opentofu API token`, with the `Account ID` field and the expiry date.
+- [ ] Bitwarden has the item `Cloudflare russetleaf - rl-onprem-opentofu API token`, with the `Account ID` and `Zone ID` fields and the expiry date.
 - [ ] Part 4 printed `"success": true` and `"status": "active"`.
 
 ## If something goes wrong
@@ -106,5 +107,5 @@ Expected: `Syncing complete.`, then `"success": true` and `"status": "active"`, 
 - Bitwarden: ["Manage vault items"](https://bitwarden.com/help/managing-items/) and ["Custom fields"](https://bitwarden.com/help/custom-fields/), checked 2026-12-17
 - Cloudflare: ["Account API tokens"](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) (the click path, the permission policies, the expiration, the IP filter, the services that accept account tokens, the verify endpoint), checked 2026-12-17
 - Cloudflare: ["API token permissions"](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), checked 2026-12-17
-- Cloudflare: ["Find account and zone IDs"](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/), checked 2026-12-17
+- Cloudflare: ["Find account and zone IDs"](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) (the account ID through search; the zone ID in the domain's **Overview**, **API** section), checked 2026-12-17
 - Cloudflare: ["Zero Trust plans"](https://www.cloudflare.com/plans/zero-trust-services/) (the Free plan's 50 users), checked 2026-12-17
