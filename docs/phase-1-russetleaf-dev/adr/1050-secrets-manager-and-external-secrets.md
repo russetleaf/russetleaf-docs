@@ -20,7 +20,7 @@ The design has always kept these secrets in **AWS Secrets Manager** and synced t
 
 - **Secrets that come from outside the cluster live in AWS Secrets Manager,** in the account that uses them (russetleaf-onprem; russetleaf-aws in Phase 3), encrypted with KMS, readable only by identities in the Organization ([ADR 1019](1019-aws-multi-account-sra.md)), with every read recorded by CloudTrail.
 - **The External Secrets Operator** syncs them into Kubernetes Secrets through a `ClusterSecretStore`, with one `ExternalSecret` per application secret. If AWS or the operator is unavailable, the Secrets already in the cluster keep working; a bad value is rolled back by pointing at the previous version (`AWSPREVIOUS`).
-- **How External Secrets signs in to AWS:** on premises, a scoped IAM key created once by hand (step 4.2), the one static credential the cluster holds, until step 9.1 replaces it with keyless OIDC access; on EKS, Pod Identity.
+- **How External Secrets signs in to AWS:** on premises, a scoped IAM key created by OpenTofu (step 2.3) and put into the cluster once by hand as a Kubernetes Secret (step 4.2), the one static credential the cluster holds, until step 9.1 replaces it with keyless OIDC access; on EKS, Pod Identity.
 - **Rotation:** automatic where AWS provides it (RDS's managed master password in Phase 3); third-party tokens on the manual schedules in the ongoing-operations tables ([ADR 1019](1019-aws-multi-account-sra.md)); in-cluster passwords by the rotation job ([ADR 1047](1047-in-cluster-credentials-and-rotation.md)).
 - **No HashiCorp Vault (or OpenBao)** as the store, self-hosted or as HashiCorp's hosted service.
 

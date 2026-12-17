@@ -101,11 +101,12 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 **The exception to the scope rule:** objects inside a cluster carry no site. The same manifests run on both clusters (one base per component, with small per-site overlays), and namespace names appear in those bases, in NetworkPolicies, RBAC bindings, Kyverno exceptions, ServiceMonitor selectors and in-cluster DNS names (`grafana.monitoring.svc.cluster.local`); a site in them would mean a copy of every base per site. The cluster's own name (`rl-onprem`) and the `cluster` label on every metric and log carry the site instead. Names seen across clusters, such as Argo CD Applications deployed from one Argo CD to several clusters, carry the site first.
 
-- **Namespaces:** the directory name in `russetleaf-gitops` (`platform/monitoring/` → `monitoring`); a staging copy adds `-staging` (`wordpress-staging`); a temporary test `-test`.
-- **Argo CD Applications:** `<site>-<directory name>` (`onprem-monitoring`); the root Applications `<site>-root`; projects `platform`, `apps` and one per tenant.
+- **Namespaces:** the directory name in `russetleaf-gitops` (`platform/monitoring/` → `monitoring`), or the namespace the upstream manifests fix (`platform/storage/` → `local-path-storage`); a component that must run in another's namespace has none of its own (`platform/trust-manager/` in `cert-manager`, where its sources are read); a staging copy adds `-staging` (`wordpress-staging`); a temporary test `-test`.
+- **Argo CD Applications:** the directory name (`platform/monitoring/` → `monitoring`), since each cluster has its own Argo CD; the root Application `root`; projects `platform`, `apps` and one per tenant. An Application that a hub Argo CD generates for another cluster carries that site first (`aws-monitoring`).
 - **Helm releases:** the Application's name.
-- **Labels:** `app.kubernetes.io/name`, `app.kubernetes.io/part-of` and `env`, which Kyverno requires; placement labels as [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) gives them (`role=main`, `workload=llm`).
-- **ServiceAccounts, Secrets, ConfigMaps:** `<app>-<purpose>` (`wordpress-db`); an ExternalSecret has its Secret's name.
+- **Labels:** `app.kubernetes.io/name`, `app.kubernetes.io/part-of` and `env`, which Kyverno requires; placement labels as [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) gives them (`role=main`, `workload=llm`). A label key the project defines is `russetleaf.dev/<purpose>`, with the value `"true"` for an opt-in (`russetleaf.dev/internal-ca: "true"` on a namespace that receives the internal CA's bundle).
+- **ServiceAccounts, Secrets, ConfigMaps:** `<app>-<purpose>` (`wordpress-db`), where a platform component's `<app>` is its directory name (`internal-ca-root`); an ExternalSecret has its Secret's name.
+- **Cluster-scoped objects a component defines** (ClusterIssuers, trust-manager Bundles, ClusterSecretStores and the like): `<directory name>-<purpose>` (`internal-ca-root`, `external-secrets-aws`), or the directory name alone for the component's main one (the ClusterIssuer `internal-ca`).
 - **ClusterRoles for people:** `platform-admin`, `operator`, `read-only`, bound to the Dex groups of the same names.
 
 ## Container images and Helm charts
