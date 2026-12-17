@@ -1,0 +1,110 @@
+# Setup guide: Cloudflare Zero Trust and the OpenTofu API token
+
+The step-by-step procedure for the two Cloudflare pieces that are created by hand before OpenTofu can build the tunnel and Cloudflare Access (Phase 1 [step 4.3](../plan.md#step-43-gateway-and-the-cloudflare-tunnel), [step 4.3 spec](../../specs/phase-1/4.3-gateway-and-tunnel.md)): the **Zero Trust organization**, which Cloudflare creates only through its dashboard's onboarding, and the **account API token** `rl-onprem-opentofu`, which `russetleaf-infra/envs/onprem` uses to manage the tunnel, Access and russetleaf.dev's DNS. Everything after these two is OpenTofu's.
+
+**Note:** the click paths in this guide are those Cloudflare's documentation gave when the guide was written, and those the screens showed when the procedure was last carried out. Cloudflare changes its dashboard without notice, and its own documentation can lag behind the dashboard. Before following a path, check the pages in [References](#references); where the screen still differs, follow what it shows and fix this guide to match.
+
+## Before starting
+
+Have these ready:
+
+- **The Cloudflare account** that holds russetleaf.dev, signed in with Google sign-in (OIDC) or the password, and a YubiKey for Cloudflare's own second factor ([account sign-in setup guide](account-sign-in.md)).
+- **Bitwarden:** the desktop app unlocked, and the `bw` CLI signed in to the project's data folder ([workstation Bitwarden setup guide](workstation-bitwarden.md)).
+- **A payment card:** Cloudflare asks for payment details even for the Zero Trust Free plan, which it does not charge.
+
+## Part 1: Check the account
+
+1. Open `https://dash.cloudflare.com` and sign in. The account switcher at the top left shows the account's name; on 2026-12-17 it showed `Default account` there, and the account's own name was its owner's email address followed by `Account`, Cloudflare's default.
+2. **Check the name:** **Manage account → Settings → Account settings → General** shows **Account name**. It must be `russetleaf`, the name the [naming standard](../../standards/naming.md#cloudflare) uses for the Zero Trust team and the Bitwarden item; Cloudflare's default name also shows a personal email address on every page. If it is another name, replace it with `russetleaf` there and save. Renaming changes nothing else: the account ID, the domain and everything in the account stay the same.
+3. **Check that no Zero Trust organization exists yet:** in the sidebar, open **Zero Trust**, which expands into a list of sections, and select **Overview**. If it shows **Welcome to Cloudflare Zero Trust** with a **Get started** button, there is none: go on to Part 2. If the Zero Trust dashboard opens instead, an organization exists: open **Zero Trust → Settings**, note its **Team domain**, and skip to Part 2, step 4.
+
+## Part 2: Create the Zero Trust organization (once)
+
+1. On **Zero Trust → Overview**, select **Get started**.
+2. **Choose a plan:** under **Zero Trust Free** ($0 a seat, a 50-seat limit), choose **Select plan**. The paid plans add more seats, 30 days of logs instead of 24 hours, and Zero Trust's own alerts, none of which this project needs yet ([improvement I1-24](../improvements.md)).
+3. Finish the onboarding. Cloudflare's documentation says it asks for payment details even on the Free plan, which it does not charge; enter them if asked. On 2026-12-17 the onboarding did not ask for a team name: it gave the organization a random one (`tiny-disk-4df5`).
+4. **Set the team name:** open **Zero Trust → Settings**; under **Team domain**, select **Edit** next to the name, enter `russetleaf`, and save. The page warns that a new name must also be changed in the identity providers and on enrolled devices; a new organization has neither yet, and OpenTofu creates the identity provider afterwards.
+5. **Check:** **Team domain** shows `russetleaf`, and **Full domain** shows `russetleaf.cloudflareaccess.com`, where Access's sign-in pages are.
+
+Leave everything else at its defaults. New organizations use the Cloudflare identity provider as their default login method, and OpenTofu adds the one-time PIN login, the Access applications and their policy in step 4.3, so nothing more is set by hand.
+
+## Part 3: Create the API token (once)
+
+The token belongs to the account, not to the operator's user, so it keeps working if the user changes, and its permissions are limited to the tunnel, Access and russetleaf.dev's DNS. Cloudflare shows the token only once, so have the Bitwarden desktop app open and unlocked first.
+
+1. Go to **Manage account → Access management → Account API tokens**.
+2. Select **Create token**.
+3. **Token name:** the field holds a generated name; replace it with `rl-onprem-opentofu`.
+4. Under **Permission policies**, select **Start from scratch**, and set the first policy's scope to **Entire Account**. With the policy's search box, select **Edit** on exactly these three permissions; the **Cloudflare One / Zero Trust** group then shows **3/72**:
+    - `cloudflared`: **Cloudflare One Connector: cloudflared**, the tunnel's permission (the list also has **Argo Tunnel (Legacy)**, the old one, which is left unselected)
+    - `access`: **Access: Apps and Policies**
+    - `access`: **Access: Organizations, Identity Providers, and Groups**
+5. Select **Add policy** once, and fill in the second policy: the scope **Specified Domains**, the domain `russetleaf.dev`, and, searching `dns`, **Edit** on the plain **DNS** permission (not **DNS Settings** or another DNS entry).
+6. **Token expiration:** **1 year** (the default is **No expiration**). The token is renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)), and the [credential leak runbook](../../runbooks/credential-leak.md) lists it.
+7. **Client IP address filtering:** leave it empty. The home connection's address is not fixed, so a filter would lock OpenTofu out at the next address change.
+8. Select **Review token**. The summary shows Cloudflare's API names, **Write** for the dashboard's **Edit**; check it shows:
+    - **Name** `rl-onprem-opentofu`, and an **Expiration** one year from today;
+    - exactly two policies: the **Entire russetleaf account** with **Cloudflare One Connector: cloudflared Write**, **Access: Apps and Policies Write** and **Access: Organizations, Identity Providers, and Groups Write**; and **russetleaf.dev in russetleaf** with **DNS Write**;
+    - **All IP addresses allowed**.
+
+    If it differs, select **Back to edit**. Otherwise select **Create token**. Cloudflare shows the token once; it starts with `cfat_`. Take no screenshot of that page.
+9. **Save it in Bitwarden at once,** in the desktop app: **Add** (or **New**, as the app shows it), then **Login**, with:
+    - **Name:** `Cloudflare russetleaf - rl-onprem-opentofu API token`
+    - **Password:** the token, with the **Copy** button on Cloudflare's page, then pasted
+    - **Notes:** `Expires <date>`, the expiry date from the summary
+10. **Add the account ID:** in Cloudflare, press `Ctrl+K`, enter `Copy account ID`, and select the result. In the Bitwarden item, under **Custom fields**, choose the type **Text** and select **New custom field**; name it `Account ID` and paste the ID as its value. The account ID is not secret, but it stays out of the repos, like every account ID.
+11. Select **Save**.
+
+## Part 4: Check the token (changes nothing)
+
+In a terminal, unlock the CLI in the project's data folder, on its own (it prompts):
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+export BW_SESSION="$(bw unlock --raw)"
+```
+
+Then ask Cloudflare whether the token is valid; the token goes only into the request's header, read from standard input so it is not on a command line, and is never printed:
+
+```bash
+bw sync
+item="Cloudflare russetleaf - rl-onprem-opentofu API token"
+token="$(bw get password "${item}")"
+account_id="$(bw get item "${item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+if [ -n "${token}" ] && [ -n "${account_id}" ]; then
+  printf 'Authorization: Bearer %s\n' "${token}" \
+    | curl -s "https://api.cloudflare.com/client/v4/accounts/${account_id}/tokens/verify" --header @- \
+    | jq '{success, status: .result.status}'
+else
+  echo "Token or account ID missing in Bitwarden"
+fi
+unset item token account_id
+bw lock
+unset BW_SESSION
+```
+
+Expected: `Syncing complete.`, then `"success": true` and `"status": "active"`, then `Your vault is locked.`
+
+## Checks
+
+- [ ] **Zero Trust → Settings** shows the team name `russetleaf`, and the plan is the Free plan.
+- [ ] **Manage account → Access management → Account API tokens** lists `rl-onprem-opentofu`, with its two policies and an expiry one year away.
+- [ ] Bitwarden has the item `Cloudflare russetleaf - rl-onprem-opentofu API token`, with the `Account ID` field and the expiry date.
+- [ ] Part 4 printed `"success": true` and `"status": "active"`.
+
+## If something goes wrong
+
+- **Account API tokens is missing from Manage account → Access management:** creating account tokens needs the account's Super Administrator role or the API Token Provisioning capability; the account's owner has the Super Administrator role. Check **Manage account → Access management → Account members**.
+- **A permission is not in the list:** Cloudflare renames permission groups; pick the one its [permissions reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/) maps to the tunnel, Access applications and policies, Access identity providers, and DNS, and fix this guide.
+- **Part 4 prints `"success": false`:** the token was copied wrong or the account ID is another account's. Roll the token: on **Account API tokens**, the token's **⋯** menu, then **Roll**, then **Confirm** (Cloudflare documents these labels for user tokens; the account token list may differ). Save the new value in the item, and run Part 4 again.
+- **The token may have leaked:** follow the [credential leak runbook](../../runbooks/credential-leak.md).
+
+## References
+
+- Cloudflare: ["Get started"](https://developers.cloudflare.com/cloudflare-one/setup/) (the Zero Trust organization, the team name, the plan and payment step) and ["Getting started FAQ"](https://developers.cloudflare.com/cloudflare-one/faq/getting-started-faq/) (the team domain; the team name can be changed), checked 2026-12-17
+- Cloudflare: ["Roll API tokens"](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/), checked 2026-12-17
+- Bitwarden: ["Manage vault items"](https://bitwarden.com/help/managing-items/) and ["Custom fields"](https://bitwarden.com/help/custom-fields/), checked 2026-12-17
+- Cloudflare: ["Account API tokens"](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) (the click path, the permission policies, the expiration, the IP filter, the services that accept account tokens, the verify endpoint), checked 2026-12-17
+- Cloudflare: ["API token permissions"](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), checked 2026-12-17
+- Cloudflare: ["Find account and zone IDs"](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/), checked 2026-12-17
+- Cloudflare: ["Zero Trust plans"](https://www.cloudflare.com/plans/zero-trust-services/) (the Free plan's 50 users), checked 2026-12-17

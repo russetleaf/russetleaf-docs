@@ -246,3 +246,5 @@ ntfy
 Sidero Labs
 ROMs
 nftables
+Zero Trust
+Logpush
