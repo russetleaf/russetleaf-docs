@@ -75,7 +75,7 @@ bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)
 
 Expected: `Syncing complete.`, `1 item(s) named Cloudflare russetleaf - rl-onprem-opentofu API token`, then `username: empty` (the item has none), `password: set`, `notes: set` and `fields: Account ID, Zone ID`. Anything else: fix the item in the desktop app before going on.
 
-Then ask Cloudflare whether the token is valid; the token goes only into the request's header, read from standard input so it is not on a command line, and is never printed:
+Then check that it **works**: ask Cloudflare whether the token is valid; the token goes only into the request's header, read from standard input so it is not on a command line, and is never printed:
 
 ```bash
 item="Cloudflare russetleaf - rl-onprem-opentofu API token"

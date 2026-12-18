@@ -100,7 +100,7 @@ Run every command in this part, and in Part 4, in one terminal, since each uses 
       && echo "Note matches the key file" || echo "Note differs from the key file"
     ```
 
-    Expected: `Item created`, then `1 item(s) named GitHub russetleaf-renovate - app private key`, `notes: set` and `fields: Client ID`, then `Note matches the key file`. Anything else: keep the file, and fix the item before step 6.
+    Expected: `Item created`, then `1 item(s) named GitHub russetleaf-renovate - app private key`, `notes: set` and `fields: Client ID`, then `Note matches the key file`, which shows the saved key **works** as the file does (Part 4's first workflow run uses it). Anything else: keep the file, and fix the item before step 6.
 
 6. **Delete the downloaded file** once the item is saved: `shred -u "${pem}"`. The vault, and the environment secret in Part 4, are its only copies.
 

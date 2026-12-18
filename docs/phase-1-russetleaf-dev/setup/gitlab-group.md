@@ -71,10 +71,14 @@ The workflow pushes with a **fine-grained personal access token** of the operato
     n='GitLab russetleaf/<repo> - personal access token'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+    pat="$(bw get password "${n}")" && [ -n "${pat}" ] \
+      && printf 'PRIVATE-TOKEN: %s\n' "${pat}" \
+        | curl -s -o /dev/null -w 'Token: HTTP %{http_code}\n' https://gitlab.com/api/v4/personal_access_tokens/self --header @-
+    unset pat n
     bw lock
     ```
 
-    Expected: `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `password: set` and `notes: set`.
+    Expected: `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `password: set` and `notes: set`; then `Token: HTTP 403`: GitLab accepts the token but, since its only permission is pushing code, refuses to describe it (`insufficient_granular_scope`); `HTTP 401` means the item holds a wrong value. The first mirror run in Part 5 shows that it **works** for pushing.
 
 ## Part 5: Give the workflow its secrets (for each repo)
 

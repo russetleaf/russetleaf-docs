@@ -69,7 +69,7 @@ mkdir -m 700 "${GNUPGHOME}"
 
 ## Part 1: Create the GPG key
 
-1. **Create the key:** a primary key for certifying (it renews the key's expiry) and an encryption subkey, both expiring after two years. First create the item in Bitwarden: **New → Note**, named `GnuPG russetleaf - backups key`, then generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number) and in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `GnuPG russetleaf - backups key`; exactly one item is found, with the custom field `Passphrase` filled. When `gpg` asks for the key's passphrase (twice, in a passphrase window), paste it from the item.
+1. **Create the key:** a primary key for certifying (it renews the key's expiry) and an encryption subkey, both expiring after two years. First create the item in Bitwarden: **New → Note**, named `GnuPG russetleaf - backups key`, then generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number) and in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `GnuPG russetleaf - backups key`; exactly one item is found, with the custom field `Passphrase` filled. It **works** when `gpg` accepts it, copied from the item, below, and step 3's test decryption succeeds with it. When `gpg` asks for the key's passphrase (twice, in a passphrase window), paste it from the item.
 
     ```bash
     gpg --quick-generate-key "RussetLeaf backups" ed25519 cert 2y
@@ -114,10 +114,12 @@ mkdir -m 700 "${GNUPGHOME}"
     n='GnuPG russetleaf - backups key'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+    [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .notes')" = "$(cat "${RL_KIT}/gpg-public-key.asc")" ] \
+      && echo "Public key matches the export" || echo "Public key differs from the export"
     bw lock
     ```
 
-    Expected: `1 item(s) named GnuPG russetleaf - backups key`, then `notes: set` and `fields: Passphrase, Fingerprint`.
+    Expected: `1 item(s) named GnuPG russetleaf - backups key`, then `notes: set` and `fields: Passphrase, Fingerprint`, then `Public key matches the export`, which shows the saved public key **works** as the exported one.
 5. **Close the keyring in memory,** so the key exists only as the export:
 
     ```bash
