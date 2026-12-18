@@ -1219,7 +1219,7 @@ Phase 1 builds most of what these need: the shared OpenTofu modules, the base ma
 | 4.1 Storage | Core | 2–4 | ☑ | 2026-12-16 | 1 | | All checks passed: `local-path` the only and default StorageClass, deployed by Argo CD; a test claim binds, keeps its data across pods and is removed with its directory; rehearsed in a local Talos-in-Docker cluster first ([spec](../specs/phase-1/4.1-storage.md)) |
 | 4.2 Secrets + internal certificates | Core | 14–22 | ☐ | | | | |
 | 4.3 Gateway + tunnel | Core | 6–12 | ☑ | 2026-12-17 | 5.3 | | All checks passed: russetleaf.dev served through the Cloudflare Tunnel from a phone on mobile data; `deploy` and `network` behind Cloudflare Access with a one-time PIN; the tunnel post-quantum only; the site up while a cloudflared pod was deleted; no port forwards on either router; rehearsed in a local Talos-in-Docker cluster with Cilium first ([spec](../specs/phase-1/4.3-gateway-and-tunnel.md)) |
-| 4.4 Monitoring + Slack alerting | Core | 20–32 | ☐ | | | | |
+| 4.4 Monitoring + Slack alerting | Core | 20–32 | ☑ | 2026-12-18 | 7.5 | cp01 50%, cp02 58%, cp03 25% | All six acceptance tests passed: Grafana behind Access with the node, pod, Cilium and Hubble dashboards (Cilium's after #27's labels); all 47 targets up, the kubelets with TLS verified, the control plane on loopback through the agents; a test critical alert in both channels; the heartbeat's down and up from a `Watchdog` silence; a broken rule failing CI (#28); the SEV2 tabletop ([spec](../specs/phase-1/4.4-monitoring.md)) |
 | 4.5 MariaDB + backups + Valkey | Core | 18–28 | ☐ | | | | |
 | 4.6 Logging (Loki + Alloy) | Core | 14–22 | ☐ | | | | |
 | 4.7 Cluster access (OIDC, roles, SSO) | Core | 14–24 | ☐ | | | | |

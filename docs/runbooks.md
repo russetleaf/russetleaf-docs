@@ -20,7 +20,7 @@ All paths below are in `russetleaf-gitops` unless stated otherwise.
 
 | Runbook | Use it when | Sites | Written in | Rehearsed | Status |
 |---|---|---|---|---|---|
-| [`docs/runbooks/incident-response.md`](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/incident-response.md) | Anything is wrong: sets the severity (SEV1–3), the incident thread, the order of work and the hand-offs | Both | [Phase 1 step 4.4](phase-1-russetleaf-dev/plan.md#step-44-monitoring) | Tabletop twice a year | Written |
+| [`docs/runbooks/incident-response.md`](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/incident-response.md) | Anything is wrong: sets the severity (SEV1–3), the incident thread, the order of work and the hand-offs | Both | [Phase 1 step 4.4](phase-1-russetleaf-dev/plan.md#step-44-monitoring) | Tabletop twice a year | Written; first rehearsed 2026-12-18, a tabletop ([after-action report](postmortems/2026-12-18-exercise-incident-tabletop.md)) |
 | `docs/runbooks/emergency-change.md` | A SEV1 needs a cluster change and GitHub or Argo CD is down, or too slow to contain an attack | Both | [Phase 1 step 7.14](phase-1-russetleaf-dev/plan.md#step-714-incident-runbooks-and-tabletop-drills) | In staging, step 7.14; tabletop yearly | Planned |
 
 ## Security incidents
