@@ -100,11 +100,16 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 - **The Zero Trust team name:** the account's name (`russetleaf`, so the sign-in page is `russetleaf.cloudflareaccess.com`).
 - **Access policies:** whom they allow (`operator`).
 
+## Outside monitoring services
+
+- **Heartbeat checks** (healthchecks.io): `<cluster> <component that pings>` (`rl-onprem alertmanager`).
+- **Uptime monitors** (Better Stack): the address they check (`https://russetleaf.dev`).
+
 ## Kubernetes and Argo CD
 
 **The exception to the scope rule:** objects inside a cluster carry no site. The same manifests run on both clusters (one base per component, with small per-site overlays), and namespace names appear in those bases, in NetworkPolicies, RBAC bindings, Kyverno exceptions, ServiceMonitor selectors and in-cluster DNS names (`grafana.monitoring.svc.cluster.local`); a site in them would mean a copy of every base per site. The cluster's own name (`rl-onprem`) and the `cluster` label on every metric and log carry the site instead. Names seen across clusters, such as Argo CD Applications deployed from one Argo CD to several clusters, carry the site first.
 
-- **Namespaces:** the directory name in `russetleaf-gitops` (`platform/monitoring/` → `monitoring`), or the namespace the upstream manifests fix (`platform/storage/` → `local-path-storage`); a component that must run in another's namespace has none of its own (`platform/trust-manager/` in `cert-manager`, where its sources are read); a staging copy adds `-staging` (`wordpress-staging`); a temporary test `-test`.
+- **Namespaces:** the directory name in `russetleaf-gitops` (`platform/monitoring/` → `monitoring`), or the namespace the upstream manifests fix (`platform/storage/` → `local-path-storage`); a component that must run in another's namespace has none of its own (`platform/trust-manager/` in `cert-manager`, where its sources are read); a staging copy adds `-staging` (`wordpress-staging`); a temporary test `-test`. A component that needs a second namespace, for a different Pod Security level, names it `<directory name>-<purpose>` (`monitoring-node-exporter`).
 - **Argo CD Applications:** the directory name (`platform/monitoring/` → `monitoring`), since each cluster has its own Argo CD; the root Application `root`; projects `platform`, `apps` and one per tenant. An Application that a hub Argo CD generates for another cluster carries that site first (`aws-monitoring`).
 - **Helm releases:** the Application's name.
 - **Labels:** `app.kubernetes.io/name`, `app.kubernetes.io/part-of` and `env`, which Kyverno requires; placement labels as [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) gives them (`role=main`, `workload=llm`). A label key the project defines is `russetleaf.dev/<purpose>`, with the value `"true"` for an opt-in (`russetleaf.dev/internal-ca: "true"` on a namespace that receives the internal CA's bundle).

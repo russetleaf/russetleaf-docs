@@ -210,6 +210,7 @@ nav:
       - "Phase 1 step 4.1: Storage": specs/phase-1/4.1-storage.md
       - "Phase 1 step 4.2: Secrets and internal certificates": specs/phase-1/4.2-secrets-and-certificates.md
       - "Phase 1 step 4.3: Gateway and the Cloudflare Tunnel": specs/phase-1/4.3-gateway-and-tunnel.md
+      - "Phase 1 step 4.4: Monitoring and Slack alerting": specs/phase-1/4.4-monitoring.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md
