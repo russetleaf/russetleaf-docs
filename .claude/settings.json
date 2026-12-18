@@ -79,6 +79,11 @@
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py\" done",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_open_items_hook.py\"",
+            "timeout": 10
           }
         ]
       }
