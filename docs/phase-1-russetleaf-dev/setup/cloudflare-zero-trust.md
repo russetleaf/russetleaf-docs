@@ -65,10 +65,19 @@ export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 export BW_SESSION="$(bw unlock --raw)"
 ```
 
+First check the item Part 3 saved ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)):
+
+```bash
+n='Cloudflare russetleaf - rl-onprem-opentofu API token'
+bw sync
+bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+```
+
+Expected: `Syncing complete.`, `1 item(s) named Cloudflare russetleaf - rl-onprem-opentofu API token`, then `username: empty` (the item has none), `password: set`, `notes: set` and `fields: Account ID, Zone ID`. Anything else: fix the item in the desktop app before going on.
+
 Then ask Cloudflare whether the token is valid; the token goes only into the request's header, read from standard input so it is not on a command line, and is never printed:
 
 ```bash
-bw sync
 item="Cloudflare russetleaf - rl-onprem-opentofu API token"
 token="$(bw get password "${item}")"
 account_id="$(bw get item "${item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
@@ -84,7 +93,7 @@ bw lock
 unset BW_SESSION
 ```
 
-Expected: `Syncing complete.`, then `"success": true` and `"status": "active"`, then `Your vault is locked.`
+Expected: `"success": true` and `"status": "active"`, then `Your vault is locked.`
 
 ## Checks
 

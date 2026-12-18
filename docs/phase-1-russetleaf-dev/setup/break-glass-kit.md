@@ -69,7 +69,7 @@ mkdir -m 700 "${GNUPGHOME}"
 
 ## Part 1: Create the GPG key
 
-1. **Create the key:** a primary key for certifying (it renews the key's expiry) and an encryption subkey, both expiring after two years. First create the item in Bitwarden: **New → Note**, named `GnuPG russetleaf - backups key`, then generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number) and in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. When `gpg` asks for the key's passphrase (twice, in a passphrase window), paste it from the item.
+1. **Create the key:** a primary key for certifying (it renews the key's expiry) and an encryption subkey, both expiring after two years. First create the item in Bitwarden: **New → Note**, named `GnuPG russetleaf - backups key`, then generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number) and in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `GnuPG russetleaf - backups key`; exactly one item is found, with the custom field `Passphrase` filled. When `gpg` asks for the key's passphrase (twice, in a passphrase window), paste it from the item.
 
     ```bash
     gpg --quick-generate-key "RussetLeaf backups" ed25519 cert 2y
@@ -101,7 +101,23 @@ mkdir -m 700 "${GNUPGHOME}"
 
     The decryption prints `backup test` after asking for the key's passphrase.
 
-4. **Save the public key in Bitwarden:** paste the contents of `gpg-public-key.asc` (`cat "${RL_KIT}/gpg-public-key.asc"`) into the notes of `GnuPG russetleaf - backups key`, and save. Step 2.5 gives it to the cluster's backup job.
+4. **Save the public key in Bitwarden:** paste the contents of `gpg-public-key.asc` (`cat "${RL_KIT}/gpg-public-key.asc"`) into the notes of `GnuPG russetleaf - backups key`, and save. Step 2.5 gives it to the cluster's backup job. **Check the finished item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), unlocking the CLI first, on its own:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then:
+
+    ```bash
+    n='GnuPG russetleaf - backups key'
+    bw sync
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+    bw lock
+    ```
+
+    Expected: `1 item(s) named GnuPG russetleaf - backups key`, then `notes: set` and `fields: Passphrase, Fingerprint`.
 5. **Close the keyring in memory,** so the key exists only as the export:
 
     ```bash

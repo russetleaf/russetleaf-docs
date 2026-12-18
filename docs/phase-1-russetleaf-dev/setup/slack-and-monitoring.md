@@ -69,9 +69,10 @@ The clusters and workflows post through one custom Slack app, with a single perm
       token_rotation_enabled: false
     ```
 
-2. **Install it** to the workspace from the app's settings page, and copy the **Bot token** (it starts with `xoxb-`) into a new Bitwarden item. It moves to AWS Secrets Manager in step 4.2; it is never committed or put in a shell profile. Add it to the credential inventory when that is written (step 4.2).
-3. **Add the bot to every channel:** in each one, select the channel name in the header, open the **Agents & apps** tab, select **Add agents and apps**, and add `russetleaf-bot`. The bot can post only to channels it is a member of.
-4. **Note each channel's ID** in the bot token's Bitwarden item: it is at the bottom of the first tab of the same channel details, and starts with `C`. The API addresses channels most reliably by ID, and private channels only by ID.
+2. **Install it** to the workspace from the app's settings page, and copy the **Bot token** (it starts with `xoxb-`) into a new Bitwarden **Login** item named `Slack russetleaf - bot token`, in its **Password** field. It moves to AWS Secrets Manager in step 4.2; it is never committed or put in a shell profile. Add it to the credential inventory when that is written (step 4.2).
+3. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): in the Bitwarden app, with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `Slack russetleaf - bot token`. Expected: exactly one item, whose **Password** field is filled; do not reveal or copy it.
+4. **Add the bot to every channel:** in each one, select the channel name in the header, open the **Agents & apps** tab, select **Add agents and apps**, and add `russetleaf-bot`. The bot can post only to channels it is a member of.
+5. **Note each channel's ID** in the bot token's Bitwarden item: it is at the bottom of the first tab of the same channel details, and starts with `C`. The API addresses channels most reliably by ID, and private channels only by ID.
 
 Incoming webhooks, which Falcosidekick and Policy Reporter use instead of the token, are added to this app when those tools are installed (Policy Reporter in step 6.1, Falcosidekick in step 7.1).
 
@@ -128,7 +129,8 @@ Two free services watch the platform from outside, so a dead cluster or a broken
 
 1. **The heartbeat service, healthchecks.io** (open source, BSD-3-Clause; the free **Hobbyist** plan has 20 checks and includes Slack): sign up with the Workspace address (it emails a sign-in link), set an [account password](account-sign-in.md#generated-passwords-and-passphrases) (24 characters: `A-Z`, `a-z`, `0-9` and `!@#$%^&*`), generated in Bitwarden, register **both YubiKeys** as its two-factor sign-in (it also offers authenticator codes, which are not used), and connect its Slack integration to `#rl-critical`: on the **Integrations** page, select **Add Integration** in the Slack row, then **Add to Slack** on the setup page that follows; Slack asks for the workspace (RussetLeaf) and the channel (`#rl-critical`). Back on the **Integrations** page, the integration's **Test** button sends a message to `#rl-critical`, which notifies the phone. In step 4.4, Alertmanager's always-firing `Watchdog` alert pings a check here every few minutes; if the pings stop, this service posts to `#rl-critical`.
 2. **The uptime checker, Better Stack** (free plan, for personal projects; Slack included; a different provider from the heartbeat, so one outage cannot silence both): sign up with the Workspace address (it emails a sign-in link), choose **Uptime monitoring**, **Slack** among the integrations offered, and the free plan; turn on its two-factor authentication with an authenticator code and test it ([account sign-in setup guide](account-sign-in.md#part-4-slack-and-the-outside-monitoring-services)); and connect its Slack integration to `#rl-critical` (from **Incidents**, then **Integrations**, the **Slack** card's **Add**, then the channel and **Allow** in Slack); `#rl-critical` is private, so invite its bot by typing `/invite @Better Stack` in the channel; then, on the same **Integrations** page, select the `#rl-critical` integration and **Send test alert**, which posts a test incident to the channel. One integration posts to one channel, and a site that is down is critical, so `#rl-critical` alone receives the uptime alerts. Step 4.4 adds the checks for `https://russetleaf.dev` (and Phase 3 for aws.russetleaf.dev).
-3. **Bitwarden** ([disaster recovery plan](../disaster-recovery.md#break-glass-kit)): add the logins for both services (and any recovery codes), and Slack's **backup codes**, which open the password fallback if the Workspace account is unavailable.
+3. **Bitwarden** ([disaster recovery plan](../disaster-recovery.md#break-glass-kit)): add the logins for both services, `Healthchecks.io russetleaf - operator login` and `Better Stack russetleaf - operator login` (with any recovery codes in their notes), and Slack's **backup codes** in the notes of `Slack russetleaf - operator login`, which open the password fallback if the Workspace account is unavailable.
+4. **Check the items** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): in the Bitwarden app, with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for each of the three names. Expected: exactly one item for each; `Healthchecks.io russetleaf - operator login` with its **Username** (the Workspace address) and **Password** filled, `Better Stack russetleaf - operator login` with its **Username** filled and its recovery codes in **Notes**, and `Slack russetleaf - operator login` with the backup codes in **Notes**; do not reveal or copy a secret.
 
 ## Part 5: Security advisories in `#rl-security`
 
@@ -152,7 +154,15 @@ Two free services watch the platform from outside, so a dead cluster or a broken
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-    Then:
+    Check the item from step 4 first ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)):
+
+    ```bash
+    n='Slack russetleaf #rl-security - incoming webhook'
+    bw sync
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+    ```
+
+    Expected: `1 item(s) named Slack russetleaf #rl-security - incoming webhook`, then `notes: set`. Anything else: fix the item before going on. Then:
 
     ```bash
     gh api -X PUT repos/russetleaf/russetleaf-docs/environments/slack-security --input - \
