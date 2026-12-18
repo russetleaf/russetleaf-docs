@@ -20,7 +20,7 @@ All paths below are in `russetleaf-gitops` unless stated otherwise.
 
 | Runbook | Use it when | Sites | Written in | Rehearsed | Status |
 |---|---|---|---|---|---|
-| `docs/runbooks/incident-response.md` | Anything is wrong: sets the severity (SEV1–3), the incident thread, the order of work and the hand-offs | Both | [Phase 1 step 4.4](phase-1-russetleaf-dev/plan.md#step-44-monitoring) | Tabletop twice a year | Planned |
+| [`docs/runbooks/incident-response.md`](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/incident-response.md) | Anything is wrong: sets the severity (SEV1–3), the incident thread, the order of work and the hand-offs | Both | [Phase 1 step 4.4](phase-1-russetleaf-dev/plan.md#step-44-monitoring) | Tabletop twice a year | Written; first rehearsed 2026-12-18, a tabletop ([after-action report](postmortems/2026-12-18-exercise-incident-tabletop.md)) |
 | `docs/runbooks/emergency-change.md` | A SEV1 needs a cluster change and GitHub or Argo CD is down, or too slow to contain an attack | Both | [Phase 1 step 7.14](phase-1-russetleaf-dev/plan.md#step-714-incident-runbooks-and-tabletop-drills) | In staging, step 7.14; tabletop yearly | Planned |
 
 ## Security incidents
@@ -100,7 +100,7 @@ One runbook per alert, named after it. Each group is written in the step that ad
 
 | Group | Examples | Written in |
 |---|---|---|
-| Platform health, Cilium and Hubble | etcd, `ArgoCDAppOutOfSync`, certificate expiry, `CiliumAgentNotReady`, `HubblePolicyDropsSpike`, site down | [Phase 1 step 4.4](phase-1-russetleaf-dev/plan.md#step-44-monitoring) |
+| Platform health, Cilium and Hubble ([written](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/)) | `ArgoCDAppOutOfSync`, `CertificateExpiringSoon`, `CertificateNotReady`, `CiliumAgentNotReady`, `CiliumEndpointRegenerationFailing`, `ControlPlaneAgentSamplesFailing`, `HubbleDNSErrors`, `HubblePolicyDropsSpike`, `KubeAPIRequestsRejected`, `SiteDown`, `TunnelDown`; etcd's and the chart's other default alerts link to the upstream runbooks at `runbooks.prometheus-operator.dev` | [Phase 1 step 4.4](phase-1-russetleaf-dev/plan.md#step-44-monitoring) |
 | Database, cache and backups | Database down, replication, backup older than expected, Valkey memory near its limit, `SecretRotationFailed` | [Phase 1 step 4.5](phase-1-russetleaf-dev/plan.md#step-45-database-and-cache) |
 | Logging and Kubernetes audit | `LokiIngestionErrors`, `KubeExecIntoProdPod`, `KubeUnexpectedSecretRead`, `KubeAuditLogMissing` | [Phase 1 step 4.6](phase-1-russetleaf-dev/plan.md#step-46-logging-loki--alloy) |
 | Break-glass | `KubeBreakGlassAdminUsed` | [Phase 1 step 4.7](phase-1-russetleaf-dev/plan.md#step-47-cluster-access-oidc-sign-in-roles-and-sso) |

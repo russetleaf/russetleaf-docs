@@ -35,8 +35,8 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 5.21 Managing information security in the ICT supply chain | Yes | Pinned and signed software, Renovate, the Actions allow-list ([ADR 1013](../phase-1-russetleaf-dev/adr/1013-image-supply-chain.md), step 1.1) | Partly implemented |
 | 5.22 Monitoring, review and change management of supplier services | Yes | The supplier register's yearly review ([supplier register](suppliers.md)) | Planned |
 | 5.23 Information security for use of cloud services | Yes | The AWS Security Reference Architecture ([ADR 1019](../phase-1-russetleaf-dev/adr/1019-aws-multi-account-sra.md)); the [supplier register](suppliers.md) | Planned |
-| 5.24 Information security incident management planning and preparation | Yes | The incident process and runbook index ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md), step 4.4) | Planned |
-| 5.25 Assessment and decision on information security events | Yes | Severity levels and declaring an incident ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)) | Planned |
+| 5.24 Information security incident management planning and preparation | Yes | The incident process (`incident-response.md` in `russetleaf-gitops`) and the [runbook index](../runbooks.md) ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md), step 4.4) | Implemented |
+| 5.25 Assessment and decision on information security events | Yes | Severity levels and declaring an incident in `#rl-critical`, in `incident-response.md` ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md), step 4.4) | Implemented |
 | 5.26 Response to information security incidents | Yes | The incident runbooks (step 7.14) | Planned |
 | 5.27 Learning from information security incidents | Yes | Postmortems ([ADR 1023](../phase-1-russetleaf-dev/adr/1023-reliability-practice.md)), the monthly review of changes and problems ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)) | Planned |
 | 5.28 Collection of evidence | Yes | Container forensics ([ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md), step 7.13) | Planned |
@@ -91,7 +91,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 8.3 Information access restriction | Yes | Least-privilege roles and policies ([ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md), step 4.7) | Planned |
 | 8.4 Access to source code | Yes | Organization two-factor authentication, protected `main`, signed commits ([ADR 1060](../phase-1-russetleaf-dev/adr/1060-github-organization-and-gitlab-group.md), step 1.1) | Implemented |
 | 8.5 Secure authentication | Yes | Security keys on every account that supports them ([account sign-in setup guide](../phase-1-russetleaf-dev/setup/account-sign-in.md)); Git to GitHub and GitLab only over SSH with the security keys, enforced by Git's address rewriting and a Claude Code hook ([workstation YubiKey guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md); risk R18) | Implemented |
-| 8.6 Capacity management | Yes | Monitoring (step 4.4), the capacity plan (step 8.7) | Planned |
+| 8.6 Capacity management | Yes | Monitoring: Prometheus' node, pod and volume metrics and the chart's capacity alerts (step 4.4); the capacity plan (step 8.7) | Partly implemented |
 | 8.7 Protection against malware | Yes | ClamAV on the workstation (step 1.2: Downloads scanned on access, tested with the EICAR file; the home folder weekly); signed images, Falco, GuardDuty Malware Protection ([ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)) | Partly implemented |
 | 8.8 Management of technical vulnerabilities | Yes | Renovate, scanners (from step 5.1), deadlines by severity ([ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md)), the reporting contact in `security.txt` ([security policy](policy.md#reporting-a-vulnerability)) | Partly implemented |
 | 8.9 Configuration management | Yes | OpenTofu and GitOps, with drift checks ([ADR 1052](../phase-1-russetleaf-dev/adr/1052-opentofu-instead-of-terraform.md), step 3.1); the on-premises cluster's whole Talos configuration in `russetleaf-infra/envs/onprem` (step 2.2) | Partly implemented |
@@ -101,7 +101,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 8.13 Information backup | Yes | Backups with object lock and off-site copies ([ADR 1018](../phase-1-russetleaf-dev/adr/1018-disaster-recovery.md), steps 2.5, 4.5) | Planned |
 | 8.14 Redundancy of information processing facilities | Yes | The three-node cluster ([ADR 1020](../phase-1-russetleaf-dev/adr/1020-three-node-ha-onprem-cluster.md); step 2.2, tested with one node shut down), availability levels ([ADR 1014](../phase-1-russetleaf-dev/adr/1014-availability-levels.md)) | Partly implemented |
 | 8.15 Logging | Yes | Loki and Alloy ([ADR 1005](../phase-1-russetleaf-dev/adr/1005-loki-alloy-for-logs.md), step 4.6) | Planned |
-| 8.16 Monitoring activities | Yes | Monitoring and alerting (step 4.4), detections as code ([ADR 1058](../phase-1-russetleaf-dev/adr/1058-security-detections-as-code.md)) | Planned |
+| 8.16 Monitoring activities | Yes | Monitoring and alerting on `rl-onprem`: Prometheus, Alertmanager to Slack, the dead man's switch and the outside uptime check (step 4.4); detections as code ([ADR 1058](../phase-1-russetleaf-dev/adr/1058-security-detections-as-code.md), later steps) | Partly implemented |
 | 8.17 Clock synchronization | Yes | UTC from named time sources ([security policy](policy.md#time), [ADR 1062](../phase-1-russetleaf-dev/adr/1062-time-zones.md)): the router from Cloudflare's time servers ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md), step 1.2); the nodes from `time.cloudflare.com`, Talos's default (step 2.2) | Partly implemented |
 | 8.18 Use of privileged utility programs | Yes | Talos has no shell or SSH, and its API answers only the server network and WireGuard (step 2.2); debugging access is restricted ([ADR 1035](../phase-1-russetleaf-dev/adr/1035-platform-security.md)) | Partly implemented |
 | 8.19 Installation of software on operational systems | Yes | Only through GitOps and admission policies (step 3.1, step 6.1) | Planned |
@@ -156,7 +156,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 
 | Category | Implemented by | Status |
 |---|---|---|
-| DE.CM Continuous Monitoring | Monitoring, GuardDuty and Falco (step 4.4, [ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)) | Planned |
+| DE.CM Continuous Monitoring | Monitoring and alerting (step 4.4); GuardDuty and Falco (later steps, [ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)) | Partly implemented |
 | DE.AE Adverse Event Analysis | Security detections as code ([ADR 1058](../phase-1-russetleaf-dev/adr/1058-security-detections-as-code.md), step 7.15) | Planned |
 
 ### Respond (RS)
