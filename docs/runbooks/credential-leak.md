@@ -107,12 +107,27 @@ unset BW_SESSION
     ```
 
     The CLI is then unlocked with `bw unlock` as above ([workstation Bitwarden setup guide](../phase-1-russetleaf-dev/setup/workstation-bitwarden.md#part-2-the-cli)).
+3. **Check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item `Bitwarden russetleaf - API key` is found once, with the new `client_secret`; it **works**, since `bw login --apikey` accepted the values copied from it and `bw status | jq -r .userEmail` shows the Workspace address. The old `client_secret` is not kept anywhere to try; Bitwarden's rotation invalidates it.
 
 ### Cloudflare API token `rl-onprem-opentofu`
 
 1. **Revoke:** in the Cloudflare dashboard, **Manage account → Access management → Account API tokens**; in the token's **⋯** menu, select **Roll**, then **Confirm**, which invalidates the old value, or **Delete** to revoke it. Cloudflare documents these labels for user tokens; if the account token list differs, use the API's Roll Token or Delete Token for account tokens.
 2. **Replace:** after a roll, save the new value in the item; after a delete, create a new token as in the [Cloudflare Zero Trust setup guide](../phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once) (Parts 3 and 4).
-3. **Check:** run Part 4 of that guide, then search the account's audit log (**Manage Account → Audit Logs**) for actions by the token since the leak: actor type `account`, with the token's ID.
+3. **Check:** run Part 4 of that guide, which finds the item and shows the new token **works** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)); then check that the **old token is refused**, read from the item's password history and sent in a header, never printed:
+
+    ```bash
+    n='Cloudflare russetleaf - rl-onprem-opentofu API token'
+    bw sync
+    item="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
+    old="$(jq -r '(.[0].passwordHistory // [])[0].password // ""' <<<"${item}")"
+    account_id="$(jq -r '.[0].fields[]? | select(.name == "Account ID") | .value' <<<"${item}")"
+    [ -n "${old}" ] && printf 'Authorization: Bearer %s\n' "${old}" \
+      | curl -s "https://api.cloudflare.com/client/v4/accounts/${account_id}/tokens/verify" --header @- | jq '{success}' \
+      || echo "Old token not in the item's password history"
+    unset n item old account_id
+    ```
+
+    Expected: `"success": false`, or an error; never `"success": true`. After a delete and a new item, the old token is not in the new item's history: Cloudflare's token list no longer shows it. Then search the account's audit log (**Manage Account → Audit Logs**) for actions by the token since the leak: actor type `account`, with the token's ID.
 
 ### The tunnel's token
 
@@ -146,7 +161,7 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
 
 1. **Revoke:** on GitLab, the avatar, then **Edit profile → Access → Personal access tokens**; next to the token named after the repo, select the vertical ellipsis (**⋮**), then **Revoke**, and **Revoke** again in the dialog.
 2. **Replace:** create a new token and save it in the repo's environment, as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo) (Parts 4 and 5), and update the Bitwarden item with the token and its expiry date.
-3. **Check:** run the mirror workflow with `gh workflow run gitlab-sync.yml -R russetleaf/<repo>`, and check that GitLab's copy of `main` matches GitHub's.
+3. **Check:** run the mirror workflow with `gh workflow run gitlab-sync.yml -R russetleaf/<repo>`, and check that GitLab's copy of `main` matches GitHub's, which shows the new token **works**. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)) with the commands of the [break-glass kit compromise runbook](break-glass-kit-compromise.md#part-12-machine-credentials), Part 12, step 1, after its workflow run: the item found once, `new token: HTTP 403` (accepted, though not allowed to describe itself) and `old token: HTTP 401` (refused).
 
 ### GPG backup key
 
@@ -183,7 +198,7 @@ The root cannot be revoked: internal clients trust it until their bundle no long
 
 ### OpenTofu state passphrase
 
-Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md) sets out, with a new [state passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) (64 characters: `A-Z`, `a-z` and `0-9`) generated in Bitwarden: add the new passphrase as the primary key with the old one as the fallback, run `tofu apply -refresh-only` in every root module, check that each plans cleanly with the new passphrase alone, then remove the old key from the configuration. The old passphrase still opens the state copies made before the rotation; it stays in the kit for 12 months, as the ADR requires, and the copies made with it are the part of the leak that cannot be undone.
+Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md) sets out, with a new [state passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) (64 characters: `A-Z`, `a-z` and `0-9`) generated in Bitwarden: add the new passphrase as the primary key with the old one as the fallback, run `tofu apply -refresh-only` in every root module, check that each plans cleanly with the new passphrase alone, then remove the old key from the configuration. **Check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item `OpenTofu russetleaf - state passphrase` is found once, with the new passphrase, which **works** (`tofu plan` succeeds with `TF_VAR_state_passphrase` read from it); the old passphrase, kept as `OpenTofu russetleaf - state passphrase v1`, is **refused** by `tofu plan` once the fallback is removed (an error that the state cannot be decrypted). The old passphrase still opens the state copies made before the rotation; it stays in the kit for 12 months, as the ADR requires, and the copies made with it are the part of the leak that cannot be undone.
 
 ### Renovate app private key
 
@@ -197,7 +212,7 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
     ```
 
     Then save the new key as in Part 2 of the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once), which creates a new item; move the old item to the trash with `bw delete item <old ID>`, so only one item has the name; then set the environment's secret as in Part 4, and `shred -u` the downloaded file.
-4. **Check:** run the Renovate workflow by hand (`gh workflow run renovate.yml -R russetleaf/russetleaf-docs`), and check that it succeeds.
+4. **Check:** run the Renovate workflow by hand (`gh workflow run renovate.yml -R russetleaf/russetleaf-docs`), and check that it succeeds, which shows the new key **works**; the setup guide's Part 2 has already checked the item and that its note matches the key file ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)). The old key is not tried: GitHub deleted it in step 2, and its file was shredded.
 
 ### Slack bot token
 
@@ -225,7 +240,7 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
 
 ### Slack incoming webhook for `#rl-security`
 
-Create a new webhook, save it in the item and in the `slack-security` environment, then remove the old URL, as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security) (Part 5, steps 4 and 5, and its paragraph on a leaked webhook).
+Create a new webhook, save it in the item and in the `slack-security` environment, then remove the old URL, as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security) (Part 5, steps 4 and 5, and its paragraph on a leaked webhook); step 5 checks the item and that the new URL **works** with a test message ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)). A note keeps no history, so the old URL cannot be tried from the item; once it is removed, the **Incoming Webhooks** page lists only the new URL under **Webhook URLs for Your Workspace**, which shows the old one is refused. <!-- style: allow -->
 
 ### SSH keys
 

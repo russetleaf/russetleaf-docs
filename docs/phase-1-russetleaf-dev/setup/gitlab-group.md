@@ -58,6 +58,27 @@ The workflow pushes with a **fine-grained personal access token** of the operato
     <!-- vale on -->
 5. Under **Add resource permissions**, on the **Group and project** tab, select the **Repository** checkbox; the **Code** permission then appears under it: choose **Push** for it. Select nothing else: pushing over HTTPS needs only this permission.
 6. Select **Generate token**, and copy the token at once into a new Bitwarden item named `GitLab russetleaf/<repo> - personal access token` (for example `GitLab russetleaf/russetleaf-gitops - personal access token`): GitLab does not show it again. Record its expiry date in the item's notes; the credential inventory (step 4.2) lists it for renewal.
+7. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) in a terminal, unlocking the CLI first, on its own:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then, with the repo's name in place of `<repo>` in the first line:
+
+    ```bash
+    n='GitLab russetleaf/<repo> - personal access token'
+    bw sync
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+    pat="$(bw get password "${n}")" && [ -n "${pat}" ] \
+      && printf 'PRIVATE-TOKEN: %s\n' "${pat}" \
+        | curl -s -o /dev/null -w 'Token: HTTP %{http_code}\n' https://gitlab.com/api/v4/personal_access_tokens/self --header @-
+    unset pat n
+    bw lock
+    ```
+
+    Expected: `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `password: set` and `notes: set`; then `Token: HTTP 403`: GitLab accepts the token but, since its only permission is pushing code, refuses to describe it (`insufficient_granular_scope`); `HTTP 401` means the item holds a wrong value. The first mirror run in Part 5 shows that it **works** for pushing.
 
 ## Part 5: Give the workflow its secrets (for each repo)
 

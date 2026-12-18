@@ -91,6 +91,17 @@ Run every command in this part, and in Part 4, in one terminal, since each uses 
     bw sync
     ```
 
+    Then **check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), and that its note matches the file, before the file is deleted:
+
+    ```bash
+    n='GitHub russetleaf-renovate - app private key'
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+    [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .notes')" = "$(cat "${pem}")" ] \
+      && echo "Note matches the key file" || echo "Note differs from the key file"
+    ```
+
+    Expected: `Item created`, then `1 item(s) named GitHub russetleaf-renovate - app private key`, `notes: set` and `fields: Client ID`, then `Note matches the key file`, which shows the saved key **works** as the file does (Part 4's first workflow run uses it). Anything else: keep the file, and fix the item before step 6.
+
 6. **Delete the downloaded file** once the item is saved: `shred -u "${pem}"`. The vault, and the environment secret in Part 4, are its only copies.
 
 ## Part 3: Install the app on the four repos (once)

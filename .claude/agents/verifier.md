@@ -20,4 +20,4 @@ Report one line per step, in the procedure's order:
 - **Differs:** what the documentation says instead, quoted exactly, with the URL.
 - **Not documented:** no official page covers it; name the pages checked.
 
-Then list anything the procedure needs that it does not mention (a prerequisite, a required selection, a permission). Do not rewrite the procedure, and do not guess: when the documentation is unclear or contradicts itself, say so and quote both. The documentation can lag behind the screen, so the operator's screen remains the final check; the report says where the screen is most likely to differ.
+Then list anything the procedure needs that it does not mention (a prerequisite, a required selection, a permission, a check after any step that creates or replaces a Bitwarden item, that the item is found and that its value works, which `AGENTS.md` requires). Do not rewrite the procedure, and do not guess: when the documentation is unclear or contradicts itself, say so and quote both. The documentation can lag behind the screen, so the operator's screen remains the final check; the report says where the screen is most likely to differ.
