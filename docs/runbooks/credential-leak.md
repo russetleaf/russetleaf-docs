@@ -152,7 +152,7 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
 
 The password is behind Cloudflare Access, so using it also needs a one-time PIN sent to the operator's address; replacing it is enough.
 
-1. **Replace:** in Bitwarden, open the item `rl-onprem - Grafana admin login`, select **Edit**, generate a new password ([account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases): 24 characters, `A-Z`, `a-z`, `0-9` and `!@#$%^&*`), and **Save**.
+1. **Replace:** in Bitwarden, open the item `rl-onprem - Grafana admin login`, select **Edit**, generate a new password ([account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases): 24 characters, `A-Z`, `a-z`, `0-9` and `!@#$%^&*`), and **Save**. **Check the item** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): searched by name, exactly one item is found, with **Username** `admin`, the new password, and the old one under **Password history**.
 2. **Put it in the cluster** and restart Grafana, which reads it only when it starts, piped from Bitwarden so it is never on a command line:
 
     ```bash
@@ -167,13 +167,13 @@ The password is behind Cloudflare Access, so using it also needs a one-time PIN 
     kubectl -n monitoring rollout status deployment/monitoring-grafana --timeout=180s
     ```
 
-3. **Check:** sign in at `https://monitoring.russetleaf.dev` (the one-time PIN, then `admin` and the new password); the old password is refused.
+3. **Check that the new password works and the old one is refused** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): sign in at `https://monitoring.russetleaf.dev` (the one-time PIN, then `admin` and the new password, copied from the item); sign out, and sign in with the old one, copied from the item's **Password history**, which Grafana refuses.
 
 ### Heartbeat URL
 
 Anyone with the URL can report the cluster alive, which would hide an outage. A check's URL cannot be changed, so a new check replaces it.
 
-1. **Replace:** in healthchecks.io, create the check again as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-6-the-heartbeat-check-rl-onprem-alertmanager), and save its URL in the item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`.
+1. **Replace:** in healthchecks.io, create the check again as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-6-the-heartbeat-check-rl-onprem-alertmanager), and save its URL in the item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`, checked as that guide's Part 6 checks it (found by name, and the same URL as the new check's **How To Ping**) ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)).
 2. **Put it in the cluster,** piped from Bitwarden:
 
     ```bash
@@ -186,7 +186,17 @@ Anyone with the URL can report the cluster alive, which would hide an outage. A 
     ```
 
     Alertmanager reads the file on each notification, and the kubelet updates the mounted Secret within its sync period (one minute by default) plus a short delay.
-3. **Revoke:** once the new check shows **up**, delete the old one (its page, **Danger Zone**, **Remove**, then **Remove** in the dialog); its URL then finds no check.
+3. **Revoke:** once the new check shows **up**, delete the old one (its page, **Danger Zone**, **Remove**, then **Remove** in the dialog); its URL then finds no check. **Check that the old URL is refused,** read from the item's password history, never printed:
+
+    ```bash
+    n='Healthchecks.io russetleaf - rl-onprem alertmanager ping URL'
+    old="$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | (.passwordHistory // [])[0].password // ""')"
+    [ -n "${old}" ] && printf 'url = "%s"\n' "${old}" | curl -s -o /dev/null -w 'Old URL: HTTP %{http_code}\n' -K - \
+      || echo "Old URL not in the item's password history"
+    unset n old
+    ```
+
+    Expected: `Old URL: HTTP 404`: no check answers to it.
 
 ### Git signing key
 
@@ -281,7 +291,22 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
     unset token
     ```
 
-    Expected: `Token saved` twice. Alertmanager reads its copy on each notification, so it needs no restart.
+    Expected: `Token saved` twice. Alertmanager reads its copy on each notification, so it needs no restart. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token **works** with Slack's `auth.test`, and the old one, from the item's password history, is **refused**:
+
+    ```bash
+    n='Slack russetleaf - bot token'
+    item="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
+    jq -r --arg n "${n}" 'length | "\(.) item(s) named \($n)"' <<<"${item}"
+    for which in new old; do
+      if [ "${which}" = new ]; then t="$(jq -r '.[0].login.password // ""' <<<"${item}")"; else t="$(jq -r '(.[0].passwordHistory // [])[0].password // ""' <<<"${item}")"; fi
+      [ -n "${t}" ] && printf 'Authorization: Bearer %s\n' "${t}" \
+        | curl -s -X POST https://slack.com/api/auth.test --header @- | jq -c --arg w "${which}" '{token: $w, ok, error}' \
+        || echo "${which} token: not in the item"
+    done
+    unset n item which t
+    ```
+
+    Expected: `1 item(s) named Slack russetleaf - bot token`, then `{"token":"new","ok":true,"error":null}` and, for the old token, `"ok":false` with any error (Slack documents `account_inactive` and `invalid_auth` among them); `"ok":true` for the old token means it still works.
 
 3. **Replace every webhook** on the app, since the revocation removed them all: today the `#rl-security` webhook below, and from steps 6.1 and 7.1 those of Policy Reporter and Falcosidekick.
 
