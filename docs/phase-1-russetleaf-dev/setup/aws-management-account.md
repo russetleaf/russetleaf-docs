@@ -119,6 +119,77 @@ OpenTofu manages the Organization from step 2.0, but it needs a way to sign in f
 - [ ] The account quota is at least 10, or its increase request shows `PENDING`, `CASE_OPENED` or `APPROVED`.
 - [ ] After the import, `tofu plan` in `envs/org` proposes no changes to the imported resources.
 
+## Part 3: Workstation profiles for every account (step 2.0)
+
+Once OpenTofu has created the member accounts and assigned the operator's permission sets in them, the workstation gets one profile per account and permission set, named by the [naming standard](../../standards/naming.md#aws): `rl-<account code>-admin` and `rl-<account code>-readonly`. Each profile is five lines in `~/.aws/config` that name the `russetleaf` session from Part 2, step 9, an account ID and a role, so they are generated from the Organization's list of accounts rather than typed into `aws configure sso` once per profile. The file holds no secrets.
+
+1. **Generate the profiles** into a file in a private temporary folder, skipping `rl-mgmt-admin`, which Part 2 created:
+
+    ```bash
+    out="$(mktemp -d)/aws-profiles.ini"
+    aws organizations list-accounts --profile rl-mgmt-admin --query 'Accounts[].[Name,Id]' --output text | sort |
+      while read -r name id; do
+        case "${name}" in
+          russetleaf-management) code=mgmt ;;
+          russetleaf-security-tooling) code=security ;;
+          russetleaf-log-archive) code=logs ;;
+          russetleaf-backup) code=backup ;;
+          russetleaf-shared-services) code=shared ;;
+          russetleaf-onprem) code=onprem ;;
+          russetleaf-policy-test) code=policytest ;;
+          *) echo "No account code for ${name}; add it to the naming standard first" >&2; continue ;;
+        esac
+        for role in admin read-only; do
+          profile="rl-${code}-${role/read-only/readonly}"
+          [[ "${profile}" == rl-mgmt-admin ]] && continue
+          printf '[profile %s]\nsso_session = russetleaf\nsso_account_id = %s\nsso_role_name = %s\nregion = us-east-1\noutput = json\n' \
+            "${profile}" "${id}" "${role}"
+        done
+      done >"${out}"
+    echo "${out}"
+    ```
+
+    Expected: the file's path, and no "No account code" message.
+
+2. **Check the file** before adding it:
+
+    ```bash
+    wc -l <"${out}"
+    grep -c '^\[profile rl-' "${out}"
+    grep -cvE '^(\[profile rl-[a-z]+-(admin|readonly)\]|sso_session = russetleaf|sso_account_id = [0-9]{12}|sso_role_name = (admin|read-only)|region = us-east-1|output = json)$' "${out}"
+    grep '^\[profile' "${out}" | sort -u | wc -l
+    grep -c '^\[profile' ~/.aws/config
+    ```
+
+    Expected, with the seven accounts of Phase 1: `78` (13 profiles of 6 lines), `13`, `0` (no line outside the six forms), `13` (no name twice), and `1` (only `rl-mgmt-admin` so far, so nothing is added twice).
+
+3. **Add the profiles,** keeping a copy of the file as it was:
+
+    ```bash
+    cp -p ~/.aws/config ~/.aws/config.bak
+    cat "${out}" >>~/.aws/config
+    grep -c '^\[profile' ~/.aws/config
+    rm -r "$(dirname "${out}")"
+    ```
+
+    Expected: `14`.
+
+4. **Sign in with each profile:** after `aws sso login --sso-session russetleaf` if the session has expired, every profile returns its own account and role, without a further sign-in, since all of them share the session:
+
+    ```bash
+    for profile in $(grep -o '^\[profile [^]]*' ~/.aws/config | cut -d' ' -f2); do
+      printf '%s ' "${profile}"
+      aws sts get-caller-identity --profile "${profile}" --query Arn --output text | grep -o 'AWSReservedSSO_[a-z-]*'
+    done
+    ```
+
+    Expected: 14 lines, each profile ending `-admin` with `AWSReservedSSO_admin` and each ending `-readonly` with `AWSReservedSSO_read-only`. Then delete the copy, `rm ~/.aws/config.bak`.
+
+**Checks:**
+
+- [ ] `aws sts get-caller-identity --profile rl-onprem-admin` returns the russetleaf-onprem account with an `AWSReservedSSO_admin_...` role.
+- [ ] Every profile in `~/.aws/config` signs in to its own account with its own role (step 4).
+
 ## If something goes wrong
 
 - **Lost `yubikey-primary`:** sign in with `yubikey-backup`, remove the lost key from root (and from the Google Account, Identity Center and every other account it is registered with), and register a replacement (with a PIN) right away.
@@ -136,6 +207,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - AWS: ["Multi-factor authentication for AWS account root user"](https://docs.aws.amazon.com/IAM/latest/UserGuide/enable-mfa-for-root.html), checked 2026-11-12
 - AWS: ["Enable a passkey or security key for the root user (console)"](https://docs.aws.amazon.com/IAM/latest/UserGuide/enable-fido-mfa-for-root.html), checked 2026-12-06
 - AWS: ["Delete access keys for the root user"](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_root-user_manage_delete-key.html), checked 2026-11-12
+- AWS: ["Configuring IAM Identity Center authentication with the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html), checked 2026-12-19
 - AWS: ["Quotas for AWS Organizations"](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_reference_limits.html), checked 2026-12-08
 - AWS: ["Requesting a quota increase"](https://docs.aws.amazon.com/servicequotas/latest/userguide/request-quota-increase.html), checked 2026-12-08
 - AWS: ["Overview of managing access permissions (activating access to the Billing and Cost Management console)"](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/control-access-billing.html), checked 2026-11-12
