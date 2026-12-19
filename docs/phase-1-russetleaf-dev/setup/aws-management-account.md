@@ -58,7 +58,7 @@ Have these ready:
 - [ ] The budget **`rl-org-budget`** ($50) exists with its two alerts (85% of actual, 100% of forecast), each to the group address, shown as **Verified**.
 - [ ] The Cost Anomaly Detection alert subscription sends to the group address.
 - [ ] **AWS Organizations** shows the new Organization with **all features** and the management account as its only account, and **IAM Identity Center** offers **Enable**.
-- [ ] **Service Quotas** shows **Maximum number of accounts** at 10 or more, or a request for 10 in its **Request history**.
+- [ ] **Service Quotas** shows **Maximum number of accounts** at 10 or more, or a request for 10 in its **Request history**. The value shown is not proof on its own: a request can still be open while the value reads 10. Step 2.0's account creation is the test.
 - [ ] The **alternate contacts** are set, with the group address.
 - [ ] **Bitwarden** has the account ID, root login and MFA notes (the printed and encrypted copies follow at the end of step 0.1).
 
