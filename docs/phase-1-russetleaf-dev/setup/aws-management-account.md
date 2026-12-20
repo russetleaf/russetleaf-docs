@@ -305,6 +305,38 @@ OpenTofu's per-account budgets (`envs/org/budgets.tf`) send each member account'
 
 - [ ] Every User Notifications email contact in the management account is `active`.
 
+## Part 6: Check the payment method (quarterly)
+
+The management account's payment method pays for every account in the Organization: "Every organization in AWS Organizations has a *management account* that pays the charges of all the *member accounts*" ([AWS: consolidated billing](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/consolidated-billing.html)). "AWS charges your default payment method automatically at the beginning of each month", and for a card that fails AWS documents no retry with another payment method, only "you can use the console to update your payment method and make a payment" ([AWS: making payments](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/manage-making-a-payment.html)). After a payment fails, AWS can suspend the account, and "If you do not pay all amounts owed within 30 days of account suspension, AWS can close your account" ([AWS Non-Payment and Service Continuity Terms](https://aws.amazon.com/legal/non-payment-and-service-continuity-terms/)). A closed management account takes every member account with it (risk R21 in the [risk register](../../security/risk-register.md)), so the payment method is checked every quarter, when the desktop reminder `rl-reminder-aws-payment` appears (the first day of January, April, July and October, at 09:00 New York time).
+
+The `admin` permission set reaches the Billing console's pages because IAM access to billing information was activated in Part 1. Billing transfer is not used, so the management account's own payment preferences apply.
+
+1. **Sign in to the management account in the browser:** open the AWS access portal, `https://russetleaf.awsapps.com/start`, sign in as the IAM Identity Center user in the Bitwarden item `AWS Identity Center russetleaf - operator login` with a YubiKey, expand `russetleaf-management` and choose the `admin` permission set's console link.
+
+    Expected: the console opens, and the account menu at the top right shows `russetleaf-management` and the `admin` role.
+
+2. **Open the payment methods:** open the Billing and Cost Management console at `https://console.aws.amazon.com/costmanagement/`, and in the navigation pane choose **Payment preferences** ([AWS: payment preferences](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/manage-payment-method.html)).
+
+    Expected: the payment methods are listed in the **Payment method** section (AWS's pages also call it **Payment methods**), with one marked as the default.
+
+3. **Check the default payment method:** it is the card the operator means to pay with, it shows no **Verify** action (which AWS shows for an unverified card), and it does not expire before the next quarterly check.
+
+    Expected: all three hold. If they do, go to step 4. Otherwise ([AWS: managing credit cards](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/manage-cc.html)):
+
+    - **The same card with a new expiry date:** select the card, choose **Edit**, update the expiration date, and choose **Save changes**.
+    - **A new card:** choose **Add payment method**, enter the card's details and its billing address, choose to make it the default at **Set as default payment method**, and choose **Add payment method**. Then remove the old card: select it, choose **Delete**, and choose **Delete** in the **Delete payment method** dialog box (a default card cannot be deleted, which is why the new one is made the default first).
+    - **An unverified card:** choose **Verify** and follow the prompts.
+
+    "When you add or update your credit card, AWS charges any unpaid invoices from the previous month to the new card." Expected after any change: the default card in the **Payment method** section is valid past the next quarterly check, with no **Verify** action.
+
+4. **Check for unpaid invoices:** in the navigation pane choose **Payments**.
+
+    Expected: the **Payments due** table is empty; "If there are no invoices that are listed, you don't need to do anything at this time." If an invoice is listed, select it, choose **Complete payment**, then **Verify and pay**, and check that the table is empty afterwards ([AWS: making payments](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/manage-making-a-payment.html)).
+
+**Checks:**
+
+- [ ] The default payment method is valid past the next quarterly check, and no payment is due.
+
 ## If something goes wrong
 
 - **Lost `yubikey-primary`:** sign in with `yubikey-backup`, remove the lost key from root (and from the Google Account, Identity Center and every other account it is registered with), and register a replacement (with a PIN) right away.
@@ -316,6 +348,8 @@ OpenTofu's per-account budgets (`envs/org/budgets.tf`) send each member account'
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- AWS: ["Customizing your AWS payment preferences"](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/manage-payment-method.html), ["Managing credit cards"](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/manage-cc.html), ["Making payments"](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/manage-making-a-payment.html) and ["Consolidated billing for AWS Organizations"](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/consolidated-billing.html), checked 2026-12-20
+- AWS: ["AWS Non-Payment and Service Continuity Terms"](https://aws.amazon.com/legal/non-payment-and-service-continuity-terms/), checked 2026-12-20
 - AWS: ["Sign up for AWS (advanced)"](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-creating.html), checked 2026-12-06
 - AWS: ["Compare sign-up options"](https://docs.aws.amazon.com/accounts/latest/reference/sign-up-for-aws.html), checked 2026-12-06
 - AWS: ["Root user best practices for your AWS account"](https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html), checked 2026-11-12
