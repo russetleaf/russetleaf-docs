@@ -94,6 +94,7 @@ nav:
       - Improvements after go-live: phase-1-russetleaf-dev/improvements.md
       - Setup guides:
           - AWS management account: phase-1-russetleaf-dev/setup/aws-management-account.md
+          - AWS Organization policy tests: phase-1-russetleaf-dev/setup/aws-policy-tests.md
           - Google Workspace on russetleaf.dev: phase-1-russetleaf-dev/setup/google-workspace.md
           - Two-factor sign-in for the project's accounts: phase-1-russetleaf-dev/setup/account-sign-in.md
           - GitHub organization: phase-1-russetleaf-dev/setup/github-organization.md
