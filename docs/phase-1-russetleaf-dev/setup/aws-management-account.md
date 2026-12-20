@@ -190,6 +190,80 @@ Once OpenTofu has created the member accounts and assigned the operator's permis
 - [ ] `aws sts get-caller-identity --profile rl-onprem-admin` returns the russetleaf-onprem account with an `AWSReservedSSO_admin_...` role.
 - [ ] Every profile in `~/.aws/config` signs in to its own account with its own role (step 4).
 
+## Part 4: Delete the default VPCs (step 2.0)
+
+AWS creates a default VPC in every Region of every new account, with an internet gateway and a public subnet in each Availability Zone, and instances launched there receive public addresses. AWS's startup security baseline says: "If you do not use the default VPCs, delete them in each Region, including Regions where you do not plan to deploy workloads", since "they introduce risk of unintended exposure of resources" ([ACCT.09](https://docs.aws.amazon.com/prescriptive-guidance/latest/aws-startup-security-baseline/acct-09.html)). Nothing in the project uses them: Phase 3 builds its own VPC in its own code. `scripts/aws/delete-default-vpcs.sh`, in the `russetleaf-infra` repo, deletes the default VPC in every Region enabled in each account, through the profiles of Part 3, the management account included. It deletes the subnets, then detaches and deletes the internet gateway, then deletes the VPC, in the order of AWS's command-line procedure; deleting the VPC also deletes its default security group, route table and network ACL. It leaves alone a default VPC that has a network interface, those managed by AWS services included, since something is using it, and reports it with exit code `65`.
+
+The `RestrictRegions` SCP denies every request outside `us-east-1` and `us-west-2`, with no exception for the operator's roles, so the script cannot reach the other Regions of an account in an OU that has it: in step 2.0, `russetleaf-policy-test`, in Policy Staging. For that account the SCP is detached from the OU for the few minutes the script takes, and attached again in the same block (decision log, 2026-12-20). The other member accounts are done before the policies are attached to their OUs. SCPs never apply to the management account.
+
+1. **Sign in,** if the session has expired: run `aws sso login --sso-session russetleaf` and sign in to the AWS access portal, `https://russetleaf.awsapps.com/start`, as the IAM Identity Center user in the Bitwarden item `AWS Identity Center russetleaf - operator login`, with a YubiKey (Part 2, step 9).
+2. **Check which OUs have the `RestrictRegions` SCP,** and which accounts are in them:
+
+    ```bash
+    p=rl-mgmt-admin
+    root="$(aws organizations list-roots --profile "${p}" --query 'Roots[0].Id' --output text)"
+    aws organizations list-organizational-units-for-parent --profile "${p}" --parent-id "${root}" \
+      --query 'OrganizationalUnits[].[Id,Name]' --output text |
+      while IFS=$'\t' read -r id name; do
+        echo "${name}: $(aws organizations list-policies-for-target --profile "${p}" --target-id "${id}" \
+          --filter SERVICE_CONTROL_POLICY --query 'Policies[].Name' --output text) |" \
+          "$(aws organizations list-accounts-for-parent --profile "${p}" --parent-id "${id}" \
+            --query 'Accounts[].Name' --output text)"
+      done
+    ```
+
+    Expected: `RestrictRegions` only on Policy Staging, whose only account is `russetleaf-policy-test`. If another OU has it, handle its accounts as in step 4.
+
+3. **Delete the default VPCs in the accounts the SCP does not restrict,** from the `russetleaf-infra` clone:
+
+    ```bash
+    scripts/aws/delete-default-vpcs.sh --apply --profile rl-mgmt-admin --profile rl-backup-admin \
+      --profile rl-logs-admin --profile rl-onprem-admin --profile rl-security-admin --profile rl-shared-admin
+    ```
+
+    Expected: a `==> rl-<account code>-admin in <Region>` line for each enabled Region of each account (17 at the time of writing), each followed by `Deleted vpc-<ID>, 1 internet gateway(s) and <n> subnet(s).`, and exit code `0`. Exit code `65`, with `has <n> network interface(s)`, means a default VPC is in use: find what uses it (`aws ec2 describe-network-interfaces --include-managed-resources --profile <profile> --region <Region> --filters Name=vpc-id,Values=<VPC ID>`) before going further.
+
+4. **Delete them in `russetleaf-policy-test`,** with the SCP detached from Policy Staging only while the script runs. First the policy and OU IDs, read-only:
+
+    ```bash
+    ou="$(aws organizations list-organizational-units-for-parent --profile "${p}" --parent-id "${root}" \
+      --query "OrganizationalUnits[?Name=='Policy Staging'].Id" --output text)"
+    scp="$(aws organizations list-policies --profile "${p}" --filter SERVICE_CONTROL_POLICY \
+      --query "Policies[?Name=='RestrictRegions'].Id" --output text)"
+    echo "${ou} ${scp}"
+    ```
+
+    Expected: one `ou-` ID and one `p-` ID. Then detach, wait until the account reaches `eu-west-1`, delete, and attach again; the attach runs even if a command before it fails:
+
+    ```bash
+    aws organizations detach-policy --profile "${p}" --policy-id "${scp}" --target-id "${ou}" &&
+      timeout 300 bash -c 'until aws ec2 describe-vpcs --profile rl-policytest-admin --region eu-west-1 >/dev/null 2>&1; do sleep 5; done' &&
+      scripts/aws/delete-default-vpcs.sh --apply --profile rl-policytest-admin
+    aws organizations attach-policy --profile "${p}" --policy-id "${scp}" --target-id "${ou}"
+    aws organizations list-policies-for-target --profile "${p}" --target-id "${ou}" \
+      --filter SERVICE_CONTROL_POLICY --query 'Policies[].Name' --output text
+    ```
+
+    Expected: the same `Deleted vpc-...` lines for each Region of `rl-policytest-admin`, then the OU's SCPs with `RestrictRegions` among them. AWS documents an SCP change as taking effect immediately, but Organizations is eventually consistent, so the wait loop allows up to five minutes.
+
+5. **Check:**
+
+    ```bash
+    aws ec2 describe-vpcs --profile rl-policytest-admin --region eu-west-1
+    scripts/aws/delete-default-vpcs.sh --profile rl-mgmt-admin --profile rl-backup-admin \
+      --profile rl-logs-admin --profile rl-onprem-admin --profile rl-security-admin --profile rl-shared-admin
+    scripts/aws/delete-default-vpcs.sh --profile rl-policytest-admin --region us-east-1 --region us-west-2
+    ```
+
+    Expected: the first command is refused with `UnauthorizedOperation`, so the SCP applies again; then `No default VPC.` for every Region.
+
+If a default VPC is ever needed, `aws ec2 create-default-vpc` creates a new one; AWS cannot restore a deleted one.
+
+**Checks:**
+
+- [ ] `scripts/aws/delete-default-vpcs.sh` reports `No default VPC.` in every enabled Region of every account that the `RestrictRegions` SCP does not restrict, and in `us-east-1` and `us-west-2` of the accounts it does.
+- [ ] `RestrictRegions` is attached to Policy Staging again, and `russetleaf-policy-test` is refused in `eu-west-1`.
+
 ## If something goes wrong
 
 - **Lost `yubikey-primary`:** sign in with `yubikey-backup`, remove the lost key from root (and from the Google Account, Identity Center and every other account it is registered with), and register a replacement (with a PIN) right away.
@@ -231,6 +305,8 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - AWS: ["Assign user or group access to AWS accounts"](https://docs.aws.amazon.com/singlesignon/latest/userguide/assignusers.html), checked 2026-12-03
 - AWS: ["Configuring IAM Identity Center authentication with the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/sso-configure-profile-token.html), checked 2026-12-03
 - AWS: ["AWS account root user (centrally manage root access for member accounts)"](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_root-user.html), checked 2026-11-12
+- AWS: ["Default VPCs"](https://docs.aws.amazon.com/vpc/latest/userguide/default-vpc.html), ["Work with your default VPC and default subnets"](https://docs.aws.amazon.com/vpc/latest/userguide/work-with-default-vpc.html#deleting-default-vpc) and ["Delete your VPC"](https://docs.aws.amazon.com/vpc/latest/userguide/delete-vpc.html#delete-vpc-cli), checked 2026-12-20
+- AWS: ["ACCT.09 Delete unused VPCs, subnets, and security groups"](https://docs.aws.amazon.com/prescriptive-guidance/latest/aws-startup-security-baseline/acct-09.html), checked 2026-12-20
 - AWS: ["Customize the AWS access portal URL"](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtochangeURL.html), checked 2026-12-03
 - AWS: ["Configure MFA device enforcement"](https://docs.aws.amazon.com/singlesignon/latest/userguide/how-to-configure-mfa-device-enforcement.html), checked 2026-12-03
 - AWS: ["Allow users to register their own MFA devices"](https://docs.aws.amazon.com/singlesignon/latest/userguide/how-to-allow-user-registration.html), checked 2026-12-03
