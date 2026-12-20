@@ -264,6 +264,47 @@ If a default VPC is ever needed, `aws ec2 create-default-vpc` creates a new one;
 - [ ] `scripts/aws/delete-default-vpcs.sh` reports `No default VPC.` in every enabled Region of every account that the `RestrictRegions` SCP does not restrict, and in `us-east-1` and `us-west-2` of the accounts it does.
 - [ ] `RestrictRegions` is attached to Policy Staging again, and `russetleaf-policy-test` is refused in `eu-west-1`.
 
+## Part 5: Verify the per-account budgets' email recipients (step 2.0)
+
+OpenTofu's per-account budgets (`envs/org/budgets.tf`) send each member account's alerts to that account's group address. AWS Budgets registers each new address as an AWS User Notifications email contact in the management account and sends it a verification email, and "only verified addresses receive budget notifications" ([AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-email-recipients.html)), as with the consolidated budget in Part 1, step 13. The link expires after 12 hours and works only while signed in to the management account, so the browser is signed in before the emails are sent. Do this part right after every apply that adds a budget recipient. AWS allows at most five activation attempts per contact, so the emails are sent once, and only to inactive contacts.
+
+1. **Check the account and the contacts:**
+
+    ```bash
+    me="$(aws sts get-caller-identity --profile rl-mgmt-admin \
+      --query Account --output text)"
+    mgmt="$(aws organizations describe-organization --profile rl-mgmt-admin \
+      --query Organization.MasterAccountId --output text)"
+    [ "${me}" = "${mgmt}" ] && echo "management account: yes"
+    aws notificationscontacts list-email-contacts \
+      --profile rl-mgmt-admin --region us-east-1 \
+      --query 'emailContacts[].[name,status]' --output text | sort
+    ```
+
+    Expected: `management account: yes`, then one line for each contact, named after its account; a new budget's recipient is `inactive`.
+
+2. **Sign in to the management account in the browser:** open the AWS access portal, `https://russetleaf.awsapps.com/start`, sign in as the IAM Identity Center user in the Bitwarden item `AWS Identity Center russetleaf - operator login` with a YubiKey, expand `russetleaf-management` and choose the `admin` permission set's console link.
+3. **Send the verification emails** to the inactive contacts only:
+
+    ```bash
+    for arn in $(aws notificationscontacts list-email-contacts \
+        --profile rl-mgmt-admin --region us-east-1 \
+        --query "emailContacts[?status=='inactive'].arn" \
+        --output text); do
+      aws notificationscontacts send-activation-code \
+        --profile rl-mgmt-admin --region us-east-1 --arn "${arn}" &&
+        echo "sent ${arn##*/}"
+    done
+    ```
+
+    Expected: one `sent <contact ID>` line for each inactive contact. On a `ThrottlingException`, do not run the loop again, since it would send again to the contacts already done; send to the others one at a time with `send-activation-code --arn`.
+4. **Verify each address:** in each group mailbox, open the email `Verify <address> for AWS accountId <management account ID>` from AWS (check spam; it can take a few minutes), and choose **Verify email** in the browser signed in at step 2.
+5. **Check:** run the `list-email-contacts` command of step 1 again. Expected: every contact `active`.
+
+**Checks:**
+
+- [ ] Every User Notifications email contact in the management account is `active`.
+
 ## If something goes wrong
 
 - **Lost `yubikey-primary`:** sign in with `yubikey-backup`, remove the lost key from root (and from the Google Account, Identity Center and every other account it is registered with), and register a replacement (with a PIN) right away.
@@ -288,7 +329,8 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - AWS: ["Update the alternate contacts for your AWS account"](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-update-contact-alternate.html), checked 2026-11-12
 - AWS: ["Customizing your Billing preferences"](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/billing-pref.html), checked 2026-12-06
 - AWS: ["Creating a cost budget"](https://docs.aws.amazon.com/cost-management/latest/userguide/create-cost-budget.html), checked 2026-12-06
-- AWS: ["Verifying email recipients for budget notifications"](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-email-recipients.html), checked 2026-12-06
+- AWS: ["Verifying email recipients for budget notifications"](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-email-recipients.html), checked 2026-12-20
+- AWS: ["send-activation-code"](https://docs.aws.amazon.com/cli/latest/reference/notificationscontacts/send-activation-code.html) and ["list-email-contacts"](https://docs.aws.amazon.com/cli/latest/reference/notificationscontacts/list-email-contacts.html), AWS CLI reference, checked 2026-12-20
 - AWS: ["Free Tier plans"](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html), checked 2026-12-06
 - AWS: ["Supported configurations for using passkeys and security keys"](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_fido_supported_configurations.html), checked 2026-12-06
 - AWS: ["Managed policies for your organization" (Sign up for AWS (new))](https://docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html), checked 2026-12-06
