@@ -55,7 +55,7 @@ Falco provides runtime detection inside containers, but on its own it is not an 
 
 ## Open items
 
-- Phase 1 step 2.0b: the organization CloudTrail trail, GuardDuty and the Slack routing; test with GuardDuty sample findings.
+- Phase 1 step 2.1b: the organization CloudTrail trail, GuardDuty and the Slack routing; test with GuardDuty sample findings.
 - Phase 1 steps 2.2 and 4.6: the Talos audit policy, collection into Loki, and the audit alert rules.
 - Phase 1 step 2.3: Cloudflare managed rules, rate limiting and XML-RPC blocking.
 - Phase 1 step 7.9 (optional): CrowdSec.

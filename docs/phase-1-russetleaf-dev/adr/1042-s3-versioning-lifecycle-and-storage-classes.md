@@ -5,7 +5,7 @@
 - **Applies to:** every S3 bucket in `russetleaf-infra` (the shared `s3-*` modules, `envs/security`, `envs/dr`, `envs/onprem`, `envs/aws-edge`)
 - **Phase:** 1. Phase 2 applies it to the MLflow and DVC buckets; Phase 3 applies it to aws.russetleaf.dev's buckets.
 
-> **Update (2026-12-09, [step 2.0b spec](../../specs/phase-1/2.0b-organization-security-services.md#decisions)):** AWS Config cannot deliver to a bucket with Object Lock default retention, so the Config bucket in Log Archive has none; and in a versioned bucket, expiring the current version only adds a delete marker, so the Log Archive rules also remove expired delete markers.
+> **Update (2026-12-09, [step 2.1b spec](../../specs/phase-1/2.1b-organization-security-services.md#decisions)):** AWS Config cannot deliver to a bucket with Object Lock default retention, so the Config bucket in Log Archive has none; and in a versioned bucket, expiring the current version only adds a delete marker, so the Log Archive rules also remove expired delete markers.
 
 ## Context
 
@@ -53,6 +53,6 @@ The buckets had versioning where it mattered and lifecycle rules that delete sho
 
 ## Open items
 
-- Phase 1 step 2.0b: the Log Archive rules; step 2.1: the state bucket rules; step 2.3: the russetleaf.dev bucket rules; step 2.5: the Backup account rules.
+- Phase 1 step 2.1b: the Log Archive rules; step 2.1: the state bucket rules; step 2.3: the russetleaf.dev bucket rules; step 2.5: the Backup account rules.
 - Phase 2 step 4.4: the MLflow and DVC bucket rules.
 - Phase 3 step 1.2: the aws.russetleaf.dev bucket rules.

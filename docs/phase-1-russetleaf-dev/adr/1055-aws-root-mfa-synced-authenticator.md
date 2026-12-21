@@ -3,7 +3,7 @@
 - **Status:** Superseded by [ADR 1056](1056-aws-root-mfa-two-security-keys.md) (two security keys, no authenticator app, 2026-11-06)
 - **Date:** 2026-11-06
 - **Applies to:** the AWS management account's root user (the only root user with credentials; member accounts have none, [ADR 1019](1019-aws-multi-account-sra.md))
-- **Phase:** 1 (step 0.1; the Security Hub suppression in step 2.0b)
+- **Phase:** 1 (step 0.1; the Security Hub suppression in step 2.1b)
 
 ## Context
 
@@ -20,8 +20,8 @@ Two further facts apply whatever is decided about sync:
 
 - **Google Authenticator keeps cloud sync on,** as the root user's main factor; the YubiKey stays registered as the backup, in the safe.
 - **The Google Account is enrolled in Google's Advanced Protection Program:** every sign-in needs a **passkey or security key** (no authenticator codes, SMS or voice), with at least two registered (a passkey on the operator's phone and the YubiKey), and Google's stricter account recovery. This makes the Google Account resistant to phishing, which is what keeps one Google sign-in from being an easy path to root.
-- **Controls already in place stay as they are:** root is signed in to only a few times and only through **Bitwarden's autofill** (it fills only on AWS's real sign-in page); root has **no access keys**; every root console sign-in alerts **`#rl-security` and `#rl-critical`** (step 2.0b); the authenticator's secret is not copied anywhere else.
-- **Security Hub control IAM.6** ("Hardware MFA should be enabled for the root user") is **suppressed** in the management account, with a link to this ADR as the reason (step 2.0b), and is reviewed with the other accepted findings in the weekly Security Hub review.
+- **Controls already in place stay as they are:** root is signed in to only a few times and only through **Bitwarden's autofill** (it fills only on AWS's real sign-in page); root has **no access keys**; every root console sign-in alerts **`#rl-security` and `#rl-critical`** (step 2.1b); the authenticator's secret is not copied anywhere else.
+- **Security Hub control IAM.6** ("Hardware MFA should be enabled for the root user") is **suppressed** in the management account, with a link to this ADR as the reason (step 2.1b), and is reviewed with the other accepted findings in the weekly Security Hub review.
 - **Scope:** this is an accepted risk for a project with one operator and no paying users. It would **not** be acceptable in an organization with several administrators, customer data or a compliance audit, where root uses hardware MFA only, the root email is a shared, separately protected mailbox, and no root factor is synced to a person's account.
 
 ## Alternatives considered
