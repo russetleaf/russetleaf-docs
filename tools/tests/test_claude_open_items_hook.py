@@ -66,6 +66,70 @@ class DecideTest(unittest.TestCase):
         self.assertIsNone(hook.decide({}))
 
 
+END = '\n\n## Open items\n\nNone\n\nReply: **next**'
+SSH_BLOCK = '```bash\ngit log --oneline -1\nssh -T git@github.com\n```'
+STEP_BLOCK = '**Step 2. Plan.**\n\n```bash\ntofu plan\n```\n\nExpected: no changes.'
+COPY = json.dumps({'command': 'printf x | timeout 10 wl-copy'})
+OTHER = json.dumps({'command': 'git status'})
+
+
+class HandoffTest(unittest.TestCase):
+    def test_ssh_in_prose_refused(self):
+        problems = hook.handoff_problems('Run `ssh -T git@github.com` first.' + END, [COPY])
+        self.assertEqual(problems, [hook.SSH_REASON])
+
+    def test_ssh_as_last_line_of_copied_block_accepted(self):
+        reply = 'Push needs the connection.\n\n' + SSH_BLOCK + '\n\nIt prints `ssh -T git@github.com`.' + END
+        self.assertEqual(hook.handoff_problems(reply, [COPY]), [])
+
+    def test_ssh_not_last_line_refused(self):
+        reply = '```bash\nssh -T git@github.com\ngit push\n```\n\nThen `ssh -T git@github.com`.' + END
+        self.assertIn(hook.SSH_REASON, hook.handoff_problems(reply, [COPY]))
+
+    def test_step_or_ssh_block_without_wl_copy_refused(self):
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, [OTHER]), [hook.COPY_REASON])
+        self.assertEqual(hook.handoff_problems(SSH_BLOCK + END, []), [hook.COPY_REASON])
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, [COPY]), [])
+
+    def test_copy_check_skipped_without_transcript(self):
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, None), [])
+
+    def test_code_without_a_step_is_not_a_handoff(self):
+        reply = 'The hook runs:\n\n```bash\npython3 tools/x.py\n```' + '\n\n## Open items\n\nNone'
+        self.assertEqual(hook.handoff_problems(reply, []), [])
+
+    def test_step_without_next_reply_refused(self):
+        reply = STEP_BLOCK + '\n\n## Open items\n\nNone'
+        self.assertEqual(hook.handoff_problems(reply, [COPY]), [hook.NEXT_REASON])
+
+    def test_step_with_only_clicks_needs_no_copy(self):
+        reply = '**Step 1. Sign in.** Open the portal and sign in.' + END
+        self.assertEqual(hook.handoff_problems(reply, []), [])
+
+    def test_decide_reads_calls_from_transcript(self):
+        path = transcript([
+            entry('user', 'next'),
+            entry('assistant', [{'type': 'tool_use', 'id': 't', 'name': 'Bash',
+                                 'input': {'command': 'git status'}}]),
+            entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'ok'}]),
+            entry('assistant', [{'type': 'text', 'text': STEP_BLOCK + END}]),
+        ])
+        self.assertEqual(hook.decide({'transcript_path': path})['reason'], hook.COPY_REASON)
+        path = transcript([
+            entry('user', 'next'),
+            entry('assistant', [{'type': 'tool_use', 'id': 't', 'name': 'Bash',
+                                 'input': {'command': 'timeout 10 wl-copy < s.sh'}}]),
+            entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'rc=0'}]),
+            entry('assistant', [{'type': 'text', 'text': STEP_BLOCK + END}]),
+        ])
+        self.assertIsNone(hook.decide({'transcript_path': path}))
+
+    def test_reasons_combined(self):
+        reason = hook.decide({'last_assistant_message': 'Run `ssh -T git@github.com`.'})['reason']
+        self.assertIn(hook.REASON, reason)
+        self.assertIn(hook.SSH_REASON, reason)
+
+
 class ScriptTest(unittest.TestCase):
     def run_hook(self, stdin):
         return subprocess.run([sys.executable, str(HOOK)], input=stdin, capture_output=True,
