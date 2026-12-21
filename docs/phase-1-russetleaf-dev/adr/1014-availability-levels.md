@@ -1,11 +1,13 @@
 # ADR 1014: Availability levels: on-premises environment without HA; AWS designed for HA but run as a demo
 
-- **Status:** Accepted; updated by [ADR 1020](1020-three-node-ha-onprem-cluster.md)
+- **Status:** Accepted; updated by [ADR 1020](1020-three-node-ha-onprem-cluster.md); the AWS management account's loss added 2026-12-20
 - **Date:** 2026-11-01
 - **Applies to:** both sites
 - **Phase:** 1 (the on-premises cluster). Later: Phase 3 adds aws.russetleaf.dev's availability while running.
 
 > **Update ([ADR 1020](1020-three-node-ha-onprem-cluster.md)):** The on-premises environment now has **three control-plane nodes** with a virtual IP, replicated MariaDB with automatic failover, and spread workloads, so it **survives any single node failure** (recovery point: seconds; recovery time: about a minute). Power and internet remain single points of failure; a UPS is recommended. The "Future changes" items 1, 3 and 4 for the on-premises environment are now done; the table below describes the original two-node state.
+
+> **Update ([decision log](../plan.md#decision-log), 2026-12-20):** **Losing the AWS management account for good** (risk R21 in the [risk register](../../security/risk-register.md)) loses every member account with it, and is now a recovery target of its own (below). The site is whole again within about an hour, since it serves from the cluster and its media are served from their copy in Cloudflare R2; the rebuild of the AWS side takes 1–3 days, up to 12 or more, and that time affects only the backups, the logs and the security accounts. The time is partly AWS's account quota for a new Organization, and partly the choice of AWS's free Basic support plan over a paid one, made for its cost.
 
 ## Context
 
@@ -37,9 +39,19 @@ High availability (HA) means a site keeps working when a single component (a nod
 | ~~russetleaf.dev, node or disk loss (original two-node on-premises environment)~~ | ~~≤ 6 hours (MariaDB backup interval); media, logs and traces are in S3~~ | ~~A few hours: rebuild the node or cluster from Git, restore the latest backup~~ |
 | russetleaf.dev, disaster (data corrupted or on-premises environment lost) | ≤ 6 hours (MariaDB backup interval) | 1–2 days with new hardware (see the [disaster recovery plan](../disaster-recovery.md)) |
 | russetleaf.dev, site outage (power, internet) | None (data is intact) | Until power or internet returns; the external uptime check alerts |
+| russetleaf.dev, the AWS management account lost for good (risk R21) | None for the site, whose database is on the cluster; the media back to their last daily copy in Cloudflare R2 | **About an hour for the site:** its pages never stop, and its media URL is switched to their copy in R2. **1–3 days, up to 12 or more, for the AWS side,** which affects only the backups, the logs (Loki, Tempo, CloudTrail) and the security accounts (see below) |
 | aws.russetleaf.dev, node, zone or database failure (while running) | Seconds (RDS Multi-AZ, synchronous replication) | Seconds to minutes (Kubernetes rescheduling, RDS failover, Karpenter replacing nodes) |
 | aws.russetleaf.dev, between demos | Content kept in the final RDS snapshot and the media bucket | The next `demo-up` (about 20–30 minutes) |
 | aws.russetleaf.dev, regional outage | Last snapshot or backup | Not covered: single region |
+
+**Why the AWS side takes days after the management account is lost for good.** The member accounts cannot be reached or moved without their management account (the [disaster recovery plan](../disaster-recovery.md#scenarios), "Management account compromised or lost"), so the AWS side is rebuilt in a new Organization from OpenTofu, in two parts:
+
+- **Within 1–3 days:** a new management account, then the accounts that fit under the new Organization's first account quota (the management account, russetleaf-onprem and russetleaf-shared-services), which bring back the media bucket, the backups, External Secrets, SES and the state bucket.
+- **Up to 12 days or more:** the other accounts (Security Tooling, Log Archive, Backup and the policy test account) wait for AWS to raise that quota. AWS's [Organizations quotas](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_reference_limits.html) page says "Newly created accounts and organizations might experience a quota below the default of 10 accounts", and [Service Quotas](https://docs.aws.amazon.com/servicequotas/latest/userguide/request-quota-increase.html) says "Larger increase requests take time to review, process, approve, and deploy", with no time given; this project's Organization started at 5, and its increase took 12 days (2026-12-07 to 2026-12-19). Until then the security services and the Backup account's copies are missing, while the copies in R2 stay.
+
+**No paid AWS Support plan, for its cost.** Every account is on **Basic**, which is free and "offers assistance for account and billing questions and service quota increases" ([AWS Support plans](https://docs.aws.amazon.com/awssupport/latest/user/aws-support-plans.html)), with no response times. The cheapest paid plan, **Business Support+**, costs the greater of "$29/month per account" or a share of the monthly AWS charges ([AWS Support pricing](https://aws.amazon.com/premiumsupport/pricing/)), so about $200 a month for the Organization's seven accounts, four to seven times the project's $30–50 monthly AWS budget; **Enterprise Support** starts at "$5k/month". A paid plan answers a "Production system down" case within "1 hour" and a "Business-critical system down" case in "Less than 30 minutes" on Business Support+ ([AWS Support case management](https://docs.aws.amazon.com/awssupport/latest/user/case-management.html)), so a person at AWS would work on an account recovery or the quota sooner. AWS does not say that a paid plan speeds up a quota increase or an account recovery itself, so the days could shrink but are not promised to; for a site with no paying users, whose pages do not stop, that is not worth its cost.
+
+**Against common practice.** AWS's whitepaper [Disaster Recovery of Workloads on AWS](https://docs.aws.amazon.com/whitepapers/latest/disaster-recovery-workloads-on-aws/disaster-recovery-options-in-the-cloud.html) (Figure 6, "Disaster recovery strategies") gives recovery points and times of "Hours" for backup and restore, "10s of minutes" for a pilot light, "Minutes" for a warm standby and "Real-time" for multi-site active/active. A mission-critical application would need minutes, with a paid support plan and a standby that does not depend on one management account. russetleaf.dev's site meets about an hour through the R2 copy; its AWS side is at the backup-and-restore end, by choice.
 
 ## Future changes that would enable HA
 
@@ -59,6 +71,8 @@ High availability (HA) means a site keeps working when a single component (a nod
 
 ## Alternatives considered
 
+- **A paid AWS Support plan** (Business Support+, about $200 a month for seven accounts): faster answers from AWS after the management account is lost, without a promise that the quota or the recovery itself is faster; rejected for its cost (above).
+- **A standby AWS Organization**, kept empty with its quota already raised: improvement I1-26 in the [improvements list](../improvements.md), deferred to Phase 3.
 - **Building HA on premises now:** needs a third node, more memory and replicated storage; not affordable with the current hardware, and recovery from Git plus backups is adequate for a small site with no paying users.
 - **Running aws.russetleaf.dev always-on with full HA:** about $515–575/month, far over the $30–50/month budget.
 - **Removing the demo cut (three NAT Gateways) during demos:** adds cost for every demo hour, for resilience that a demo rarely needs; documented as "production would use three" instead.
@@ -76,6 +90,7 @@ High availability (HA) means a site keeps working when a single component (a nod
 - A third on-premises node (with spare disks and memory) becomes available.
 - Site outages become frequent enough to justify a UPS or backup internet connection.
 - A requirement for regional disaster recovery appears.
+- aws.russetleaf.dev serves real users from AWS (Phase 3), so losing the management account stops a site: a paid AWS Support plan and the standby Organization (improvement I1-26) are reconsidered.
 
 ## Open items
 
