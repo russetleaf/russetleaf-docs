@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""Claude Code Stop hook: send a reply back if it does not end with its open items.
+"""Claude Code Stop hook: send a reply back if it breaks AGENTS.md's hand-off rules.
 
-AGENTS.md (hand-offs): a coding agent ends every reply with an **Open items** list of the
-things it has said it is going to do and has not finished, or "None", so the operator
-never has to remember the agent's work for it (decision log, 2026-12-18).
+AGENTS.md (hand-offs), checked on every reply:
+
+- **Open items:** the reply ends with an **Open items** list of the things the agent has
+  said it is going to do and has not finished, or "None" (decision log, 2026-12-18).
+- **The SSH connection:** a reply that asks for `ssh -T git@github.com` gives it as the
+  last line of a code block, never only in prose (decision log, 2026-12-21).
+- **Copied one step at a time:** a reply that gives a step (a bold **Step N** label) with
+  a shell code block, or a block ending in `ssh -T git@github.com`, has copied it with
+  `wl-copy` in the same turn; and a reply that gives a step ends with the next reply
+  written out (`Reply: ...`).
 
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
-session's transcript. When the reply's last part has no "Open items" heading, the hook
-blocks the stop with the reason, which Claude Code passes back to Claude to finish the
-reply. It never blocks twice in a row (`stop_hook_active`), so it cannot loop, and it
-lets the stop through when it cannot read the reply.
+session's transcript; the transcript also gives the tool calls Claude made in the turn,
+and without it the copy check is skipped. When a rule is broken, the hook blocks the stop
+with the reasons, which Claude Code passes back to Claude to fix the reply. It never
+blocks twice in a row (`stop_hook_active`), so it cannot loop, and it lets the stop
+through when it cannot read the reply.
 
 Configured in .claude/settings.json.
 """
@@ -21,13 +29,38 @@ import sys
 
 # The heading may be Markdown (## Open items), bold (**Open items**) or plain, with a colon.
 HEADING = re.compile(r'^\s*(#{1,6}\s*)?(\*\*|__)?open items\b', re.IGNORECASE | re.MULTILINE)
-# The list must be near the end: within this many characters of the reply's last one.
+# The list, and the next reply, must be near the end: within this many characters.
 TAIL = 4000
+
+SSH = 'ssh -T git@github.com'
+FENCE = re.compile(r'^\s*```([^\n]*)\n(.*?)^\s*```', re.MULTILINE | re.DOTALL)
+SHELL_LANGS = {'bash', 'sh', 'shell', 'console'}
+STEP = re.compile(r'^\s*\*\*Step \d+[a-z]?\b', re.IGNORECASE | re.MULTILINE)
+NEXT_REPLY = re.compile(r'^\s*(\*\*)?Reply:', re.IGNORECASE | re.MULTILINE)
 
 REASON = (
     'The reply does not end with its open items. AGENTS.md (hand-offs): end every reply '
     'with an "Open items" list of what you have said you are going to do and have not '
     'finished, or "None". Add it now, as the end of the reply, without repeating the rest.'
+)
+SSH_REASON = (
+    'The reply mentions `ssh -T git@github.com` but no code block ends with it. AGENTS.md '
+    '(hand-offs, "Copied one step at a time"): when your next action needs the SSH '
+    'connection, `ssh -T git@github.com` is the last line of the step\'s copied block, or '
+    'a block of its own, shown and copied with wl-copy; never ask for it in prose. Copy it '
+    'now and show the block. If the reply only discusses the rule and asks for nothing, '
+    'say so in one line.'
+)
+COPY_REASON = (
+    'The reply gives a step with shell commands, but no wl-copy ran in this turn. '
+    'AGENTS.md (hand-offs, "Copied one step at a time"): every step with commands is '
+    'copied (timeout 10 wl-copy) in the reply that gives it. Copy the step\'s commands now '
+    'and say they are on the clipboard.'
+)
+NEXT_REASON = (
+    'The reply gives a step but does not end with the next reply written out. AGENTS.md '
+    '(hand-offs, "Copied one step at a time"): every message ends with that next reply '
+    'written out (for example "Reply: **next**"), after the Open items list.'
 )
 
 
@@ -43,9 +76,12 @@ def is_prompt(entry):
     return False
 
 
-def reply_from_transcript(path):
-    """The text Claude wrote after the operator's last prompt, or None."""
-    texts = []
+def read_turn(path):
+    """(text, calls): what Claude wrote and called after the operator's last prompt.
+
+    text is None when there is none; calls is None when the transcript cannot be read,
+    otherwise each tool call's input as JSON text."""
+    texts, calls = [], []
     try:
         with open(path, encoding='utf-8') as f:
             for line in f:
@@ -54,30 +90,67 @@ def reply_from_transcript(path):
                 except ValueError:
                     continue
                 if is_prompt(entry):
-                    texts = []
+                    texts, calls = [], []
                 elif entry.get('type') == 'assistant':
                     for block in (entry.get('message') or {}).get('content') or []:
-                        if isinstance(block, dict) and block.get('type') == 'text':
+                        if not isinstance(block, dict):
+                            continue
+                        if block.get('type') == 'text':
                             texts.append(block.get('text') or '')
+                        elif block.get('type') == 'tool_use':
+                            calls.append(json.dumps(block.get('input') or {}))
     except OSError:
-        return None
-    return '\n'.join(texts) if texts else None
+        return None, None
+    return ('\n'.join(texts) if texts else None), calls
+
+
+def reply_from_transcript(path):
+    """The text Claude wrote after the operator's last prompt, or None."""
+    return read_turn(path)[0]
 
 
 def has_open_items(reply):
     return bool(HEADING.search(reply[-TAIL:]))
 
 
+def code_blocks(reply):
+    """[(language, lines)] for each fenced code block in the reply."""
+    return [(m.group(1).strip().lower(), m.group(2).strip().splitlines())
+            for m in FENCE.finditer(reply)]
+
+
+def handoff_problems(reply, calls):
+    """The reasons the reply breaks the SSH and copy rules; calls None skips the copy check."""
+    problems = []
+    blocks = code_blocks(reply)
+    ssh_block = any(lines and lines[-1].strip() == SSH for _, lines in blocks)
+    if SSH.lower() in FENCE.sub('', reply).lower() and not ssh_block:
+        problems.append(SSH_REASON)
+    is_step = bool(STEP.search(reply))
+    gives_commands = ssh_block or (is_step and any(lang in SHELL_LANGS for lang, _ in blocks))
+    if gives_commands and calls is not None and not any('wl-copy' in c for c in calls):
+        problems.append(COPY_REASON)
+    if is_step and not NEXT_REPLY.search(reply[-TAIL:]):
+        problems.append(NEXT_REASON)
+    return problems
+
+
 def decide(data):
     """The hook's output for its input: None to let the stop through, or a block."""
     if data.get('stop_hook_active'):
         return None
-    reply = data.get('last_assistant_message')
-    if not isinstance(reply, str) or not reply.strip():
-        reply = reply_from_transcript(data.get('transcript_path') or '')
-    if not reply or has_open_items(reply):
+    path = data.get('transcript_path') or ''
+    reply, calls = read_turn(path) if path else (None, None)
+    last = data.get('last_assistant_message')
+    if isinstance(last, str) and last.strip():
+        reply = last
+    if not reply:
         return None
-    return {'decision': 'block', 'reason': REASON}
+    problems = [] if has_open_items(reply) else [REASON]
+    problems += handoff_problems(reply, calls)
+    if not problems:
+        return None
+    return {'decision': 'block', 'reason': ' '.join(problems)}
 
 
 def main():
