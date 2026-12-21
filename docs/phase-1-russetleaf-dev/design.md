@@ -100,7 +100,7 @@ The OUs follow the Security Reference Architecture (SRA): its Security OU holds 
     - deny actions by member accounts' root users, except root sessions from the management account (centralized root access)
     - deny changing or deleting IAM Identity Center's SAML provider
     - deny creating IAM users and access keys, with a narrow, named exception in `russetleaf-onprem` for the on-premises cluster's scoped keys until keyless OIDC access (Phase 1 step 9.1, [ADR 1033](adr/1033-identity-and-access.md)) removes them
-    - deny deleting or weakening the Log Archive and Backup buckets (and their Object Lock settings), written with the buckets (steps 2.0b and 2.5)
+    - deny deleting or weakening the Log Archive and Backup buckets (and their Object Lock settings), written with the buckets (steps 2.1b and 2.5)
     - the security-services SCP excepts the operator's `admin` and `break-glass` sessions, which set the services up; the Region SCP excepts no role
 - **Resource control policies (RCPs)** on the OUs, the other half of a **data perimeter**: SCPs limit what the Organization's identities can do; RCPs limit **who can reach its resources**, whatever a bucket, key or secret policy says:
     - S3, KMS, SQS, Secrets Manager, CloudWatch Logs, SNS and EventBridge resources, and STS role assumption, can be reached only by identities in the Organization (`aws:PrincipalOrgID`) or by AWS services; RCPs must name each service
@@ -115,7 +115,7 @@ The OUs follow the Security Reference Architecture (SRA): its Security OU holds 
 - **IAM Identity Center** for all human access: permission sets for **admin**, **read-only** and **break-glass**, with MFA required; no IAM users for people.
 - **Tag policies** enforcing the values of `Project`, `Site`, `Env` and `ManagedBy` (a tag policy does not report untagged resources; the Checkov custom policies require the tags in the code) (`Site`: `dev`, `aws` or `shared`; `Env`: `prod`, `staging` or `shared`).
 - **AI services opt-out policy:** AWS AI services may not store or use the Organization's content to improve their models (relevant once Phase 2 uses Bedrock and other AI services).
-- **Chat applications policy** (step 2.0b, once Slack is connected): Amazon Q Developer in chat applications may connect only to the project's **Slack workspace**, with other chat platforms blocked, so a compromised account cannot route alerts or commands elsewhere.
+- **Chat applications policy** (step 2.1b, once Slack is connected): Amazon Q Developer in chat applications may connect only to the project's **Slack workspace**, with other chat platforms blocked, so a compromised account cannot route alerts or commands elsewhere.
 - **Alternate security contacts** set on every account (security, billing, operations).
 - **Budgets** on each account plus a consolidated budget in the management account; **cost allocation tags** activated in the management account (they apply organization-wide).
 

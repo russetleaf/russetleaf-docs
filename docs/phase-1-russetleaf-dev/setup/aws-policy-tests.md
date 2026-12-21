@@ -138,7 +138,7 @@ The tag policy enforces the values of `Project`, `Site` and `Env` on EC2 resourc
 
 The three RCPs apply to the account's resources, whoever calls them: the identity perimeter refuses principals from outside the Organization, the secure transport policy refuses requests over plain HTTP, and the confused deputy policy refuses AWS services acting for a resource outside the Organization. The test bucket, `rl-policytest-rcp-test-<8 random characters>`, is made public by its own policy, so that only the RCPs stand between it and an anonymous caller; CloudFront with origin access control, named `rl-policytest-rcp-test`, then reads it as an AWS service. CloudFront may refuse a new account until AWS Support verifies it (AWS documents this only on re:Post); `russetleaf-policy-test` was not asked, on 2026-12-20.
 
-The test needs the account to have no account-level S3 Block Public Access, which would block the public bucket policy. Until step 2.0b sets it, the account has none; once it does, step 2.0b adds to this part a step that turns it off for the test and on again at its end.
+The test needs the account to have no account-level S3 Block Public Access, which would block the public bucket policy. Until step 2.1b sets it, the account has none; once it does, step 2.1b adds to this part a step that turns it off for the test and on again at its end.
 
 1. **Check the account, that nothing from an earlier test is left, and that no account-level Block Public Access is set:**
 

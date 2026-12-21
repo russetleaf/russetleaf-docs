@@ -58,7 +58,7 @@ class OpenLeadTimes(unittest.TestCase):
 
 class Parsing(unittest.TestCase):
     def test_step_of(self):
-        self.assertEqual(pr.step_of('Step 2.0b, its first session'), '2.0b')
+        self.assertEqual(pr.step_of('Step 2.1b, its first session'), '2.1b')
         self.assertIsNone(pr.step_of('A follow-up a week later'))
 
     def test_lead_days(self):
@@ -99,8 +99,8 @@ class CheckLeadTime(unittest.TestCase):
     def test_follow_ups_and_waits_inside_a_step(self):
         follow = ('Loki after a week', 'Step 4.6', 'A follow-up a week later', '7 days', 'Not started')
         self.assertEqual(pr.check_lead_time(follow, {'4.6': (day(1), day(5))}, set(), TODAY)[1], False)
-        inside = ('Scores', 'Step 2.0b', "Step 2.0b's test", '1 day', 'Not started')
-        self.assertIn('inside step 2.0b', pr.check_lead_time(inside, {'2.0b': (day(1), day(5))}, set(), TODAY)[0])
+        inside = ('Scores', 'Step 2.1b', "Step 2.1b's test", '1 day', 'Not started')
+        self.assertIn('inside step 2.1b', pr.check_lead_time(inside, {'2.1b': (day(1), day(5))}, set(), TODAY)[0])
 
     def test_a_row_that_cannot_be_read_is_flagged(self):
         row = ('Vague', 'When ready', 'Step 5.2', 'Days', 'Not started')

@@ -3,7 +3,7 @@
 - **Status:** Accepted. It supersedes [ADR 1055](1055-aws-root-mfa-synced-authenticator.md).
 - **Date:** 2026-11-06
 - **Applies to:** the AWS management account's root user, and the operator's IAM Identity Center user
-- **Phase:** 1 (step 0.1; the Security Hub check in step 2.0b)
+- **Phase:** 1 (step 0.1; the Security Hub check in step 2.1b)
 
 ## Context
 
@@ -16,7 +16,7 @@ The operator now has a **second YubiKey**, carried on the keychain (`yubikey-pri
 - **The root user's MFA devices are two YubiKeys,** both **YubiKey Security Key NFC** (FIDO2 and U2F only), registered as security keys: **`yubikey-primary`**, carried on the keychain, for sign-ins, and **`yubikey-backup`** as the backup, kept in the safe. The same names are used for the keys' device names on every account and in Bitwarden. **No authenticator app (virtual MFA device) is registered**, and the Google Authenticator entry for root is deleted.
 - **Both keys have a FIDO2 PIN,** so a lost or stolen key cannot be used without it (and the root password, in Bitwarden, is still needed).
 - **Changing over:** register `yubikey-primary` on root first, confirm a sign-in with it, then remove the virtual MFA device, so root always has a working factor.
-- **IAM.6 is not suppressed:** with only hardware MFA on root, the control should pass; step 2.0b checks it.
+- **IAM.6 is not suppressed:** with only hardware MFA on root, the control should pass; step 2.1b checks it.
 - **The Google Account stays in Advanced Protection,** with both YubiKeys registered: it still holds the root email address, which is AWS's recovery path when both keys are lost.
 - **The IAM Identity Center user** signs in with **`yubikey-primary`**, with `yubikey-backup` registered as the backup; a phone passkey is optional (decision log, 2026-11-09).
 

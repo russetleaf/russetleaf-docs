@@ -76,7 +76,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 ## Git and GitHub
 
 - **Repos:** `russetleaf-<what it holds>` (`russetleaf-infra`); the GitLab mirrors keep the same names.
-- **Branches:** `<step>-<short description>` for plan-step work and `pm-<short description>` for work that belongs to no step, the same tags as Timewarrior's (`2.0b-specs`, `pm-naming-standard`), at most 50 characters. The prep agent's branches add `prep-` in front (`prep-6.1-kyverno-policies`); Renovate's are its own (`renovate/…`).
+- **Branches:** `<step>-<short description>` for plan-step work and `pm-<short description>` for work that belongs to no step, the same tags as Timewarrior's (`2.1b-specs`, `pm-naming-standard`), at most 50 characters. The prep agent's branches add `prep-` in front (`prep-6.1-kyverno-policies`); Renovate's are its own (`renovate/…`).
 - **Pull request titles:** `Step <n>: <what changed>`, or the change alone for work outside a step.
 - **Releases and tags:** `v<major>.<minor>.<patch>` ([Semantic Versioning](https://semver.org/)) for the repos that release something (the WordPress chart and image, the summarizer); the other repos are not tagged.
 - **Issue labels** come from `tools/plan_to_issues.py`: `phase-<n>`, `tier:<tier>`, `stage:<n>`.
