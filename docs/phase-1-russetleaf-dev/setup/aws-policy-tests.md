@@ -138,9 +138,9 @@ The tag policy enforces the values of `Project`, `Site` and `Env` on EC2 resourc
 
 The three RCPs apply to the account's resources, whoever calls them: the identity perimeter refuses principals from outside the Organization, the secure transport policy refuses requests over plain HTTP, and the confused deputy policy refuses AWS services acting for a resource outside the Organization. The test bucket, `rl-policytest-rcp-test-<8 random characters>`, is made public by its own policy, so that only the RCPs stand between it and an anonymous caller; CloudFront with origin access control, named `rl-policytest-rcp-test`, then reads it as an AWS service. CloudFront may refuse a new account until AWS Support verifies it (AWS documents this only on re:Post); `russetleaf-policy-test` was not asked, on 2026-12-20.
 
-The test needs the account to have no account-level S3 Block Public Access, which would block the public bucket policy. Until step 2.1b sets it, the account has none; once it does, step 2.1b adds to this part a step that turns it off for the test and on again at its end.
+The test needs the account to have no account-level S3 Block Public Access, which would block the public bucket policy. The account keeps its own setting, all four settings on (`envs/security`, step 2.1b), rather than the Organization's S3 policy, which would refuse the change ("`PutPublicAccessBlock` and `DeletePublicAccessBlock` operations will return an "Access Denied" error when the account is managed by organization-level policies"), so the first step turns it off and the last turns it on again.
 
-1. **Check the account, that nothing from an earlier test is left, and that no account-level Block Public Access is set:**
+1. **Check the account and that nothing from an earlier test is left, then turn off the account-level Block Public Access:**
 
     ```bash
     p=(--profile rl-policytest-admin --region us-east-1)
@@ -150,12 +150,15 @@ The test needs the account to have no account-level S3 Block Public Access, whic
       --query 'DistributionList.Items[].Comment' --output text
     aws cloudfront list-origin-access-controls "${p[@]}" \
       --query 'OriginAccessControlList.Items[].Name' --output text
-    aws s3control get-public-access-block "${p[@]}" \
-      --account-id "$(aws sts get-caller-identity "${p[@]}" \
-      --query Account --output text)" 2>&1 | grep -o 'NoSuch[A-Za-z]*'
+    acct="$(aws sts get-caller-identity "${p[@]}" --query Account --output text)"
+    aws s3control get-public-access-block "${p[@]}" --account-id "${acct}" \
+      --query 'PublicAccessBlockConfiguration.*' --output text
+    aws s3control delete-public-access-block "${p[@]}" --account-id "${acct}"
+    aws s3control get-public-access-block "${p[@]}" --account-id "${acct}" \
+      2>&1 | grep -o 'NoSuch[A-Za-z]*'
     ```
 
-    Expected: the ARN; no buckets (no output); `None` for the distributions and for the origin access controls; `NoSuchPublicAccessBlockConfiguration`, which also rules out an Organization-level setting.
+    Expected: the ARN; no buckets (no output); `None` for the distributions and for the origin access controls; `True` four times, the account's own setting; then `NoSuchPublicAccessBlockConfiguration` once it is deleted, which also rules out an Organization-level setting. If the delete is refused with "Access Denied", the Organization's S3 policy applies to the account: stop, since it should not, and check its attachments in `envs/org`.
 
 2. **Create the bucket with a public-read policy:**
 
@@ -279,10 +282,14 @@ The test needs the account to have no account-level S3 Block Public Access, whic
       --query 'DistributionList.Items[].Comment' --output text
     aws cloudfront list-origin-access-controls "${p[@]}" \
       --query 'OriginAccessControlList.Items[].Name' --output text
+    aws s3control put-public-access-block "${p[@]}" --account-id "${acct}" \
+      --public-access-block-configuration 'BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true'
+    aws s3control get-public-access-block "${p[@]}" --account-id "${acct}" \
+      --query 'PublicAccessBlockConfiguration.*' --output text
     echo "cleanup done"
     ```
 
-    Expected: no buckets (no output), `None`, `None`, `cleanup done`. If the origin access control is reported still in use, the distribution's deletion has not finished: wait a minute and run the block again from the `get-origin-access-control` line.
+    Expected: no buckets (no output), `None`, `None`, `True` four times (the account's Block Public Access on again, as `envs/security` sets it, so its next plan shows no change), `cleanup done`. If the origin access control is reported still in use, the distribution's deletion has not finished: wait a minute and run the block again from the `get-origin-access-control` line.
 
 ## Part 5: Test account suspension
 
