@@ -433,9 +433,9 @@ russetleaf-gitops/
 
 ```text
 russetleaf-infra/
-  bootstrap/                # applied once, locally (russetleaf-infra): S3 bucket for OpenTofu state; in each
-                            #   account, the GitHub OIDC provider and CI roles (plan, apply, image push) and a
-                            #   read-only audit role for Prowler
+  bootstrap/                # applied once, locally (russetleaf-infra): S3 bucket for OpenTofu state, the
+                            #   state passphrase in Secrets Manager; in each account CI reaches, the GitHub
+                            #   OIDC provider, the plan and apply roles, and a read-only audit role for Prowler
   envs/github/              # GitHub organization and repo settings (GitHub provider): branch protection,
                             #   default read-only workflow token, allowed Actions, environments, push protection
   envs/org/                 # management account: Organization, OUs (incl. Policy Staging, Suspended), accounts,
