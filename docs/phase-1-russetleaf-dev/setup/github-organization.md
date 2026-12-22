@@ -218,6 +218,54 @@ done
 
 Each command prints `✓ Label "<name>" created in russetleaf/<repo>`. `--force` updates a label that already exists, so the commands can be run again.
 
+## Part 12: The `apply` environment in `russetleaf-infra` (step 2.1)
+
+OpenTofu's apply jobs run in a GitHub environment named `apply`, which each account's `rl-<account code>-github-apply` role trusts through its OIDC subject `environment:apply` ([step 2.1 spec](../../specs/phase-1/2.1-opentofu-bootstrap.md)). It is created, with its protection, before any role trusts it, because "Running a workflow that references an environment that does not exist will create an environment with the referenced name", and GitHub does not say what protection that one has. Its protection is a required reviewer, the operator, and deployment limited to `main`; **Prevent self-review** stays off, since the operator is the only reviewer and also starts the runs. Required reviewers and deployment branch rules are available because the repo is public: "If you are on a GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories." From step 2.4 the environment is code in `russetleaf-infra/envs/github/`.
+
+The environment is made with the GitHub CLI from the workstation; GitHub shows it under the repo's **Settings → Environments → apply**.
+
+1. **Check the starting state** (read-only):
+
+    ```bash
+    gh api user --jq .login
+    gh api repos/russetleaf/russetleaf-infra --jq .permissions.admin
+    gh api repos/russetleaf/russetleaf-infra/environments \
+      --jq '.environments[].name'
+    ```
+
+    Expected: the operator's GitHub user name; `true` (creating an environment needs admin access to the repo, and `gh` signed in with the `repo` scope, which `gh auth status` lists); then the existing environments, without `apply`. If `apply` is listed, a workflow has already made it: go on, since step 2 sets its protection either way.
+
+2. **Create the environment with its protection:**
+
+    ```bash
+    env=repos/russetleaf/russetleaf-infra/environments/apply
+    uid="$(gh api user --jq .id)"
+    jq -n --argjson id "${uid}" '{
+      reviewers: [{type: "User", id: $id}],
+      prevent_self_review: false,
+      deployment_branch_policy:
+        {protected_branches: false, custom_branch_policies: true}}' |
+      gh api -X PUT "${env}" --input - --jq .name
+    gh api -X POST "${env}/deployment-branch-policies" \
+      -f name=main -f type=branch --jq .name
+    ```
+
+    Expected: `apply`, then `main`. The `jq` that builds the request is installed by the setup script. If the environment already had the rule, the second command reports that it exists (GitHub answers HTTP 303, "Response if the same branch name pattern already exists"): go on to step 3, which shows it.
+
+3. **Check it,** in the same terminal:
+
+    ```bash
+    gh api "${env}" --jq '.protection_rules[] | [.type,
+      (if has("prevent_self_review")
+        then (.prevent_self_review | tostring) else "-" end),
+      ([.reviewers[]?.reviewer.login] | join(","))] | @tsv'
+    gh api "${env}" --jq '.deployment_branch_policy'
+    gh api "${env}/deployment-branch-policies" \
+      --jq '.branch_policies[].name'
+    ```
+
+    Expected: `required_reviewers`, `false` and the operator's user name on one line, and `branch_policy` and `-` on another (in either order); a `wait_timer` line, if GitHub lists one, does not matter; then `{"custom_branch_policies":true,"protected_branches":false}` (the order of the keys may differ); then `main`.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -233,6 +281,7 @@ The organization's part of the step 1.1 test:
 - [ ] For each repo, `gh api repos/russetleaf/<repo>/actions/permissions --jq .allowed_actions` returns `selected`, and `gh api repos/russetleaf/<repo>/actions/permissions/workflow` shows `"default_workflow_permissions":"read"` and `"can_approve_pull_request_reviews":false`; every workflow in the repos still runs.
 - [ ] `gh project view <number> --owner russetleaf` shows the board as public, with every step's issue; the **Roadmap** tab shows seven groups, M1 to M7, with each issue drawn from its milestone's start date to its latest date; and running the step 3 command again prints no `retrying` line and changes nothing.
 - [ ] `gh label list -R russetleaf/<repo> --search problem` lists `problem` in each repo, and `gh label list -R russetleaf/russetleaf-docs --search change` lists `change`.
+- [ ] `gh api repos/russetleaf/russetleaf-infra/environments/apply` shows the operator as the only required reviewer, **Prevent self-review** off, and deployment limited to the branch `main` (Part 12).
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 
 ## If something goes wrong
@@ -249,6 +298,8 @@ The organization's part of the step 1.1 test:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), ["Deployments and environments"](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), ["REST API endpoints for deployment environments"](https://docs.github.com/en/rest/deployments/environments) and ["REST API endpoints for deployment branch policies"](https://docs.github.com/en/rest/deployments/branch-policies), checked 2026-12-20
+- GitHub CLI: ["gh api"](https://cli.github.com/manual/gh_api), checked 2026-12-20
 - GitHub: ["Managing your views"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/managing-your-views), ["Changing the layout of a view"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/changing-the-layout-of-a-view) and ["Customizing the roadmap layout"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/customizing-views-in-your-project/customizing-the-roadmap-layout), checked 2026-12-01
 - GitHub: ["Managing visibility of your projects"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/managing-visibility-of-your-projects) and ["Using the API to manage Projects"](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects) (the `project` scope), checked 2026-12-01
 - GitHub CLI: ["gh auth refresh"](https://cli.github.com/manual/gh_auth_refresh), checked 2026-12-01
