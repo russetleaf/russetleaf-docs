@@ -1212,7 +1212,7 @@ Phase 1 builds most of what these need: the shared OpenTofu modules, the base ma
 | 1.2 Security and risk governance | Core | 24–38 | ☑ | 2026-12-02 | 4 | | All checks passed: the five security pages load, 93 Annex A and 22 CSF rows, `security.txt` live, the first `advisory-feed` run posted. Hours: Timewarrior under `1.2` (4.1), confirmed by the operator ([spec outcome](../specs/phase-1/1.2-security-governance.md#outcome)) |
 | 2.0 AWS Organization and accounts (SRA) | Core | 20–30 | ☑ | 2026-12-20 | 27.5 | | All checks passed: each YubiKey alone signs in to all seven accounts, the policy tests pass in every account after the three-stage rollout, and `tofu plan` in `envs/org` shows no changes with the state encrypted. Hours: Timewarrior under `2.0`, 2.0 of them `rework` ([spec outcome](../specs/phase-1/2.0-aws-organization.md#outcome)) |
 | 2.1 OpenTofu bootstrap | Core | 8–12 | ☑ | 2026-12-21 | 4 | | All checks passed: the state of `bootstrap/`, `envs/org` and `envs/onprem` in the S3 bucket, the OIDC roles tested from GitHub Actions ([spec](../specs/phase-1/2.1-opentofu-bootstrap.md#outcome)) |
-| 2.1b Organization security services | Core | 10–16 | ☐ | | | | |
+| 2.1b Organization security services | Core | 10–16 | ☑ | 2026-12-22 | 9 | | All checks passed: GuardDuty, Security Hub CSPM, Config, the organization trail and Access Analyzer in every account, alerts in Slack, the Log Archive protections tested ([spec](../specs/phase-1/2.1b-organization-security-services.md#outcome)) |
 | 2.2 Talos cluster | Core | 30–45 | ☐ | | | | |
 | 2.3 AWS + Cloudflare resources | Core | 14–22 | ☐ | | | | |
 | 2.4 `russetleaf-infra` CI | Core | 14–22 | ☐ | | | | |
