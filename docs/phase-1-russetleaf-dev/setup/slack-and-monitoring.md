@@ -252,6 +252,18 @@ Step 4.4. Better Stack requests the site from outside every 3 minutes, through C
 
 <!-- vale on -->
 
+## Part 8: AWS security alerts in `#rl-security` and `#rl-critical`
+
+Step 2.1b. GuardDuty and Security Hub CSPM findings, and break-glass and root sign-ins, reach Slack through two SNS topics in `russetleaf-security-tooling` and **Amazon Q Developer in chat applications** (formerly AWS Chatbot), which posts them ([step 2.1b spec](../../specs/phase-1/2.1b-organization-security-services.md), decision 5). The Slack workspace is authorized for it once, by hand, in that account; OpenTofu (`russetleaf-infra/envs/security`) then creates the two channel configurations, which "you must perform the initial authorization flow with Slack in the Amazon Q Developer in chat applications console" before. Do not create channel configurations in the console. The operator must be a Workspace Owner or admin, since "Workspace administrators must approve the use of the Amazon Q Developer in chat applications app in the workspace".
+
+1. **Sign in to `russetleaf-security-tooling`:** open the AWS access portal, `https://russetleaf.awsapps.com/start`, sign in as the user in the Bitwarden item `AWS Identity Center russetleaf - operator login` with a security key, and on the **Accounts** tab choose `russetleaf-security-tooling`, then `admin`.
+2. **Authorize the workspace, which also installs the app in it:** open the Amazon Q Developer in chat applications console, `https://console.aws.amazon.com/chatbot/`. Under **Configure a chat client** (or **Configure new client**, once a client exists), choose **Slack**, then **Configure**. On Slack's page, choose the workspace `RussetLeaf` from the list at the top right, then **Allow**. If Slack asks for the app to be approved first, open `https://russetleaf.slack.com/apps` in the browser, search for **Amazon Q Developer**, and approve it there. The console calls the service's API in `us-east-2`, outside the two Regions the `RestrictRegions` SCP allows, so that SCP exempts `chatbot:*`, as AWS requires for a service that "requires access to all AWS Regions"; without the exemption the console reports an explicit deny for `chatbot:GetSlackOauthParameters`.
+3. **Check the workspace:** the console shows it under **Workspace details**, with its **Workspace ID**, which starts with `T`. The workspace ID goes into `envs/security/security.tfvars` (`slack_team_id`) and `envs/org/org.tfvars` (`slack_team_id`, for the chat applications policy), neither in Git.
+4. **Invite the app to both private channels:** in `#rl-security`, send `/invite @Amazon Q`, then choose **Invite Them**; then the same in `#rl-critical`. The bot's name in Slack may differ from `Amazon Q`: choose the Amazon Q Developer app from the suggestions.
+5. **The channel IDs:** each private channel's ID, noted in Part 2 in the item `Slack russetleaf - bot token` (at the bottom of the channel details' first tab, starting with `C`), goes into `envs/security/security.tfvars` as `slack_channel_ids = { security = "C…", critical = "C…" }`.
+
+Then `tofu apply` in `envs/security` creates the configurations `rl-security` (both topics) and `rl-critical` (the critical topic), each with the `AWSDenyAll` guardrail, so nothing in AWS can be run from Slack; and in `envs/org` the chat applications policy `AllowSlackPrivateChannelRoles`, which allows only this workspace, private channels and channel roles.
+
 ## Checks
 
 The test for step 0.1:
@@ -274,6 +286,7 @@ The test for step 0.1:
 - [ ] The heartbeat service and the uptime checker can each send a test notification to `#rl-critical`.
 - [ ] The workspace has only invited members, `#rl-critical` and `#rl-security` are private, and **Sign-in settings** require two-factor authentication with authenticator apps only.
 - [ ] Bitwarden has both services' logins, and Slack's password and backup codes.
+- [ ] Step 2.1b: the Amazon Q Developer console in `russetleaf-security-tooling` lists the workspace, and the configurations `rl-security` and `rl-critical` with the `AWSDenyAll` guardrail; a GuardDuty sample finding of medium severity or above appears in `#rl-security`, and a break-glass sign-in in both channels.
 - [ ] Step 1.2: `/feed list` in `#rl-security` lists the Kubernetes and WordPress feeds; the `advisory-feed` workflow's last run succeeded, and `#rl-security` shows its messages (or the run's log says `Nothing to report` for each of the seven days); `gh api repos/russetleaf/russetleaf-docs/environments/slack-security/deployment-branch-policies --jq '.branch_policies[].name'` returns only `main`.
 - [ ] Step 4.4: the healthchecks.io check `rl-onprem alertmanager` shows **up**, with a ping in the last minute, and the Better Stack monitor for `https://russetleaf.dev` shows **Up**.
 - [ ] `/github subscribe list features` in `#rl-deploys` lists each repo with exactly `pulls`, `releases` and `deployments`, and the organization's **Settings → GitHub Apps → Configure** next to **Slack** shows **Only select repositories**, with only the project's repos.
@@ -282,6 +295,9 @@ The test for step 0.1:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- AWS: ["Tutorial: Get started with Slack"](https://docs.aws.amazon.com/chatbot/latest/adminguide/slack-setup.html), checked 2026-12-22
+- AWS: ["Amazon Q Developer in chat applications IAM policies"](https://docs.aws.amazon.com/chatbot/latest/adminguide/chatbot-iam-policies.html), checked 2026-12-22
+- Slack: ["Manage app approval for your workspace"](https://slack.com/help/articles/222386767-Manage-app-approval-for-your-workspace), checked 2026-12-22
 - Slack: ["Create a Slack workspace"](https://slack.com/help/articles/206845317-Create-a-Slack-workspace), checked 2026-11-12
 - Slack: ["Require admin approval for invitations to Slack"](https://slack.com/help/articles/115004854783-Require-admin-approval-for-invitations-to-Slack), checked 2026-11-12
 - Slack: ["Manage how people join your workspace"](https://slack.com/help/articles/115004856503-Manage-how-people-join-your-workspace), checked 2026-11-12
