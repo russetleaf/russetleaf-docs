@@ -40,7 +40,7 @@ With one operator, no second person approves changes; the compensating controls 
 - A security key or the project's password manager is used for every sign-in; passwords are not reused, written down outside the break-glass kit, or shared.
 - No secret, credential, personal data of others or private detail is pasted into an AI tool, a chat, an issue or a public repository.
 - Software is installed on the workstation only from the sources the [setup script](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh) uses (signed repositories, pinned versions with checksums), or after a recorded decision.
-- The workstation locks after 10 minutes without input and is never left unlocked unattended.
+- The workstation locks after 60 minutes without input, and is locked by hand (`Super`+`L`) whenever the operator leaves it, so it is never left unlocked unattended.
 
 ## Information classification
 

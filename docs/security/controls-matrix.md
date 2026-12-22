@@ -73,7 +73,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 7.4 Physical security monitoring | Yes | No monitoring, accepted with risk R12; node disks are encrypted, and each node's firmware asks for its administrator password before setup or its one-time boot menu opens, so a USB stick cannot be started without it ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md#part-5-backups-and-bios-passwords)) | Implemented |
 | 7.5 Protecting against physical and environmental threats | Yes | Surge protection ([ADR 1064](../phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md)) | Implemented |
 | 7.6 Working in secure areas | No | No secure areas beyond the home | Not applicable |
-| 7.7 Clear desk and clear screen | Yes | The screen locks after 10 minutes ([security policy](policy.md#acceptable-use)) | Implemented |
+| 7.7 Clear desk and clear screen | Yes | The screen locks after 60 minutes, and by hand whenever the operator leaves the workstation ([security policy](policy.md#acceptable-use); longer than the CIS Benchmark's 15 minutes, decision log 2026-12-22) | Implemented |
 | 7.8 Equipment siting and protection | Yes | Surge protection ([ADR 1064](../phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md)) | Implemented |
 | 7.9 Security of assets off-premises | Yes | The break-glass kit's copies and the security keys ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)) | Implemented |
 | 7.10 Storage media | Yes | The encrypted `RL-KIT` USB stick ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)); the [disposal runbook](../runbooks/dispose-equipment.md) | Implemented |

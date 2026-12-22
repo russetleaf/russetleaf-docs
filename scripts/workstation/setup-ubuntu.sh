@@ -70,8 +70,10 @@ function init_script() {
   readonly DOCKER_KEY_FPR="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
   # The tests point this at a test folder, to check the screen-lock profile
   readonly DCONF_DIR="${RL_DCONF_DIR:-/etc/dconf}"
-  # The screen locks after this many seconds without activity (CIS: at most 900)
-  readonly IDLE_DELAY=600
+  # The screen locks after this many seconds without activity: an hour, longer than
+  # CIS's at most 900, by the operator's decision for a home workstation, with the
+  # screen locked by hand (Super+L) whenever it is left (decision log, 2026-12-22)
+  readonly IDLE_DELAY=3600
   readonly KEYRING_DIR="/etc/apt/keyrings"
   readonly SOURCES_DIR="/etc/apt/sources.list.d"
   readonly BASHRC="${HOME}/.bashrc"
