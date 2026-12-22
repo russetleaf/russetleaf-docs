@@ -215,7 +215,7 @@ exit 0'
   [ "${status}" -eq 0 ]
   local tee="${BATS_TEST_TMPDIR}/tee${RL_DCONF_DIR}"
   [ "$(cat "${tee}/profile/user")" == $'user-db:user\nsystem-db:local' ]
-  grep -qx 'idle-delay=uint32 600' "${tee}/db/local.d/00-russetleaf-screen-lock"
+  grep -qx 'idle-delay=uint32 3600' "${tee}/db/local.d/00-russetleaf-screen-lock"
   grep -qx 'lock-enabled=true' "${tee}/db/local.d/00-russetleaf-screen-lock"
   grep -qx 'lock-delay=uint32 0' "${tee}/db/local.d/00-russetleaf-screen-lock"
   [ "$(cat "${tee}/db/local.d/locks/00-russetleaf-screen-lock")" == $'/org/gnome/desktop/session/idle-delay\n/org/gnome/desktop/screensaver/lock-enabled\n/org/gnome/desktop/screensaver/lock-delay' ]
