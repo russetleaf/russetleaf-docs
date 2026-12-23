@@ -271,7 +271,7 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 
 | Plan | Core | Extended | Advanced | Total |
 |---|---|---|---|---|
-| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~449–706 | ~228–380 | ~146–231 | **~823–1,317** |
+| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~453–710 | ~228–380 | ~146–231 | **~827–1,321** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
 | [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~74–123 | ~14–22 | ~16–25 | **~104–170** |
 | **Whole project** | ~573–915 | ~275–456 | ~226–360 | **~1,074–1,731** |
@@ -280,8 +280,8 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 
 | Scope | Hours | Calendar |
 |---|---|---|
-| Phase 1, Core tier | ~449–706 | 22–35 weeks (5–8 months) |
-| Phase 1, everything | ~823–1,317 | 41–66 weeks (9–15 months) |
+| Phase 1, Core tier | ~453–710 | 22–35 weeks (5–8 months) |
+| Phase 1, everything | ~827–1,321 | 41–66 weeks (9–15 months) |
 | Phases 1 and 2 | ~970–1,561 | 48–78 weeks (11–18 months) |
 | All three phases | ~1,074–1,731 | 54–86 weeks (12–20 months; 25–40 months at 10 hours a week) |
 

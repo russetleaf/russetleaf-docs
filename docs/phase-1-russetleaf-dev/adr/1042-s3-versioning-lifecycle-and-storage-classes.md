@@ -7,6 +7,8 @@
 
 > **Update (2026-12-09, [step 2.1b spec](../../specs/phase-1/2.1b-organization-security-services.md#decisions)):** AWS Config cannot deliver to a bucket with Object Lock default retention, so the Config bucket in Log Archive has none; and in a versioned bucket, expiring the current version only adds a delete marker, so the Log Archive rules also remove expired delete markers.
 
+> **Update (2026-12-23, [step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md#decisions), decision 6):** the Loki and Tempo buckets have no expiry rule, only the rule that aborts incomplete multipart uploads: Grafana says "A blanket 'delete everything older than N days' rule will eventually remove objects that Loki must keep, which corrupts the store", and Loki's `security` tenant keeps 90 days ([ADR 1058](1058-security-detections-as-code.md)). Loki's compactor and Tempo's block retention delete what their retention ends.
+
 ## Context
 
 The buckets had versioning where it mattered and lifecycle rules that delete short-lived data, but no rule ever moved data to a cheaper storage class, and some buckets had no lifecycle rule at all: old versions of media files were kept forever, and the one-year audit-log archive stayed in S3 Standard. Cheaper classes are not free, though. Standard-IA and Glacier Instant Retrieval charge for at least 30 and 90 days of storage, Glacier Flexible Retrieval for 90 days and Deep Archive for 180, and Intelligent-Tiering does not tier objects under 128 KB. Moving data that is deleted soon, or that is small, can cost more than leaving it in Standard. (Minimum durations and sizes are from AWS's documentation at the time of writing; confirm them when building.)
@@ -25,7 +27,7 @@ The buckets had versioning where it mattered and lifecycle rules that delete sho
 | Backup account monthly copies (Object Lock, 365 days; [ADR 1018](1018-disaster-recovery.md)) | Deleted after **366 days** (after the lock ends) | Deleted after 1 day, once unlocked | **Glacier Instant Retrieval** from the start |
 | Log Archive (CloudTrail, Config, Kubernetes audit logs, VPC flow logs, Route 53 Resolver query logs; Object Lock where the writing service supports it, not on Config's bucket) | **Glacier Instant Retrieval after 30 days**; deleted after **1 year** (CloudTrail kept longer only if a requirement appears) | Deleted after 1 day, once unlocked; expired delete markers removed | Standard, then **Glacier Instant Retrieval** |
 | MLflow artifacts and DVC data | Kept | Deleted after 30 days | Standard |
-| Loki and Tempo | Deleted when their retention ends (3–14 days) | n/a | Standard |
+| Loki and Tempo | Deleted by Loki's compactor and Tempo's block retention when their retention ends (Tempo 3 days; Loki 7, its `security` tenant 90); no expiry rule | n/a | Standard |
 
 - **Every bucket** also has a rule **aborting incomplete multipart uploads after 7 days**, so the parts of failed large uploads (backups, model files, datasets) are not billed indefinitely.
 - **Glacier Instant Retrieval for the Log Archive only:** the logs are kept a year and rarely read, but must stay readable at once for investigations and Athena queries, which the Flexible Retrieval and Deep Archive classes do not allow without a restore. Lifecycle transitions work on Object Lock objects and do not shorten their retention.
