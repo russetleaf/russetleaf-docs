@@ -21,14 +21,14 @@ This baseline replaces the earlier one of 2026-12-01, at 60 hours a week, which 
 |---|---|---|---|---|---|---|---|
 | **M1 Foundations** | 0.1–0.3, 1.1, 1.2, 2.0, 2.1 | 56–88 (0.1–0.3 done) | Wed, Dec 2, 2026 | Tue, Dec 29, 2026 | Wed, Jan 6, 2027 | | |
 | **M2 Cluster up** | 2.2 | 30–45 | Wed, Dec 30, 2026 | Wed, Jan 13, 2027 | Thu, Jan 21, 2027 | | |
-| **M3 AWS, GitOps and platform services** | 2.1b, 2.3, 2.4, 3.1, 4.1–4.7 | 140–226 | Thu, Jan 14, 2027 | Thu, Mar 18, 2027 | Sun, Apr 11, 2027 | | |
-| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 122–198 | Fri, Mar 19, 2027 | Thu, May 13, 2027 | Sun, Jun 20, 2027 | | |
-| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 66–105 | Fri, May 14, 2027 | Sun, Jun 13, 2027 | Mon, Jul 26, 2027 | | |
-| **M6 Production hardening and operations** | 6.5, 7.1, 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 7.2–7.6, 7.8–7.16, 9.1 | 228–380 | Mon, Jun 14, 2027 | Mon, Sep 27, 2027 | Tue, Dec 7, 2027 | | |
-| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 146–231 | Tue, Sep 28, 2027 | Fri, Dec 3, 2027 | Mon, Feb 28, 2028 | | |
-| **Total remaining** | | **788–1,273** | | | | | |
+| **M3 AWS, GitOps and platform services** | 2.1b, 2.3, 2.4, 3.1, 4.1–4.7 | 144–230 | Thu, Jan 14, 2027 | Fri, Mar 19, 2027 | Mon, Apr 12, 2027 | | |
+| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 122–198 | Sat, Mar 20, 2027 | Fri, May 14, 2027 | Mon, Jun 21, 2027 | | |
+| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 66–105 | Sat, May 15, 2027 | Mon, Jun 14, 2027 | Tue, Jul 27, 2027 | | |
+| **M6 Production hardening and operations** | 6.5, 7.1, 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 7.2–7.6, 7.8–7.16, 9.1 | 228–380 | Tue, Jun 15, 2027 | Tue, Sep 28, 2027 | Wed, Dec 8, 2027 | | |
+| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 146–231 | Wed, Sep 29, 2027 | Sat, Dec 4, 2027 | Tue, Feb 29, 2028 | | |
+| **Total remaining** | | **792–1,277** | | | | | |
 
-The whole of Phase 1 is ~823–1,317 hours, steps 0.1–0.3 and the hours already spent on 1.1 included ([plan](plan.md#priorities-and-time-estimates)).
+The whole of Phase 1 is ~827–1,321 hours, steps 0.1–0.3 and the hours already spent on 1.1 included ([plan](plan.md#priorities-and-time-estimates)).
 
 **The first weeks** (at the midpoint of the estimates):
 
