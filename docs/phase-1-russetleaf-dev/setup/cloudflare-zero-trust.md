@@ -101,12 +101,39 @@ unset BW_SESSION
 
 Expected: `"success": true` and `"status": "active"`, then `Your vault is locked.`
 
+## Part 5: Sign-in with Google Workspace (once)
+
+Cloudflare Access signs the operator in with the Workspace account, through an OAuth client in the project's Google Cloud project; only russetleaf.dev's accounts can use it ([step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md), decision 10). OpenTofu then adds the login method to Access with the client's ID and secret. Google shows the secret in full only once, so have the Bitwarden desktop app open and unlocked first. Sign in to Google with the Workspace administrator, `<name>@russetleaf.dev`.
+
+1. **Create the project:** open `https://console.cloud.google.com`, select the project picker at the top, then **New project**. **Project name:** `russetleaf`; leave the **Project ID** Google suggests ([naming standard](../../standards/naming.md#google-workspace)); **Organization** and **Location:** `russetleaf.dev`. Select **Create**, and once it exists, select it in the project picker.
+2. **Enable the Admin SDK API:** **APIs & Services → Library**, search `Admin SDK API`, open it and select **Enable**.
+3. **Brand the consent screen:** open **Google Auth Platform → Branding** (on a new project, **Get started**). **App name:** `russetleaf`; **User support email:** the operator's address. Select **Next**; **Audience:** **Internal**, which "limit[s] authorization requests" to the organization; **Next**; **Contact information:** the operator's address; **Next**; agree to the policy, and **Create**.
+4. **Create the client:** **Google Auth Platform → Clients → Create client**. **Application type:** **Web application**; **Name:** `rl-onprem-access`; under **Authorized JavaScript origins**, **Add URI**: `https://russetleaf.cloudflareaccess.com`; under **Authorized redirect URIs**, **Add URI**: `https://russetleaf.cloudflareaccess.com/cdn-cgi/access/callback`. Select **Create**.
+5. **Save it in Bitwarden at once:** "you will only be able to view and download the full client secret once, at the time of its creation". In the desktop app, **New**, then **Login**:
+    - **Name:** `Google Workspace russetleaf - rl-onprem-access OAuth client`
+    - **Username:** the **Client ID**, with its copy button
+    - **Password:** the **Client secret**, with its copy button
+    - **Notes:** `Google Cloud project russetleaf; Cloudflare Access login method`
+
+    Select **Save**, then close Google's dialog.
+6. **Trust the project's apps in Workspace:** open `https://admin.google.com`, **Security → Access and data control → API controls**, and under **Domain-owned apps** select **Trust internal, domain-owned apps** (it is cleared by default); **Save**.
+7. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), in a terminal with the CLI unlocked:
+
+    ```bash
+    n='Google Workspace russetleaf - rl-onprem-access OAuth client'
+    bw sync
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end)")'
+    ```
+
+    Expected: `1 item(s) named Google Workspace russetleaf - rl-onprem-access OAuth client`, then `username: set; password: set; notes: set`. It **works** once OpenTofu has added the login method (`envs/onprem` README, "Google Workspace"): in **Zero Trust → Integrations → Identity providers**, **Test** next to Google Workspace signs in with the operator's account and shows a success page with the account's address.
+
 ## Checks
 
 - [ ] **Zero Trust → Settings** shows the team name `russetleaf`, and the plan is the Free plan.
 - [ ] **Manage account → Settings → Access management → Account API tokens** lists `rl-onprem-opentofu`, with its two policies (five account permissions and four zone permissions) and an expiry one year away.
 - [ ] Bitwarden has the item `Cloudflare russetleaf - rl-onprem-opentofu API token`, with the `Account ID` and `Zone ID` fields and the expiry date.
 - [ ] Part 4 printed `"success": true` and `"status": "active"`.
+- [ ] **Zero Trust → Integrations → Identity providers** lists Google Workspace, and its **Test** succeeds (Part 5).
 
 ## If something goes wrong
 

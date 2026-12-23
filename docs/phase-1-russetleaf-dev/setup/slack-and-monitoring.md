@@ -264,6 +264,26 @@ Step 2.1b. GuardDuty and Security Hub CSPM findings, and break-glass and root si
 
 Then `tofu apply` in `envs/security` creates the configurations `rl-security` (both topics) and `rl-critical` (the critical topic), each with the `AWSDenyAll` guardrail, so nothing in AWS can be run from Slack; and in `envs/org` the chat applications policy `AllowSlackPrivateChannelRoles`, which allows only this workspace, private channels and channel roles.
 
+## Part 9: Cloudflare notifications in `#rl-onprem-alerts`
+
+Cloudflare posts tunnel health, tunnel changes and HTTP DDoS attacks to `#rl-onprem-alerts` through an incoming webhook on `russetleaf-bot`, which OpenTofu gives Cloudflare as a webhook destination (Phase 1 [step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md), decision 9).
+
+1. **Create the incoming webhook:** at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar (already on since Part 5). Select **Add New Webhook**, pick `#rl-onprem-alerts`, and select **Allow**. The new URL appears under **Webhook URLs for Your Workspace**, with `rl-onprem-alerts` in its **Channel** column. The URL is a secret, and the page shows it in full, so the page is never captured in a screenshot: copy it into a new Bitwarden item, **Note** type, named `Slack russetleaf #rl-onprem-alerts - incoming webhook`, with the URL as the note. <!-- style: allow -->
+2. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), in a terminal with the CLI unlocked:
+
+    ```bash
+    n='Slack russetleaf #rl-onprem-alerts - incoming webhook'
+    bw sync
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)")'
+    url="$(bw get notes "${n}")" && [ -n "${url}" ] \
+      && printf 'url = "%s"\n' "${url}" \
+        | curl -s -K - -X POST -H 'Content-type: application/json' --data '{"text":"[test] Webhook check (Slack setup guide, Part 9)"}'
+    echo
+    unset n url
+    ```
+
+    Expected: `1 item(s) named Slack russetleaf #rl-onprem-alerts - incoming webhook`, `notes: set`, then `ok`, and the test message in `#rl-onprem-alerts`.
+
 ## Checks
 
 The test for step 0.1:
