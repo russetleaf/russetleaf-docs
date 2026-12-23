@@ -32,20 +32,20 @@ Leave everything else at its defaults. New organizations use the Cloudflare iden
 
 The token belongs to the account, not to the operator's user, so it keeps working if the user changes, and its permissions are limited to what `envs/onprem` manages: the tunnel, Access and the account's notifications, and russetleaf.dev's DNS, settings, WAF rules and response-header rules (steps 4.3 and 2.3, [step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md)). Cloudflare shows the token only once, so have the Bitwarden desktop app open and unlocked first.
 
-1. Go to **Manage account → Access management → Account API tokens**.
+1. Go to **Manage account → Settings → Access management → Account API tokens**.
 2. Select **Create token**.
 3. **Token name:** the field holds a generated name; replace it with `rl-onprem-opentofu`.
 4. Under **Permission policies**, select **Start from scratch**, and set the first policy's scope to **Entire Account**. With the policy's search box, select exactly these five account permissions (the **Cloudflare One / Zero Trust** group then shows **3/72**):
     - `cloudflared`: **Edit** on **Cloudflare One Connector: cloudflared**, the tunnel's permission (the list also has **Argo Tunnel (Legacy)**, the old one, which is left unselected)
     - `access`: **Edit** on **Access: Apps and Policies**
     - `access`: **Edit** on **Access: Organizations, Identity Providers, and Groups**, which also covers Access's login methods
-    - `notifications`: **Edit** on **Notifications**, for the notification policies and their Slack webhook
-    - `rulesets`: **Read** on **Account Rulesets**, which Cloudflare requires with response-header transform rules ("Transform Rules > Edit" and "Account Rulesets > Read")
+    - `notifications`: **Edit** on **Notifications**, for the notification policies and their Slack webhook (step 2.3)
+    - `rulesets`: **Read** on **Account Rulesets**, which Cloudflare requires with response-header transform rules ("Transform Rules > Edit" and "Account Rulesets > Read"; step 2.3)
 5. Select **Add policy** once, and fill in the second policy: the scope **Specified Domains**, the domain `russetleaf.dev`, and **Edit** on exactly these four zone permissions:
-    - `dns`: the plain **DNS** permission (not **DNS Settings** or another DNS entry), which also covers DNSSEC
-    - `settings`: **Zone Settings**, for HTTPS, TLS, HSTS and the security level
-    - `waf`: **Zone WAF**, for the custom, managed and rate-limiting rules
-    - `transform`: **Transform Rules**, the zone's (the account policy's list has another **Transform Rules**, which is left unselected)
+    - `dns`: the plain **DNS** permission (not **DNS Settings** or another DNS entry), which also covers DNSSEC (steps 4.3 and 2.3)
+    - `settings`: **Zone Settings**, for HTTPS, TLS, HSTS and the security level (step 2.3)
+    - `waf`: **Zone WAF Rules**, for the custom, managed and rate-limiting rules (step 2.3)
+    - `transform`: **Zone Transform Rules**, for the response headers (step 2.3; the account policy's list has an account-level **Transform Rules**, which is left unselected)
 6. **Token expiration:** **1 year** (the default is **No expiration**). The token is renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)), and the [credential leak runbook](../../runbooks/credential-leak.md) lists it.
 7. **Client IP address filtering:** leave it empty. The home connection's address is not fixed, so a filter would lock OpenTofu out at the next address change.
 8. Select **Review token**. The summary shows Cloudflare's API names, **Write** for the dashboard's **Edit**; check it shows:
@@ -104,13 +104,13 @@ Expected: `"success": true` and `"status": "active"`, then `Your vault is locked
 ## Checks
 
 - [ ] **Zero Trust → Settings** shows the team name `russetleaf`, and the plan is the Free plan.
-- [ ] **Manage account → Access management → Account API tokens** lists `rl-onprem-opentofu`, with its two policies (five account permissions and four zone permissions) and an expiry one year away.
+- [ ] **Manage account → Settings → Access management → Account API tokens** lists `rl-onprem-opentofu`, with its two policies (five account permissions and four zone permissions) and an expiry one year away.
 - [ ] Bitwarden has the item `Cloudflare russetleaf - rl-onprem-opentofu API token`, with the `Account ID` and `Zone ID` fields and the expiry date.
 - [ ] Part 4 printed `"success": true` and `"status": "active"`.
 
 ## If something goes wrong
 
-- **Account API tokens is missing from Manage account → Access management:** creating account tokens needs the account's Super Administrator role or the API Token Provisioning capability; the account's owner has the Super Administrator role. Check **Manage account → Access management → Account members**.
+- **Account API tokens is missing from Manage account → Settings → Access management:** creating account tokens needs the account's Super Administrator role or the API Token Provisioning capability; the account's owner has the Super Administrator role. Check **Manage account → Settings → Access management → Account members**.
 - **A permission is not in the list:** Cloudflare renames permission groups; pick the one its [permissions reference](https://developers.cloudflare.com/fundamentals/api/reference/permissions/) maps to the tunnel, Access applications and policies, Access identity providers, notifications, account rulesets, DNS, zone settings, the WAF and transform rules, and fix this guide.
 - **Part 4 prints `"success": false`:** the token was copied wrong or the account ID is another account's. Roll the token: on **Account API tokens**, the token's **⋯** menu, then **Roll**, then **Confirm** (Cloudflare documents these labels for user tokens; the account token list may differ). Save the new value in the item, and run Part 4 again.
 - **The token may have leaked:** follow the [credential leak runbook](../../runbooks/credential-leak.md).
