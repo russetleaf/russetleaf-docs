@@ -101,6 +101,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 - **Admin hostnames** follow the public hostname rule: `deploy` (Argo CD), `network` (the Hubble UI), `monitoring` (Grafana).
 - **The Zero Trust team name:** the account's name (`russetleaf`, so the sign-in page is `russetleaf.cloudflareaccess.com`).
 - **Access policies:** whom they allow (`operator`).
+- **Notification destinations:** the channel they post to (`rl-onprem-alerts`); **notification policies:** `rl-<site>-<what they watch>` (`rl-onprem-tunnel-health`).
 
 ## Outside monitoring services
 
@@ -138,6 +139,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 - **Groups:** named by their address, the part before the `@` ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s Update of 2026-12-07).
 - **OAuth clients and service accounts:** `rl-<site>-<app>` (`rl-onprem-wordpress`, `rl-onprem-dex`).
+- **Google Cloud projects:** `russetleaf`, the project that holds the OAuth clients; the project ID is the one Google suggests from the name, since project IDs are global.
 
 ## Slack
 
