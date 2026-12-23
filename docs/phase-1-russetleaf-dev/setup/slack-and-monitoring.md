@@ -269,7 +269,14 @@ Then `tofu apply` in `envs/security` creates the configurations `rl-security` (b
 Cloudflare posts tunnel health, tunnel changes and HTTP DDoS attacks to `#rl-onprem-alerts` through an incoming webhook on `russetleaf-bot`, which OpenTofu gives Cloudflare as a webhook destination (Phase 1 [step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md), decision 9).
 
 1. **Create the incoming webhook:** at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar (already on since Part 5). Select **Add New Webhook**, pick `#rl-onprem-alerts`, and select **Allow**. The new URL appears under **Webhook URLs for Your Workspace**, with `rl-onprem-alerts` in its **Channel** column. The URL is a secret, and the page shows it in full, so the page is never captured in a screenshot: copy it into a new Bitwarden item, **Note** type, named `Slack russetleaf #rl-onprem-alerts - incoming webhook`, with the URL as the note. <!-- style: allow -->
-2. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), in a terminal with the CLI unlocked:
+2. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). In a terminal, unlock the CLI on its own if `bw status` does not show `unlocked` (it prompts):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then:
 
     ```bash
     n='Slack russetleaf #rl-onprem-alerts - incoming webhook'
@@ -283,6 +290,10 @@ Cloudflare posts tunnel health, tunnel changes and HTTP DDoS attacks to `#rl-onp
     ```
 
     Expected: `1 item(s) named Slack russetleaf #rl-onprem-alerts - incoming webhook`, `notes: set`, then `ok`, and the test message in `#rl-onprem-alerts`.
+
+3. **After OpenTofu creates the destination** `rl-onprem-alerts` (`envs/onprem` README), test it from Cloudflare: **Notifications → Destinations**, the webhook `rl-onprem-alerts`, **Save and Test** (the API has no test call). Expected: a test message from Cloudflare in `#rl-onprem-alerts`.
+
+To stop a webhook that has leaked, create a new one, replace the Bitwarden item, apply `envs/onprem` with the new URL so Cloudflare's destination uses it, then remove the old URL on the **Incoming Webhooks** page with the trash icon at the end of its row ([ADR 1061](../adr/1061-credential-rotation.md)).
 
 ## Checks
 

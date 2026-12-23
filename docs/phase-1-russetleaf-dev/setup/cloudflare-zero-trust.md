@@ -103,29 +103,40 @@ Expected: `"success": true` and `"status": "active"`, then `Your vault is locked
 
 ## Part 5: Sign-in with Google Workspace (once)
 
-Cloudflare Access signs the operator in with the Workspace account, through an OAuth client in the project's Google Cloud project; only russetleaf.dev's accounts can use it ([step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md), decision 10). OpenTofu then adds the login method to Access with the client's ID and secret. Google shows the secret in full only once, so have the Bitwarden desktop app open and unlocked first. Sign in to Google with the Workspace administrator, `<name>@russetleaf.dev`.
+Cloudflare Access signs the operator in with the Workspace account, through an OAuth client in the project's Google Cloud project; only russetleaf.dev's accounts can use it ([step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md), decision 10). OpenTofu then adds the login method to Access with the client's ID and secret (`envs/onprem` README, "Google Workspace"), and the Workspace administrator authorizes it once. Google shows the secret in full only once, so have the Bitwarden desktop app open and unlocked first. Sign in to Google with the Workspace administrator, `<name>@russetleaf.dev`.
 
-1. **Create the project:** open `https://console.cloud.google.com`, select the project picker at the top, then **New project**. **Project name:** `russetleaf`; leave the **Project ID** Google suggests ([naming standard](../../standards/naming.md#google-workspace)); **Organization** and **Location:** `russetleaf.dev`. Select **Create**, and once it exists, select it in the project picker.
-2. **Enable the Admin SDK API:** **APIs & Services → Library**, search `Admin SDK API`, open it and select **Enable**.
-3. **Brand the consent screen:** open **Google Auth Platform → Branding** (on a new project, **Get started**). **App name:** `russetleaf`; **User support email:** the operator's address. Select **Next**; **Audience:** **Internal**, which "limit[s] authorization requests" to the organization; **Next**; **Contact information:** the operator's address; **Next**; agree to the policy, and **Create**.
-4. **Create the client:** **Google Auth Platform → Clients → Create client**. **Application type:** **Web application**; **Name:** `rl-onprem-access`; under **Authorized JavaScript origins**, **Add URI**: `https://russetleaf.cloudflareaccess.com`; under **Authorized redirect URIs**, **Add URI**: `https://russetleaf.cloudflareaccess.com/cdn-cgi/access/callback`. Select **Create**.
-5. **Save it in Bitwarden at once:** "you will only be able to view and download the full client secret once, at the time of its creation". In the desktop app, **New**, then **Login**:
+1. **Check first:** open `https://console.cloud.google.com/cloud-resource-manager` (**IAM & Admin → Manage resources**). It shows the organization `russetleaf.dev`, which Workspace created, and no project named `russetleaf`. If a `russetleaf` project exists already, use it and go to step 3.
+2. **Create the project:** on **Manage resources**, select **Create project**. **Project name:** `russetleaf`; leave the project ID Google generates ([naming standard](../../standards/naming.md#google-workspace)); as the parent (**Parent resource**, or **Organization** and **Location** as the screen may show it), `russetleaf.dev`. If a billing account is asked for, leave it empty: nothing in the project is billed. Select **Create**, and once it exists, select it in the project picker at the top.
+3. **Enable the Admin SDK API,** which Access uses to read the account's groups: open the API Library (**APIs & Services → Enable APIs and Services**), search `admin`, select **Admin SDK API**, and select **Enable**.
+4. **Brand the consent screen:** open **Google Auth Platform → Branding** and select **Get started**. **App name:** `russetleaf`; **User support email:** the operator's address; **Audience:** **Internal**, which limits "authorization requests to members of the organization"; **Contact information:** the operator's address. Agree to Google's user data policy, select **Continue**, then **Create**.
+5. **Create the client:** **Google Auth Platform → Clients → Create client**. **Application type:** **Web application**; **Name:** `rl-onprem-access`; under **Authorized JavaScript origins**, the URI `https://russetleaf.cloudflareaccess.com`; under **Authorized redirect URIs**, the URI `https://russetleaf.cloudflareaccess.com/cdn-cgi/access/callback`. Select **Create**.
+6. **Save it in Bitwarden at once:** "you will only be able to view and download the full client secret once, at the time of its creation". In the desktop app, **New**, then **Login**:
     - **Name:** `Google Workspace russetleaf - rl-onprem-access OAuth client`
     - **Username:** the **Client ID**, with its copy button
     - **Password:** the **Client secret**, with its copy button
     - **Notes:** `Google Cloud project russetleaf; Cloudflare Access login method`
 
     Select **Save**, then close Google's dialog.
-6. **Trust the project's apps in Workspace:** open `https://admin.google.com`, **Security → Access and data control → API controls**, and under **Domain-owned apps** select **Trust internal, domain-owned apps** (it is cleared by default); **Save**.
-7. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), in a terminal with the CLI unlocked:
+7. **Trust internal apps in Workspace:** open `https://admin.google.com`, **Menu → Security → Access and data control → API controls**, select **Settings**, open **Internal apps**, check **Trust internal apps**, and **Save**. Cloudflare: "The Trust internal apps setting is disabled by default and must be enabled for Cloudflare Access to work correctly"; Google: "Changes can take up to 24 hours but typically happen more quickly."
+8. **Check the item is found** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). In a terminal, unlock the CLI on its own if `bw status` does not show `unlocked` (it prompts):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then:
 
     ```bash
     n='Google Workspace russetleaf - rl-onprem-access OAuth client'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end)")'
+    unset n
     ```
 
-    Expected: `1 item(s) named Google Workspace russetleaf - rl-onprem-access OAuth client`, then `username: set; password: set; notes: set`. It **works** once OpenTofu has added the login method (`envs/onprem` README, "Google Workspace"): in **Zero Trust → Integrations → Identity providers**, **Test** next to Google Workspace signs in with the operator's account and shows a success page with the account's address.
+    Expected: `1 item(s) named Google Workspace russetleaf - rl-onprem-access OAuth client`, then `username: set; password: set; notes: set`.
+
+9. **After OpenTofu adds the login method,** authorize it and check that the item **works**: in Cloudflare, **Zero Trust → Integrations → Identity providers**, open Google Workspace and visit the generated link ("To complete setup, you must visit the generated link"); sign in as the Workspace administrator and authorize Cloudflare Access. Then select **Test** next to Google Workspace and sign in with the operator's account. Expected: "Your user identity and group membership should return." Testing before the authorization fails with "Failed to fetch user/group information from the identity provider".
 
 ## Checks
 
