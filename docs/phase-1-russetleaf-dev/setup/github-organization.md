@@ -266,6 +266,88 @@ The environment is made with the GitHub CLI from the workstation; GitHub shows i
 
     Expected: `required_reviewers`, `false` and the operator's user name on one line, and `branch_policy` and `-` on another (in either order); a `wait_timer` line, if GitHub lists one, does not matter; then `{"custom_branch_policies":true,"protected_branches":false}` (the order of the keys may differ); then `main`.
 
+## Part 13: The OpenTofu apps (step 2.4)
+
+`envs/github` manages the organization's settings through two GitHub Apps ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 3): **`russetleaf-opentofu-read`**, read-only, whose key the plan role reads on pull requests and in the weekly drift check, and **`russetleaf-opentofu`**, which can change the settings and whose key only the apply role reads, in the `apply` environment, so no pull request can obtain a token that writes. Each repo's merge settings are not managed by them: the provider would need **Contents: Read and write**, push access to every repo. No later plan step uses these apps for anything else; a step that does adds its permissions here first (`AGENTS.md`).
+
+Each app's private key is its only credential, so it is kept in Bitwarden and in Secrets Manager in Shared Services (the secrets `bootstrap/` creates), renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)), and replaced at once if it may have leaked.
+
+1. **Check first** (read-only): `gh api orgs/russetleaf/installations --jq '.installations[].app_slug'` lists the apps installed on the organization; neither `russetleaf-opentofu-read` nor `russetleaf-opentofu` may be among them. If one is, finish its remaining steps instead of creating it again.
+2. **Create each app,** first `russetleaf-opentofu-read`, then `russetleaf-opentofu`: profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **GitHub Apps** → **New GitHub App**, with:
+    - **GitHub App name:** the app's name; in the description box, on the **Write** tab: `OpenTofu's read access to the RussetLeaf organization's settings (plans)` or `OpenTofu's write access to the RussetLeaf organization's settings (applies)`
+    - **Homepage URL:** `https://github.com/russetleaf/russetleaf-infra`
+    - **Redirect URL** and **Setup URL:** empty; **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared; **Webhook:** **Active** cleared
+    - **Permissions,** every other one left at **No access**:
+
+        | Permission | `russetleaf-opentofu-read` | `russetleaf-opentofu` |
+        |---|---|---|
+        | Repository permissions → **Administration** | Read-only | Read and write |
+        | Repository permissions → **Metadata** | Read-only (set by GitHub) | Read-only (set by GitHub) |
+        | Organization permissions → **Administration** | Read-only | Read and write |
+
+    - **Where can this GitHub App be installed?:** **Only on this account**
+
+    Select **Create GitHub App**.
+3. **Install each app** on the organization: on its settings, **Install App** → **Install** next to `russetleaf` → **All repositories** (the rulesets and environments of every repo are managed, including repos created later) → **Install**.
+4. **Make each app's key:** on its settings, **Credentials** (or **General**, as the screen shows it) → **Private keys** → **Generate a private key**; the browser downloads a `.pem` file.
+5. **Save each in Bitwarden,** in a terminal with the CLI unlocked (`bw status` shows `unlocked`; otherwise, on its own, `export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"` and `export BW_SESSION="$(bw unlock --raw)"`), as a **Note** item named `GitHub <app> - app private key`, the key in the note and custom fields `App ID`, `Client ID` and `Installation ID` from GitHub's API:
+
+    ```bash
+    for app in russetleaf-opentofu-read russetleaf-opentofu; do
+      pem="$(ls -t ~/Downloads/${app}.*.private-key.pem | head -n 1)"
+      ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv')"
+      inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
+      [ -n "${pem}" ] && [ -n "${inst}" ] && bw get template item \
+        | jq --arg n "GitHub ${app} - app private key" --arg notes "$(cat "${pem}")" \
+             --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
+          '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+           | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                        {name: "Installation ID", value: $iid, type: 0}]' \
+        | bw encode | bw create item >/dev/null && echo "${app}: item created" || echo "${app}: item NOT created"
+    done
+    bw sync
+    ```
+
+6. **Check each item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and three fields set, and it **works**: a short-lived installation token minted with the key from the item (signed in memory, never written to disk) has exactly the app's permissions. Only the permissions are printed, never the token:
+
+    ```bash
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    for app in russetleaf-opentofu-read russetleaf-opentofu; do
+      n="GitHub ${app} - app private key"
+      item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
+      jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")' <<<"${item}"
+      cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+      iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+      now="$(date +%s)"
+      hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+      sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}") | b64url)"
+      printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+        | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+          "https://api.github.com/app/installations/${iid}/access_tokens" \
+        | jq -c --arg app "${app}" '{app: $app, token: (if (.token // "") | startswith("ghs_") then "minted" else "NONE" end), permissions}'
+    done
+    unset -f b64url; unset app n item cid iid now hp sig
+    ```
+
+    Expected, for each app: `1 item(s) named …`, `notes: set; fields: App ID, Client ID, Installation ID`, then `"token":"minted"` with `{"administration":"read","metadata":"read","organization_administration":"read"}` for `russetleaf-opentofu-read` and `"write"` for the two administration permissions of `russetleaf-opentofu`. Anything else: keep the `.pem` files and fix the item.
+7. **Delete the downloaded files** once both items check out: `shred -u ~/Downloads/russetleaf-opentofu*.private-key.pem`.
+8. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4), as JSON with the three IDs and the key, read from the item and passed on standard input:
+
+    ```bash
+    for app in russetleaf-opentofu-read russetleaf-opentofu; do
+      sid="rl/org/github/${app#russetleaf-}-app"
+      bw list items --search "GitHub ${app} - app private key" \
+        | jq -c --arg n "GitHub ${app} - app private key" '.[] | select(.name == $n)
+            | {app_id: (.fields[] | select(.name == "App ID") | .value),
+               installation_id: (.fields[] | select(.name == "Installation ID") | .value),
+               private_key: .notes}' \
+        | aws secretsmanager put-secret-value --profile rl-shared-admin --region us-east-1 \
+            --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
+    done
+    ```
+
+    Expected: `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app`.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -283,6 +365,7 @@ The organization's part of the step 1.1 test:
 - [ ] `gh label list -R russetleaf/<repo> --search problem` lists `problem` in each repo, and `gh label list -R russetleaf/russetleaf-docs --search change` lists `change`.
 - [ ] `gh api repos/russetleaf/russetleaf-infra/environments/apply` shows the operator as the only required reviewer, **Prevent self-review** off, and deployment limited to the branch `main` (Part 12).
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
+- [ ] Both OpenTofu apps are installed on the organization with exactly their permissions, their keys are in Bitwarden (each item found, and a token minted with it) and in Secrets Manager, and no `.pem` file is left in `~/Downloads` (Part 13).
 
 ## If something goes wrong
 
