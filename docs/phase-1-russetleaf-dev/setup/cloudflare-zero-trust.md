@@ -54,7 +54,7 @@ The token belongs to the account, not to the operator's user, so it keeps workin
     - **All IP addresses allowed**.
 
     If it differs, select **Back to edit**. Otherwise select **Create token**. Cloudflare shows the token once; it starts with `cfat_`. Take no screenshot of that page.
-9. **Save it in Bitwarden at once,** in the desktop app: **Add** (or **New**, as the app shows it), then **Login**, with:
+9. **Save it in Bitwarden at once,** in the desktop app: **+ Add** (as the screen showed it on 2026-12-23), then **Login**, with:
     - **Name:** `Cloudflare russetleaf - rl-onprem-opentofu API token`
     - **Password:** the token, with the **Copy** button on Cloudflare's page, then pasted
     - **Notes:** `Expires <date>`, the expiry date from the summary
@@ -101,12 +101,53 @@ unset BW_SESSION
 
 Expected: `"success": true` and `"status": "active"`, then `Your vault is locked.`
 
+## Part 5: Sign-in with Google Workspace (once)
+
+Cloudflare Access signs the operator in with the Workspace account, through an OAuth client in the project's Google Cloud project; only russetleaf.dev's accounts can use it ([step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md), decision 10). OpenTofu then adds the login method to Access with the client's ID and secret (`envs/onprem` README, "Google Workspace"), and the Workspace administrator authorizes it once. Google shows the secret in full only once, so have the Bitwarden desktop app open and unlocked first. Sign in to Google with the Workspace administrator, `<name>@russetleaf.dev`.
+
+1. **Use the Workspace account only:** open a private browser window, so no other Google Account is signed in, and sign in there as `<name>@russetleaf.dev`. Each Google page used below shows the signed-in account behind the profile picture at the top right ("select your profile image or initial"); it must show the russetleaf.dev address, never a personal account.
+2. **Check that Google Cloud is on for the Workspace:** at `https://admin.google.com`, **Menu → Apps → Additional Google services**; the row **Google Cloud Platform** shows **ON for everyone**. If it is off, select it, **Service status**, **On for everyone**, **Save**.
+3. **Create the organization** by signing in to Google Cloud once: open `https://console.cloud.google.com` and accept the terms. Google: "the organization resource will be created for you when you log in to the Google Cloud console", and "the super administrator account that creates the organization resource is automatically assigned the" Organization Administrator role. Google gives no time for it to appear ("The resource will be provisioned at different times depending on your account status"). If the console offers Google Cloud Setup ("Proof of concept", "Production", "Advanced production"), close it: Google recommends it, but nothing here needs it.
+4. **Check the organization:** open `https://console.cloud.google.com/cloud-resource-manager` (**IAM & Admin → Manage resources**). It lists the organization `russetleaf.dev` and no project named `russetleaf`. If the organization is not listed yet, wait and reload; if it still is not there after an hour, stop and check step 2. Every user of the domain also gets Project Creator and Billing Account Creator on the organization; with one user, they stay.
+5. **Create the project:** on **Manage resources**, select **Create project**. **Project name:** `russetleaf`; leave the project ID Google generates ([naming standard](../../standards/naming.md#google-workspace)); as the parent (**Parent resource**, or **Organization** and **Location** as the screen may show it), `russetleaf.dev`. If a billing account is asked for, leave it empty: nothing in the project is billed. Select **Create**, and once it exists, select it in the project picker at the top.
+6. **Enable the Admin SDK API,** which Access uses to read the account's groups, with the link Google's "Enable Workspace APIs" page gives (the console's menu may not show **APIs & Services** at the top level; on 2026-12-23 it did not): open `https://console.cloud.google.com/apis/enableflow;apiid=admin.googleapis.com`, check that the project shown is `russetleaf`, and select **Enable**.
+7. **Brand the consent screen:** open `https://console.developers.google.com/auth/branding` (**Menu → Google Auth platform → Branding**), check that the project shown is `russetleaf`, and select **Get started**. **App name:** `russetleaf`; **User support email:** the operator's address; **Audience:** **Internal**, which limits "authorization requests to members of the organization"; **Contact information:** the operator's address. Agree to Google's user data policy, select **Continue**, then **Create**.
+8. **Create the client:** open `https://console.developers.google.com/auth/clients` (**Menu → Google Auth platform → Clients**) and select **Create client**. **Application type:** **Web application**; **Name:** `rl-onprem-access`; under **Authorized JavaScript origins**, the URI `https://russetleaf.cloudflareaccess.com`; under **Authorized redirect URIs**, the URI `https://russetleaf.cloudflareaccess.com/cdn-cgi/access/callback`. Select **Create**.
+9. **Save it in Bitwarden at once:** "you will only be able to view and download the full client secret once, at the time of its creation". In the desktop app, **+ Add**, then **Login**:
+    - **Name:** `Google Workspace russetleaf - rl-onprem-access OAuth client`
+    - **Username:** the **Client ID**, with its copy button
+    - **Password:** the **Client secret**, with its copy button
+    - **Notes:** `Google Cloud project russetleaf; Cloudflare Access login method`
+
+    Select **Save**, then close Google's dialog.
+10. **Trust internal apps in Workspace:** open `https://admin.google.com`, **Menu → Security → Access and data control → API controls**, select **Settings**, open **Internal apps**, check that **Trust internal apps** is checked (it was already on 2026-12-23), and if not, check it and **Save**. Cloudflare: "The Trust internal apps setting is disabled by default and must be enabled for Cloudflare Access to work correctly"; Google: "Changes can take up to 24 hours but typically happen more quickly."
+11. **Check the item is found** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). In a terminal, unlock the CLI on its own if `bw status` does not show `unlocked` (it prompts):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then:
+
+    ```bash
+    n='Google Workspace russetleaf - rl-onprem-access OAuth client'
+    bw sync
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end)")'
+    unset n
+    ```
+
+    Expected: `1 item(s) named Google Workspace russetleaf - rl-onprem-access OAuth client`, then `username: set; password: set; notes: set`.
+
+12. **After OpenTofu adds the login method,** authorize it and check that the item **works**, in a private window where only the Workspace account signs in to Google, and Cloudflare is signed in with its email, password and security key (not Google sign-in, which would bring the personal account in). In **Zero Trust → Integrations → Identity providers**, the Google Workspace row's **⋯ → Edit** (the page shows its **Callback URL**, and a yellow note that this integration does not support SCIM, which the project does not use); paste the **Client secret** from the Bitwarden item, since **Save** stays unavailable until a field changes; **Save**; follow the finish link that then appears, sign in as the Workspace administrator and authorize Cloudflare Access. Then **Test**, beside **Save** in the form or next to the row. Expected: "Your user identity and group membership should return." On 2026-12-24 it failed with "Failed to fetch group information from the identity provider" after all of this ([improvement I1-28](../improvements.md)); then `tofu plan` showed no changes, so the dashboard's save matches the code.
+
 ## Checks
 
 - [ ] **Zero Trust → Settings** shows the team name `russetleaf`, and the plan is the Free plan.
 - [ ] **Manage account → Settings → Access management → Account API tokens** lists `rl-onprem-opentofu`, with its two policies (five account permissions and four zone permissions) and an expiry one year away.
 - [ ] Bitwarden has the item `Cloudflare russetleaf - rl-onprem-opentofu API token`, with the `Account ID` and `Zone ID` fields and the expiry date.
 - [ ] Part 4 printed `"success": true` and `"status": "active"`.
+- [ ] **Zero Trust → Integrations → Identity providers** lists Google Workspace, and its **Test** succeeds (Part 5).
 
 ## If something goes wrong
 
@@ -121,6 +162,8 @@ Expected: `"success": true` and `"status": "active"`, then `Your vault is locked
 - Cloudflare: ["Roll API tokens"](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/), checked 2026-12-17
 - Bitwarden: ["Manage vault items"](https://bitwarden.com/help/managing-items/) and ["Custom fields"](https://bitwarden.com/help/custom-fields/), checked 2026-12-17
 - Cloudflare: ["Account API tokens"](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) (the click path, the permission policies, the expiration, the IP filter, the services that accept account tokens, the verify endpoint), checked 2026-12-17
+- Google: ["Creating and managing organization resources"](https://docs.cloud.google.com/resource-manager/docs/creating-managing-organization) (the organization created at the first sign-in, the Organization Administrator role), ["Turn on or off additional Google services"](https://knowledge.workspace.google.com/admin/users/advanced/turn-on-or-off-additional-google-services) and ["Switch between accounts"](https://support.google.com/accounts/answer/1721977), checked 2026-12-23
+- Google: ["Enable Google Workspace APIs"](https://developers.google.com/workspace/guides/enable-apis) (the Admin SDK API's enable link), ["Configure the OAuth consent screen"](https://developers.google.com/workspace/guides/configure-oauth-consent) (Branding, Audience) and ["Create access credentials"](https://developers.google.com/workspace/guides/create-credentials) (Clients), checked 2026-12-23
 - Cloudflare: ["API token permissions"](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), checked 2026-12-23
 - Cloudflare: ["Create a response header transform rule via API"](https://developers.cloudflare.com/rules/transform/response-header-modification/create-api/) (Transform Rules and Account Rulesets), ["WAF custom rules"](https://developers.cloudflare.com/terraform/additional-configurations/waf-custom-rules/) (Zone WAF), ["Edit zone setting"](https://developers.cloudflare.com/api/resources/zones/subresources/settings/methods/edit/) (Zone Settings), ["Edit DNSSEC status"](https://developers.cloudflare.com/api/resources/dns/subresources/dnssec/methods/edit/) (DNS) and ["Create a webhook destination"](https://developers.cloudflare.com/api/resources/alerting/subresources/destinations/subresources/webhooks/methods/create/) (Notifications), checked 2026-12-23
 - Cloudflare: ["Find account and zone IDs"](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/) (the account ID through search; the zone ID in the domain's **Overview**, **API** section), checked 2026-12-17
