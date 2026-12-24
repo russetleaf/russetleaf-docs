@@ -54,7 +54,7 @@ The token belongs to the account, not to the operator's user, so it keeps workin
     - **All IP addresses allowed**.
 
     If it differs, select **Back to edit**. Otherwise select **Create token**. Cloudflare shows the token once; it starts with `cfat_`. Take no screenshot of that page.
-9. **Save it in Bitwarden at once,** in the desktop app: **Add** (or **New**, as the app shows it), then **Login**, with:
+9. **Save it in Bitwarden at once,** in the desktop app: **+ Add** (as the screen showed it on 2026-12-23), then **Login**, with:
     - **Name:** `Cloudflare russetleaf - rl-onprem-opentofu API token`
     - **Password:** the token, with the **Copy** button on Cloudflare's page, then pasted
     - **Notes:** `Expires <date>`, the expiry date from the summary
@@ -113,14 +113,14 @@ Cloudflare Access signs the operator in with the Workspace account, through an O
 6. **Enable the Admin SDK API,** which Access uses to read the account's groups, with the link Google's "Enable Workspace APIs" page gives (the console's menu may not show **APIs & Services** at the top level; on 2026-12-23 it did not): open `https://console.cloud.google.com/apis/enableflow;apiid=admin.googleapis.com`, check that the project shown is `russetleaf`, and select **Enable**.
 7. **Brand the consent screen:** open `https://console.developers.google.com/auth/branding` (**Menu → Google Auth platform → Branding**), check that the project shown is `russetleaf`, and select **Get started**. **App name:** `russetleaf`; **User support email:** the operator's address; **Audience:** **Internal**, which limits "authorization requests to members of the organization"; **Contact information:** the operator's address. Agree to Google's user data policy, select **Continue**, then **Create**.
 8. **Create the client:** open `https://console.developers.google.com/auth/clients` (**Menu → Google Auth platform → Clients**) and select **Create client**. **Application type:** **Web application**; **Name:** `rl-onprem-access`; under **Authorized JavaScript origins**, the URI `https://russetleaf.cloudflareaccess.com`; under **Authorized redirect URIs**, the URI `https://russetleaf.cloudflareaccess.com/cdn-cgi/access/callback`. Select **Create**.
-9. **Save it in Bitwarden at once:** "you will only be able to view and download the full client secret once, at the time of its creation". In the desktop app, **New**, then **Login**:
+9. **Save it in Bitwarden at once:** "you will only be able to view and download the full client secret once, at the time of its creation". In the desktop app, **+ Add**, then **Login**:
     - **Name:** `Google Workspace russetleaf - rl-onprem-access OAuth client`
     - **Username:** the **Client ID**, with its copy button
     - **Password:** the **Client secret**, with its copy button
     - **Notes:** `Google Cloud project russetleaf; Cloudflare Access login method`
 
     Select **Save**, then close Google's dialog.
-10. **Trust internal apps in Workspace:** open `https://admin.google.com`, **Menu → Security → Access and data control → API controls**, select **Settings**, open **Internal apps**, check **Trust internal apps**, and **Save**. Cloudflare: "The Trust internal apps setting is disabled by default and must be enabled for Cloudflare Access to work correctly"; Google: "Changes can take up to 24 hours but typically happen more quickly."
+10. **Trust internal apps in Workspace:** open `https://admin.google.com`, **Menu → Security → Access and data control → API controls**, select **Settings**, open **Internal apps**, check that **Trust internal apps** is checked (it was already on 2026-12-23), and if not, check it and **Save**. Cloudflare: "The Trust internal apps setting is disabled by default and must be enabled for Cloudflare Access to work correctly"; Google: "Changes can take up to 24 hours but typically happen more quickly."
 11. **Check the item is found** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). In a terminal, unlock the CLI on its own if `bw status` does not show `unlocked` (it prompts):
 
     ```bash
