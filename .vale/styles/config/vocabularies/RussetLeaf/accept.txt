@@ -32,6 +32,7 @@ Env
 etcd
 Falco
 Falcosidekick
+Firefox
 Firehose
 fmt
 Forgejo
