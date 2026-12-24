@@ -291,7 +291,7 @@ Cloudflare posts tunnel health, tunnel changes and HTTP DDoS attacks to `#rl-onp
 
     Expected: `1 item(s) named Slack russetleaf #rl-onprem-alerts - incoming webhook`, `notes: set`, then `ok`, and the test message in `#rl-onprem-alerts`.
 
-3. **The destination itself has no test:** the dashboard's webhook destination offers only **Edit** and **Delete** (as the screen showed it on 2026-12-24), with no **Save and Test**, and the API has no test call. The webhook's own test in step 2 shows it posts; the destination's `last_success` field records the first real notification it sends.
+3. **Creating the destination tests it:** when OpenTofu created `rl-onprem-alerts` on 2026-12-24, Cloudflare posted "Hello World! This is a test message sent from https://cloudflare.com. If you can see this, your webhook is configured correctly." to `#rl-onprem-alerts` within a minute (Cloudflare's pages do not document it). Expected: that message after the apply. The dashboard offers only **Edit** and **Delete** on the destination, and the API has no separate test call.
 
 To stop a webhook that has leaked, create a new one, replace the Bitwarden item, apply `envs/onprem` with the new URL so Cloudflare's destination uses it, then remove the old URL on the **Incoming Webhooks** page with the trash icon at the end of its row ([ADR 1061](../adr/1061-credential-rotation.md)).
 
