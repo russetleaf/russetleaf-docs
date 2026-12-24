@@ -89,9 +89,31 @@ Without a firmware password, anyone at the keyboard can turn Secure Boot off or 
     mokutil --sb-state           # SecureBoot enabled
     ```
 
-6. **Continue with the [local workstation setup](../plan.md#local-workstation-setup-ubuntu-2404):** the setup script, which also turns on the firewall and sets the screen lock for every user, locked against change (after 10 minutes without activity, as the CIS Benchmarks expect of an administrator's workstation, at most 15); then the [workstation Bitwarden setup guide](workstation-bitwarden.md) and the [workstation YubiKey setup guide](workstation-yubikey.md) (on a replacement workstation, its section on a new machine), and the rest.
+6. **Continue with the [local workstation setup](../plan.md#local-workstation-setup-ubuntu-2404):** the setup script, which also turns on the firewall and sets the screen lock for every user, locked against change (after 60 minutes without activity, with the operator locking it by hand (`Super`+`L`) whenever leaving it: a departure from the CIS Benchmarks' 15 minutes at most, recorded in the [decision log](../plan.md#decision-log) on 2026-12-22); then the [workstation Bitwarden setup guide](workstation-bitwarden.md) and the [workstation YubiKey setup guide](workstation-yubikey.md) (on a replacement workstation, its section on a new machine), and the rest.
 
 No boot loader (GRUB) password is set, an accepted deviation from the CIS Benchmarks' boot loader password recommendation, recorded in the [decision log](../plan.md#decision-log). The system disk is encrypted, so editing a boot entry or opening the recovery shell reaches nothing without the disk passphrase, and the firmware password with Secure Boot already protects the boot settings and the boot chain. GRUB's recovery mode is also the way back in when both YubiKeys are lost ([workstation YubiKey setup guide](workstation-yubikey.md)), and a password there would add another credential to that path.
+
+## Part 7: Two Firefox profiles
+
+Firefox keeps the project's sign-ins apart from the operator's personal ones in two profiles, each with its own cookies, sign-ins and history: **`russetleaf`**, the default, for all project work (the Workspace account, AWS, Cloudflare, GitHub, Slack), and **`personal`**, only for the personal Google Account and Microsoft account, opened for the [break-glass kit](break-glass-kit.md)'s cloud copies and closed after. A personal sign-in is never made in `russetleaf`.
+
+1. **Create them once,** with Firefox closed completely (Ctrl+Q; its open tabs reopen afterwards). The first line checks that no Firefox is still running, since the Profile Manager opens only then:
+
+    ```bash
+    pgrep -x firefox >/dev/null && echo "Firefox is still running: quit it first" || firefox --ProfileManager
+    ```
+
+    In the Profile Manager, rename the existing profile (`default` on a new installation) to `russetleaf`, create a new profile named `personal` with the folder it suggests, and start Firefox with `russetleaf` selected, leaving it as the profile used without asking.
+2. **Open `personal` when needed,** as a separate Firefox beside `russetleaf`, then quit it (Ctrl+Q in its window) when the work is done:
+
+    ```bash
+    firefox -P personal --no-remote >/dev/null 2>&1 &
+    ```
+
+    `-P` starts "with the named `<profile>`" and `--no-remote` keeps it a separate instance ([Firefox command-line parameters](https://github.com/mozilla-firefox/firefox/blob/main/browser/docs/CommandLineParameters.md)). `russetleaf` opens the same way with `-P russetleaf`.
+3. **Check which profile is running:** Firefox shows no profile name on its windows, so check from a terminal: `pgrep -a firefox | grep -v contentproc` lists each instance, and a profile started with `-P personal` shows it; `cat ~/snap/firefox/common/.mozilla/firefox/profiles.ini` lists both profiles, with `Default=1` on `russetleaf`.
+
+If a personal account was signed in to the project's profile before the split, sign it out there: Google's profile picture, then **Sign out of all accounts**, then sign back in with the Workspace account only, removing the personal account from Google's account list; and the personal Microsoft account from OneDrive's profile picture.
 
 ## Checks
 
@@ -101,9 +123,10 @@ No boot loader (GRUB) password is set, an accepted deviation from the CIS Benchm
 - [ ] `lsblk -o NAME,TYPE,FSTYPE,SIZE,MOUNTPOINTS` shows the main partition as `crypto_LUKS`, with an unlocked `crypt` device holding the system (`/`).
 - [ ] Firmware setup (**F2**) asks for the administrator password before a setting can be changed, and the password is in Bitwarden.
 - [ ] `mokutil --sb-state` prints `SecureBoot enabled`.
-- [ ] After the setup script: `gsettings get org.gnome.desktop.session idle-delay` prints `uint32 600`, `gsettings get org.gnome.desktop.screensaver lock-enabled` prints `true`, and `gsettings writable org.gnome.desktop.session idle-delay` prints `false` (the setting is locked).
+- [ ] After the setup script: `gsettings get org.gnome.desktop.session idle-delay` prints `uint32 3600`, `gsettings get org.gnome.desktop.screensaver lock-enabled` prints `true`, and `gsettings writable org.gnome.desktop.session idle-delay` prints `false` (the setting is locked).
 - [ ] After the setup script: `sudo ufw status verbose` shows `Status: active` and `Default: deny (incoming), allow (outgoing)`.
 - [ ] The new items are in Bitwarden, and the disk passphrase is memorized.
+- [ ] `profiles.ini` lists the Firefox profiles `russetleaf` (with `Default=1`) and `personal`, and `russetleaf` has no personal Google or Microsoft sign-in (Part 7).
 
 ## References
 
