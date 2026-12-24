@@ -102,7 +102,7 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
 
     | Repo | Required checks |
     |---|---|
-    | `russetleaf-docs` | `build`, `checks / bash`, `checks / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
+    | `russetleaf-docs` | `build`, `checks / bash`, `checks / docs`, `python-tools`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
     | `russetleaf-gitops`, `russetleaf-infra` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
     | `russetleaf-wordpress` | the same, and `dependency-review` |
 
