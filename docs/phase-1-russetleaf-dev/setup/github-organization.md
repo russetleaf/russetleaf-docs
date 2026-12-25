@@ -106,6 +106,8 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
     | `russetleaf-gitops`, `russetleaf-infra` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
     | `russetleaf-wordpress` | the same, and `dependency-review` |
 
+    From step 2.4 the rulesets are managed by OpenTofu in `russetleaf-infra/envs/github` (`rulesets.tf`), which imports the ones created here; a later change is made there, never in the settings page. Step 2.4 adds `plan-github` and `static` to `russetleaf-infra`'s required checks, from its OpenTofu workflows, and turns on **Require branches to be up to date before merging** (`strict_required_status_checks_policy: true`) for that repo only, so the saved plan its apply uses was made from the code that merged ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 7).
+
 3. Create the ruleset, with the repo's checks in `checks` (`15368` is the GitHub Actions app, so only a check from the repo's own workflows counts):
 
     ```bash
@@ -133,7 +135,7 @@ git add <paths> && git commit
 git push -u origin <branch>
 body="$(mktemp)"
 cp .github/pull_request_template.md "${body}"
-"${EDITOR:-nano}" "${body}"
+vim "${body}"
 gh pr create --title "$(git log -1 --format=%s)" --body-file "${body}"
 rm -f "${body}"
 gh pr checks --watch
