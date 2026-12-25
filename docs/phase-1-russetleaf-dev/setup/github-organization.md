@@ -283,25 +283,24 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     ```
 
     Expected: signed in as the operator, with `read:org` (or `admin:org`) among the token's scopes (if not, `gh auth refresh -s read:org`); `russetleaf-opentofu-read: does not exist` and `russetleaf-opentofu: does not exist`; and the installed apps, without either name. If an app already exists, go on with its remaining steps instead of creating it again.
-2. **Create each app,** first `russetleaf-opentofu-read`, then `russetleaf-opentofu`: profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **GitHub Apps** → **New GitHub App**, with:
+2. **Create each app,** first `russetleaf-opentofu-read`, then `russetleaf-opentofu`: profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** (as the screen showed it on 2026-12-24) → **New GitHub App**, with:
     - **GitHub App name:** the app's name; in the description box, on the **Write** tab: `OpenTofu's read access to the RussetLeaf organization's settings (plans)` or `OpenTofu's write access to the RussetLeaf organization's settings (applies)`
     - **Homepage URL:** `https://github.com/russetleaf/russetleaf-infra`
     - **Redirect URL** (GitHub's pages call it **Callback URL**) and **Setup URL:** empty; **Expire user authorization tokens:** left selected; **Request user authorization (OAuth) during installation**, **Enable Device Flow** and **Redirect on update:** cleared; **Webhook:** **Active** cleared
-    - **Permissions,** every other one left at **No access** (GitHub lists reading rulesets under **Rulesets** and reading environments under **Actions**, and changing them under **Administration**):
+    - **Permissions,** every other one left at **No access** (GitHub lists reading environments under **Actions**, and changing them and the rulesets under **Administration**; its permissions page also lists a **Rulesets** permission for reading rulesets, which the form did not offer on 2026-12-24):
 
         | Permission | `russetleaf-opentofu-read` | `russetleaf-opentofu` |
         |---|---|---|
         | Repository permissions → **Actions** | Read-only | Read-only |
         | Repository permissions → **Administration** | Read-only | Read and write |
         | Repository permissions → **Metadata** | Read-only (set by GitHub) | Read-only (set by GitHub) |
-        | Repository permissions → **Rulesets**, if the form lists it | Read-only | Read-only |
         | Organization permissions → **Administration** | Read-only | Read and write |
 
     - **Where can this GitHub App be installed?:** **Only on this account**
 
     Select **Create GitHub App**.
 3. **Install each app** on the organization: on its settings, **Install App** → **Install** next to `russetleaf` → **All repositories** (every repo's rulesets and environments are managed, including repos created later) → **Install**.
-4. **Make each app's key:** on its settings (profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to the app), select **Credentials** in the left sidebar, then **Key pairs**, then **New key**. The browser downloads a `.pem` file, named `<app>.<date>.private-key.pem`.
+4. **Make each app's key:** on its settings (profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to the app), select **Credentials** in the left sidebar, then **Key pairs**, then **New key**. The browser downloads a `.pem` file, named `<app>.<date>.private-key.pem`.
 5. **Unlock the Bitwarden CLI** if `bw status | jq -r .status` does not print `unlocked`, on its own, since it prompts:
 
     ```bash
@@ -351,7 +350,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     unset -f b64url; unset app n item cid iid now hp sig resp
     ```
 
-    Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`), and a rulesets key if the form listed it; then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
+    Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`); then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
 8. **Delete the downloaded files** once both items check out: `shred -u ~/Downloads/russetleaf-opentofu*.private-key.pem`.
 9. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), signed in as the Identity Center user in that item; the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
 
