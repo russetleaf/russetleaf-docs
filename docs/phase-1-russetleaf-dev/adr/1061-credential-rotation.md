@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-11-23):** the break-glass kit holds only the root credentials, so it is refreshed only when one of them changes (one of its seven items, or Bitwarden's recovery code). Other changes need no reprint: they are in Bitwarden at once, and in a new encrypted vault export made after each piece of work that adds or changes items (a plan step, an improvement, a rotation, a new subsystem's credentials: one export at its end, however many items changed), and quarterly regardless.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-25):** the machine credentials created in steps 2.3 and 2.4 join the schedule: the OpenTofu GitHub apps' private keys yearly, like the Renovate app's, and the Cloudflare API token `rl-onprem-opentofu` yearly, before it expires. Each scheduled rotation that no provider warns of also has a desktop reminder two weeks before it is due (GitLab emails before its tokens and keys expire).
+
 ## Context
 
 The project holds two kinds of credential. The first is the operator's **passwords** for the accounts it depends on (AWS root and Identity Center, the Google Accounts, Microsoft, Bitwarden, GitHub, GitLab, Cloudflare, Slack and the outside monitoring services). Each is long, random and unique, generated in Bitwarden, and every account also needs a second factor: one of the two YubiKeys wherever the service supports security keys, otherwise an authenticator code ([ADR 1056](1056-aws-root-mfa-two-security-keys.md), [account sign-in setup guide](../setup/account-sign-in.md)). The second is **machine credentials**: tokens, keys, client secrets and passphrases used by workflows and the clusters, which have no second factor and are copied into secret stores, workflow secrets and sometimes logs.
@@ -30,6 +32,8 @@ Current guidance has moved away from scheduled password changes. NIST SP 800-63B
     |---|---|---|
     | GitLab personal access tokens (`GITLAB_PAT`) | Yearly (12-month expiry) | [GitLab group setup guide](../setup/gitlab-group.md), plan recurring tasks |
     | The Renovate GitHub App's private key (`RENOVATE_APP_PRIVATE_KEY`) | Yearly (the key does not expire by itself) | [Renovate setup guide](../setup/renovate.md), plan recurring tasks |
+    | The OpenTofu GitHub apps' private keys (`russetleaf-opentofu`, `russetleaf-opentofu-read`) | Yearly (the keys do not expire by themselves) | [GitHub organization setup guide](../setup/github-organization.md#part-13-the-opentofu-apps-step-24), plan recurring tasks |
+    | The Cloudflare API token `rl-onprem-opentofu` | Yearly (it expires after a year) | [Cloudflare Zero Trust setup guide](../setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once), plan recurring tasks |
     | Workstation SSH keys on GitHub and GitLab | Yearly (GitLab's 12-month expiry) | [Workstation YubiKey setup guide](../setup/workstation-yubikey.md#renewing-the-keys-every-year) |
     | OpenTofu state passphrase | Yearly, and at once after a suspected leak | [ADR 1054](1054-opentofu-state-and-plan-encryption.md) |
     | Google OAuth client secrets | Yearly | Plan recurring tasks |
