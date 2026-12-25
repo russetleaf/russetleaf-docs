@@ -68,9 +68,10 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
     | A token or key | `Slack russetleaf - bot token`, `Slack russetleaf #rl-security - incoming webhook`, `GitHub russetleaf-renovate - app private key`, `GitLab russetleaf/russetleaf-infra - personal access token` |
     | A project secret used with a tool | `OpenTofu russetleaf - state passphrase`, `GnuPG russetleaf - backups key` |
     | A retired account | `AWS russetleaf-management (retired) - root login` |
+    | A retired key or passphrase | `OpenTofu russetleaf (retired v1) - state passphrase` |
 
 - **Collections** in the project's Bitwarden organization: sentence case, by what they hold (`Shared accounts`).
-- **Generations** (a rotated passphrase kept for a while) add the generation: `OpenTofu russetleaf - state passphrase v1`.
+- **Retired keys and passphrases** (a rotated key or passphrase kept until the last copy it protects has expired) add `(retired v<n>)` after the account, `<n>` being the generation it was, with the date it was retired and the date to delete it in the item's notes: `OpenTofu russetleaf (retired v1) - state passphrase`. A dated name would not do, since the date is in the notes and every rotation would otherwise invent a format; the generation matches the key provider's name in OpenTofu (`key_provider.pbkdf2.v1`). The current item's name is part of the retired one's, so a script reads either by its exact name (`bw list items --search '<name>'`, then the one item whose `.name` equals it), never with `bw get <field> '<name>'`, which searches and refuses when two items match.
 - **The break-glass kit** is generated from the vault by these names ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)), so a kit item is renamed in Bitwarden and in that guide together; a rename alone needs no new printed copy.
 
 ## Git and GitHub
