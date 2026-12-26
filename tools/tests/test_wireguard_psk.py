@@ -52,6 +52,15 @@ class Functions(unittest.TestCase):
         with self.assertRaises(wp.Refused):
             wp.add_key(wp.add_key(NETPLAN, PSK), PSK)
 
+    def test_a_key_moved_into_passthrough_is_refused_by_add_and_removed_by_remove(self):
+        moved = NETPLAN + (
+            '        passthrough:\n'
+            f'          wireguard-peer.ROUTERPUBLICKEYROUTERPUBLICKEYROUTERPUBLI=.preshared-key: "{PSK}"\n'
+            '          wireguard-peer.ROUTERPUBLICKEYROUTERPUBLICKEYROUTERPUBLI=.preshared-key-flags: "0"\n')
+        with self.assertRaises(wp.Refused):
+            wp.add_key(moved, PSK)
+        self.assertEqual(wp.remove_key(moved), NETPLAN + '        passthrough:\n')
+
     def test_remove_restores_the_file_and_refuses_without_one_line(self):
         self.assertEqual(wp.remove_key(wp.add_key(NETPLAN, PSK)), NETPLAN)
         with self.assertRaises(wp.Refused):

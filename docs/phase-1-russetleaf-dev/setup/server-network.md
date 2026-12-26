@@ -201,9 +201,9 @@ The workstation's private key is generated on the workstation and never leaves i
 
         Expected: a line starting `Connection 'rl-onprem-vpn' successfully deactivated (D-Bus active path:`.
 
-8. **Add the preshared key,** once the tunnel works: WireGuard's optional preshared key adds a symmetric layer to the key exchange, so traffic recorded on the home network stays protected if Curve25519 is broken ("for post-quantum resistance", [wg(8)](https://git.zx2c4.com/wireguard-tools/plain/src/man/wg.8)). It is generated on the workstation and pasted into the router through the tunnel, so it is never typed or copied to another computer. On Ubuntu 24.04, NetworkManager keeps the imported profile as netplan YAML, `/etc/netplan/90-NM-<uuid>.yaml` (its tunnel has the netplan ID it was first saved with, here `rl-mgmt`, and the NetworkManager name `rl-onprem-vpn`), and netplan generates the profile NetworkManager reads, `/run/NetworkManager/system-connections/netplan-<ID>.nmconnection`, from it at every boot; `nmcli connection show rl-onprem-vpn` names that file under `FILENAME`. So the key goes into the netplan file, as `shared` beside the peer's `public` key, since NetworkManager 1.46's `nmcli` cannot edit a WireGuard peer (peer editing came in NetworkManager 1.56). `tools/wireguard_psk.py` makes the change, never displaying the file, and keeps it owned by root with mode `600`, as netplan requires.
-    1. Refresh `sudo`, on its own, since it prompts: `sudo -v`.
-    2. **Check first** (read-only):
+8. **Add the preshared key,** once the tunnel works: WireGuard's optional preshared key adds a symmetric layer to the key exchange, so traffic recorded on the home network stays protected if Curve25519 is broken ("for post-quantum resistance", [wg(8)](https://git.zx2c4.com/wireguard-tools/plain/src/man/wg.8)). It is generated on the workstation and pasted into the router through the tunnel, so it is never typed or copied to another computer. On Ubuntu 24.04, NetworkManager keeps the imported profile as netplan YAML, `/etc/netplan/90-NM-<uuid>.yaml` (its tunnel has the netplan ID it was first saved with, here `rl-mgmt`, and the NetworkManager name `rl-onprem-vpn`), and netplan generates the profile NetworkManager reads, `/run/NetworkManager/system-connections/netplan-<ID>.nmconnection`, from it at every boot; `nmcli connection show rl-onprem-vpn` names that file under `FILENAME`. So the key goes into the netplan file, as `shared` beside the peer's `public` key, since NetworkManager 1.46's `nmcli` cannot edit a WireGuard peer (peer editing came in NetworkManager 1.56). `tools/wireguard_psk.py` makes the change, never displaying the file, and keeps it owned by root with mode `600`, as netplan recommends (it warns otherwise). If NetworkManager ever rewrites the file (a later `nmcli connection modify rl-onprem-vpn`, for example), the key still works but moves into the file's `networkmanager.passthrough` as `wireguard-peer.<public key>.preshared-key`, since netplan 1.1.2 keeps peer settings it does not parse there; the checks below count both places, and the tool's `remove` removes it from either.
+    1. Refresh `sudo`, on its own, since it prompts: `sudo -v`. Expected: a YubiKey touch and the password, then the prompt returns with no message.
+    2. **Check first,** read-only apart from bringing the tunnel up:
 
         ```bash
         r=~/GitHub/russetleaf-docs
@@ -214,11 +214,13 @@ The workstation's private key is generated on the workstation and never leaves i
         sudo wg show rl-onprem-vpn | grep -E '^peer|latest handshake|preshared key' | sed -E 's/^peer: .*/peer: (the router)/'
         f="$(sudo grep -l '^ *name: "rl-onprem-vpn"$' /etc/netplan/*.yaml)"
         sudo stat -c '%U %a %n' ${f}
-        echo "public keys: $(sudo grep -c '^ *public: ' ${f}), shared keys: $(sudo grep -c '^ *shared: ' ${f})"
-        echo "profile: $(nmcli -f NAME,FILENAME connection show | awk '$1 == "rl-onprem-vpn" {print $2}')"
+        echo "public keys: $(sudo grep -c '^ *public: ' ${f}), shared keys: $(sudo grep -c '^ *shared: ' ${f}), passthrough keys: $(sudo grep -c 'preshared-key' ${f})"
+        p="$(nmcli -f NAME,FILENAME connection show | awk '$1 == "rl-onprem-vpn" {print $2}')"
+        echo "profile: ${p}, preshared-key lines: $(sudo grep -c '^preshared-key=' "${p}")"
+        sudo netplan get >/dev/null && echo "netplan parses"
         ```
 
-        Expected: `clone: main, tool: present, local changes: 0` (the tool runs as root, so it must be the reviewed file from `main`), `tunnel: up`, `interface: rl-onprem-vpn`, three packets received, `peer: (the router)` with a `latest handshake` line and no `preshared key` line, one netplan file `root 600 /etc/netplan/90-NM-<uuid>.yaml`, `public keys: 1, shared keys: 0`, and `profile: /run/NetworkManager/system-connections/netplan-<ID>.nmconnection`. If any differs, stop.
+        Expected: `clone: main, tool: present, local changes: 0` (the tool runs as root, so it must be the reviewed file from `main`), `tunnel: up`, `interface: rl-onprem-vpn`, three packets received, `peer: (the router)` with a `latest handshake` line and no `preshared key` line, one netplan file `root 600 /etc/netplan/90-NM-<uuid>.yaml`, `public keys: 1, shared keys: 0, passthrough keys: 0`, `profile: /run/NetworkManager/system-connections/netplan-<ID>.nmconnection, preshared-key lines: 0`, and `netplan parses`. If any differs, stop.
     3. **Generate the key, add it to the netplan file, and regenerate the profile:**
 
         ```bash
@@ -228,17 +230,20 @@ The workstation's private key is generated on the workstation and never leaves i
           sudo stat -c '%U %a' ${f}
           echo "shared keys: $(sudo grep -c '^ *shared: ' ${f})"
           sudo ls -A /etc/netplan/
-          sudo netplan generate && sudo nmcli connection reload && echo "profile regenerated"
           p="$(nmcli -f NAME,FILENAME connection show | awk '$1 == "rl-onprem-vpn" {print $2}')"
-          echo "preshared-key lines in the profile: $(sudo grep -c '^preshared-key=' "${p}")"
-          wl-copy -n < /dev/shm/rl-onprem-vpn.psk && echo "key on the clipboard"
+          if sudo netplan generate && sudo nmcli connection reload && [ "$(sudo grep -c '^preshared-key=' "${p}")" = 1 ]; then
+            echo "profile regenerated, preshared-key lines in the profile: 1"
+            wl-copy -n < /dev/shm/rl-onprem-vpn.psk && echo "key on the clipboard"
+          else
+            echo "PROFILE NOT REGENERATED WITH THE KEY: run the fallback's workstation block"
+          fi
         else
           shred -u /dev/shm/rl-onprem-vpn.psk && echo "REFUSED: key file shredded, nothing changed"
         fi
         ```
 
-        Expected: `/etc/netplan/90-NM-<uuid>.yaml updated: the peer's shared key added`, `root 600`, `shared keys: 1`, the folder listing with no `.tmp` file, `profile regenerated`, `preshared-key lines in the profile: 1`, and `key on the clipboard`. A refusal prints the tool's reason, `stopped, nothing changed`, then `REFUSED: key file shredded, nothing changed`: stop there. `netplan generate` only writes the generated profiles; it changes no running interface, and the running tunnel is expected to keep its old settings until step 8.5 reconnects it. `wg genpsk` makes a 32-byte random key in base64 (44 characters).
-    4. **Put the same key on the router,** with the tunnel still up: sign in at `https://10.10.0.1` (step 7.2), then **VPN → Site-to-Site VPN**, **Edit** next to the tunnel `rl_onprem_vpn`, and **Edit** next to the peer `rl_onprem_ws01`; paste the key into **Preshared Key**, check that **Status** is **Enabled**, then **Save** on the peer and **OK** on the tunnel's form. The page may stop answering as the tunnel loses its session. If the form has no **Preshared Key** field, or the router refuses the value, change nothing and use the fallback below.
+        Expected: `/etc/netplan/90-NM-<uuid>.yaml updated: the peer's shared key added`, `root 600`, `shared keys: 1`, the folder listing with no `.tmp` file, `profile regenerated, preshared-key lines in the profile: 1`, and `key on the clipboard`. Nothing else is copied until the key is pasted in step 8.4, since a copy would replace it on the clipboard. If the block prints `PROFILE NOT REGENERATED WITH THE KEY`, the router is still unchanged: run only the workstation block of the fallback below. A refusal prints the tool's reason, `stopped, nothing changed`, then `REFUSED: key file shredded, nothing changed`: stop there. `netplan generate` only writes the generated profiles; it changes no running interface, and the running tunnel is expected to keep its old settings until step 8.5 reconnects it. `wg genpsk` makes a 32-byte random key in base64 (44 characters).
+    4. **Put the same key on the router,** with the tunnel still up: sign in at `https://10.10.0.1` (step 7.2), then **VPN → Site-to-Site VPN**, **Edit** next to the tunnel `rl_onprem_vpn`, and **Edit** next to the peer `rl_onprem_ws01`; paste the key into **Preshared Key**, check that **Status** is **Enabled**, then **Save** on the peer and **OK** on the tunnel's form. Expected: the peer saved with its **Preshared Key** filled, masked or not; the page may then stop answering as the tunnel loses its session. If the form has no **Preshared Key** field, or the router refuses the value, change nothing and use the fallback below.
     5. **Reconnect and check,** after `sudo -v` on its own if more than 15 minutes have passed:
 
         ```bash
@@ -246,23 +251,28 @@ The workstation's private key is generated on the workstation and never leaves i
         nmcli connection down rl-onprem-vpn >/dev/null; nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
         ping -c 3 10.10.0.1 | tail -2
         sudo wg show rl-onprem-vpn | grep -E 'latest handshake|preshared key'
+        f="$(sudo grep -l '^ *name: "rl-onprem-vpn"$' /etc/netplan/*.yaml)"
+        echo "shared keys: $(sudo grep -c '^ *shared: ' ${f}), passthrough keys: $(sudo grep -c 'preshared-key' ${f})"
         shred -u /dev/shm/rl-onprem-vpn.psk && echo "key file shredded"
         ```
 
-        Expected: `clipboard cleared`, `tunnel: up`, three packets received, `preshared key: (hidden)` and a `latest handshake` a few seconds ago, and `key file shredded`. `wg show` prints the key only as `(hidden)` unless `WG_HIDE_KEYS=never` is set.
+        Expected: `clipboard cleared`, `tunnel: up`, three packets received, `preshared key: (hidden)` and a `latest handshake` a few seconds ago, `shared keys: 1, passthrough keys: 0` (the reconnection did not make NetworkManager rewrite the file), and `key file shredded`. `wg show` prints the key only as `(hidden)` unless `WG_HIDE_KEYS=never` is set.
 
     **Fallback,** if step 8.5 shows no handshake: both ends must match, so remove the key from both. From a computer plugged into the server network's switch, sign in at `https://10.10.0.1` and clear the peer's **Preshared Key** (**Save**, then **OK**); then, on the workstation, after `sudo -v`:
 
     ```bash
     wl-copy --clear && echo "clipboard cleared"
-    sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py remove && sudo netplan generate && sudo nmcli connection reload && echo "profile regenerated"
+    sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py remove
+    sudo netplan generate && sudo nmcli connection reload && echo "profile regenerated"
+    p="$(nmcli -f NAME,FILENAME connection show | awk '$1 == "rl-onprem-vpn" {print $2}')"
+    echo "preshared-key lines in the profile: $(sudo grep -c '^preshared-key=' "${p}")"
     nmcli connection down rl-onprem-vpn >/dev/null; nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
     ping -c 3 10.10.0.1 | tail -2
     sudo wg show rl-onprem-vpn | grep -E 'latest handshake|preshared key'
     rm -f /dev/shm/rl-onprem-vpn.psk; [ -e /dev/shm/rl-onprem-vpn.psk ] && echo "KEY FILE LEFT" || echo "no key file left"
     ```
 
-    Expected: `clipboard cleared`, `… updated: the peer's shared key removed` and `profile regenerated` (or, if step 8.3 was refused, `0 shared key line(s), expected 1: stopped, nothing changed`, which is also fine here), `tunnel: up`, three packets received, a recent `latest handshake` with no `preshared key` line, and `no key file left` (step 8.5 shreds it; `rm -f` covers a stop before then).
+    Expected: `clipboard cleared`, `… updated: the peer's preshared key removed` (or, if step 8.3 never added it, `0 shared and 0 passthrough preshared-key line(s), expected 1 or 2: stopped, nothing changed`), `profile regenerated`, `preshared-key lines in the profile: 0` (whichever line the tool printed, this count is what shows the key is gone), `tunnel: up`, three packets received, a recent `latest handshake` with no `preshared key` line, and `no key file left` (step 8.5 shreds it; `rm -f` covers a stop before then).
 
 ## Part 5: Backups and BIOS passwords
 

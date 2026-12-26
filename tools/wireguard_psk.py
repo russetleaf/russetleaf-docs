@@ -10,12 +10,15 @@ So the key goes into the netplan file, as `shared` beside the peer's `public` ke
 
   add     reads the key from /dev/shm/rl-onprem-vpn.psk (from `wg genpsk`) and adds
           `shared: "<key>"` to the connection's one peer
-  remove  removes that line again (the guide's fallback)
+  remove  removes the key again (the guide's fallback): the `shared` line, and the
+          passthrough lines `wireguard-peer.<public key>.preshared-key` and
+          `...preshared-key-flags`, where NetworkManager moves the key if it ever rewrites
+          the file (netplan 1.1.2's keyfile parser keeps unknown peer settings there)
 
 The file is the one netplan file whose NetworkManager name is rl-onprem-vpn. Each
 command refuses, changing nothing, when the file is not as expected. The file is
 written through a hidden temporary file in the same folder (netplan reads only names
-ending in .yaml), owned by root with mode 600, as netplan requires. Nothing but counts
+ending in .yaml), owned by root with mode 600, as netplan recommends (it warns otherwise). Nothing but counts
 and the file's name is printed: never the key.
 
 Usage: sudo python3 -I tools/wireguard_psk.py add|remove
@@ -30,6 +33,7 @@ NAME = "rl-onprem-vpn"
 PSK_FILE = "/dev/shm/rl-onprem-vpn.psk"
 PUBLIC = re.compile(r"^(?P<indent>[ ]+)public: .*\n", re.M)
 SHARED = re.compile(r"^[ ]+shared: .*\n", re.M)
+PASSTHROUGH = re.compile(r"^[ ]+\"?wireguard-peer\.[^:\n]*\.preshared-key(-flags)?\"?: .*\n", re.M)
 
 
 class Refused(Exception):
@@ -54,18 +58,19 @@ def add_key(text, psk):
     publics = list(PUBLIC.finditer(text))
     if len(publics) != 1:
         raise Refused(f"{len(publics)} peer public keys, expected 1")
-    if SHARED.search(text):
-        raise Refused("the peer already has a shared key")
+    if SHARED.search(text) or PASSTHROUGH.search(text):
+        raise Refused("the peer already has a preshared key")
     match = publics[0]
     line = f'{match.group("indent")}shared: "{psk}"\n'
     return text[:match.end()] + line + text[match.end():]
 
 
 def remove_key(text):
-    """Return the netplan text without the peer's shared key."""
-    new, count = SHARED.subn("", text)
-    if count != 1:
-        raise Refused(f"{count} shared key line(s), expected 1")
+    """Return the netplan text without the peer's preshared key, in either place."""
+    new, shared = SHARED.subn("", text)
+    new, passthrough = PASSTHROUGH.subn("", new)
+    if (shared, passthrough) not in ((1, 0), (0, 2), (1, 2)):
+        raise Refused(f"{shared} shared and {passthrough} passthrough preshared-key line(s), expected 1 or 2")
     return new
 
 
@@ -104,7 +109,7 @@ def main(argv, netplan_dir=NETPLAN_DIR, psk_file=PSK_FILE):
             message = f"{path} updated: the peer's shared key added"
         else:
             new = remove_key(text)
-            message = f"{path} updated: the peer's shared key removed"
+            message = f"{path} updated: the peer's preshared key removed"
     except Refused as error:
         print(f"{error}: stopped, nothing changed", file=sys.stderr)
         return 1
