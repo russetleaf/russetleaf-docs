@@ -143,8 +143,25 @@ unset BW_SESSION
 
 The token lets anyone run a connector for the tunnel `rl-onprem` and so receive russetleaf.dev's traffic. A new tunnel replaces it, which also changes the DNS records' target; the site is down for the few minutes between the apply and cloudflared's restart.
 
-1. **Stop cloudflared,** so the old tunnel has no connections when it is deleted: `kubectl -n cloudflared scale deployment/cloudflared --replicas=0`.
-2. **Revoke and replace** the tunnel with OpenTofu, in `russetleaf-infra/envs/onprem`, with the WireGuard tunnel up (`nmcli connection up rl-onprem-vpn`) and signed in to AWS: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set, which the AWS provider uses.
+1. **Check first** (read-only), with the WireGuard tunnel up (`nmcli connection up rl-onprem-vpn`) and the operator's kubeconfig:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-infra branch --show-current
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem sh -c '[ -n "${TF_VAR_state_passphrase}" ]' && echo "Passphrase set" || echo "Passphrase NOT set"
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem tofu -chdir="${HOME}/GitHub/russetleaf-infra/envs/onprem" state list | grep -E 'cloudflare_zero_trust_tunnel_cloudflared|tunnel_token'
+    kubectl -n cloudflared get deployment cloudflared
+    ```
+
+    Expected: `main` (if not, commit or set aside the work in that clone, run `git -C ~/GitHub/russetleaf-infra switch main` and `git -C ~/GitHub/russetleaf-infra pull`, then run this step again); `Passphrase set` (if not, `direnv` prints the `.envrc`'s own error, such as an expired AWS sign-in, signed in again as in step 3 below); the tunnel `cloudflare_zero_trust_tunnel_cloudflared.this`, its configuration, the token's data source and `aws_secretsmanager_secret_version.tunnel_token` in the state; and the Deployment `cloudflared` with `READY` `2/2`.
+2. **Stop cloudflared,** so the old tunnel has no connections when it is deleted:
+
+    ```bash
+    kubectl -n cloudflared scale deployment/cloudflared --replicas=0
+    kubectl -n cloudflared get deployment cloudflared
+    ```
+
+    Expected: `deployment.apps/cloudflared scaled`, then `READY` `0/0` once the pods have stopped. The site is down from here until step 4.
+3. **Revoke and replace** the tunnel with OpenTofu, in `russetleaf-infra/envs/onprem`, with the WireGuard tunnel up (`nmcli connection up rl-onprem-vpn`) and signed in to AWS: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set, which the AWS provider uses.
 
     Change to the folder, on a line of its own, so that direnv loads its `.envrc` (the state passphrase) when the prompt returns:
 
@@ -202,7 +219,7 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
     ```
 
     Expected: `Apply complete!`, with the changes the plan showed.
-3. **Put the new token in the cluster,** from the state, in the same terminal, and start cloudflared again:
+4. **Put the new token in the cluster,** from the state, in the same terminal, and start cloudflared again:
 
     ```bash
     tofu output -raw tunnel_token \
@@ -221,13 +238,13 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
 
     Expected: `Your vault is locked.`
 
-4. **Check:** `https://russetleaf.dev` loads, and the Cloudflare dashboard shows the new tunnel healthy and no old one.
+5. **Check:** `https://russetleaf.dev` loads, and the Cloudflare dashboard shows the new tunnel healthy and no old one.
 
 ### External Secrets bootstrap key
 
 The key of the IAM user `rl-onprem-external-secrets` in russetleaf-onprem reads every `rl/onprem/*` secret, the tunnel token and the Slack bot token among them, except its own entry under `rl/onprem/external-secrets/`, which its IAM policy denies. After a leak it is deactivated at once, before OpenTofu replaces it; on the 90-day schedule ([ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md)), step 2 is skipped. The key is created by OpenTofu (`aws_iam_access_key.cluster["external-secrets"]` in `russetleaf-infra/envs/onprem`), which writes it to the Secrets Manager secret `rl/onprem/external-secrets/aws-access-key`; the cluster's Secret `external-secrets-aws-key` is copied from there by hand (`platform/external-secrets/README.md` in `russetleaf-gitops`). The store's status does not show a revoked key: with a static key, External Secrets' check of the store only reads the Secret, so `kubectl get clustersecretstore external-secrets-aws` stays `Valid` while every `ExternalSecret` fails; the checks below use the key itself and the `ExternalSecret`s.
 
-In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onprem-vpn`), the operator's kubeconfig and an AWS sign-in: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set.
+In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onprem-vpn`), the operator's kubeconfig and an AWS sign-in: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set.
 
 1. **Check first** (read-only):
 
@@ -639,6 +656,7 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 - GitLab: ["Personal access tokens"](https://docs.gitlab.com/user/profile/personal_access_tokens/), ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), ["Use SSH keys to communicate with GitLab"](https://docs.gitlab.com/user/ssh/) and ["Sign commits with SSH keys"](https://docs.gitlab.com/user/project/repository/signed_commits/ssh/), checked 2026-12-17
 - Slack: ["auth.revoke"](https://docs.slack.dev/reference/methods/auth.revoke), ["Installing with OAuth"](https://docs.slack.dev/authentication/installing-with-oauth) (revoking tokens removes their webhooks) and ["Token types"](https://docs.slack.dev/authentication/tokens/), checked 2026-12-17
 - AWS: ["lookup-events"](https://docs.aws.amazon.com/cli/latest/reference/cloudtrail/lookup-events.html) (AWS CLI), checked 2026-12-17
+- AWS: ["Configuring IAM Identity Center authentication with the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) ("The sign in process might prompt you to allow the AWS CLI access to your data"), checked 2026-12-26
 - AWS: ["update-access-key"](https://docs.aws.amazon.com/cli/latest/reference/iam/update-access-key.html), ["list-access-keys"](https://docs.aws.amazon.com/cli/latest/reference/iam/list-access-keys.html), ["get-secret-value"](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/get-secret-value.html) and ["get-caller-identity"](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) ("No permissions are required to perform this operation") (AWS CLI), checked 2026-12-26
 - External Secrets: ["AWS Secrets Manager"](https://external-secrets.io/latest/provider/aws-secrets-manager/), and its source at v2.15.0, `providers/v1/aws/secretsmanager/secretsmanager.go` (the store's `Validate` only retrieves the static credentials, so a revoked key leaves the store `Valid`), checked 2026-12-26
 - GitHub: ["About commit signature verification"](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (persistent verification), checked 2026-12-17
