@@ -46,7 +46,7 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | Talos client credentials: the `os:admin` talosconfig and the break-glass kubeconfig | The workstation (`~/.talos/config`, `~/.kube/config`); Bitwarden items `rl-onprem - talosconfig` and `rl-onprem - break-glass kubeconfig` | The Talos API and the Kubernetes API of `rl-onprem` as administrator | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2) | The cluster's API clients, during the CA rotation |
 | Talos secrets bundle | Bitwarden items `rl-onprem - Talos secrets bundle, part <n> of <total>`; the OpenTofu state of `envs/onprem` | Every CA of `rl-onprem`: anyone holding it can create administrator credentials | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2), or by rebuilding the cluster with new secrets | The cluster, during the rotation or the rebuild |
 | WireGuard key of the workstation, and the tunnel's preshared key | The workstation (NetworkManager's keyfile for `rl-onprem-vpn`, readable only by root); the private key's public part, and the preshared key, on the router `rl-onprem-rt01` | The server network, through the router | On events | The tunnel, until both ends have the new keys |
-| *From step 4.2's AWS half (with step 2.3):* External Secrets bootstrap key | The Secret `external-secrets-aws-key` in `external-secrets`; the OpenTofu state | Reading the russetleaf.dev entries in Secrets Manager | Every 90 days, until step 9.1 | Secret refreshes, until the new key is in the Secret; existing Kubernetes Secrets keep working |
+| *From step 4.2's AWS half (with step 2.3):* External Secrets bootstrap key, of the IAM user `rl-onprem-external-secrets` | The Secret `external-secrets-aws-key` in `external-secrets` on `rl-onprem`; the Secrets Manager secret `rl/onprem/external-secrets/aws-access-key` in russetleaf-onprem; the OpenTofu state of `envs/onprem` | Reading every `rl/onprem/*` secret in Secrets Manager in russetleaf-onprem except its own, `rl/onprem/external-secrets/*`, which its policy denies | Every 90 days, until step 9.1 | `ExternalSecret` refreshes, from the old key's end until the new key is in the Secret and each `ExternalSecret` is synced again (minutes, within the fix); existing Kubernetes Secrets keep their values |
 | *From step 2.3:* other scoped IAM access keys | The OpenTofu state, and where each is used | Each key's policy | Every 90 days, until step 9.1 | Whatever uses the key |
 | *From step 2.3:* Google OAuth client secret for Cloudflare Access | Bitwarden item `Google Workspace russetleaf - rl-onprem-access OAuth client`; the OpenTofu state of `envs/onprem` (the login method's configuration) | Signing in to Cloudflare Access as a russetleaf.dev account, with the client's ID | Yearly | Sign-in with Google Workspace to the admin hostnames, until the new secret is applied |
 | *From step 2.3:* Slack incoming webhook for `#rl-onprem-alerts` | Bitwarden item `Slack russetleaf #rl-onprem-alerts - incoming webhook`; the OpenTofu state of `envs/onprem` (Cloudflare's webhook destination `rl-onprem-alerts`) | Posting to `#rl-onprem-alerts` | On events | Cloudflare's notifications, until the new URL is applied |
@@ -83,12 +83,18 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 
 ## Fixes
 
-Each fix revokes the old credential first and then replaces it. After any fix that changes a Bitwarden item, refresh the break-glass kit ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)).
+Each fix revokes the old credential first and then replaces it. A Secret in the cluster is replaced with `kubectl replace`, never with a client-side `kubectl apply`, which would also copy the value into the Secret's `kubectl.kubernetes.io/last-applied-configuration` annotation. After any fix that changes a Bitwarden item, refresh the break-glass kit ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)).
 
-Commands that read from Bitwarden need the CLI unlocked in the project's data folder, a prompt in its own block:
+Commands that read from Bitwarden need the CLI unlocked in the project's data folder, once per terminal. First check whether it already is:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+[ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+```
+
+Unlock it only if it prints `Bitwarden LOCKED`, in a block of its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+
+```bash
 export BW_SESSION="$(bw unlock --raw)"
 ```
 
@@ -137,19 +143,288 @@ unset BW_SESSION
 
 The token lets anyone run a connector for the tunnel `rl-onprem` and so receive russetleaf.dev's traffic. A new tunnel replaces it, which also changes the DNS records' target; the site is down for the few minutes between the apply and cloudflared's restart.
 
-1. **Stop cloudflared,** so the old tunnel has no connections when it is deleted: `kubectl -n cloudflared scale deployment/cloudflared --replicas=0`.
-2. **Revoke and replace,** in `russetleaf-infra/envs/onprem`, with the secrets loaded as in Part 1 of its README: `tofu plan -replace=cloudflare_zero_trust_tunnel_cloudflared.this -out=onprem.tfplan`, read the plan (the tunnel, its configuration and the four `CNAME` records replaced or updated, nothing else), then `tofu apply onprem.tfplan`. Deleting the old tunnel ends its token.
-3. **Put the new token in the cluster,** from the state, in the same terminal, and start cloudflared again:
+1. **Check first** (read-only), with the WireGuard tunnel up (`nmcli connection up rl-onprem-vpn`) and the operator's kubeconfig:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-infra branch --show-current
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem sh -c '[ -n "${TF_VAR_state_passphrase}" ]' && echo "Passphrase set" || echo "Passphrase NOT set"
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem tofu -chdir="${HOME}/GitHub/russetleaf-infra/envs/onprem" state list | grep -E 'cloudflare_zero_trust_tunnel_cloudflared|tunnel_token'
+    kubectl -n cloudflared get deployment cloudflared
+    ```
+
+    Expected: `main` (if not, commit or set aside the work in that clone, run `git -C ~/GitHub/russetleaf-infra switch main` and `git -C ~/GitHub/russetleaf-infra pull`, then run this step again); `Passphrase set` (if not, `direnv` prints the `.envrc`'s own error, such as an expired AWS sign-in, signed in again as in step 3 below); the tunnel `cloudflare_zero_trust_tunnel_cloudflared.this`, its configuration, the token's data source and `aws_secretsmanager_secret_version.tunnel_token` in the state; and the Deployment `cloudflared` with `READY` `2/2`.
+2. **Stop cloudflared,** so the old tunnel has no connections when it is deleted:
+
+    ```bash
+    kubectl -n cloudflared scale deployment/cloudflared --replicas=0
+    kubectl -n cloudflared get deployment cloudflared
+    ```
+
+    Expected: `deployment.apps/cloudflared scaled`, then `READY` `0/0` once the pods have stopped. The site is down from here until step 4.
+3. **Revoke and replace** the tunnel with OpenTofu, in `russetleaf-infra/envs/onprem`, with the WireGuard tunnel up (`nmcli connection up rl-onprem-vpn`) and signed in to AWS: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set, which the AWS provider uses.
+
+    Change to the folder, on a line of its own, so that direnv loads its `.envrc` (the state passphrase) when the prompt returns:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra/envs/onprem
+    ```
+
+    Then check whether the Bitwarden CLI is already unlocked in this terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    Unlock it only if it prints `Bitwarden LOCKED`, in a block of its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then load the Cloudflare token, the Cloudflare account's and zone's IDs, the operator's address, the Google OAuth client and the Slack webhook, without showing them, and initialize:
+
+    ```bash
+    bw sync
+    cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+    export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
+    export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+    export TF_VAR_cloudflare_zone_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Zone ID") | .value')"
+    export TF_VAR_operator_email="$(bw get username 'Google Workspace russetleaf - operator login')"
+    export TF_VAR_google_oauth_client_id="$(bw get username 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_google_oauth_client_secret="$(bw get password 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_slack_onprem_alerts_webhook_url="$(bw get notes 'Slack russetleaf #rl-onprem-alerts - incoming webhook')"
+    unset cf_item
+    for v in TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url; do
+      [ -n "${!v}" ] && echo "${v} set" || echo "${v} EMPTY"
+    done
+    ls onprem.auto.tfvars
+    tofu init
+    ```
+
+    Expected: each of the eight names followed by `set`; `onprem.auto.tfvars`; and `OpenTofu has been successfully initialized!`. Then plan the tunnel's replacement, save the plan as text for review, and check it with `tools/check_plan.py`, whose JSON input holds sensitive values in clear, so it is written to memory, never shown, and deleted at once:
+
+    ```bash
+    tofu plan -replace=cloudflare_zero_trust_tunnel_cloudflared.this -out=onprem.tfplan
+    tofu show -no-color onprem.tfplan > /dev/shm/onprem-plan.txt
+    tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
+    python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
+    ```
+
+    Expected: in the saved plan, the tunnel `cloudflare_zero_trust_tunnel_cloudflared.this` and its configuration replaced, the four `CNAME` records replaced or updated in place, and `aws_secretsmanager_secret_version.tunnel_token` replaced, since its `secret_string`, the new tunnel's token, is unknown until the apply and the AWS provider replaces a version whose `secret_string` changes; nothing else; then `0 problem(s)`. Then apply it; deleting the old tunnel ends its token:
+
+    ```bash
+    tofu apply onprem.tfplan
+    rm onprem.tfplan /dev/shm/onprem-plan.txt
+    ```
+
+    Expected: `Apply complete!`, with the changes the plan showed.
+4. **Put the new token in the cluster,** from the state, in the same terminal, and start cloudflared again:
 
     ```bash
     tofu output -raw tunnel_token \
       | kubectl -n cloudflared create secret generic cloudflared-tunnel-token --from-file=token=/dev/stdin \
-          --dry-run=client -o yaml | kubectl apply -f -
+          --dry-run=client -o yaml | kubectl replace -f -
     kubectl -n cloudflared scale deployment/cloudflared --replicas=2
     kubectl -n cloudflared rollout status deployment/cloudflared --timeout=120s
     ```
 
-4. **Check:** `https://russetleaf.dev` loads, and the Cloudflare dashboard shows the new tunnel healthy and no old one.
+    Expected: `secret/cloudflared-tunnel-token replaced`, `deployment.apps/cloudflared scaled`, then `deployment "cloudflared" successfully rolled out`. Then lock Bitwarden and clear the secrets from the shell:
+
+    ```bash
+    bw lock
+    unset BW_SESSION TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+    ```
+
+    Expected: `Your vault is locked.`
+
+5. **Check:** `https://russetleaf.dev` loads, and the Cloudflare dashboard shows the new tunnel healthy and no old one.
+
+### External Secrets bootstrap key
+
+The key of the IAM user `rl-onprem-external-secrets` in russetleaf-onprem reads every `rl/onprem/*` secret, the tunnel token and the Slack bot token among them, except its own entry under `rl/onprem/external-secrets/`, which its IAM policy denies. After a leak it is deactivated at once, before OpenTofu replaces it; on the 90-day schedule ([ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md)), step 2 is skipped. The key is created by OpenTofu (`aws_iam_access_key.cluster["external-secrets"]` in `russetleaf-infra/envs/onprem`), which writes it to the Secrets Manager secret `rl/onprem/external-secrets/aws-access-key`; the cluster's Secret `external-secrets-aws-key` is copied from there by hand (`platform/external-secrets/README.md` in `russetleaf-gitops`). The store's status does not show a revoked key: with a static key, External Secrets' check of the store only reads the Secret, so `kubectl get clustersecretstore external-secrets-aws` stays `Valid` while every `ExternalSecret` fails; the checks below use the key itself and the `ExternalSecret`s.
+
+In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onprem-vpn`), the operator's kubeconfig and an AWS sign-in: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set.
+
+1. **Check first** (read-only):
+
+    ```bash
+    aws sts get-caller-identity --profile rl-onprem-admin --query Arn --output text | sed -E 's/::[0-9]{12}:/::<account>:/'
+    aws iam list-access-keys --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
+      --query 'AccessKeyMetadata[].[Status,CreateDate]' --output text
+    kubectl get externalsecrets -A
+    git -C ~/GitHub/russetleaf-infra branch --show-current
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem sh -c '[ -n "${TF_VAR_state_passphrase}" ]' && echo "Passphrase set" || echo "Passphrase NOT set"
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem tofu -chdir="${HOME}/GitHub/russetleaf-infra/envs/onprem" state list | grep aws_iam_access_key
+    ```
+
+    Expected:
+
+    - `arn:aws:sts::<account>:assumed-role/AWSReservedSSO_admin_<suffix>/<session name>`;
+    - one key, `Active`, with its creation date;
+    - every `ExternalSecret` `SecretSynced` `True`;
+    - `main`, the branch the key's replacement is applied from (if not, commit or set aside the work in that clone and run `git -C ~/GitHub/russetleaf-infra switch main` and `git -C ~/GitHub/russetleaf-infra pull`, then run this step again);
+    - `Passphrase set` (if not, `direnv` prints the `.envrc`'s own error, such as an expired AWS sign-in, or `direnv allow` has not been given for the folder);
+    - `aws_iam_access_key.cluster["external-secrets"]`, the only access key in the state.
+
+    With two keys in IAM, a replacement was left half done: stop, and decide in the session which key the Secret holds before going on.
+
+2. **Revoke:** deactivate the key the cluster's Secret holds (its `access-key` is the key's ID), then check that AWS refuses it, with the key read from the Secret into a child shell's environment, never shown. IAM is eventually consistent: if the check still prints the user's ARN, run the lines in parentheses again after a minute.
+
+    ```bash
+    old_id="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.access-key}' | base64 -d)"
+    [ -n "${old_id}" ] && aws iam update-access-key --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
+      --access-key-id "${old_id}" --status Inactive && echo "Key deactivated" || echo "Key NOT deactivated"
+    unset old_id
+    aws iam list-access-keys --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
+      --query 'AccessKeyMetadata[].Status' --output text
+    (
+      AWS_ACCESS_KEY_ID="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.access-key}' | base64 -d)"
+      AWS_SECRET_ACCESS_KEY="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.secret-access-key}' | base64 -d)"
+      export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+      unset AWS_PROFILE AWS_SESSION_TOKEN
+      aws sts get-caller-identity --region us-east-1 --query Arn --output text 2>&1 | sed -E 's/::[0-9]{12}:/::<account>:/'
+    )
+    ```
+
+    Expected: `Key deactivated`; `Inactive`; then an error (usually `InvalidClientTokenId`; AWS does not document which code an inactive key returns), never `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-external-secrets`. From here `ExternalSecret` refreshes fail, and the Secrets they made keep their values.
+
+3. **Replace** the key with OpenTofu, in `russetleaf-infra/envs/onprem`. Change to the folder, on a line of its own, so that direnv loads its `.envrc` (the state passphrase) when the prompt returns:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra/envs/onprem
+    ```
+
+    Then check whether the Bitwarden CLI is already unlocked in this terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    Unlock it only if it prints `Bitwarden LOCKED`, in a block of its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then load the Cloudflare token, the Cloudflare account's and zone's IDs, the operator's address, the Google OAuth client and the Slack webhook, without showing them, and initialize:
+
+    ```bash
+    bw sync
+    cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+    export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
+    export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+    export TF_VAR_cloudflare_zone_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Zone ID") | .value')"
+    export TF_VAR_operator_email="$(bw get username 'Google Workspace russetleaf - operator login')"
+    export TF_VAR_google_oauth_client_id="$(bw get username 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_google_oauth_client_secret="$(bw get password 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_slack_onprem_alerts_webhook_url="$(bw get notes 'Slack russetleaf #rl-onprem-alerts - incoming webhook')"
+    unset cf_item
+    for v in TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url; do
+      [ -n "${!v}" ] && echo "${v} set" || echo "${v} EMPTY"
+    done
+    ls onprem.auto.tfvars
+    tofu init
+    ```
+
+    Expected: each of the eight names followed by `set`; `onprem.auto.tfvars`; and `OpenTofu has been successfully initialized!`. Then plan the key's replacement, save the plan as text for review, and check it with `tools/check_plan.py`, whose JSON input holds sensitive values in clear, so it is written to memory, never shown, and deleted at once:
+
+    ```bash
+    tofu plan -replace='aws_iam_access_key.cluster["external-secrets"]' -out=onprem.tfplan
+    tofu show -no-color onprem.tfplan > /dev/shm/onprem-plan.txt
+    tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
+    python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
+    ```
+
+    Expected: in the saved plan, two resources replaced and nothing else: `aws_iam_access_key.cluster["external-secrets"]`, created before it is destroyed, and `aws_secretsmanager_secret_version.external_secrets_key`, which the AWS provider replaces when `secret_string` changes (the old version stays in Secrets Manager as `AWSPREVIOUS`); then `0 problem(s)`. Then apply it:
+
+    ```bash
+    tofu apply onprem.tfplan
+    rm onprem.tfplan /dev/shm/onprem-plan.txt
+    aws iam list-access-keys --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
+      --query 'AccessKeyMetadata[].[Status,CreateDate]' --output text
+    ```
+
+    Expected: `Apply complete! Resources: 2 added, 0 changed, 2 destroyed.`; then one key, `Active`, created today. The apply deletes the old key, inactive or not. Then check that the old key, still in the cluster's Secret, is refused; on the 90-day schedule this is the first check of it:
+
+    ```bash
+    (
+      AWS_ACCESS_KEY_ID="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.access-key}' | base64 -d)"
+      AWS_SECRET_ACCESS_KEY="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.secret-access-key}' | base64 -d)"
+      export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+      unset AWS_PROFILE AWS_SESSION_TOKEN
+      aws sts get-caller-identity --region us-east-1 --query Arn --output text 2>&1 | sed -E 's/::[0-9]{12}:/::<account>:/'
+    )
+    ```
+
+    Expected: an error (usually `InvalidClientTokenId`), never the user's ARN; if the ARN appears, run it again after a minute. On the schedule, `ExternalSecret` refreshes fail from the apply until step 4. Then lock Bitwarden and clear the secrets from the shell:
+
+    ```bash
+    bw lock
+    unset BW_SESSION TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+    ```
+
+    Expected: `Your vault is locked.`
+
+4. **Put the new key in the cluster,** piped from Secrets Manager so it never reaches a file, the screen or a command line, then sync every `ExternalSecret` at once rather than at its next refresh. `kubectl replace` keeps the key out of the `last-applied-configuration` annotation that a client-side `kubectl apply` adds:
+
+    ```bash
+    key="$(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+      --secret-id rl/onprem/external-secrets/aws-access-key --query SecretString --output text)" \
+      && [ -n "$(jq -r '.access_key_id // empty' <<<"${key}")" ] \
+      && [ -n "$(jq -r '.secret_access_key // empty' <<<"${key}")" ] \
+      && kubectl -n external-secrets create secret generic external-secrets-aws-key \
+        --from-file=access-key=<(jq -j '.access_key_id' <<<"${key}") \
+        --from-file=secret-access-key=<(jq -j '.secret_access_key' <<<"${key}") \
+        --dry-run=client -o yaml | kubectl replace -f - \
+      && echo "Key saved" || echo "Key not saved"
+    unset key
+    kubectl get externalsecrets -A -o json \
+      | jq -r '.items[] | "\(.metadata.namespace) \(.metadata.name)"' \
+      | while read -r ns name; do kubectl -n "${ns}" annotate externalsecret "${name}" force-sync="$(date +%s)" --overwrite; done
+    ```
+
+    Expected: `secret/external-secrets-aws-key replaced`, `Key saved`, and one `annotated` line for each `ExternalSecret`.
+
+5. **Check that the new key works:** the check of step 2, now with the new key, and every `ExternalSecret` synced:
+
+    ```bash
+    (
+      AWS_ACCESS_KEY_ID="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.access-key}' | base64 -d)"
+      AWS_SECRET_ACCESS_KEY="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.secret-access-key}' | base64 -d)"
+      export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+      unset AWS_PROFILE AWS_SESSION_TOKEN
+      aws sts get-caller-identity --region us-east-1 --query Arn --output text 2>&1 | sed -E 's/::[0-9]{12}:/::<account>:/'
+    )
+    kubectl get clustersecretstore external-secrets-aws
+    kubectl get externalsecrets -A
+    ```
+
+    Expected: `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-external-secrets`; the store `Valid` `True`; and every `ExternalSecret` `SecretSynced` `True`, its `LAST SYNC` an age shorter than the time since step 4. An `ExternalSecret` still `SecretSyncedError` after a minute is examined with `kubectl -n <namespace> describe externalsecret <name>`. The time from step 2 (on the schedule, from the apply in step 3) to step 4 is how long refreshes failed, recorded with the fix.
+
+6. **Then investigate,** as [Checks](#checks) step 4 says, searching CloudTrail's event history in russetleaf-onprem by the user rather than by one key's ID, so that the old key and the new one are both covered, from the time the key was exposed, and counting the calls by address, action and result. First enter that time, in UTC, such as `2026-12-20T00:00:00Z`, at the prompt of `read`, in a block of its own:
+
+    ```bash
+    read -r start
+    ```
+
+    Then:
+
+    ```bash
+    for r in us-east-1 us-west-2; do
+      echo "== ${r}"
+      aws cloudtrail lookup-events --profile rl-onprem-admin --region "${r}" \
+        --lookup-attributes AttributeKey=Username,AttributeValue=rl-onprem-external-secrets \
+        --start-time "${start}" --query 'Events[].CloudTrailEvent' --output json \
+        | jq -r '.[] | fromjson | "\(.sourceIPAddress) \(.eventName) \(.errorCode // "ok")"' | sort | uniq -c
+    done
+    unset start
+    ```
+
+    Expected: under each Region's heading, lines of a count, an address, an action and a result. The cluster's calls (`GetSecretValue` and `DescribeSecret`, `ok`) come from the on-premises network's public address, and the checks of steps 2, 3 and 5 (`GetCallerIdentity`) may appear from the workstation's. Any other address, or reads of secrets that no `ExternalSecret` names, show use by someone else; every secret the key could read since the leak began is then treated as leaked too, and replaced by its own fix.
+
+    The loop covers only `us-east-1` and `us-west-2`, because the `RestrictRegions` SCP denies `cloudtrail:LookupEvents`, like every action not on its list, in every other Region, the operator's roles included. A call the leaked key made in another Region was refused by the same SCP, and is recorded in that Region's event history and in the organization trail `rl-org-trail`, whose logs are in the bucket `rl-org-cloudtrail-<suffix>` in russetleaf-log-archive, under `AWSLogs/<organization ID>/<russetleaf-onprem account ID>/CloudTrail/<Region>/`. Searching those logs is not yet a written procedure ([improvement I1-34](../phase-1-russetleaf-dev/improvements.md)); after a confirmed leak, it is planned in the incident's session.
 
 ### Grafana admin password
 
@@ -163,14 +438,16 @@ The password is behind Cloudflare Access, so using it also needs a one-time PIN 
     pw="$(bw get password 'rl-onprem - Grafana admin login')" && [ -n "${pw}" ] \
       && printf '%s' "${pw}" | kubectl -n monitoring create secret generic monitoring-grafana-admin \
            --from-literal=admin-user=admin --from-file=admin-password=/dev/stdin \
-           --dry-run=client -o yaml | kubectl apply -f - \
+           --dry-run=client -o yaml | kubectl replace -f - \
       && echo "Password saved" || echo "Password not saved"
     unset pw
     kubectl -n monitoring rollout restart deployment/monitoring-grafana
     kubectl -n monitoring rollout status deployment/monitoring-grafana --timeout=180s
     ```
 
-3. **Check that the new password works and the old one is refused** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): sign in at `https://monitoring.russetleaf.dev` (the one-time PIN, then `admin` and the new password, copied from the item); sign out, and sign in with the old one, copied from the item's **Password history**, which Grafana refuses.
+    Expected: `secret/monitoring-grafana-admin replaced`, `Password saved`, `deployment.apps/monitoring-grafana restarted`, then `deployment "monitoring-grafana" successfully rolled out`.
+
+3. **Check that the new password works and the old one is refused** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): sign in at `https://monitoring.russetleaf.dev`, which asks, in order, for Cloudflare Access's one-time PIN, sent to the operator's address and read from that mailbox, then Grafana's user name, `admin`, and its password, copied from the item `rl-onprem - Grafana admin login`; sign out, and sign in with the old one, copied from the item's **Password history**, which Grafana refuses.
 
 ### Heartbeat URL
 
@@ -183,12 +460,12 @@ Anyone with the URL can report the cluster alive, which would hide an outage. A 
     bw sync
     url="$(bw get password 'Healthchecks.io russetleaf - rl-onprem alertmanager ping URL')" && [ -n "${url}" ] \
       && printf '%s' "${url}" | kubectl -n monitoring create secret generic monitoring-heartbeat-url \
-           --from-file=url=/dev/stdin --dry-run=client -o yaml | kubectl apply -f - \
+           --from-file=url=/dev/stdin --dry-run=client -o yaml | kubectl replace -f - \
       && echo "URL saved" || echo "URL not saved"
     unset url
     ```
 
-    Alertmanager reads the file on each notification, and the kubelet updates the mounted Secret within its sync period (one minute by default) plus a short delay.
+    Expected: `secret/monitoring-heartbeat-url replaced` and `URL saved`. Alertmanager reads the file on each notification, and the kubelet updates the mounted Secret within its sync period (one minute by default) plus a short delay.
 3. **Revoke:** once the new check shows **up**, delete the old one (its page, **Danger Zone**, **Remove**, then **Remove** in the dialog); its URL then finds no check. **Check that the old URL is refused,** read from the item's password history, never printed:
 
     ```bash
@@ -295,7 +572,8 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
 
     ```bash
     token="$(bw get password 'Slack russetleaf - bot token')" && [ -n "${token}" ] \
-      && curl -s -X POST https://slack.com/api/auth.revoke -H "Authorization: Bearer ${token}" | jq '{ok, revoked}'
+      && printf 'Authorization: Bearer %s\n' "${token}" \
+      | curl -s -X POST https://slack.com/api/auth.revoke --header @- | jq '{ok, revoked}'
     unset token
     ```
 
@@ -306,11 +584,11 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
     bw sync
     token="$(bw get password 'Slack russetleaf - bot token')" && [ -n "${token}" ] \
       && printf '%s' "${token}" | kubectl -n argocd create secret generic argocd-notifications-secret \
-           --from-file=slack-token=/dev/stdin --dry-run=client -o yaml | kubectl apply -f - \
+           --from-file=slack-token=/dev/stdin --dry-run=client -o yaml | kubectl replace -f - \
       && echo "Token saved" || echo "Token not saved"
     token="$(bw get password 'Slack russetleaf - bot token')" && [ -n "${token}" ] \
       && printf '%s' "${token}" | kubectl -n monitoring create secret generic monitoring-slack-token \
-           --from-file=token=/dev/stdin --dry-run=client -o yaml | kubectl apply -f - \
+           --from-file=token=/dev/stdin --dry-run=client -o yaml | kubectl replace -f - \
       && echo "Token saved" || echo "Token not saved"
     unset token
     ```
@@ -378,5 +656,8 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 - GitLab: ["Personal access tokens"](https://docs.gitlab.com/user/profile/personal_access_tokens/), ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), ["Use SSH keys to communicate with GitLab"](https://docs.gitlab.com/user/ssh/) and ["Sign commits with SSH keys"](https://docs.gitlab.com/user/project/repository/signed_commits/ssh/), checked 2026-12-17
 - Slack: ["auth.revoke"](https://docs.slack.dev/reference/methods/auth.revoke), ["Installing with OAuth"](https://docs.slack.dev/authentication/installing-with-oauth) (revoking tokens removes their webhooks) and ["Token types"](https://docs.slack.dev/authentication/tokens/), checked 2026-12-17
 - AWS: ["lookup-events"](https://docs.aws.amazon.com/cli/latest/reference/cloudtrail/lookup-events.html) (AWS CLI), checked 2026-12-17
+- AWS: ["Configuring IAM Identity Center authentication with the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) ("The sign in process might prompt you to allow the AWS CLI access to your data"), checked 2026-12-26
+- AWS: ["update-access-key"](https://docs.aws.amazon.com/cli/latest/reference/iam/update-access-key.html), ["list-access-keys"](https://docs.aws.amazon.com/cli/latest/reference/iam/list-access-keys.html), ["get-secret-value"](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/get-secret-value.html) and ["get-caller-identity"](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) ("No permissions are required to perform this operation") (AWS CLI), checked 2026-12-26
+- External Secrets: ["AWS Secrets Manager"](https://external-secrets.io/latest/provider/aws-secrets-manager/), and its source at v2.15.0, `providers/v1/aws/secretsmanager/secretsmanager.go` (the store's `Validate` only retrieves the static credentials, so a revoked key leaves the store `Valid`), checked 2026-12-26
 - GitHub: ["About commit signature verification"](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (persistent verification), checked 2026-12-17
 - cert-manager: ["Certificate resource"](https://cert-manager.io/docs/usage/certificate/) and ["CA"](https://cert-manager.io/docs/configuration/ca/) (a new CA certificate does not reissue leaf certificates), checked 2026-12-17
