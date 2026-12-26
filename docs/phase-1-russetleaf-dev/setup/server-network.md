@@ -207,6 +207,8 @@ The workstation's private key is generated on the workstation and never leaves i
 
         ```bash
         k=/etc/NetworkManager/system-connections/rl-onprem-vpn.nmconnection
+        r=~/GitHub/russetleaf-docs
+        echo "clone: $(git -C "${r}" branch --show-current), tool: $([ -f "${r}/tools/wireguard_psk.py" ] && echo present || echo MISSING), local changes: $(git -C "${r}" status --porcelain tools/wireguard_psk.py | wc -l)"
         nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
         echo "interface: $(nmcli -g connection.interface-name connection show rl-onprem-vpn)"
         sudo wg show rl-onprem-vpn | grep -E '^peer|latest handshake|preshared key' | sed -E 's/^peer: .*/peer: (the router)/'
@@ -216,21 +218,24 @@ The workstation's private key is generated on the workstation and never leaves i
         ping -c 3 10.10.0.1 | tail -2
         ```
 
-        Expected: `tunnel: up`, `interface: rl-onprem-vpn`, `peer: (the router)` with a `latest handshake` line and no `preshared key` line, `root 600` and the keyfile's path, `peer sections: 1`, `preshared-key lines: 0`, and three packets received. If any differs, stop.
+        Expected: `clone: main, tool: present, local changes: 0` (the tool runs as root, so it must be the reviewed file from `main`), `tunnel: up`, `interface: rl-onprem-vpn`, `peer: (the router)` with a `latest handshake` line and no `preshared key` line, `root 600` and the keyfile's path, `peer sections: 1`, `preshared-key lines: 0`, and three packets received. If any differs, stop.
     3. **Generate the key and add it to NetworkManager,** with `tools/wireguard_psk.py` from this repository (its `add` adds `preshared-key` and `preshared-key-flags=0` to the one peer section; `0` means NetworkManager stores the key):
 
         ```bash
         k=/etc/NetworkManager/system-connections/rl-onprem-vpn.nmconnection
         (umask 077; wg genpsk > /dev/shm/rl-onprem-vpn.psk)
-        sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py add
-        sudo nmcli connection load "${k}"
-        sudo stat -c '%U %a' "${k}"
-        echo "preshared-key lines: $(sudo grep -c '^preshared-key' "${k}")"
-        sudo ls -A /etc/NetworkManager/system-connections/
-        wl-copy -n < /dev/shm/rl-onprem-vpn.psk && echo "key on the clipboard"
+        if sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py add; then
+          sudo nmcli connection load "${k}"
+          sudo stat -c '%U %a' "${k}"
+          echo "preshared-key lines: $(sudo grep -c '^preshared-key' "${k}")"
+          sudo ls -A /etc/NetworkManager/system-connections/
+          wl-copy -n < /dev/shm/rl-onprem-vpn.psk && echo "key on the clipboard"
+        else
+          shred -u /dev/shm/rl-onprem-vpn.psk && echo "REFUSED: key file shredded, nothing changed"
+        fi
         ```
 
-        Expected: `keyfile updated: 1 peer, preshared-key and preshared-key-flags=0 added`, `root 600`, `preshared-key lines: 2`, the folder listing with no `.tmp` file, and `key on the clipboard`. `wg genpsk` makes a 32-byte random key in base64 (44 characters). The running tunnel is unchanged until step 8.5.
+        Expected: `keyfile updated: 1 peer, preshared-key and preshared-key-flags=0 added`, `root 600`, `preshared-key lines: 2`, the folder listing with no `.tmp` file, and `key on the clipboard`. A refusal prints the tool's reason, `stopped, nothing changed`, then `REFUSED: key file shredded, nothing changed`: stop there. `wg genpsk` makes a 32-byte random key in base64 (44 characters). The running tunnel is expected to keep its old settings until step 8.5 reconnects it.
     4. **Put the same key on the router,** with the tunnel still up: sign in at `https://10.10.0.1` (step 7.2), then **VPN → Site-to-Site VPN**, **Edit** next to the tunnel `rl_onprem_vpn`, and **Edit** next to the peer `rl_onprem_ws01`; paste the key into **Preshared Key**, check that **Status** is **Enabled**, then **Save** on the peer and **OK** on the tunnel's form. The page may stop answering as the tunnel loses its session. If the form has no **Preshared Key** field, or the router refuses the value, change nothing and use the fallback below.
     5. **Reconnect and check,** after `sudo -v` on its own if more than 15 minutes have passed:
 
@@ -248,14 +253,15 @@ The workstation's private key is generated on the workstation and never leaves i
 
     ```bash
     k=/etc/NetworkManager/system-connections/rl-onprem-vpn.nmconnection
-    sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py remove
-    sudo nmcli connection load "${k}"
+    wl-copy --clear && echo "clipboard cleared"
+    sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py remove && sudo nmcli connection load "${k}"
     nmcli connection down rl-onprem-vpn >/dev/null; nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
     ping -c 3 10.10.0.1 | tail -2
-    shred -u /dev/shm/rl-onprem-vpn.psk && echo "key file shredded"
+    sudo wg show rl-onprem-vpn | grep -E 'latest handshake|preshared key'
+    rm -f /dev/shm/rl-onprem-vpn.psk; [ -e /dev/shm/rl-onprem-vpn.psk ] && echo "KEY FILE LEFT" || echo "no key file left"
     ```
 
-    Expected: `keyfile updated: 2 lines removed`, `tunnel: up`, three packets received, and `key file shredded`.
+    Expected: `clipboard cleared`, `keyfile updated: 2 lines removed` (or, if step 8.3 was refused, `0 preshared-key line(s), expected 2: stopped, nothing changed`, which is also fine here), `tunnel: up`, three packets received, a recent `latest handshake` with no `preshared key` line, and `no key file left` (step 8.5 shreds it; `rm -f` covers a stop before then).
 
 ## Part 5: Backups and BIOS passwords
 

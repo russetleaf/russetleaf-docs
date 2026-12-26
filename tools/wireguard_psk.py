@@ -56,8 +56,10 @@ def remove_key(text):
 def write_keyfile(path, text):
     """Replace path with text through a hidden temporary file, mode 600, owned by root."""
     tmp = os.path.join(os.path.dirname(path), "." + os.path.basename(path) + ".tmp")
+    created = False
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        created = True
         with os.fdopen(fd, "w") as f:
             f.write(text)
             f.flush()
@@ -66,7 +68,8 @@ def write_keyfile(path, text):
             os.chown(tmp, 0, 0)
         os.replace(tmp, path)
     except BaseException:
-        if os.path.exists(tmp):
+        # Only a file this run created: an existing one may be another run's
+        if created and os.path.exists(tmp):
             os.unlink(tmp)
         raise
 

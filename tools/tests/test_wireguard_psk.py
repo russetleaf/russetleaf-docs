@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import wireguard_psk as wp
@@ -64,6 +65,20 @@ class Main(unittest.TestCase):
         self.assertEqual(self.run_main("remove")[0], 0)
         self.assertEqual(Path(self.keyfile).read_text(), KEYFILE)
         self.assertEqual(sorted(os.listdir(self.dir.name)), ["psk", "rl-onprem-vpn.nmconnection"])
+
+    def test_a_failed_write_leaves_the_keyfile_and_no_temporary_file(self):
+        with mock.patch.object(wp.os, "replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.run_main("add")
+        self.assertEqual(Path(self.keyfile).read_text(), KEYFILE)
+        self.assertEqual(sorted(os.listdir(self.dir.name)), ["psk", "rl-onprem-vpn.nmconnection"])
+
+    def test_an_existing_temporary_file_is_left_alone(self):
+        other = os.path.join(self.dir.name, ".rl-onprem-vpn.nmconnection.tmp")
+        Path(other).write_text("another run")
+        with self.assertRaises(FileExistsError):
+            self.run_main("add")
+        self.assertEqual(Path(other).read_text(), "another run")
 
     def test_refusals_change_nothing(self):
         code, output = self.run_main("remove")
