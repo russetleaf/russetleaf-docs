@@ -71,6 +71,8 @@ exit 255"
   mkdir -p "${BATS_TEST_TMPDIR}/clamav"
   touch "${BATS_TEST_TMPDIR}/clamav/main.cvd" "${BATS_TEST_TMPDIR}/clamav/daily.cld"
   export RL_CLAMAV_DB_DIR="${BATS_TEST_TMPDIR}/clamav"
+  mkdir -p "${BATS_TEST_TMPDIR}/netplan"
+  export RL_NETPLAN_DIR="${BATS_TEST_TMPDIR}/netplan"
 }
 
 @test "a full run checks every repository key and succeeds" {
@@ -206,6 +208,18 @@ exit 0'
   grep -qx 'ufw default deny incoming' "${BATS_TEST_TMPDIR}/sudo.log"
   grep -qx 'ufw default allow outgoing' "${BATS_TEST_TMPDIR}/sudo.log"
   grep -qx 'ufw --force enable' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "netplan files others can read are set to mode 600, and the others are left alone" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  ln -s "$(command -v find)" "${BIN}/find"
+  install -m 644 /dev/null "${RL_NETPLAN_DIR}/01-network-manager-all.yaml"
+  install -m 600 /dev/null "${RL_NETPLAN_DIR}/90-NM-test.yaml"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -qx "chmod 600 ${RL_NETPLAN_DIR}/01-network-manager-all.yaml" "${BATS_TEST_TMPDIR}/sudo.log"
+  run ! grep -q '90-NM-test.yaml' "${BATS_TEST_TMPDIR}/sudo.log"
 }
 
 @test "the screen lock is set for every user and locked" {

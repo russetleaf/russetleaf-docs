@@ -79,6 +79,8 @@ function init_script() {
   readonly BASHRC="${HOME}/.bashrc"
   readonly SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
   readonly CUPSD_CONF="/etc/cups/cupsd.conf"
+  # The tests point this at a test folder of netplan files
+  readonly NETPLAN_DIR="${RL_NETPLAN_DIR:-/etc/netplan}"
   # The tests point this at a fake file, to read clamd's socket from
   readonly CLAMD_CONF="${RL_CLAMD_CONF:-/etc/clamav/clamd.conf}"
   # clamonacc's own configuration, so Ubuntu's clamd.conf (managed by the package)
@@ -404,6 +406,35 @@ function set_print_spool() {
   if systemctl is-active --quiet cups 2>/dev/null; then
     sudo systemctl restart cups
   fi
+}
+
+########################################
+# Make every netplan file readable by root only. NetworkManager keeps its profiles
+# there on Ubuntu 24.04, WireGuard keys included (server network setup guide, Part 4,
+# step 8), and netplan warns about any file others can read; the installer writes
+# 01-network-manager-all.yaml with mode 644. A rerun changes nothing.
+# Globals:
+#   NETPLAN_DIR (read)
+# Arguments:
+#   None
+########################################
+function set_netplan_permissions() {
+  local file
+  local -a open=()
+
+  log_step "netplan: configuration files readable by root only"
+  for file in "${NETPLAN_DIR}"/*.yaml; do
+    [[ -e "${file}" ]] || continue
+    if [[ -n "$(find "${file}" -perm /077 -print)" ]]; then
+      open+=("${file}")
+    fi
+  done
+  if ((${#open[@]} == 0)); then
+    printf 'Already set\n'
+    return 0
+  fi
+  sudo chmod 600 "${open[@]}"
+  printf 'Set to mode 600: %s\n' "${open[*]}"
 }
 
 ########################################
@@ -842,6 +873,7 @@ function main() {
   install_docker
   set_kind_limits
   set_print_spool
+  set_netplan_permissions
   install_clamav
   install_claude_code
   install_mise
