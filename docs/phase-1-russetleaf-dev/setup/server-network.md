@@ -141,11 +141,11 @@ The workstation's private key is generated on the workstation and never leaves i
     | **Public Key** | The workstation's public key from step 1. It is not secret, so copy it to the second computer by any convenient means and paste it: typing 44 characters can outlast the router's **Web Idle Timeout** (on **System Tools → Admin Setup → System Settings**) |
     | **Endpoint** / **Endpoint Port** | Empty: the workstation connects to the router, not the other way round |
     | **Allowed Address** | `10.10.99.2/32` (the workstation's address in the tunnel, and nothing else) |
-    | **Preshared Key** | Empty: a preshared key would have to be typed into the router from the second computer, spreading a second secret |
+    | **Preshared Key** | Empty for now: step 8 adds it through the tunnel, once the tunnel works |
     | **Persistent Keepalive** | Empty: the workstation's profile keeps the tunnel alive |
     | **Status** | Enabled |
 
-    Save the peer, then the tunnel.
+    **Save** the peer, then **OK** on the tunnel's form.
 4. **The client profile:** on the workstation, write `~/.config/wireguard/rl-onprem-vpn.conf` (mode `600`). It is a **split tunnel**: only the server network's traffic goes through it, so there is no `DNS` line and `AllowedIPs` lists only the server subnet.
 
     Write it with the private key read from its file, so the key is never shown or typed; the router's public key is copied from the tunnel's **Public Key** field on the ER605 (it is not secret):
@@ -181,7 +181,7 @@ The workstation's private key is generated on the workstation and never leaves i
 
     Then test it: with the tunnel up, `ping -c 3 10.10.0.1` answers and `ip route get 1.1.1.1` shows the Wi-Fi interface, not `rl-onprem-vpn` (a split tunnel); with it down, `ping -c 3 10.10.0.1` gets no reply. The import works on Ubuntu 24.04 (NetworkManager 1.46; confirmed 2026-11-22), although the `nmcli` manual describes `connection import` only for VPN plugins.
 
-6. **Delete the key files; keep no copy of the private key:** NetworkManager keeps its own copy of the profile, readable only by root, so delete the files in `~/.config/wireguard/` (`rm ~/.config/wireguard/rl-onprem-vpn.*`). The private key is not stored in Bitwarden or the break-glass kit: after a lost or rebuilt workstation, a new key pair is generated (step 1) and the peer's **Public Key** on the ER605 is replaced (step 3), signing in to the ER605 at `https://10.10.0.1` from a computer plugged into the server network's switch, with the admin login from the kit. Secrets that can be regenerated are regenerated rather than copied ([ADR 1018](../adr/1018-disaster-recovery.md)).
+6. **Delete the key files; keep no copy of the private key:** NetworkManager keeps its own copy of the profile, readable only by root, so delete the files in `~/.config/wireguard/` (`rm ~/.config/wireguard/rl-onprem-vpn.*`). The private key and the preshared key (step 8) are not stored in Bitwarden or the break-glass kit: after a lost or rebuilt workstation, a new key pair is generated (step 1), the peer's **Public Key** on the ER605 is replaced (step 3), and a new preshared key is added (step 8), signing in to the ER605 at `https://10.10.0.1` from a computer plugged into the server network's switch, with the admin login from the kit. Secrets that can be regenerated are regenerated rather than copied ([ADR 1018](../adr/1018-disaster-recovery.md)).
 
 7. **Sign in to the router from the workstation** this way every time, for every later step that opens `https://10.10.0.1` (backups, time settings, firmware, the runbooks). The tunnel does not connect on its own (step 5), so without step 7.1 the page does not open:
     1. Bring the tunnel up and check that the router answers:
@@ -200,6 +200,62 @@ The workstation's private key is generated on the workstation and never leaves i
         ```
 
         Expected: a line starting `Connection 'rl-onprem-vpn' successfully deactivated (D-Bus active path:`.
+
+8. **Add the preshared key,** once the tunnel works: WireGuard's optional preshared key adds a symmetric layer to the key exchange, so traffic recorded on the home network stays protected if Curve25519 is broken ("for post-quantum resistance", [wg(8)](https://git.zx2c4.com/wireguard-tools/plain/src/man/wg.8)). It is generated on the workstation and pasted into the router through the tunnel, so it is never typed or copied to another computer. NetworkManager 1.46's `nmcli` cannot edit a WireGuard peer (peer editing came in NetworkManager 1.56), so a short script adds the key to the connection's keyfile, never displaying it, and keeps the file owned by root with mode `600`, without which NetworkManager ignores it.
+    1. Refresh `sudo`, on its own, since it prompts: `sudo -v`.
+    2. **Check first** (read-only):
+
+        ```bash
+        k=/etc/NetworkManager/system-connections/rl-onprem-vpn.nmconnection
+        nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
+        echo "interface: $(nmcli -g connection.interface-name connection show rl-onprem-vpn)"
+        sudo wg show rl-onprem-vpn | grep -E '^peer|latest handshake|preshared key' | sed -E 's/^peer: .*/peer: (the router)/'
+        sudo stat -c '%U %a %n' "${k}"
+        echo "peer sections: $(sudo grep -c '^\[wireguard-peer\.' "${k}")"
+        echo "preshared-key lines: $(sudo grep -c '^preshared-key' "${k}")"
+        ping -c 3 10.10.0.1 | tail -2
+        ```
+
+        Expected: `tunnel: up`, `interface: rl-onprem-vpn`, `peer: (the router)` with a `latest handshake` line and no `preshared key` line, `root 600` and the keyfile's path, `peer sections: 1`, `preshared-key lines: 0`, and three packets received. If any differs, stop.
+    3. **Generate the key and add it to NetworkManager,** with `tools/wireguard_psk.py` from this repository (its `add` adds `preshared-key` and `preshared-key-flags=0` to the one peer section; `0` means NetworkManager stores the key):
+
+        ```bash
+        k=/etc/NetworkManager/system-connections/rl-onprem-vpn.nmconnection
+        (umask 077; wg genpsk > /dev/shm/rl-onprem-vpn.psk)
+        sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py add
+        sudo nmcli connection load "${k}"
+        sudo stat -c '%U %a' "${k}"
+        echo "preshared-key lines: $(sudo grep -c '^preshared-key' "${k}")"
+        sudo ls -A /etc/NetworkManager/system-connections/
+        wl-copy -n < /dev/shm/rl-onprem-vpn.psk && echo "key on the clipboard"
+        ```
+
+        Expected: `keyfile updated: 1 peer, preshared-key and preshared-key-flags=0 added`, `root 600`, `preshared-key lines: 2`, the folder listing with no `.tmp` file, and `key on the clipboard`. `wg genpsk` makes a 32-byte random key in base64 (44 characters). The running tunnel is unchanged until step 8.5.
+    4. **Put the same key on the router,** with the tunnel still up: sign in at `https://10.10.0.1` (step 7.2), then **VPN → Site-to-Site VPN**, **Edit** next to the tunnel `rl_onprem_vpn`, and **Edit** next to the peer `rl_onprem_ws01`; paste the key into **Preshared Key**, check that **Status** is **Enabled**, then **Save** on the peer and **OK** on the tunnel's form. The page may stop answering as the tunnel loses its session. If the form has no **Preshared Key** field, or the router refuses the value, change nothing and use the fallback below.
+    5. **Reconnect and check,** after `sudo -v` on its own if more than 15 minutes have passed:
+
+        ```bash
+        wl-copy --clear && echo "clipboard cleared"
+        nmcli connection down rl-onprem-vpn >/dev/null; nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
+        ping -c 3 10.10.0.1 | tail -2
+        sudo wg show rl-onprem-vpn | grep -E 'latest handshake|preshared key'
+        shred -u /dev/shm/rl-onprem-vpn.psk && echo "key file shredded"
+        ```
+
+        Expected: `clipboard cleared`, `tunnel: up`, three packets received, `preshared key: (hidden)` and a `latest handshake` a few seconds ago, and `key file shredded`. `wg show` prints the key only as `(hidden)` unless `WG_HIDE_KEYS=never` is set.
+
+    **Fallback,** if step 8.5 shows no handshake: both ends must match, so remove the key from both. From a computer plugged into the server network's switch, sign in at `https://10.10.0.1` and clear the peer's **Preshared Key** (**Save**, then **OK**); then, on the workstation, after `sudo -v`:
+
+    ```bash
+    k=/etc/NetworkManager/system-connections/rl-onprem-vpn.nmconnection
+    sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py remove
+    sudo nmcli connection load "${k}"
+    nmcli connection down rl-onprem-vpn >/dev/null; nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
+    ping -c 3 10.10.0.1 | tail -2
+    shred -u /dev/shm/rl-onprem-vpn.psk && echo "key file shredded"
+    ```
+
+    Expected: `keyfile updated: 2 lines removed`, `tunnel: up`, three packets received, and `key file shredded`.
 
 ## Part 5: Backups and BIOS passwords
 
@@ -307,6 +363,7 @@ The test for step 0.3:
         ```
 
 - [ ] From the **workstation with WireGuard up**: `ping 10.10.0.1` answers, and ordinary internet traffic does not go through the tunnel (`ip route get 1.1.1.1` shows the Wi-Fi interface, not `rl-onprem-vpn`).
+- [ ] `sudo wg show rl-onprem-vpn` shows `preshared key: (hidden)` under the router's peer, with a recent `latest handshake` (Part 4, step 8).
 - [ ] With **WireGuard down**: `10.10.0.1` is **not** reachable.
 - [ ] From **another device on the main network**: the server network is not reachable.
 - [ ] The router has **no port forwards**, **UPnP is off** and **remote management is off**.
@@ -337,6 +394,8 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - TP-Link (Omada): ["How to Configure WireGuard VPN on Omada Gateway"](https://support.omadanetworks.com/us/document/13314/) (standalone mode: **VPN → VPN Server** for clients, with **Authorization** **Auto** or **Manual**, and **VPN → Site-to-Site VPN**, whose peer takes the other side's public key), checked 2026-11-22
 - TP-Link (Omada): ["How to Configure WireGuard VPN on Omada Router in Standalone Mode"](https://support.omadanetworks.com/us/document/13120/) (the ER605 v2), checked 2026-11-19
 - WireGuard: ["Quick Start"](https://www.wireguard.com/quickstart/), checked 2026-11-12
+- WireGuard: ["wg(8)"](https://git.zx2c4.com/wireguard-tools/plain/src/man/wg.8) (`genpsk`, `PresharedKey` "for post-quantum resistance", `WG_HIDE_KEYS`), the [whitepaper](https://www.wireguard.com/papers/wireguard.pdf) (section 5.2, the preshared key's purpose), checked 2026-12-25
+- NetworkManager: ["NEWS"](https://raw.githubusercontent.com/NetworkManager/NetworkManager/main/NEWS) (`nmcli` manages WireGuard peers from 1.56), ["nm-settings-keyfile"](https://networkmanager.dev/docs/api/1.46.0/nm-settings-keyfile.html) (files readable by anyone but root are ignored; secret flag 0), and the 1.46 source (`wireguard-peer.` sections, `preshared-key`, `preshared-key-flags`; hidden files ignored), checked 2026-12-25
 - NetworkManager: ["nmcli reference manual"](https://networkmanager.dev/docs/api/latest/nmcli.html), checked 2026-11-12
 - Ubuntu: ["nmcli - command-line tool for controlling NetworkManager"](https://manpages.ubuntu.com/manpages/noble/man1/nmcli.1.html) (Ubuntu 24.04, NetworkManager 1.46: `connection import`), checked 2026-11-22
 - TP-Link: ["ER605 User Guide"](https://static.tp-link.com/upload/manual/2024/202407/20240724/1910013755_ER605(UN)_UG.pdf) (revision 2.20.0, 2024: System Tools, Time Settings), checked 2026-12-01
