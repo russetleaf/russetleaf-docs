@@ -46,7 +46,7 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | Talos client credentials: the `os:admin` talosconfig and the break-glass kubeconfig | The workstation (`~/.talos/config`, `~/.kube/config`); Bitwarden items `rl-onprem - talosconfig` and `rl-onprem - break-glass kubeconfig` | The Talos API and the Kubernetes API of `rl-onprem` as administrator | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2) | The cluster's API clients, during the CA rotation |
 | Talos secrets bundle | Bitwarden items `rl-onprem - Talos secrets bundle, part <n> of <total>`; the OpenTofu state of `envs/onprem` | Every CA of `rl-onprem`: anyone holding it can create administrator credentials | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2), or by rebuilding the cluster with new secrets | The cluster, during the rotation or the rebuild |
 | WireGuard key of the workstation, and the tunnel's preshared key | The workstation (NetworkManager's keyfile for `rl-onprem-vpn`, readable only by root); the private key's public part, and the preshared key, on the router `rl-onprem-rt01` | The server network, through the router | On events | The tunnel, until both ends have the new keys |
-| *From step 4.2's AWS half (with step 2.3):* External Secrets bootstrap key | The Secret `external-secrets-aws-key` in `external-secrets`; the OpenTofu state | Reading the russetleaf.dev entries in Secrets Manager | Every 90 days, until step 9.1 | Secret refreshes, until the new key is in the Secret; existing Kubernetes Secrets keep working |
+| *From step 4.2's AWS half (with step 2.3):* External Secrets bootstrap key, of the IAM user `rl-onprem-external-secrets` | The Secret `external-secrets-aws-key` in `external-secrets` on `rl-onprem`; the Secrets Manager secret `rl/onprem/external-secrets/aws-access-key` in russetleaf-onprem; the OpenTofu state of `envs/onprem` | Reading every `rl/onprem/*` secret in Secrets Manager in russetleaf-onprem | Every 90 days, until step 9.1 | `ExternalSecret` refreshes, from the old key's end until the new key is in the Secret and each `ExternalSecret` is synced again (minutes, within the fix); existing Kubernetes Secrets keep their values |
 | *From step 2.3:* other scoped IAM access keys | The OpenTofu state, and where each is used | Each key's policy | Every 90 days, until step 9.1 | Whatever uses the key |
 | *From step 2.3:* Google OAuth client secret for Cloudflare Access | Bitwarden item `Google Workspace russetleaf - rl-onprem-access OAuth client`; the OpenTofu state of `envs/onprem` (the login method's configuration) | Signing in to Cloudflare Access as a russetleaf.dev account, with the client's ID | Yearly | Sign-in with Google Workspace to the admin hostnames, until the new secret is applied |
 | *From step 2.3:* Slack incoming webhook for `#rl-onprem-alerts` | Bitwarden item `Slack russetleaf #rl-onprem-alerts - incoming webhook`; the OpenTofu state of `envs/onprem` (Cloudflare's webhook destination `rl-onprem-alerts`) | Posting to `#rl-onprem-alerts` | On events | Cloudflare's notifications, until the new URL is applied |
@@ -150,6 +150,100 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
     ```
 
 4. **Check:** `https://russetleaf.dev` loads, and the Cloudflare dashboard shows the new tunnel healthy and no old one.
+
+### External Secrets bootstrap key
+
+The key of the IAM user `rl-onprem-external-secrets` in russetleaf-onprem reads every `rl/onprem/*` secret, the tunnel token and the Slack bot token among them. After a leak it is deactivated at once, before OpenTofu replaces it; on the 90-day schedule ([ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md)), step 2 is skipped. The key is created by OpenTofu (`aws_iam_access_key.cluster["external-secrets"]` in `russetleaf-infra/envs/onprem`), which writes it to the Secrets Manager secret `rl/onprem/external-secrets/aws-access-key`; the cluster's Secret `external-secrets-aws-key` is copied from there by hand (`platform/external-secrets/README.md` in `russetleaf-gitops`). The store's status does not show a revoked key: with a static key, External Secrets' check of the store only reads the Secret, so `kubectl get clustersecretstore external-secrets-aws` stays `Valid` while every `ExternalSecret` fails; the checks below use the key itself and the `ExternalSecret`s.
+
+In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onprem-vpn`), the operator's kubeconfig and an AWS sign-in: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, signed in as the IAM Identity Center user in the Bitwarden item `AWS Identity Center russetleaf - operator login`, with a YubiKey; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set.
+
+1. **Check first** (read-only):
+
+    ```bash
+    aws sts get-caller-identity --profile rl-onprem-admin --query Arn --output text | sed -E 's/::[0-9]{12}:/::<account>:/'
+    aws iam list-access-keys --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
+      --query 'AccessKeyMetadata[].[Status,CreateDate]' --output text
+    kubectl get externalsecrets -A
+    ```
+
+    Expected: `arn:aws:sts::<account>:assumed-role/AWSReservedSSO_admin_<suffix>/<session name>`; one key, `Active`, with its creation date; and every `ExternalSecret` `SecretSynced` `True`. With two keys, a replacement was left half done: stop, and decide in the session which key the Secret holds before going on.
+
+2. **Revoke:** deactivate the key the cluster's Secret holds (its `access-key` is the key's ID), then check that AWS refuses it, with the key read from the Secret into a child shell's environment, never shown. IAM is eventually consistent: if the check still prints the user's ARN, run the lines in parentheses again after a minute.
+
+    ```bash
+    old_id="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.access-key}' | base64 -d)"
+    [ -n "${old_id}" ] && aws iam update-access-key --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
+      --access-key-id "${old_id}" --status Inactive && echo "Key deactivated" || echo "Key NOT deactivated"
+    unset old_id
+    aws iam list-access-keys --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
+      --query 'AccessKeyMetadata[].Status' --output text
+    (
+      AWS_ACCESS_KEY_ID="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.access-key}' | base64 -d)"
+      AWS_SECRET_ACCESS_KEY="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.secret-access-key}' | base64 -d)"
+      export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+      unset AWS_PROFILE AWS_SESSION_TOKEN
+      aws sts get-caller-identity --region us-east-1 --query Arn --output text 2>&1 | sed -E 's/::[0-9]{12}:/::<account>:/'
+    )
+    ```
+
+    Expected: `Key deactivated`; `Inactive`; then an error naming `InvalidClientTokenId`; never `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-external-secrets`. From here `ExternalSecret` refreshes fail, and the Secrets they made keep their values.
+
+3. **Replace:** in `russetleaf-infra/envs/onprem`, with the secrets loaded as in Part 1 of its README, plan the key's replacement and check the plan as its Part 4 does:
+
+    ```bash
+    tofu plan -replace='aws_iam_access_key.cluster["external-secrets"]' -out=onprem.tfplan
+    tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
+    python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
+    ```
+
+    Expected: `aws_iam_access_key.cluster["external-secrets"]` replaced, created before it is destroyed; `aws_secretsmanager_secret_version.external_secrets_key` changed to the new key; nothing else; and `0 problem(s)`. Then apply it:
+
+    ```bash
+    tofu apply onprem.tfplan
+    rm onprem.tfplan
+    aws iam list-access-keys --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
+      --query 'AccessKeyMetadata[].[Status,CreateDate]' --output text
+    ```
+
+    Expected: `Apply complete!`, the plan's changes made; then one key, `Active`, created today. The apply deletes the old key, inactive or not. On the schedule, `ExternalSecret` refreshes fail from here until step 4. Then run Part 6 of the README.
+
+4. **Put the new key in the cluster,** piped from Secrets Manager so it never reaches a file, the screen or a command line, then sync every `ExternalSecret` at once rather than at its next refresh. `kubectl replace` keeps the key out of the `last-applied-configuration` annotation that a client-side `kubectl apply` adds:
+
+    ```bash
+    key="$(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+      --secret-id rl/onprem/external-secrets/aws-access-key --query SecretString --output text)" \
+      && [ -n "$(jq -r '.access_key_id // empty' <<<"${key}")" ] \
+      && [ -n "$(jq -r '.secret_access_key // empty' <<<"${key}")" ] \
+      && kubectl -n external-secrets create secret generic external-secrets-aws-key \
+        --from-file=access-key=<(jq -j '.access_key_id' <<<"${key}") \
+        --from-file=secret-access-key=<(jq -j '.secret_access_key' <<<"${key}") \
+        --dry-run=client -o yaml | kubectl replace -f - \
+      && echo "Key saved" || echo "Key not saved"
+    unset key
+    kubectl get externalsecrets -A -o json \
+      | jq -r '.items[] | "\(.metadata.namespace) \(.metadata.name)"' \
+      | while read -r ns name; do kubectl -n "${ns}" annotate externalsecret "${name}" force-sync="$(date +%s)" --overwrite; done
+    ```
+
+    Expected: `secret/external-secrets-aws-key replaced`, `Key saved`, and one `annotated` line for each `ExternalSecret`.
+
+5. **Check that the new key works:** the check of step 2, now with the new key, and every `ExternalSecret` synced:
+
+    ```bash
+    (
+      AWS_ACCESS_KEY_ID="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.access-key}' | base64 -d)"
+      AWS_SECRET_ACCESS_KEY="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.secret-access-key}' | base64 -d)"
+      export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+      unset AWS_PROFILE AWS_SESSION_TOKEN
+      aws sts get-caller-identity --region us-east-1 --query Arn --output text 2>&1 | sed -E 's/::[0-9]{12}:/::<account>:/'
+    )
+    kubectl get clustersecretstore external-secrets-aws
+    kubectl get externalsecrets -A
+    ```
+
+    Expected: `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-external-secrets`; the store `Valid` `True`; and every `ExternalSecret` `SecretSynced` `True`, its `LAST SYNC` after step 4. An `ExternalSecret` still `SecretSyncedError` after a minute is examined with `kubectl -n <namespace> describe externalsecret <name>`. The time from step 2 (on the schedule, from the apply in step 3) to step 4 is how long refreshes failed, recorded with the fix.
+
+6. **Then investigate,** as [Checks](#checks) step 4 says, searching CloudTrail in russetleaf-onprem by the user rather than by one key's ID, so that the old key and the new one are both covered: `aws cloudtrail lookup-events --profile rl-onprem-admin --region <Region> --lookup-attributes AttributeKey=Username,AttributeValue=rl-onprem-external-secrets`, for `us-east-1` and `us-west-2`, the Regions the `RestrictRegions` SCP allows. Calls from an address that is not the cluster's, or reads of secrets that no `ExternalSecret` names, show use by someone else; every secret the key could read since the leak began is then treated as leaked too, and replaced by its own fix.
 
 ### Grafana admin password
 
@@ -378,5 +472,7 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 - GitLab: ["Personal access tokens"](https://docs.gitlab.com/user/profile/personal_access_tokens/), ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), ["Use SSH keys to communicate with GitLab"](https://docs.gitlab.com/user/ssh/) and ["Sign commits with SSH keys"](https://docs.gitlab.com/user/project/repository/signed_commits/ssh/), checked 2026-12-17
 - Slack: ["auth.revoke"](https://docs.slack.dev/reference/methods/auth.revoke), ["Installing with OAuth"](https://docs.slack.dev/authentication/installing-with-oauth) (revoking tokens removes their webhooks) and ["Token types"](https://docs.slack.dev/authentication/tokens/), checked 2026-12-17
 - AWS: ["lookup-events"](https://docs.aws.amazon.com/cli/latest/reference/cloudtrail/lookup-events.html) (AWS CLI), checked 2026-12-17
+- AWS: ["update-access-key"](https://docs.aws.amazon.com/cli/latest/reference/iam/update-access-key.html), ["list-access-keys"](https://docs.aws.amazon.com/cli/latest/reference/iam/list-access-keys.html), ["get-secret-value"](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/get-secret-value.html) and ["get-caller-identity"](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) ("No permissions are required to perform this operation") (AWS CLI), checked 2026-12-26
+- External Secrets: ["AWS Secrets Manager"](https://external-secrets.io/latest/provider/aws-secrets-manager/), and its source at v2.15.0, `providers/v1/aws/secretsmanager/secretsmanager.go` (the store's `Validate` only retrieves the static credentials, so a revoked key leaves the store `Valid`), checked 2026-12-26
 - GitHub: ["About commit signature verification"](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (persistent verification), checked 2026-12-17
 - cert-manager: ["Certificate resource"](https://cert-manager.io/docs/usage/certificate/) and ["CA"](https://cert-manager.io/docs/configuration/ca/) (a new CA certificate does not reissue leaf certificates), checked 2026-12-17

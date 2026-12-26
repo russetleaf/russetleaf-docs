@@ -1187,7 +1187,7 @@ These keep russetleaf.dev healthy once it is running. Add each as a calendar rem
 | Rotate WordPress keys and salts | Quarterly | Update in Secrets Manager; signs everyone out |
 | Rotate MariaDB and Valkey passwords | Quarterly (automatic) | The `secret-rotation` CronJob (step 4.5) rotates them; check its message in `#rl-deploys`. `SecretRotationFailed` alerts if a run fails or none has succeeded for 100 days |
 | Rotate the OpenTofu state passphrase | Yearly, and at once after a suspected leak | Follow `opentofu-state.md`: the new key (`v2`, then `v3` and so on) as primary with the old one as `fallback`, `tofu apply -refresh-only` in every root module, then remove the old key; keep the old passphrase in the break-glass kit for 12 months ([ADR 1054](adr/1054-opentofu-state-and-plan-encryption.md)); then refresh the break-glass kit |
-| Rotate scoped IAM keys | Every 90 days, until step 9.1 removes them | Create a new key in OpenTofu, update Secrets Manager, let External Secrets sync it, delete the old key |
+| Rotate scoped IAM keys | Every 90 days, until step 9.1 removes them | Create a new key in OpenTofu, update Secrets Manager, let External Secrets sync it, delete the old key. External Secrets' own key, which it cannot sync for itself: as the credential leak runbook's "External Secrets bootstrap key", without its revocation step |
 | Review alerts and costs | Monthly | Grafana, OpenCost, the AWS Budget and Cost Explorer (filter by `Site=dev`) |
 | Review log volume | Monthly | Check Loki's daily ingestion and `rl-onprem-cp03`'s memory; drop or shorten noisy sources at Alloy |
 | Review alert noise | Monthly | Look at what fired in the Slack channels: remove or tune alerts nobody acted on, and update runbooks that did not help |
