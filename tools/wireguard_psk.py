@@ -1,59 +1,75 @@
 #!/usr/bin/env python3
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""Add or remove the WireGuard preshared key of rl-onprem-vpn's NetworkManager keyfile.
+"""Add or remove the WireGuard preshared key of rl-onprem-vpn in its netplan file.
 
-NetworkManager 1.46's nmcli cannot edit a WireGuard peer, so the key goes into the
-connection's keyfile (server network setup guide, Part 4, step 8). Run as root with
-`python3 -I`:
+On Ubuntu 24.04, NetworkManager keeps its profiles as netplan YAML in /etc/netplan
+(`90-NM-<uuid>.yaml`), and netplan generates the profile NetworkManager reads, in
+/run, from it at every boot; NetworkManager 1.46's nmcli cannot edit a WireGuard peer.
+So the key goes into the netplan file, as `shared` beside the peer's `public` key
+(server network setup guide, Part 4, step 8). Run as root with `python3 -I`:
 
   add     reads the key from /dev/shm/rl-onprem-vpn.psk (from `wg genpsk`) and adds
-          `preshared-key` and `preshared-key-flags=0` (stored by NetworkManager) to the
-          keyfile's one `[wireguard-peer.<public key>]` section
-  remove  removes those two lines again (the guide's fallback)
+          `shared: "<key>"` to the connection's one peer
+  remove  removes that line again (the guide's fallback)
 
-Each refuses, changing nothing, when the file is not as expected. The file is written
-through a hidden temporary file in the same folder (NetworkManager ignores names that
-start with a dot), owned by root with mode 600, without which NetworkManager ignores
-the keyfile. Nothing but counts is printed: never the key.
+The file is the one netplan file whose NetworkManager name is rl-onprem-vpn. Each
+command refuses, changing nothing, when the file is not as expected. The file is
+written through a hidden temporary file in the same folder (netplan reads only names
+ending in .yaml), owned by root with mode 600, as netplan requires. Nothing but counts
+and the file's name is printed: never the key.
 
 Usage: sudo python3 -I tools/wireguard_psk.py add|remove
 """
+import glob
 import os
 import re
 import sys
 
-KEYFILE = "/etc/NetworkManager/system-connections/rl-onprem-vpn.nmconnection"
+NETPLAN_DIR = "/etc/netplan"
+NAME = "rl-onprem-vpn"
 PSK_FILE = "/dev/shm/rl-onprem-vpn.psk"
-PEER = re.compile(r"^\[wireguard-peer\.[^\]\n]+\]$", re.M)
-PSK_LINES = re.compile(r"^preshared-key(-flags)?=.*\n", re.M)
+PUBLIC = re.compile(r"^(?P<indent>[ ]+)public: .*\n", re.M)
+SHARED = re.compile(r"^[ ]+shared: .*\n", re.M)
 
 
 class Refused(Exception):
     """The file is not as expected: nothing was changed."""
 
 
+def find_file(netplan_dir=NETPLAN_DIR):
+    """Return the one netplan file whose NetworkManager name is rl-onprem-vpn."""
+    found = [path for path in sorted(glob.glob(os.path.join(netplan_dir, "*.yaml")))
+             if re.search(rf'^[ ]+name: "?{NAME}"?$', open(path).read(), re.M)]
+    if len(found) != 1:
+        raise Refused(f"{len(found)} netplan files named {NAME}, expected 1")
+    return found[0]
+
+
 def add_key(text, psk):
-    """Return the keyfile text with the preshared key added to its one peer section."""
+    """Return the netplan text with `shared` added beside the one peer's public key."""
     if not re.fullmatch(r"[A-Za-z0-9+/]{43}=", psk):
         raise Refused("the key is not a 44-character base64 key")
-    peers = PEER.findall(text)
-    if len(peers) != 1:
-        raise Refused(f"{len(peers)} peer sections, expected 1")
-    if re.search(r"^preshared-key", text, re.M):
-        raise Refused("the keyfile already has a preshared-key line")
-    end = text.index(peers[0]) + len(peers[0])
-    return text[:end] + f"\npreshared-key={psk}\npreshared-key-flags=0" + text[end:]
+    if not re.search(r'^[ ]+mode: "?wireguard"?$', text, re.M):
+        raise Refused("the file has no WireGuard tunnel")
+    publics = list(PUBLIC.finditer(text))
+    if len(publics) != 1:
+        raise Refused(f"{len(publics)} peer public keys, expected 1")
+    if SHARED.search(text):
+        raise Refused("the peer already has a shared key")
+    match = publics[0]
+    line = f'{match.group("indent")}shared: "{psk}"\n'
+    return text[:match.end()] + line + text[match.end():]
 
 
 def remove_key(text):
-    """Return the keyfile text without its two preshared-key lines."""
-    new, count = PSK_LINES.subn("", text)
-    if count != 2:
-        raise Refused(f"{count} preshared-key line(s), expected 2")
+    """Return the netplan text without the peer's shared key."""
+    new, count = SHARED.subn("", text)
+    if count != 1:
+        raise Refused(f"{count} shared key line(s), expected 1")
     return new
 
 
-def write_keyfile(path, text):
+def write_file(path, text):
     """Replace path with text through a hidden temporary file, mode 600, owned by root."""
     tmp = os.path.join(os.path.dirname(path), "." + os.path.basename(path) + ".tmp")
     created = False
@@ -74,24 +90,25 @@ def write_keyfile(path, text):
         raise
 
 
-def main(argv, keyfile=KEYFILE, psk_file=PSK_FILE):
+def main(argv, netplan_dir=NETPLAN_DIR, psk_file=PSK_FILE):
     if len(argv) != 1 or argv[0] not in ("add", "remove"):
         print("usage: wireguard_psk.py add|remove", file=sys.stderr)
         return 2
-    with open(keyfile) as f:
-        text = f.read()
     try:
+        path = find_file(netplan_dir)
+        with open(path) as f:
+            text = f.read()
         if argv[0] == "add":
             with open(psk_file) as f:
                 new = add_key(text, f.read().strip())
-            message = "keyfile updated: 1 peer, preshared-key and preshared-key-flags=0 added"
+            message = f"{path} updated: the peer's shared key added"
         else:
             new = remove_key(text)
-            message = "keyfile updated: 2 lines removed"
+            message = f"{path} updated: the peer's shared key removed"
     except Refused as error:
         print(f"{error}: stopped, nothing changed", file=sys.stderr)
         return 1
-    write_keyfile(keyfile, new)
+    write_file(path, new)
     print(message)
     return 0
 

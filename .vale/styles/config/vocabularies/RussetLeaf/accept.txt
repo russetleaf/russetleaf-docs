@@ -250,3 +250,4 @@ nftables
 Zero Trust
 Logpush
 keyfile
+netplan
