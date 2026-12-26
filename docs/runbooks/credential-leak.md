@@ -164,9 +164,21 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
     aws iam list-access-keys --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
       --query 'AccessKeyMetadata[].[Status,CreateDate]' --output text
     kubectl get externalsecrets -A
+    git -C ~/GitHub/russetleaf-infra branch --show-current
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem sh -c '[ -n "${TF_VAR_state_passphrase}" ]' && echo "Passphrase set" || echo "Passphrase NOT set"
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem tofu -chdir="${HOME}/GitHub/russetleaf-infra/envs/onprem" state list | grep aws_iam_access_key
     ```
 
-    Expected: `arn:aws:sts::<account>:assumed-role/AWSReservedSSO_admin_<suffix>/<session name>`; one key, `Active`, with its creation date; and every `ExternalSecret` `SecretSynced` `True`. With two keys, a replacement was left half done: stop, and decide in the session which key the Secret holds before going on.
+    Expected:
+
+    - `arn:aws:sts::<account>:assumed-role/AWSReservedSSO_admin_<suffix>/<session name>`;
+    - one key, `Active`, with its creation date;
+    - every `ExternalSecret` `SecretSynced` `True`;
+    - `main`, the branch the key's replacement is applied from (if not, commit or set aside the work in that clone and run `git -C ~/GitHub/russetleaf-infra switch main` and `git -C ~/GitHub/russetleaf-infra pull`, then run this step again);
+    - `Passphrase set` (if not, `direnv` prints the `.envrc`'s own error, such as an expired AWS sign-in, or `direnv allow` has not been given for the folder);
+    - `aws_iam_access_key.cluster["external-secrets"]`, the only access key in the state.
+
+    With two keys in IAM, a replacement was left half done: stop, and decide in the session which key the Secret holds before going on.
 
 2. **Revoke:** deactivate the key the cluster's Secret holds (its `access-key` is the key's ID), then check that AWS refuses it, with the key read from the Secret into a child shell's environment, never shown. IAM is eventually consistent: if the check still prints the user's ARN, run the lines in parentheses again after a minute.
 
@@ -186,26 +198,85 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
     )
     ```
 
-    Expected: `Key deactivated`; `Inactive`; then an error naming `InvalidClientTokenId`; never `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-external-secrets`. From here `ExternalSecret` refreshes fail, and the Secrets they made keep their values.
+    Expected: `Key deactivated`; `Inactive`; then an error (usually `InvalidClientTokenId`; AWS does not document which code an inactive key returns), never `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-external-secrets`. From here `ExternalSecret` refreshes fail, and the Secrets they made keep their values.
 
-3. **Replace:** in `russetleaf-infra/envs/onprem`, with the secrets loaded as in Part 1 of its README, plan the key's replacement and check the plan as its Part 4 does:
+3. **Replace** the key with OpenTofu, in `russetleaf-infra/envs/onprem`. Change to the folder, on a line of its own, so that direnv loads its `.envrc` (the state passphrase) when the prompt returns:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra/envs/onprem
+    ```
+
+    Then check whether the Bitwarden CLI is already unlocked in this terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    Expected: `Bitwarden unlocked`, or `Bitwarden LOCKED`; only then unlock it, on its own, since it asks for the master password:
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then load the Cloudflare token, the Cloudflare account's and zone's IDs, the operator's address, the Google OAuth client and the Slack webhook, without showing them, and initialize:
+
+    ```bash
+    bw sync
+    cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+    export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
+    export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+    export TF_VAR_cloudflare_zone_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Zone ID") | .value')"
+    export TF_VAR_operator_email="$(bw get username 'Google Workspace russetleaf - operator login')"
+    export TF_VAR_google_oauth_client_id="$(bw get username 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_google_oauth_client_secret="$(bw get password 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_slack_onprem_alerts_webhook_url="$(bw get notes 'Slack russetleaf #rl-onprem-alerts - incoming webhook')"
+    unset cf_item
+    for v in TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url; do
+      [ -n "${!v}" ] && echo "${v} set" || echo "${v} EMPTY"
+    done
+    ls onprem.auto.tfvars
+    tofu init
+    ```
+
+    Expected: each of the eight names followed by `set`; `onprem.auto.tfvars`; and `OpenTofu has been successfully initialized!`. Then plan the key's replacement, save the plan as text for review, and check it with `tools/check_plan.py`, whose JSON input holds sensitive values in clear, so it is written to memory, never shown, and deleted at once:
 
     ```bash
     tofu plan -replace='aws_iam_access_key.cluster["external-secrets"]' -out=onprem.tfplan
+    tofu show -no-color onprem.tfplan > <scratchpad>/onprem-plan.txt
     tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
     python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
     ```
 
-    Expected: `aws_iam_access_key.cluster["external-secrets"]` replaced, created before it is destroyed; `aws_secretsmanager_secret_version.external_secrets_key` changed to the new key; nothing else; and `0 problem(s)`. Then apply it:
+    Expected: in the saved plan, two resources replaced and nothing else: `aws_iam_access_key.cluster["external-secrets"]`, created before it is destroyed, and `aws_secretsmanager_secret_version.external_secrets_key`, which the AWS provider replaces when `secret_string` changes (the old version stays in Secrets Manager as `AWSPREVIOUS`); then `0 problem(s)`. Then apply it:
 
     ```bash
     tofu apply onprem.tfplan
-    rm onprem.tfplan
+    rm onprem.tfplan <scratchpad>/onprem-plan.txt
     aws iam list-access-keys --profile rl-onprem-admin --user-name rl-onprem-external-secrets \
       --query 'AccessKeyMetadata[].[Status,CreateDate]' --output text
     ```
 
-    Expected: `Apply complete!`, the plan's changes made; then one key, `Active`, created today. The apply deletes the old key, inactive or not. On the schedule, `ExternalSecret` refreshes fail from here until step 4. Then run Part 6 of the README.
+    Expected: `Apply complete! Resources: 2 added, 0 changed, 2 destroyed.`; then one key, `Active`, created today. The apply deletes the old key, inactive or not. Then check that the old key, still in the cluster's Secret, is refused; on the 90-day schedule this is the first check of it:
+
+    ```bash
+    (
+      AWS_ACCESS_KEY_ID="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.access-key}' | base64 -d)"
+      AWS_SECRET_ACCESS_KEY="$(kubectl -n external-secrets get secret external-secrets-aws-key -o jsonpath='{.data.secret-access-key}' | base64 -d)"
+      export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+      unset AWS_PROFILE AWS_SESSION_TOKEN
+      aws sts get-caller-identity --region us-east-1 --query Arn --output text 2>&1 | sed -E 's/::[0-9]{12}:/::<account>:/'
+    )
+    ```
+
+    Expected: an error (usually `InvalidClientTokenId`), never the user's ARN; if the ARN appears, run it again after a minute. On the schedule, `ExternalSecret` refreshes fail from the apply until step 4. Then lock Bitwarden and clear the secrets from the shell:
+
+    ```bash
+    bw lock
+    unset BW_SESSION TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+    ```
+
+    Expected: `Your vault is locked.`
 
 4. **Put the new key in the cluster,** piped from Secrets Manager so it never reaches a file, the screen or a command line, then sync every `ExternalSecret` at once rather than at its next refresh. `kubectl replace` keeps the key out of the `last-applied-configuration` annotation that a client-side `kubectl apply` adds:
 
@@ -241,9 +312,23 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
     kubectl get externalsecrets -A
     ```
 
-    Expected: `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-external-secrets`; the store `Valid` `True`; and every `ExternalSecret` `SecretSynced` `True`, its `LAST SYNC` after step 4. An `ExternalSecret` still `SecretSyncedError` after a minute is examined with `kubectl -n <namespace> describe externalsecret <name>`. The time from step 2 (on the schedule, from the apply in step 3) to step 4 is how long refreshes failed, recorded with the fix.
+    Expected: `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-external-secrets`; the store `Valid` `True`; and every `ExternalSecret` `SecretSynced` `True`, its `LAST SYNC` an age shorter than the time since step 4. An `ExternalSecret` still `SecretSyncedError` after a minute is examined with `kubectl -n <namespace> describe externalsecret <name>`. The time from step 2 (on the schedule, from the apply in step 3) to step 4 is how long refreshes failed, recorded with the fix.
 
-6. **Then investigate,** as [Checks](#checks) step 4 says, searching CloudTrail in russetleaf-onprem by the user rather than by one key's ID, so that the old key and the new one are both covered: `aws cloudtrail lookup-events --profile rl-onprem-admin --region <Region> --lookup-attributes AttributeKey=Username,AttributeValue=rl-onprem-external-secrets`, for `us-east-1` and `us-west-2`, the Regions the `RestrictRegions` SCP allows. Calls from an address that is not the cluster's, or reads of secrets that no `ExternalSecret` names, show use by someone else; every secret the key could read since the leak began is then treated as leaked too, and replaced by its own fix.
+6. **Then investigate,** as [Checks](#checks) step 4 says, searching CloudTrail's event history in russetleaf-onprem by the user rather than by one key's ID, so that the old key and the new one are both covered, from the time the key was exposed (in UTC, such as `2026-12-20T00:00:00Z`), and counting the calls by address, action and result:
+
+    ```bash
+    for r in us-east-1 us-west-2; do
+      echo "== ${r}"
+      aws cloudtrail lookup-events --profile rl-onprem-admin --region "${r}" \
+        --lookup-attributes AttributeKey=Username,AttributeValue=rl-onprem-external-secrets \
+        --start-time '<exposure time in UTC>' --query 'Events[].CloudTrailEvent' --output json \
+        | jq -r '.[] | fromjson | "\(.sourceIPAddress) \(.eventName) \(.errorCode // "ok")"' | sort | uniq -c
+    done
+    ```
+
+    Expected: under each Region's heading, lines of a count, an address, an action and a result. The cluster's calls (`GetSecretValue` and `DescribeSecret`, `ok`) come from the on-premises network's public address, and the checks of steps 2, 3 and 5 (`GetCallerIdentity`) may appear from the workstation's. Any other address, or reads of secrets that no `ExternalSecret` names, show use by someone else; every secret the key could read since the leak began is then treated as leaked too, and replaced by its own fix.
+
+    The loop covers only `us-east-1` and `us-west-2`, because the `RestrictRegions` SCP denies `cloudtrail:LookupEvents`, like every action not on its list, in every other Region, the operator's roles included. A call the leaked key made in another Region was refused by the same SCP, and is recorded in that Region's event history and in the organization trail `rl-org-trail`, whose logs are in the bucket `rl-org-cloudtrail-<suffix>` in russetleaf-log-archive, under `AWSLogs/<organization ID>/<russetleaf-onprem account ID>/CloudTrail/<Region>/`. Searching those logs is not yet a written procedure; after a confirmed leak, it is planned in the incident's session.
 
 ### Grafana admin password
 
