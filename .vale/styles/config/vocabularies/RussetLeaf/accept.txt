@@ -249,3 +249,4 @@ ROMs
 nftables
 Zero Trust
 Logpush
+keyfile
