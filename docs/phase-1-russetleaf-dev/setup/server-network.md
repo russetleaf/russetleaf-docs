@@ -217,10 +217,10 @@ The workstation's private key is generated on the workstation and never leaves i
         echo "public keys: $(sudo grep -c '^ *public: ' ${f}), shared keys: $(sudo grep -c '^ *shared: ' ${f}), passthrough keys: $(sudo grep -c 'preshared-key' ${f})"
         p="$(nmcli -f NAME,FILENAME connection show | awk '$1 == "rl-onprem-vpn" {print $2}')"
         echo "profile: ${p}, preshared-key lines: $(sudo grep -c '^preshared-key=' "${p}")"
-        sudo netplan get >/dev/null && echo "netplan parses"
+        sudo netplan get >/dev/null && echo "netplan reads the files"
         ```
 
-        Expected: `clone: main, tool: present, local changes: 0` (the tool runs as root, so it must be the reviewed file from `main`), `tunnel: up`, `interface: rl-onprem-vpn`, three packets received, `peer: (the router)` with a `latest handshake` line and no `preshared key` line, one netplan file `root 600 /etc/netplan/90-NM-<uuid>.yaml`, `public keys: 1, shared keys: 0, passthrough keys: 0`, `profile: /run/NetworkManager/system-connections/netplan-<ID>.nmconnection, preshared-key lines: 0`, and `netplan parses`. If any differs, stop.
+        Expected: `clone: main, tool: present, local changes: 0` (the tool runs as root, so it must be the reviewed file from `main`), `tunnel: up`, `interface: rl-onprem-vpn`, three packets received, `peer: (the router)` with a `latest handshake` line and no `preshared key` line, one netplan file `root 600 /etc/netplan/90-NM-<uuid>.yaml`, `public keys: 1, shared keys: 0, passthrough keys: 0`, `profile: /run/NetworkManager/system-connections/netplan-<ID>.nmconnection, preshared-key lines: 0`, and `netplan reads the files`. If any differs, stop.
     3. **Generate the key, add it to the netplan file, and regenerate the profile:**
 
         ```bash
