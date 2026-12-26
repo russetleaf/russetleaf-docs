@@ -19,8 +19,8 @@ This baseline replaces the earlier one of 2026-12-01, at 60 hours a week, which 
 
 | Milestone | Steps | Est. hours | Start | Target | Latest | Actual | Actual hours |
 |---|---|---|---|---|---|---|---|
-| **M1 Foundations** | 0.1–0.3, 1.1, 1.2, 2.0, 2.1 | 56–88 (0.1–0.3 done) | Wed, Dec 2, 2026 | Tue, Dec 29, 2026 | Wed, Jan 6, 2027 | | |
-| **M2 Cluster up** | 2.2 | 30–45 | Wed, Dec 30, 2026 | Wed, Jan 13, 2027 | Thu, Jan 21, 2027 | | |
+| **M1 Foundations** | 0.1–0.3, 1.1, 1.2, 2.0, 2.1 | 56–88 (0.1–0.3 done) | Wed, Dec 2, 2026 | Tue, Dec 29, 2026 | Wed, Jan 6, 2027 | Mon, Dec 21, 2026 | 143.5 (61.5 for the steps estimated) |
+| **M2 Cluster up** | 2.2 | 30–45 | Wed, Dec 30, 2026 | Wed, Jan 13, 2027 | Thu, Jan 21, 2027 | Tue, Dec 15, 2026 | 13.9 |
 | **M3 AWS, GitOps and platform services** | 2.1b, 2.3, 2.4, 3.1, 4.1–4.7 | 144–230 | Thu, Jan 14, 2027 | Fri, Mar 19, 2027 | Mon, Apr 12, 2027 | | |
 | **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 122–198 | Sat, Mar 20, 2027 | Fri, May 14, 2027 | Mon, Jun 21, 2027 | | |
 | **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 66–105 | Sat, May 15, 2027 | Mon, Jun 14, 2027 | Tue, Jul 27, 2027 | | |
