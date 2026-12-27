@@ -165,7 +165,7 @@ media:
   cdnDomain: aws.russetleaf.dev        # media served through CloudFront
 
 email:
-  smtpSecret: ses-smtp             # Amazon SES SMTP credentials
+  smtpSecret: ses-smtp             # decision pending (Phase 3 step 1.7): SES API through Pod Identity recommended, no SMTP secret
 
 serviceAccount:
   create: true                     # AWS access (S3, SES) via EKS Pod Identity; no annotation needed
@@ -231,7 +231,7 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | kube-bench | One Job per node pool, every demo (in `demo-up`) | $0 |
 | Loki log storage (S3) | 14-day retention, demo-hours volume | <$1 |
 | Tempo trace storage (S3) | 7-day retention, demo-hours volume | <$1 |
-| CloudTrail + GuardDuty | Organization trail (management events); GuardDuty incl. EKS audit-log monitoring | ~$1–5 |
+| CloudTrail + GuardDuty | Organization trail (management events); GuardDuty, with EKS audit-log monitoring if Phase 3 step 1.4 turns on EKS Protection | ~$1–5 |
 | Security Hub + Config + KMS | Organization-wide standards; focused Config recording; KMS keys for logs and backups | ~$5–15 |
 | Alerting (SNS, Amazon Q Developer in chat applications, Slack free plan) | CloudWatch alarms and budget alerts to Slack | $0 |
 | **Total** | | **~$515–$575 / month** |
@@ -335,7 +335,7 @@ These parts of Phase 1's shared platform sections apply only to the EKS site.
 
 ### Intrusion detection and prevention
 
-- **EKS:** audit logs go to **CloudWatch** (already planned), and **GuardDuty's EKS audit-log monitoring** flags known attack patterns automatically. **CloudWatch Logs metric filters** for the persistence alerts (`KubeWorkloadCreatedOutsideArgoCD`, `KubeAdmissionWebhookChanged`, `KubeTokenSecretCreated`) raise CloudWatch alarms to `#rl-security`, created and destroyed with the demo stack.
+- **EKS:** audit logs go to **CloudWatch** (already planned), and **GuardDuty's EKS audit-log monitoring**, if Phase 3 step 1.4 turns on EKS Protection (off organization-wide until then), flags known attack patterns automatically. **CloudWatch Logs metric filters** for the persistence alerts (`KubeWorkloadCreatedOutsideArgoCD`, `KubeAdmissionWebhookChanged`, `KubeTokenSecretCreated`) raise CloudWatch alarms to `#rl-security`, created and destroyed with the demo stack.
 
 ### Compromised containers
 
