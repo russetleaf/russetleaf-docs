@@ -51,6 +51,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 | Budget | `rl-<scope>-budget`: the consolidated one `rl-org-budget`, each account's `rl-<account code>-budget` | `rl-org-budget`, `rl-onprem-budget`, `rl-security-budget` |
 | Cost Anomaly Detection monitor and subscription | `rl-org-anomaly-<what it watches, or how often it alerts>` | `rl-org-anomaly-services`, `rl-org-anomaly-daily` |
 | CloudFront distribution (its comment) and origin access control | `rl-<scope>-<purpose>` | `rl-policytest-rcp-test` |
+| Well-Architected Tool workload | `rl-<scope>-<purpose>` | `rl-org-platform-review` |
 | A resource created by hand for a test and deleted in the same procedure | `rl-<account code>-<purpose>-test`; a bucket adds 8 random lowercase letters and digits generated in the procedure (`tr -dc 'a-z0-9' </dev/urandom \| head -c 8`), and a resource with no name of its own takes it as its `Name` tag with the Region site code (`rl-<Region site code>-<purpose>-test`); a cluster's test secret in Secrets Manager is `rl/<site>/<namespace>/<purpose>`, its namespace ending `-test`, since the cluster's key may read only `rl/<site>/*`, except `rl/onprem/external-secrets/*`, its own entries; a test namespace is therefore never named `external-secrets` | `rl-policytest-rcp-test-k3x9q2ab`, `rl-policytest-rcp-test` (OAC), `rl-use1-tag-policy-test`, `rl/onprem/external-secrets-test/refresh` |
 | A resource with no name of its own (VPC, subnet, security group, EC2 instance) | Its `Name` tag: [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) for a machine, otherwise `rl-<Region site code>-<purpose>` | `rl-use1-wk`, `rl-use1-private-a` |
 
@@ -174,7 +175,7 @@ With firmware 2.4.10, the names of IP address entries, IP groups and access-cont
 
 ## Documents and tracking
 
-Documents follow the [documentation style guide](documentation.md) (a file is its title in lower case with hyphens); ADRs are `<number>-<title>.md`; specs `docs/specs/phase-<n>/<step>-<short name>.md`; runbooks are listed in the [runbook index](../runbooks.md); Timewarrior tags are the plan step, or `pm`, plus `rework` or `agents` ([roadmap](../phase-1-russetleaf-dev/roadmap.md#tracking-and-reporting)).
+Documents follow the [documentation style guide](documentation.md) (a file is its title in lower case with hyphens); ADRs are `<number>-<title>.md`; specs `docs/specs/phase-<n>/<step>-<short name>.md`; Well-Architected review summaries `docs/reviews/well-architected-<YYYY-MM-DD>.md`; screenshots `docs/assets/screenshots/<tool>-<view>.png`; runbooks are listed in the [runbook index](../runbooks.md); Timewarrior tags are the plan step, or `pm`, plus `rework` or `agents` ([roadmap](../phase-1-russetleaf-dev/roadmap.md#tracking-and-reporting)).
 
 ## Phase 2
 
