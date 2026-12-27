@@ -5,6 +5,8 @@
 - **Applies to:** both sites and the AI pipeline
 - **Phase:** 1 (load, stress, spike, soak, the regression gate, a capacity estimate). Later: Phase 2 adds the AI burst test; Phase 3 measures EKS for the capacity plan.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Grafana Cloud k6 is not only paid: its free tier is "Limited to 500 virtual user hours per month", with use beyond that billed per virtual user hour ([Grafana Labs](https://grafana.com/pricing/)). The decision below stands: soak and stress tests would exceed the free hours, and in-cluster tests reach the ingress without going through the WAFs.
+
 ## Context
 
 Load tests appeared only in passing (the gVisor comparison, light load during node-failure drills, and capacity tests on EKS). Nothing found **where and how** the sites break, tested sudden surges or long-running load, measured the AI pipeline's capacity under a burst of posts, or stopped a slower release from being promoted. Load from a single source would also be rate-limited or blocked by the Cloudflare and AWS WAF rules, and on-premises tests would be limited by the site's internet connection.
@@ -43,3 +45,10 @@ Load tests appeared only in passing (the gVisor comparison, light load during no
 - Phase 2 step 2.6: the AI pipeline burst test.
 - Phase 1 step 7.12: stress, spike and soak tests on premises.
 - Phase 3 step 5.4: stress, spike and burst tests on EKS.
+
+## References
+
+- Grafana Labs: ["Grafana Pricing"](https://grafana.com/pricing/) (Grafana Cloud k6: "Limited to 500 virtual user hours per month" on the free tier, then billed per virtual user hour), checked 2026-12-27
+- Grafana Labs: ["Prometheus remote write"](https://grafana.com/docs/k6/latest/results-output/real-time/prometheus-remote-write/), checked 2026-12-27
+- Grafana Labs: ["Set up distributed k6"](https://grafana.com/docs/k6/latest/set-up/set-up-distributed-k6/) (the k6 Operator), checked 2026-12-27
+- Grafana Labs: ["Thresholds"](https://grafana.com/docs/k6/latest/using-k6/thresholds/), checked 2026-12-27

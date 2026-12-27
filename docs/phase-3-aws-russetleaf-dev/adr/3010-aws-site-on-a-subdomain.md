@@ -33,3 +33,12 @@ Phase 3 built its site on a second domain, registered with Route 53 Domains in a
 
 - The AWS site needs its own audience or brand, separate from russetleaf.dev.
 - A policy requires the sites to be in separate domains (for example, separate cookie or certificate scopes).
+
+## References
+
+- AWS: ["Enabling DNSSEC signing and establishing a chain of trust"](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-configuring-dnssec-enable-signing.html) (the DS record in the parent zone), checked 2026-12-27
+- AWS: ["Routing traffic for subdomains"](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-routing-traffic-for-subdomains.html), checked 2026-12-27
+- Cloudflare: ["Delegate subdomains"](https://developers.cloudflare.com/dns/manage-dns-records/how-to/subdomains-outside-cloudflare/) (NS records, and the DS record for a signed subdomain), checked 2026-12-27
+- Cloudflare: ["DNSSEC"](https://developers.cloudflare.com/dns/dnssec/), checked 2026-12-27
+- Google Registry: [".dev Domain for Developers & Technologists"](https://www.registry.google/domains/dev/) ("The .dev domain is included on the HSTS preload list"), checked 2026-12-27
+- MDN: ["Set-Cookie header"](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie) (host-only cookies when the `Domain` attribute is omitted), checked 2026-12-27

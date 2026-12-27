@@ -9,6 +9,8 @@
 
 > **Update ([ADR 1046](1046-incident-response-and-runbook-index.md)):** when the Git path is unavailable (GitHub down, Argo CD broken) or too slow to contain an attack, a **SEV1** may change the cluster directly through the `emergency-change.md` runbook: auto-sync off for the affected apps, every command recorded in the incident thread, and a pull request that records or reverts the change within 24 hours.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Kubernetes has offered compatibility versions since v1.32: control-plane components take an `--emulated-version` flag that "allows the component to emulate the behavior (APIs, features, ...) of an earlier version of Kubernetes" ([Kubernetes](https://kubernetes.io/docs/concepts/cluster-administration/compatibility-version/)), and Google describes this as "Kubernetes control-plane minor-version rollback" from Kubernetes 1.33 ([Google Cloud](https://cloud.google.com/blog/products/containers-kubernetes/kubernetes-gets-minor-version-rollback)). Talos's upgrade guides do not describe this path, so the decision below stands: a Talos cluster goes back a Kubernetes minor version by restoring the pre-upgrade etcd snapshot.
+
 ## Context
 
 Rollback mechanisms existed in pieces (Argo Rollouts canaries, Git reverts, `talosctl rollback`, database backups and snapshots, staging gates), but there was no single strategy. Several cases were not covered:
@@ -63,3 +65,14 @@ Rollback mechanisms existed in pieces (Argo Rollouts canaries, Git reverts, `tal
 - Phase 1 step 3.1: Cilium on manual sync, and the recovery path from the workstation tested locally.
 - Phase 2 step 2.4: the re-summarize job.
 - Phase 1 step 7.8: the first set of rollback drills, with timings.
+
+## References
+
+- Argo CD: ["Automated Sync Policy"](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/) ("Rollback cannot be performed against an application with automated sync enabled."), checked 2026-12-27
+- Argo CD: ["Helm"](https://argo-cd.readthedocs.io/en/stable/user-guide/helm/) ("The lifecycle of the application is handled by Argo CD instead of Helm."), checked 2026-12-27
+- Argo Rollouts: ["Analysis & Progressive Delivery"](https://argo-rollouts.readthedocs.io/en/stable/features/analysis/), checked 2026-12-27
+- AWS: ["What's in a Secrets Manager secret?"](https://docs.aws.amazon.com/secretsmanager/latest/userguide/whats-in-a-secret.html) (the `AWSPREVIOUS` staging label), checked 2026-12-27
+- Google Cloud: ["Upgrading Kubernetes versions just got safer with minor version rollback"](https://cloud.google.com/blog/products/containers-kubernetes/kubernetes-gets-minor-version-rollback), checked 2026-12-27
+- Kubernetes: ["Compatibility Version For Kubernetes Control Plane Components"](https://kubernetes.io/docs/concepts/cluster-administration/compatibility-version/), checked 2026-12-27
+- OpenTofu: ["Resource Behavior"](https://opentofu.org/docs/language/resources/behavior/) (`prevent_destroy`), checked 2026-12-27
+- Sidero Labs: ["Upgrading Talos Linux"](https://docs.siderolabs.com/talos/v1.11/configure-your-talos-cluster/lifecycle-management/upgrading-talos) (`talosctl rollback`), checked 2026-12-27

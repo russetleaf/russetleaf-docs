@@ -61,3 +61,11 @@ The summary pipeline already had strong **inference-side** practices (often call
 
 - Phase 2 steps 4.4–4.7: MLflow, guardrails, online evaluation, feedback and DVC.
 - Fine-tuning, the challenger and drift-triggered retraining: see [ADR 2005](2005-fine-tuning-on-a-rented-gpu.md) (Phase 2 steps 4.8–4.10).
+
+## References
+
+- Argo Workflows: ["Argo Workflows"](https://argo-workflows.readthedocs.io/en/latest/), checked 2026-12-27
+- DVC: ["Get Started with DVC"](https://doc.dvc.org/start), checked 2026-12-27
+- Evidently: ["What is Evidently?"](https://docs.evidentlyai.com/introduction), checked 2026-12-27
+- Kubeflow: ["kubeflow/pipelines"](https://github.com/kubeflow/pipelines) ("Kubeflow pipelines uses Argo Workflows by default under the hood to orchestrate Kubernetes resources."), checked 2026-12-27
+- MLflow: ["ML Model Registry"](https://mlflow.org/docs/latest/ml/model-registry/) (model version aliases), checked 2026-12-27

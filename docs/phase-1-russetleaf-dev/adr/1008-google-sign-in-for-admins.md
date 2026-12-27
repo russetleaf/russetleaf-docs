@@ -47,3 +47,12 @@ Only admins and editors log in to WordPress; site visitors do not. By default Wo
 
 - Phase 1 step 5.8: choose and verify the OIDC plugin (maintenance, environment-variable configuration, application passwords unaffected); record the choice here.
 - Phase 3 step 3.1: confirm the ALB OIDC rule works behind CloudFront (cookies forwarded, admin paths uncached).
+
+## References
+
+- AWS: ["Authenticate users using an Application Load Balancer"](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html), checked 2026-12-27
+- Cloudflare: ["Google"](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/) (Google as a login method for Cloudflare Access), checked 2026-12-27
+- Cloudflare: ["Zero Trust & SASE Plans & Pricing"](https://www.cloudflare.com/plans/zero-trust-services/) (the free plan's limit of 50 users), checked 2026-12-27
+- Google: ["OpenID Connect"](https://developers.google.com/identity/openid-connect/openid-connect), checked 2026-12-27
+- WordPress: ["Authentication"](https://developer.wordpress.org/rest-api/using-the-rest-api/authentication/) (application passwords for the REST API), checked 2026-12-27
+- WordPress: ["wp user"](https://developer.wordpress.org/cli/commands/user/) (break-glass recovery with `wp-cli`), checked 2026-12-27

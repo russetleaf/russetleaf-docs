@@ -45,3 +45,10 @@ The decision is needed before Talos is installed: the nodes' addresses and the c
 ## Open items
 
 - Phase 1 step 0.3: set up the ER605, the firewall rule and WireGuard; step 2.2: the addresses, the virtual IP and the Talos firewall.
+
+## References
+
+- Omada by TP-Link: ["ER605 | Omada Gigabit VPN Gateway"](https://www.omadanetworks.com/us/business-networking/omada-router-wired-router/er605/) (WireGuard VPN, access control lists and multiple subnets on the V2 hardware), checked 2026-12-27
+- Omada by TP-Link: ["How to Configure WireGuard VPN on Omada Router in Standalone Mode"](https://support.omadanetworks.com/us/document/13120/) (the ER605 v2's WireGuard server), checked 2026-12-27
+- TP-Link: ["TL-PA4010 KIT | AV600 Powerline Starter Kit"](https://www.tp-link.com/us/home-networking/powerline/tl-pa4010-kit/) (one 10/100 Mbps Ethernet port), checked 2026-12-27
+- TP-Link: ["TL-SG105 | 5-Port 10/100/1000Mbps Desktop Switch"](https://www.tp-link.com/uk/business-networking/unmanaged-switch/tl-sg105/) (an unmanaged switch: "Plug and play, no configuration needed"), checked 2026-12-27

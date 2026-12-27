@@ -11,6 +11,8 @@
 
 > **Update ([ADR 1040](1040-server-network-and-wireguard.md)):** the server network is a separate subnet behind a TP-Link ER605 router (the ISP router cannot do VLANs), and the workstation reaches the cluster over WireGuard.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Kubernetes' security documentation no longer uses the "4 C's". Its page ["Cloud Native Security and Kubernetes"](https://kubernetes.io/docs/concepts/security/cloud-native-security/) now follows the CNCF white paper, which "defines security controls and practices that are appropriate to different *lifecycle phases*": Develop, Distribute, Deploy and Runtime. The decision below stands: the four layers remain the project's way of grouping its controls, but they are no longer named after Kubernetes' documentation.
+
 ## Context
 
 Defense in depth means layering controls so a failure at one layer is caught at another. For a Kubernetes platform, the layers are commonly named after Kubernetes' security documentation (the "4 C's"): **Cloud** (the provider and infrastructure), **Cluster** (Kubernetes), **Container** (images and runtime) and **Code** (the application and its dependencies); each depends on the one outside it. A review against those layers, and against cloud provider, infrastructure, isolation, artifact, image, workload and application-code security, found the design strong in depth but with gaps:
@@ -61,3 +63,15 @@ Defense in depth means layering controls so a failure at one layer is caught at 
 ## Open items
 
 - Phase 1 steps 0.1, 0.3, 1.1, 2.2, 2.3, 5.1, 5.2, 5.6, 5.7, 6.1 and 8.5 and Phase 2 step 2.4; Phase 3 steps 1.2, 2.4 and 4.1.
+
+## References
+
+- GitHub: ["Disabling or limiting GitHub Actions for your organization"](https://docs.github.com/en/organizations/managing-organization-settings/disabling-or-limiting-github-actions-for-your-organization) (the read-only default workflow token; actions from verified creators or an allow list), checked 2026-12-27
+- Helm: ["Use OCI-based registries"](https://helm.sh/docs/topics/registries/) (installing charts by digest), checked 2026-12-27
+- Kubernetes: ["Cloud Native Security and Kubernetes"](https://kubernetes.io/docs/concepts/security/cloud-native-security/), checked 2026-12-27
+- Kubernetes: ["User Namespaces"](https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/) (`hostUsers: false`), checked 2026-12-27
+- MDN: ["Strict-Transport-Security header"](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Strict-Transport-Security), checked 2026-12-27
+- OWASP: ["OWASP Application Security Verification Standard"](https://asvs.owasp.org/), checked 2026-12-27
+- Sidero Labs: ["SecureBoot"](https://docs.siderolabs.com/talos/v1.11/platform-specific-installations/bare-metal-platforms/secureboot) (Secure Boot with TPM-based disk encryption), checked 2026-12-27
+- Sigstore: ["Signing Other Types"](https://docs.sigstore.dev/cosign/signing/other_types/) ("Cosign can sign anything in a registry", Helm charts included), checked 2026-12-27
+- ZAP: ["ZAP - Baseline Scan"](https://www.zaproxy.org/docs/docker/baseline-scan/), checked 2026-12-27
