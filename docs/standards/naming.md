@@ -131,7 +131,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 - **Alerts:** PascalCase, the component then the condition (`FalcoNotRunning`, `KubeBreakGlassAdminUsed`); each alert's runbook is `docs/runbooks/<alert>.md` ([runbook index](../runbooks.md)).
 - **Recording rules:** Prometheus's `level:metric:operations` form.
-- **Grafana:** folders by area (`Platform`, `Applications`, `Security`, `SLOs`, `Costs`); dashboard titles in sentence case naming the subject, with a fixed UID `rl-<subject>` so links do not break; data sources by backend (`Prometheus`, `Loki`, `Tempo`).
+- **Grafana:** folders by area (`Platform`, `Applications`, `Security`, `SLOs`, `Costs`); dashboard titles in sentence case naming the subject, with a fixed UID `rl-<subject>` so links do not break; data sources by backend (`Prometheus`, `Loki`, `Tempo`). Organizations, beside the main one, are named in sentence case by who uses them (`Security`, holding the `security` log tenant for platform administrators; Phase 1 step 4.6); each organization's data sources keep their backend names, so the same name may appear once per organization.
 - **Loki tenants:** by the kind of data, one word (`security`).
 - **Sigma rules:** the file `<log source>-<what it detects>.yml`, a sentence-case title, and the UUID Sigma requires as its ID.
 - **Falco rules:** a sentence-case title in Falco's own style, the project's custom rules tagged `russetleaf`.
