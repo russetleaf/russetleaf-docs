@@ -930,10 +930,10 @@ Every message carries a **`site=dev` or `site=aws` label** (or a `[dev]` / `[aws
 - **Alertmanager routing:**
     - `severity=critical` → `#rl-critical` **and** the site's channel
     - `severity=warning` → the site's channel
-    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`
+    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`, and on to the severity routes above, so a team's critical alert also reaches `#rl-critical`
     - `env=staging` alerts → `#rl-onprem-staging` only (never `#rl-critical`)
     - grouped by alert name and site, with repeat intervals (for example, 4 hours for warnings, 1 hour for critical alerts) so ongoing problems do not spam the channel
-- **Inhibition rules:** when a site is down, its downstream alerts (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out.
+- **Inhibition rules:** when a site is down, its downstream warnings (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out; security warnings (`team=security`) are never suppressed this way, since an attack can be what took the site down.
 - **One Slack app for the clusters:** a custom Slack app (for example, "russetleaf-bot") with a bot token, used by Alertmanager, Argo CD Notifications, Argo Rollouts, Falcosidekick and Policy Reporter. The token lives in **Secrets Manager** and reaches each cluster through External Secrets; it is never in Git.
 
 ### Watching from outside the clusters
