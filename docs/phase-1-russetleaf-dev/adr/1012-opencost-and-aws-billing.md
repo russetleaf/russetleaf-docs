@@ -5,7 +5,7 @@
 - **Applies to:** both sites and the AWS account
 - **Phase:** 1 (OpenCost on premises, AWS Budgets, anomaly detection). Later: Phase 2 adds Bedrock spend and cost per summary; Phase 3 adds the per-demo cost report and the demo safety net.
 
-> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** OpenCost's AWS page now describes **Cloud Costs**, which reads the AWS Cost and Usage Report through Amazon Athena, so OpenCost can show actual billed costs, including those outside Kubernetes, once a Cost and Usage Report, an S3 bucket and an Athena table are set up ([OpenCost: "Installing on Amazon Web Services (AWS)"](https://opencost.io/docs/configuration/aws)). Without them it still prices nodes from AWS's public on-demand prices, as the context below says. This note does not change the decision; the "OpenCost only" alternative below is to be read with it in mind.
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27, the operator's decision):** OpenCost's AWS page now describes **Cloud Costs**: "Cloud Costs reads your AWS Cost and Usage Report (CUR) through Amazon Athena", and needs a Cost and Usage Report delivered to S3, "An Athena database and table over that bucket" and "An S3 bucket for Athena query results", read by an identity with the page's Cloud Costs IAM policy; to read a report in another account, the `AWSAssumeRole` authorizer "assumes roleARN using another authorizer" ([OpenCost: "Installing on Amazon Web Services (AWS)"](https://opencost.io/docs/configuration/aws)). Without it, OpenCost prices nodes from AWS's public on-demand prices, as the context below says. The operator **kept this decision unchanged in Phase 1**: AWS billing (Budgets, Cost Anomaly Detection, Cost Explorer) stays the source of truth for actual costs, and OpenCost allocates in-cluster costs. In Phase 1 the only Kubernetes cluster is on premises and its costs are not on an AWS bill, so Cloud Costs would show AWS charges unconnected to any workload, at the price of a Cost and Usage Report export, an S3 bucket, an Athena table and a cross-account IAM credential for the on-premises OpenCost, a new credential and trust boundary. Adding Cloud Costs when Phase 3's EKS demos run, whose costs it would join to their workloads, is [I1-55](../improvements.md#the-list), reviewed before Phase 3 step 4.2 builds the per-demo cost report.
 
 ## Context
 
@@ -53,7 +53,7 @@ The design used OpenCost on both clusters (with Kubecost as an optional alternat
 
 - Phase 1 step 2.0: activate the cost allocation tags (they must already exist on a resource).
 - Phase 1 step 7.3: OpenCost alerts and the weekly summary workflow.
-- Phase 3 step 4.2: the per-demo Cost Explorer report; record actual cost per demo hour.
+- Phase 3 step 4.2: the per-demo Cost Explorer report; record actual cost per demo hour; first review [I1-55](../improvements.md#the-list) (OpenCost Cloud Costs for the EKS demos).
 
 ## References
 
