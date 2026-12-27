@@ -5,6 +5,8 @@
 - **Applies to:** both sites and the AWS account
 - **Phase:** 1 (OpenCost on premises, AWS Budgets, anomaly detection). Later: Phase 2 adds Bedrock spend and cost per summary; Phase 3 adds the per-demo cost report and the demo safety net.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** OpenCost's AWS page now describes **Cloud Costs**, which reads the AWS Cost and Usage Report through Amazon Athena, so OpenCost can show actual billed costs, including those outside Kubernetes, once a Cost and Usage Report, an S3 bucket and an Athena table are set up ([OpenCost: "Installing on Amazon Web Services (AWS)"](https://opencost.io/docs/configuration/aws)). Without them it still prices nodes from AWS's public on-demand prices, as the context below says. This note does not change the decision; the "OpenCost only" alternative below is to be read with it in mind.
+
 ## Context
 
 The design used OpenCost on both clusters (with Kubecost as an optional alternative on EKS) and AWS Budgets and Cost Anomaly Detection for the account, but:
@@ -52,3 +54,12 @@ The design used OpenCost on both clusters (with Kubecost as an optional alternat
 - Phase 1 step 2.0: activate the cost allocation tags (they must already exist on a resource).
 - Phase 1 step 7.3: OpenCost alerts and the weekly summary workflow.
 - Phase 3 step 4.2: the per-demo Cost Explorer report; record actual cost per demo hour.
+
+## References
+
+- AWS: ["Activating user-defined cost allocation tags"](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/activating-tags.html) (the management account activates them, once the tag keys exist on resources), checked 2026-12-27
+- AWS: ["AWS Cost Explorer Pricing"](https://aws.amazon.com/aws-cost-management/aws-cost-explorer/pricing/) ($0.01 per API request), checked 2026-12-27
+- AWS: ["Exploring your data using Cost Explorer"](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-exploring-data.html) (costs reflect usage up to the previous day), checked 2026-12-27
+- HashiCorp: ["Resource: aws_ce_cost_allocation_tag"](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/ce_cost_allocation_tag.html.markdown), checked 2026-12-27
+- OpenCost: ["Installing on Amazon Web Services (AWS)"](https://opencost.io/docs/configuration/aws) (public on-demand prices by default; Cloud Costs reads the Cost and Usage Report through Athena), checked 2026-12-27
+- OpenCost: ["OpenCost Specification"](https://opencost.io/docs/specification), checked 2026-12-27

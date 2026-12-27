@@ -49,3 +49,15 @@ No infrastructure code exists yet (`russetleaf-infra` is written from step 2.0),
 
 - Phase 1 step 2.1: the `.mise.toml` pin, the backend with `use_lockfile`, and the `pre-commit-terraform` hooks set to `tofu`.
 - Phase 1 step 2.4: the pipeline with `opentofu/setup-opentofu`, and the Checkov policy for `ManagedBy=opentofu`.
+
+## References
+
+- HashiCorp: ["HashiCorp adopts Business Source License"](https://www.hashicorp.com/en/blog/hashicorp-adopts-business-source-license), checked 2026-12-27
+- IBM: ["IBM Completes Acquisition of HashiCorp, Creates Comprehensive, End-to-End Hybrid Cloud Platform"](https://newsroom.ibm.com/2025-02-27-ibm-completes-acquisition-of-hashicorp,-creates-comprehensive,-end-to-end-hybrid-cloud-platform), checked 2026-12-27
+- OpenTofu: ["Backend Type: s3"](https://opentofu.org/docs/language/settings/backends/s3/) (`use_lockfile`), checked 2026-12-27
+- OpenTofu: ["Ephemerality"](https://opentofu.org/docs/language/ephemerality/), checked 2026-12-27
+- OpenTofu: ["Open-Source Infrastructure as Code"](https://opentofu.org/) (under the Linux Foundation's stewardship), checked 2026-12-27
+- OpenTofu: ["opentofu/opentofu"](https://github.com/opentofu/opentofu) (MPL-2.0), checked 2026-12-27
+- OpenTofu: ["setup-opentofu"](https://github.com/opentofu/setup-opentofu), checked 2026-12-27
+- OpenTofu: ["State and Plan Encryption"](https://opentofu.org/docs/language/state/encryption/), checked 2026-12-27
+- The `pre-commit-terraform` project: ["pre-commit-terraform"](https://github.com/antonbabenko/pre-commit-terraform) (`--hook-config=--tf-path=tofu`), checked 2026-12-27

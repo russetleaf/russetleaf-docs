@@ -49,3 +49,10 @@ The cluster already runs **Cilium** with kube-proxy replacement ([ADR 1027](1027
 - Phase 1 step 4.3: the Gateway API CRDs, Cilium's Gateway API, the Gateway and routes (the Service type decided: `NodePort`, above). Done 2026-12-17 ([step 4.3 spec](../../specs/phase-1/4.3-gateway-and-tunnel.md#outcome)).
 - Phase 1 step 6.2: the Argo Rollouts Gateway API plugin and the analysis metrics.
 - Phase 1 step 7.9: CrowdSec's log sources and parsers.
+
+## References
+
+- Argo Project: ["Progressive Delivery with the Kubernetes Gateway API"](https://rollouts-plugin-trafficrouter-gatewayapi.readthedocs.io/en/latest/), checked 2026-12-27
+- Cilium: ["Gateway API Support"](https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/) (needs the kube-proxy replacement; `gatewayAPI.enabled`; a `CiliumGatewayClassConfig` named in `parametersRef`), checked 2026-12-27
+- Kubernetes: ["Ingress"](https://kubernetes.io/docs/concepts/services-networking/ingress/) ("The Ingress API has been frozen"; Gateway recommended instead), checked 2026-12-27
+- Kubernetes: ["Ingress NGINX Retirement: What You Need to Know"](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/) (best-effort maintenance until March 2026, then no releases or security fixes), checked 2026-12-27

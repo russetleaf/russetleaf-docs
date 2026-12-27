@@ -61,3 +61,18 @@ The design was checked against common compliance frameworks: MITRE ATT&CK, GDPR,
 - Phase 1 step 7.1: ATT&CK detection map and Grafana panel.
 - Phase 1 step 8.5: NIST CSF 2.0 organization, SP 800-190 and SSDF checklists, CIS evidence links.
 - Phase 3 step 4.1: GuardDuty's EKS findings in the ATT&CK map; the privacy notice and cookie check on aws.russetleaf.dev.
+
+## References
+
+- AWS: ["AWS Audit Manager Pricing"](https://aws.amazon.com/audit-manager/pricing/) (charged per resource assessment, each one a piece of evidence), checked 2026-12-27
+- AWS: ["HIPAA Compliance"](https://aws.amazon.com/compliance/hipaa-compliance/) (the Business Associate Addendum; protected health information only in HIPAA-eligible services), checked 2026-12-27
+- Data Protection Commission (Ireland): ["What is the household exemption?"](https://dataprotection.ie/en/faqs/general/what-household-exemption) (not for personal data made publicly available), checked 2026-12-27
+- European Data Protection Board: ["Data breaches"](https://www.edpb.europa.eu/sme/assess-the-risks/data-breaches_en) (notification within 72 hours; affected people told when the risk is high), checked 2026-12-27
+- MITRE: ["Matrix - Enterprise - Containers"](https://attack.mitre.org/matrices/enterprise/containers/), checked 2026-12-27
+- NIST: ["Application Container Security Guide (SP 800-190)"](https://csrc.nist.gov/pubs/sp/800/190/final), checked 2026-12-27
+- NIST: ["Secure Software Development Framework (SSDF) Version 1.1: Recommendations for Mitigating the Risk of Software Vulnerabilities (SP 800-218)"](https://csrc.nist.gov/pubs/sp/800/218/final), checked 2026-12-27
+- NIST: ["The NIST Cybersecurity Framework (CSF) 2.0"](https://csrc.nist.gov/pubs/cswp/29/the-nist-cybersecurity-framework-csf-20/final), checked 2026-12-27
+- Stripe: ["What is PCI DSS compliance?"](https://stripe.com/guides/pci-compliance) (Checkout integrations qualify for SAQ A), checked 2026-12-27
+- Trivy: ["Container Image"](https://trivy.dev/latest/docs/target/container_image/) (the `docker-cis-1.6.0` compliance report, marked experimental), checked 2026-12-27
+- WordPress: ["Tools Erase Personal Data screen"](https://wordpress.org/documentation/article/tools-erase-personal-data-screen/) (erasure does not reach backups, and past erasures are to be respected on a restore), checked 2026-12-27
+- WordPress: ["Tools Export Personal Data screen"](https://wordpress.org/documentation/article/tools-export-personal-data-screen/), checked 2026-12-27

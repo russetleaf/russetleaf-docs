@@ -42,3 +42,14 @@
 
 - Phase 2 step 1.2: the GPU quota request; step 4.6: Evidently drift reports; steps 4.8–4.10: the training pipeline, the challenger and drift-triggered retraining.
 - Confirm the teacher model's terms before generating training data.
+
+## References
+
+- AWS: ["Amazon EC2 G6 Instances"](https://aws.amazon.com/ec2/instance-types/g6/) (g6.xlarge: one NVIDIA L4 with 24 GB, 4 vCPUs, 16 GiB), checked 2026-12-27
+- AWS: ["Amazon EC2 service quotas"](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-resource-limits.html) (request increases ahead of need), checked 2026-12-27
+- AWS: ["Change instance initiated shutdown behavior"](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/Using_ChangingInstanceInitiatedShutdownBehavior.html), checked 2026-12-27
+- AWS: ["Spot Instances"](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/using-spot-instances.html), checked 2026-12-27
+- AWS: ["Store instance launch parameters in Amazon EC2 launch templates"](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-launch-templates.html), checked 2026-12-27
+- Evidently AI: ["What is Evidently?"](https://docs.evidentlyai.com/) (open source under Apache 2.0; data drift tests), checked 2026-12-27
+- KodeKloud: ["Master The Full MLOps Lifecycle, Hands-On"](https://kodekloud.com/100-days-of-mlops) (the 100 Days of MLOps topics), checked 2026-12-27
+- Microsoft (the paper on `arxiv.org`): ["LoRA: Low-Rank Adaptation of Large Language Models"](https://arxiv.org/abs/2106.09685), checked 2026-12-27

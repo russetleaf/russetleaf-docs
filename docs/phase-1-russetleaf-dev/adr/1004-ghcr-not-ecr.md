@@ -55,3 +55,12 @@ Reasons, in order of importance:
 
 - Decide in Phase 1 step 5.1 whether to make the packages public at first push, or keep them private with a retention rule until Phase 1 step 9.2; record the choice here.
 - Phase 3 step 0.2: decide whether to add the ECR pull-through cache.
+
+## References
+
+- AWS: ["Amazon Elastic Container Registry Pricing"](https://aws.amazon.com/ecr/pricing/), checked 2026-12-27
+- AWS: ["Private registry authentication in Amazon ECR"](https://docs.aws.amazon.com/AmazonECR/latest/userguide/registry_auth.html) (regional tokens valid for 12 hours; global tokens 12 hours by default, configurable), checked 2026-12-27
+- AWS: ["Sync an upstream registry with an Amazon ECR private registry"](https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache.html) (GitHub Container Registry is a supported upstream), checked 2026-12-27
+- Docker: ["Docker Hub usage and limits"](https://docs.docker.com/docker-hub/usage/), checked 2026-12-27
+- GitHub: ["GitHub Packages billing"](https://docs.github.com/en/billing/concepts/product-billing/github-packages) (free for public packages; 500 MB of storage and 1 GB of transfer a month for private packages on GitHub Free), checked 2026-12-27
+- GitHub: ["Working with the Container registry"](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) (`GITHUB_TOKEN` publishing; a new package is private by default), checked 2026-12-27

@@ -59,3 +59,10 @@ The on-premises environment had two nodes with 8 GB of RAM each: `rl-onprem-cp01
 - Phase 1 step 2.2: the three-node Talos configuration with the virtual IP and reservations; record etcd health under LLM load.
 - Phase 1 step 4.5: MariaDB replication and a failover test.
 - Phase 1 step 7.11: the first node-failure drills; record timings in [ADR 1014](1014-availability-levels.md).
+
+## References
+
+- etcd: ["FAQ"](https://etcd.io/docs/v3.6/faq/) (failure tolerance: none for two members, one for three), checked 2026-12-27
+- etcd: ["Hardware recommendations"](https://etcd.io/docs/v3.6/op-guide/hardware/) (sensitive to disk write latency; back the storage with an SSD), checked 2026-12-27
+- MariaDB Operator: ["Replication"](https://github.com/mariadb-operator/mariadb-operator/blob/main/docs/replication.md) (primary–replica replication and automatic primary failover), checked 2026-12-27
+- Sidero Labs: ["Virtual (shared) IP"](https://docs.siderolabs.com/talos/v1.11/networking/vip), checked 2026-12-27

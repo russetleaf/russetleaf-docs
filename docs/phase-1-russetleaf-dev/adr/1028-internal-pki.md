@@ -37,3 +37,10 @@ Public TLS is handled at the edge: Cloudflare (russetleaf.dev) and ACM (aws.russ
 ## Open items
 
 - Phase 1 step 4.2: cert-manager, trust-manager and the internal CA (done 2026-12-16, [step 4.2 spec](../../specs/phase-1/4.2-secrets-and-certificates.md)); expiry alerts (done with step 4.4's alert rules, `CertificateExpiringSoon` and `CertificateNotReady`).
+
+## References
+
+- AWS: ["AWS Private CA Pricing"](https://aws.amazon.com/private-ca/pricing/) ($400 per CA a month in general-purpose mode; $50 a month plus $0.058 per certificate in short-lived certificate mode), checked 2026-12-27
+- cert-manager: ["CA"](https://cert-manager.io/docs/configuration/ca/), checked 2026-12-27
+- cert-manager: ["Prometheus Metrics"](https://cert-manager.io/docs/devops-tips/prometheus-metrics/), checked 2026-12-27
+- cert-manager: ["trust-manager"](https://cert-manager.io/docs/trust/trust-manager/), checked 2026-12-27
