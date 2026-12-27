@@ -2,7 +2,8 @@
 
 The step-by-step procedure for setting up **Bitwarden**, the project's password manager, on the Ubuntu workstation ([local workstation setup](../plan.md#4-configuration)): the **desktop app**, signed in to the project's own account, and the **`bw` CLI**, signed in with the account's API key in its own data folder. The account itself, its two-step login with both YubiKeys and its API key are created by the [account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden). The same procedure sets up a new or replacement workstation.
 
-**Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
+> [!NOTE]
+> The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
 ## Before starting
 

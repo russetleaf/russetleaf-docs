@@ -20,6 +20,7 @@ CISA(?:'s)?
 cloudflared
 CNIs?
 commenters?
+comrak
 cookieless
 Crossplane
 Danby

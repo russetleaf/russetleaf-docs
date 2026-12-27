@@ -2,7 +2,8 @@
 
 The step-by-step procedure for the two Cloudflare pieces that are created by hand before OpenTofu can build the tunnel and Cloudflare Access (Phase 1 [step 4.3](../plan.md#step-43-gateway-and-the-cloudflare-tunnel), [step 4.3 spec](../../specs/phase-1/4.3-gateway-and-tunnel.md)): the **Zero Trust organization**, which Cloudflare creates only through its dashboard's onboarding, and the **account API token** `rl-onprem-opentofu`, which `russetleaf-infra/envs/onprem` uses to manage the tunnel, Access and russetleaf.dev's DNS. Everything after these two is OpenTofu's.
 
-**Note:** the click paths in this guide are those Cloudflare's documentation gave when the guide was written, and those the screens showed when the procedure was last carried out. Cloudflare changes its dashboard without notice, and its own documentation can lag behind the dashboard. Before following a path, check the pages in [References](#references); where the screen still differs, follow what it shows and fix this guide to match.
+> [!NOTE]
+> The click paths in this guide are those Cloudflare's documentation gave when the guide was written, and those the screens showed when the procedure was last carried out. Cloudflare changes its dashboard without notice, and its own documentation can lag behind the dashboard. Before following a path, check the pages in [References](#references); where the screen still differs, follow what it shows and fix this guide to match.
 
 ## Before starting
 

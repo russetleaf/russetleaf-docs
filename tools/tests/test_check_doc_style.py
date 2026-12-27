@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""Tests for check_doc_style.py's References rule for setup guides and ADRs.
+"""Tests for check_doc_style.py's References rule for setup guides and ADRs, and its rule
+that notes and warnings are GitHub-style alerts.
 
 Nothing is run or written outside a temporary folder."""
 import sys
@@ -83,3 +84,44 @@ class ReferencesTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class NotesTest(unittest.TestCase):
+    def run_check(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'page.md'
+            path.write_text(text)
+            return [msg for _, msg in cds.check(path, cds.load_vocab())]
+
+    def test_alerts_pass(self):
+        for kind in cds.ALERT_TYPES:
+            with self.subTest(kind=kind):
+                self.assertEqual(self.run_check(f'# Page\n\n> [!{kind}]\n> Text of the note.\n'), [])
+
+    def test_indented_alert_in_list_passes(self):
+        self.assertEqual(self.run_check('# Page\n\n1. Step.\n\n    > [!NOTE]\n    > Text.\n'), [])
+
+    def test_zensical_admonition_fails(self):
+        msgs = self.run_check('# Page\n\n!!! note\n    Text of the note.\n')
+        self.assertTrue(any('Zensical admonition' in m for m in msgs))
+
+    def test_bold_label_fails(self):
+        for label in ('Note', 'Warning', 'Important', 'Tip'):
+            with self.subTest(label=label):
+                msgs = self.run_check(f'# Page\n\n**{label}:** text of the note.\n')
+                self.assertTrue(any('bold' in m for m in msgs))
+
+    def test_other_alert_types_and_lowercase_fail(self):
+        for marker in ('[!TIP]', '[!CAUTION]', '[!note]'):
+            with self.subTest(marker=marker):
+                msgs = self.run_check(f'# Page\n\n> {marker}\n> Text.\n')
+                self.assertTrue(any('alert' in m for m in msgs))
+
+    def test_adr_update_note_passes(self):
+        self.assertEqual(self.run_check('# Page\n\n> **Update (2026-12-27):** text.\n'), [])
+
+    def test_admonition_in_code_block_passes(self):
+        self.assertEqual(self.run_check('# Page\n\n```markdown\n!!! note\n**Note:** x\n```\n'), [])
+
+    def test_other_bold_labels_pass(self):
+        self.assertEqual(self.run_check('# Page\n\n**Expected:** text.\n\n- **Notes:** a field.\n'), [])

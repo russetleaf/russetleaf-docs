@@ -2,7 +2,8 @@
 
 The step-by-step procedure for installing **Ubuntu 24.04 LTS** on the operator's workstation with **full-disk encryption** ([local workstation setup](../plan.md#local-workstation-setup-ubuntu-2404)): downloading and verifying the installation image, writing it to a USB stick, and the installer's encrypted disk setup. The workstation holds the project's signing key, the YubiKey SSH key handles, cached tokens and the keyring, so its disk is encrypted. Ubuntu cannot encrypt an existing installation in place, so a workstation installed without encryption is installed again. The same procedure replaces a lost workstation ([disaster recovery plan](../disaster-recovery.md)).
 
-**Note:** the steps and labels in this guide are those Ubuntu's documentation and installer showed when the procedure was last carried out. Ubuntu changes its installer and documentation between releases, and its current installation tutorial is written for a newer release (26.04), so a label can differ on 24.04 media. Where the screen differs, follow what it shows and fix this guide to match.
+> [!NOTE]
+> The steps and labels in this guide are those Ubuntu's documentation and installer showed when the procedure was last carried out. Ubuntu changes its installer and documentation between releases, and its current installation tutorial is written for a newer release (26.04), so a label can differ on 24.04 media. Where the screen differs, follow what it shows and fix this guide to match.
 
 ## Before starting
 

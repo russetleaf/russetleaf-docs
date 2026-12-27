@@ -2,8 +2,8 @@
 
 Every runbook in the project, in one place: what each one is for, the build step that writes it, and how it is rehearsed. Runbooks are step-by-step procedures for when something is wrong. The reasons behind them are in the [architecture decision records](overview.md#architecture-decision-records), and this index is defined in [ADR 1046](phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md).
 
-!!! tip "In an incident"
-    Start with **`incident-response.md`**: set the severity, open the incident thread in `#rl-critical`, and follow the runbook listed below for the situation. For anything security-related, preserve evidence before deleting or rebuilding anything.
+> [!IMPORTANT]
+> In an incident, start with **`incident-response.md`**: set the severity, open the incident thread in `#rl-critical`, and follow the runbook listed below for the situation. For anything security-related, preserve evidence before deleting or rebuilding anything.
 
 ## How runbooks are kept
 

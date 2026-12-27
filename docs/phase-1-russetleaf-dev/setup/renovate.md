@@ -2,7 +2,8 @@
 
 The step-by-step procedure for **Renovate**, which opens a pull request for each dependency update in every repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)), following the Phase 1 design's [update strategy](../design.md#update-strategy) and [ADR 1011](../adr/1011-update-strategy.md). Renovate is **self-hosted**: a scheduled workflow in `russetleaf-docs` (`.github/workflows/renovate.yml`) runs it for all four repos as the project's own GitHub App, `russetleaf-renovate`, so no outside service has access to the repos and no outside account is needed. The reasons, and the alternatives (Mend's hosted Renovate app, Dependabot, Snyk), are in the plan's [decision log](../plan.md#decision-log).
 
-**Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
+> [!NOTE]
+> The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
 ## Before starting
 

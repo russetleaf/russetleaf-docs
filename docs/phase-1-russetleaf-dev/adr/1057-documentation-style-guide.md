@@ -7,7 +7,7 @@
 
 > **Update (2026-11-12):** setup guides give the full click path to each setting, with a standard note that consoles change, instead of naming only the setting ([style guide: setup guides](../../standards/documentation.md#setup-guides); decision log, 2026-11-12).
 
-> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** two facts this ADR gives were checked again. Zensical now renders GitHub's callout syntax (`> [!NOTE]`) when the `pymdownx.quotes` extension is configured with `callouts` turned on ([Zensical: "Admonitions"](https://zensical.org/docs/authoring/admonitions/)), which meets the **When to revisit** trigger on callout syntax; the rule of bold labels instead of callouts stands until it is reviewed. And the Kubernetes documentation style guide does not name Google's guide as its base ([Kubernetes: "Documentation Style Guide"](https://kubernetes.io/docs/contribute/style/style-guide/)), so "Kubernetes among them" under **Alternatives considered** is not borne out by that page; the choice of Google's guide still rests on its maintained Vale package.
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** notes and warnings are now GitHub-style alerts (`> [!NOTE]`, `> [!IMPORTANT]` or `> [!WARNING]`) instead of bold labels (the operator's decision, 1057: A). The **When to revisit** trigger on callout syntax was met: Zensical renders GitHub's syntax when the `pymdownx.quotes` extension is configured with `callouts` turned on ([Zensical: "Admonitions"](https://zensical.org/docs/authoring/admonitions/): "A callout is started with a blockquote marker `>` followed by `[!<type>]`", and "The callout marker must be all uppercase"), and GitLab, where the repo is mirrored, renders the same blockquote syntax since GitLab 17.10 ([GitLab: "GitLab Flavored Markdown (GLFM)"](https://docs.gitlab.com/user/markdown/#alerts): "The alert syntax uses the Markdown blockquote syntax followed by the type of alert"); GitLab's examples write the marker in lowercase, and its renderer, comrak, matches the marker without regard to case ([comrak: `src/scanners.re`](https://github.com/kivikakk/comrak/blob/main/src/scanners.re), whose `alert_type` patterns are case-insensitive re2c strings), so the uppercase marker Zensical needs works there too. One syntax therefore renders as a styled block on GitHub, GitLab and the site. The project uses three of GitHub's five types and keeps Zensical's `!!! note` blocks banned, since GitHub and GitLab show them as plain text ([style guide: notes and warnings](../../standards/documentation.md#notes-and-warnings)); `tools/check_doc_style.py` enforces both. The same review found that the Kubernetes documentation style guide does not name Google's guide as its base ([Kubernetes: "Documentation Style Guide"](https://kubernetes.io/docs/contribute/style/style-guide/)), so the example is removed from **Alternatives considered**; the choice of Google's guide rests on its maintained Vale package.
 
 ## Context
 
@@ -18,7 +18,7 @@ The same Markdown files render in two places, GitHub and Zensical, which do not 
 ## Decision
 
 - **One guide for every Markdown file:** the [documentation style guide](../../standards/documentation.md), published in the site's Standards section next to the [bash script standard](../../standards/bash.md). It adopts the **Google developer documentation style guide** as the base and lists the project's differences, each with its reason: third person instead of second, no contractions, no serial comma, punctuation outside quotation marks, and a capital after a numbered label in headings.
-- **Only Markdown that renders the same on GitHub and Zensical,** with notes and warnings written as bold labels instead of either platform's callout syntax.
+- **Only Markdown that renders the same on GitHub and Zensical,** with notes and warnings written as GitHub-style alerts (`> [!NOTE]`, `> [!IMPORTANT]`, `> [!WARNING]`), which GitHub, GitLab and Zensical (through `pymdownx.quotes` with `callouts` turned on) all render, and never as Zensical's `!!! note` blocks, which GitHub and GitLab show as plain text.
 - **Checks enforce what they can,** with the reason for each rule in the guide:
     - **Vale** ([MIT license](https://github.com/errata-ai/vale/blob/v3/LICENSE)), the prose linter most documentation teams use, with the Google style package (pinned to v0.7.1) and a project vocabulary of product and tool names. Only error-level rules are reported, and each one fails the check. The Google rules that conflict with the project's differences are turned off in `.vale.ini`, each with its reason in the guide.
     - **markdownlint** gains the structural rules: heading levels, one H1, `-` bullets, ordered list numbering, code-block languages and emphasis style.
@@ -29,7 +29,7 @@ The same Markdown files render in two places, GitHub and Zensical, which do not 
 
 ## Alternatives considered
 
-- **The Microsoft Writing Style Guide as the base:** equally complete, and it also uses second person and contractions; Google's has a maintained Vale package and is the base for more open-source documentation projects (Kubernetes among them).
+- **The Microsoft Writing Style Guide as the base:** equally complete, and it also uses second person and contractions; Google's has a maintained Vale package.
 - **A house guide without a base:** every topic would have to be written from scratch, and gaps would be decided case by case.
 - **Separate rules for the site and for files read only on GitHub:** two sets of rules for the same files, and a file could move between them.
 - **Rules only, without Vale:** a guide that depends on memory drifts, the same reason [ADR 1048](1048-bash-script-standard.md) gives for the bash checks.
@@ -48,13 +48,16 @@ The same Markdown files render in two places, GitHub and Zensical, which do not 
 
 - Google changes its guide in a way the project does not want to follow, or the Vale package stops being maintained.
 - A second writer joins, and the differences from Google's guide cause friction.
-- Zensical or GitHub changes how either renders Markdown, for example by supporting the other's callout syntax.
+- Zensical, GitHub or GitLab changes how it renders Markdown, for example by dropping GitHub-style alerts or the `callouts` option of `pymdownx.quotes`.
 
 ## References
 
+- GitHub: ["Basic writing and formatting syntax"](https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#alerts) (Alerts: the five types and their syntax), checked 2026-12-27
+- GitLab: ["GitLab Flavored Markdown (GLFM)"](https://docs.gitlab.com/user/markdown/#alerts) (Alerts, introduced in GitLab 17.10), checked 2026-12-27
+- comrak: ["comrak/src/scanners.re at main · kivikakk/comrak"](https://github.com/kivikakk/comrak/blob/main/src/scanners.re) (`alert_type`), checked 2026-12-27
 - Google: ["Contractions"](https://developers.google.com/style/contractions), checked 2026-12-27
 - Google: ["Highlights"](https://developers.google.com/style/highlights) ("Use second person"; "Use serial commas"), checked 2026-12-27
 - Kubernetes: ["Documentation Style Guide"](https://kubernetes.io/docs/contribute/style/style-guide/), checked 2026-12-27
 - Vale: ["Releases · vale-cli/Google"](https://github.com/vale-cli/Google/releases) (v0.7.1, released 4 August; the latest is v0.8.0), checked 2026-12-27
 - Vale: ["vale/LICENSE at v3 · vale-cli/vale"](https://github.com/vale-cli/vale/blob/v3/LICENSE) (MIT License), checked 2026-12-27
-- Zensical: ["Admonitions"](https://zensical.org/docs/authoring/admonitions/), checked 2026-12-27
+- Zensical: ["Admonitions"](https://zensical.org/docs/authoring/admonitions/) (GitHub callouts through `pymdownx.quotes`), checked 2026-12-27

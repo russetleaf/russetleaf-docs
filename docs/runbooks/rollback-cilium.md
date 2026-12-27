@@ -1,6 +1,7 @@
 # Runbook: roll back a broken Cilium change
 
-**Note:** the commands in this runbook come from Argo CD's and Cilium's documentation, checked on the dates in [References](#references), and were rehearsed on 2026-12-15 in a local Talos-in-Docker cluster ([step 3.1 spec](../specs/phase-1/3.1-gitops-argocd.md#rehearsal-results)). Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
+> [!NOTE]
+> The commands in this runbook come from Argo CD's and Cilium's documentation, checked on the dates in [References](#references), and were rehearsed on 2026-12-15 in a local Talos-in-Docker cluster ([step 3.1 spec](../specs/phase-1/3.1-gitops-argocd.md#rehearsal-results)). Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
 
 ## Summary
 

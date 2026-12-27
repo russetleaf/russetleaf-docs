@@ -2,7 +2,8 @@
 
 The step-by-step procedure for the project's **GitLab group**, `russetleaf`, and the private GitLab project that mirrors each GitHub repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)). Each repo's `gitlab-sync` workflow pushes to its mirror on every push to `main`, so a copy of every repo exists outside both GitHub and AWS ([disaster recovery plan](../disaster-recovery.md)). The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md).
 
-**Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
+> [!NOTE]
+> The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
 ## Before starting
 
@@ -28,7 +29,8 @@ Notifications about the group's projects (failed pushes, security notices) go to
 1. **Add the Workspace address to the personal account:** avatar → **Edit profile** → in the left sidebar, **Emails** → **Add new email**, enter `<name>@russetleaf.dev`, select **Add email address**, and confirm it from the verification email. It becomes a secondary address; GitLab deletes a secondary address that is not verified within three days.
 2. **Use it for the group:** avatar → **Preferences** → in the left sidebar, **Notifications** → in the **Groups** section, find `russetleaf` and choose `<name>@russetleaf.dev` in its email list. Leave **Global notification email** on the personal address, so notifications about the account's other projects stay there.
 
-    **Note:** on 2026-11-13 this setting did not take effect. The page reported the change as saved, but after a reload the group's email list showed **Global notification email** again, in two browsers and with the group's level set to **Participate**, and a test notification (a new issue, with "Receive notifications about your own activity" on) still went to the global address. GitLab's API has no per-group email setting, so it cannot be set another way. Until GitLab fixes it, the group's notifications go to the Global notification email; to test whether a fix has arrived, set the group's email again, reload, and check that the row keeps it.
+    > [!NOTE]
+    > On 2026-11-13 this setting did not take effect. The page reported the change as saved, but after a reload the group's email list showed **Global notification email** again, in two browsers and with the group's level set to **Participate**, and a test notification (a new issue, with "Receive notifications about your own activity" on) still went to the global address. GitLab's API has no per-group email setting, so it cannot be set another way. Until GitLab fixes it, the group's notifications go to the Global notification email; to test whether a fix has arrived, set the group's email again, reload, and check that the row keeps it.
 
 ## Part 3: Create the mirror project (for each repo)
 

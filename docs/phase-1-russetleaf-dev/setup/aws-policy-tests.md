@@ -4,7 +4,8 @@ The procedure that tests the AWS Organization's policies in the policy test acco
 
 Part 1 is a read-only script. Parts 2 to 5 change the account: each creates what it tests (a volume, a bucket, a CloudFront distribution, a move to the Suspended OU) and removes it in the same part, so each part is run from start to end in **one terminal**, since its later blocks use the variables its earlier blocks set. Every resource is named by the [naming standard](../../standards/naming.md#aws)'s rule for test resources.
 
-**Note:** the commands in this guide are those the AWS CLI accepted when the procedure was last carried out, on 2026-12-20. AWS changes its services and their messages without notice, and its documentation can lag behind them. Before following a step, check AWS's current documentation, linked in [References](#references); where the output still differs, follow what AWS shows and fix this guide to match.
+> [!NOTE]
+> The commands in this guide are those the AWS CLI accepted when the procedure was last carried out, on 2026-12-20. AWS changes its services and their messages without notice, and its documentation can lag behind them. Before following a step, check AWS's current documentation, linked in [References](#references); where the output still differs, follow what AWS shows and fix this guide to match.
 
 ## Before starting
 

@@ -70,6 +70,7 @@ The library is kept in `russetleaf-docs`. Other repos keep identical copies of `
 
 - **Every script has a bats test** at `tests/<name>.bats` next to it, covering at least `--help`, an unknown option, and the script's own behavior, including its failure paths.
 - **Tests never change the machine they run on.** Scripts that install or change things are tested with an isolated PATH of stub commands (`make_isolated_bin`, `run_isolated` and `stub` in `scripts/lib/bats-helpers.bash`), so a failing test hits "command not found", not a real `sudo` or `apt-get`.
+- **A test file that uses `run`'s flags** (`run !`, or `run -<status>` such as `run -1`) calls `bats_require_minimum_version 1.5.0` after its `load` line, outside any test, as `scripts/workstation/tests/setup-ubuntu.bats` does: the flags need bats 1.5.0, and without the call bats prints warning BW02 on every run.
 - **A script that installs or changes a system** also gets an **end-to-end test** in a throwaway container or VM, run twice to prove a second run changes nothing (as `scripts/workstation/tests/fresh-ubuntu-test.sh` does).
 
 ## Where it is checked
