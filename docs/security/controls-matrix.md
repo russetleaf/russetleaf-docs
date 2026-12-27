@@ -61,7 +61,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 6.5 Responsibilities after termination or change of employment | No | No staff: one operator | Not applicable |
 | 6.6 Confidentiality or non-disclosure agreements | No | No staff; suppliers' confidentiality is in their terms ([supplier register](suppliers.md)) | Not applicable |
 | 6.7 Remote working | Yes | Remote access only over WireGuard ([ADR 1040](../phase-1-russetleaf-dev/adr/1040-server-network-and-wireguard.md), step 0.3) | Implemented |
-| 6.8 Information security event reporting | Yes | Alerts to Slack and declaring an incident ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md), step 4.4) | Planned |
+| 6.8 Information security event reporting | Yes | Alerts to Slack and declaring an incident ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md), step 4.4): Alertmanager's alerts to the Slack channels built in step 4.4; the incident runbooks still being written ([runbook index](../runbooks.md)) | Partly implemented |
 
 ### Physical controls
 
@@ -92,7 +92,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 8.4 Access to source code | Yes | Organization two-factor authentication, protected `main`, signed commits ([ADR 1060](../phase-1-russetleaf-dev/adr/1060-github-organization-and-gitlab-group.md), step 1.1) | Implemented |
 | 8.5 Secure authentication | Yes | Security keys on every account that supports them ([account sign-in setup guide](../phase-1-russetleaf-dev/setup/account-sign-in.md)); Git to GitHub and GitLab only over SSH with the security keys, enforced by Git's address rewriting and a Claude Code hook ([workstation YubiKey guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md); risk R18) | Implemented |
 | 8.6 Capacity management | Yes | Monitoring: Prometheus' node, pod and volume metrics and the chart's capacity alerts (step 4.4); the capacity plan (step 8.7) | Partly implemented |
-| 8.7 Protection against malware | Yes | ClamAV on the workstation (step 1.2: Downloads scanned on access, tested with the EICAR file; the home folder weekly); signed images, Falco, GuardDuty Malware Protection ([ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)); GuardDuty with S3 Protection in every account (step 2.1b) | Partly implemented |
+| 8.7 Protection against malware | Yes | ClamAV on the workstation (step 1.2: files at the top level of Downloads scanned when opened, not as they land, and not in its subfolders, tested with the EICAR file; the home folder weekly); signed images, Falco, GuardDuty Malware Protection ([ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)); GuardDuty with S3 Protection in every account (step 2.1b) | Partly implemented |
 | 8.8 Management of technical vulnerabilities | Yes | Renovate, scanners (from step 5.1), deadlines by severity ([ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md)), the reporting contact in `security.txt` ([security policy](policy.md#reporting-a-vulnerability)) | Partly implemented |
 | 8.9 Configuration management | Yes | OpenTofu and GitOps, with drift checks ([ADR 1052](../phase-1-russetleaf-dev/adr/1052-opentofu-instead-of-terraform.md), step 3.1); the on-premises cluster's whole Talos configuration in `russetleaf-infra/envs/onprem` (step 2.2); every root module's state in one encrypted, versioned S3 bucket (step 2.1); the GitHub organization's Actions policy, rulesets and environments in `russetleaf-infra/envs/github`, applied only by CI from the pull request's saved plan after approval in `apply`, with a weekly drift plan reported to `#rl-security` ([step 2.4 spec](../specs/phase-1/2.4-russetleaf-infra-ci.md)) | Partly implemented |
 | 8.10 Information deletion | Yes | Retention and erasure (step 5.12), S3 lifecycle rules ([ADR 1042](../phase-1-russetleaf-dev/adr/1042-s3-versioning-lifecycle-and-storage-classes.md); on russetleaf-onprem's buckets since step 2.3) | Partly implemented |
@@ -148,7 +148,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 |---|---|---|
 | PR.AA Identity Management, Authentication, and Access Control | Security keys, Workspace identity, least privilege ([ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md), [ADR 1059](../phase-1-russetleaf-dev/adr/1059-google-workspace-identity.md)) | Partly implemented |
 | PR.AT Awareness and Training | The yearly policy review; tabletop exercises (step 7.14) | Planned |
-| PR.DS Data Security | Encryption, backups and object lock ([ADR 1043](../phase-1-russetleaf-dev/adr/1043-database-encryption.md), [ADR 1018](../phase-1-russetleaf-dev/adr/1018-disaster-recovery.md)) | Planned |
+| PR.DS Data Security | Encryption, backups and object lock ([ADR 1043](../phase-1-russetleaf-dev/adr/1043-database-encryption.md), [ADR 1018](../phase-1-russetleaf-dev/adr/1018-disaster-recovery.md)): encryption at rest built (the nodes' disks in step 2.2, the buckets and the database-backup key in step 2.3, the [cryptography inventory](cryptography.md)); the backups and their copies planned (steps 2.5 and 4.5) | Partly implemented |
 | PR.PS Platform Security | Talos, signed images, updates within deadlines ([ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md), [ADR 1035](../phase-1-russetleaf-dev/adr/1035-platform-security.md)); containerd's default AppArmor profile on the Talos nodes (step 6.1, [ADR 1015](../phase-1-russetleaf-dev/adr/1015-process-allow-listing.md)) | Partly implemented |
 | PR.IR Technology Infrastructure Resilience | The three-node cluster, network segmentation, power ([ADR 1020](../phase-1-russetleaf-dev/adr/1020-three-node-ha-onprem-cluster.md), [ADR 1040](../phase-1-russetleaf-dev/adr/1040-server-network-and-wireguard.md), [ADR 1064](../phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md)) | Partly implemented |
 
@@ -156,14 +156,14 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 
 | Category | Implemented by | Status |
 |---|---|---|
-| DE.CM Continuous Monitoring | Monitoring and alerting (step 4.4); GuardDuty and Falco (later steps, [ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)) | Partly implemented |
+| DE.CM Continuous Monitoring | Monitoring and alerting (step 4.4); GuardDuty in every account (step 2.1b); Falco (a later step, [ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)) | Partly implemented |
 | DE.AE Adverse Event Analysis | Security detections as code ([ADR 1058](../phase-1-russetleaf-dev/adr/1058-security-detections-as-code.md), step 7.15) | Planned |
 
 ### Respond (RS)
 
 | Category | Implemented by | Status |
 |---|---|---|
-| RS.MA Incident Management | The incident process ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)) | Planned |
+| RS.MA Incident Management | The incident process ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)): the first incident runbooks written ([runbook index](../runbooks.md)), the rest planned | Partly implemented |
 | RS.AN Incident Analysis | Forensics and postmortems ([ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md), [ADR 1023](../phase-1-russetleaf-dev/adr/1023-reliability-practice.md)) | Planned |
 | RS.CO Incident Response Reporting and Communication | The incident thread; breach notification (step 5.12) | Planned |
 | RS.MI Incident Mitigation | The incident runbooks (step 7.14) | Planned |
