@@ -15,7 +15,7 @@ Every name the project chooses, for anything anyone creates, follows this standa
 
 ## Machines, nodes and clusters
 
-`rl-<site>-<role><nn>`, for example `rl-onprem-cp03`; clusters `rl-<site>` (`rl-onprem`, `rl-use1`). The roles, rules and inventory are in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md).
+`rl-<site>-<role><nn>`, for example `rl-onprem-cp03`; clusters `rl-<site>` (`rl-onprem`, `rl-use1`); a throwaway kind cluster that a CI run creates and deletes belongs to no site and is `rl-ci`. The roles, rules and inventory are in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md).
 
 ## AWS
 
@@ -76,8 +76,8 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 ## Git and GitHub
 
-- **Repos:** `russetleaf-<what it holds>` (`russetleaf-infra`); the GitLab mirrors keep the same names.
-- **Branches:** `<step>-<short description>` for plan-step work and `pm-<short description>` for work that belongs to no step, the same tags as Timewarrior's (`2.1b-specs`, `pm-naming-standard`), at most 50 characters. The prep agent's branches add `prep-` in front (`prep-6.1-kyverno-policies`); Renovate's are its own (`renovate/…`).
+- **Repos:** `russetleaf-<what it holds>` (`russetleaf-infra`), with a site scope for what belongs to one site (`russetleaf-onprem-jobs`, the private repository of the jobs that need the on-premises network, the only repository the self-hosted runners serve); the GitLab mirrors keep the same names.
+- **Branches:** `<step>-<short description>` for plan-step work and `pm-<short description>` for work that belongs to no step, the same tags as Timewarrior's (`2.1b-specs`, `pm-naming-standard`), at most 50 characters. The prep agent's branches add `prep-` in front (`prep-6.1-kyverno-policies`); Renovate's are its own (`renovate/…`), and the promotion bot's are `promote/<image>-<version>` (`promote/wordpress-v1.4.0`).
 - **Pull request titles:** `Step <n>: <what changed>`, or the change alone for work outside a step.
 - **Releases and tags:** `v<major>.<minor>.<patch>` ([Semantic Versioning](https://semver.org/)) for the repos that release something (the WordPress chart and image, the summarizer); the other repos are not tagged.
 - **Issue labels** come from `tools/plan_to_issues.py`: `phase-<n>`, `tier:<tier>`, `stage:<n>`.
@@ -113,19 +113,23 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 **The exception to the scope rule:** objects inside a cluster carry no site. The same manifests run on both clusters (one base per component, with small per-site overlays), and namespace names appear in those bases, in NetworkPolicies, RBAC bindings, Kyverno exceptions, ServiceMonitor selectors and in-cluster DNS names (`grafana.monitoring.svc.cluster.local`); a site in them would mean a copy of every base per site. The cluster's own name (`rl-onprem`) and the `cluster` label on every metric and log carry the site instead. Names seen across clusters, such as Argo CD Applications deployed from one Argo CD to several clusters, carry the site first.
 
-- **Namespaces:** the directory name in `russetleaf-gitops` (`platform/monitoring/` → `monitoring`), or the namespace the upstream manifests fix (`platform/storage/` → `local-path-storage`); a component that must run in another's namespace has none of its own (`platform/trust-manager/` in `cert-manager`, where its sources are read); a staging copy adds `-staging` (`wordpress-staging`); a temporary test `-test`. A backing service whose Secrets only one application reads runs in that application's namespace, since Secrets cannot be read across namespaces (`platform/mariadb/` and `platform/valkey/` in `wordpress`). A component that needs a second namespace, for a different Pod Security level, names it `<directory name>-<purpose>` (`monitoring-host`, for the monitoring pods that need the host).
+- **Namespaces:** the directory name in `russetleaf-gitops` (`platform/monitoring/` → `monitoring`), or the namespace the upstream manifests fix (`platform/storage/` → `local-path-storage`); a component that must run in another's namespace has none of its own (`platform/trust-manager/` in `cert-manager`, where its sources are read); a staging copy adds `-staging` (`wordpress-staging`); a temporary test `-test` (`wordpress-test`), and a second test namespace `<namespace>-<purpose>-test` (`wordpress-deps-test`, for the stand-ins that cannot run at the `restricted` level). A backing service whose Secrets only one application reads runs in that application's namespace, since Secrets cannot be read across namespaces (`platform/mariadb/` and `platform/valkey/` in `wordpress`). A component that needs a second namespace, for a different Pod Security level, names it `<directory name>-<purpose>` (`monitoring-host`, for the monitoring pods that need the host).
 - **Argo CD Applications:** the directory name (`platform/monitoring/` → `monitoring`), since each cluster has its own Argo CD; the root Application `root`; projects `platform`, `apps` and one per tenant. An Application that a hub Argo CD generates for another cluster carries that site first (`aws-monitoring`).
 - **Helm releases:** the Application's name.
 - **Labels:** `app.kubernetes.io/name`, `app.kubernetes.io/part-of` and `env`, which Kyverno requires; placement labels as [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) gives them (`role=main`, `workload=llm`). A label key the project defines is `russetleaf.dev/<purpose>`, with the value `"true"` for an opt-in (`russetleaf.dev/internal-ca: "true"` on a namespace that receives the internal CA's bundle).
 - **ServiceAccounts, Secrets, ConfigMaps:** `<app>-<purpose>` (`wordpress-db`), where a platform component's `<app>` is its directory name (`internal-ca-root`); an ExternalSecret has its Secret's name.
 - **Gateway API objects:** a `Gateway`, a `CiliumGatewayClassConfig` and a `ReferenceGrant` are `<directory name>-<purpose>` (`ingress-public`, `ingress-nodeport`, `ingress-hubble-ui`); an `HTTPRoute` is named after the app it routes to (`smoke`, `argocd`, `hubble-ui`); the namespace label that lets a namespace's routes attach to the public `Gateway` is `russetleaf.dev/gateway`.
 - **Cluster-scoped objects a component defines** (ClusterIssuers, trust-manager Bundles, ClusterSecretStores, GatewayClasses and the like): `<directory name>-<purpose>` (`internal-ca-root`, `external-secrets-aws`), or the directory name alone for the component's main one (the ClusterIssuer `internal-ca`, the GatewayClass `ingress`).
-- **ClusterRoles for people:** `platform-admin`, `operator`, `read-only`, bound to the Dex groups of the same names.
+- **ClusterRoles for people:** `platform-admin`, `operator`, `read-only`, bound to the Workspace groups `russetleaf-platform-admin@`, `russetleaf-operator@` and `russetleaf-read-only@russetleaf.dev` (as `oidc:<address>`); a role's added rules, in separate ClusterRoles that aggregate into it, are `<role>-extra` (`operator-extra`).
 
 ## Container images and Helm charts
 
 - **Images:** `ghcr.io/russetleaf/<repo>` ([ADR 1004](../phase-1-russetleaf-dev/adr/1004-ghcr-not-ecr.md)), or `ghcr.io/russetleaf/rl-<purpose>` for an image with no repo of its own (`rl-forensics`); tagged with the release (`v1.4.0`) and the commit (`sha-<7 characters>`), and always deployed by digest.
 - **Charts:** the repo's name (`russetleaf-wordpress`).
+
+## WordPress
+
+- **Users:** `rl-<role>` (`rl-admin`), named by the role, never the person, since WordPress shows the login name in its admin pages and REST responses.
 
 ## Observability and detection
 
