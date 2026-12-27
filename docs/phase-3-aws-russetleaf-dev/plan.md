@@ -304,7 +304,10 @@ Also add the **AWS WAF steps** to the `under-attack.md` and `emergency-vulnerabi
 
 ### Step 4.2: Cost review
 
-**Do:** a **daily scheduled workflow** in `russetleaf-infra` (Cost Explorer data lags about 24 hours) that checks for recent demo usage, queries **Cost Explorer** grouped by the `Site` and `Stack` tags (the cost allocation tags activated in Phase 1 step 2.0), and posts "Last demo: $X for Y hours ($Z/hour)" to `#rl-costs`, compared with the ~$0.70/hour estimate. After the first full demo, also compare it with OpenCost's estimate for the same demo (captured before `demo-down`), and record both in [ADR 1012](../phase-1-russetleaf-dev/adr/1012-opencost-and-aws-billing.md).
+**Do:** the per-demo cost report:
+
+- **Before starting: review [I1-55](../phase-1-russetleaf-dev/improvements.md#the-list) (OpenCost Cloud Costs)** ([ADR 1012](../phase-1-russetleaf-dev/adr/1012-opencost-and-aws-billing.md), its 2026-12-27 Update note): OpenCost's Cloud Costs "reads your AWS Cost and Usage Report (CUR) through Amazon Athena" (OpenCost, "Installing on Amazon Web Services (AWS)"), so the demos' actual AWS charges could appear in OpenCost beside their in-cluster allocation, at the price of a Cost and Usage Report export, an S3 bucket for it and one for Athena's query results, an Athena table, and an identity with OpenCost's Cloud Costs IAM policy. Decide whether the demos add it alongside the Cost Explorer report below, record the decision in the decision log, and set I1-55's status.
+- A **daily scheduled workflow** in `russetleaf-infra` (Cost Explorer data lags about 24 hours) that checks for recent demo usage, queries **Cost Explorer** grouped by the `Site` and `Stack` tags (the cost allocation tags activated in Phase 1 step 2.0), and posts "Last demo: $X for Y hours ($Z/hour)" to `#rl-costs`, compared with the ~$0.70/hour estimate. After the first full demo, also compare it with OpenCost's estimate for the same demo (captured before `demo-down`), and record both in [ADR 1012](../phase-1-russetleaf-dev/adr/1012-opencost-and-aws-billing.md).
 
 **Test:** the day after a demo, the cost report appears in `#rl-costs` with the right hours; actual cost per demo hour is recorded in the decision log, and the Phase 3 design is updated if the estimates were off.
 
