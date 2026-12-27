@@ -49,3 +49,11 @@ It suits the brand less. The logo and the name identify the project and its auth
 
 - Phase 1 step 1.1: the same GPL v3.0 `LICENSE` in each code repo, with the brand exception in each README's License section.
 - Phase 1 step 5.10: `russetleaf-wordpress/brand/README.md` with the reservation; the image build copies the icons from `brand/`; the theme refers to the logo file.
+
+## References
+
+- Free Software Foundation: ["Frequently Asked Questions about the GNU Licenses"](https://www.gnu.org/licenses/gpl-faq.html) ("if code is released under GPL “version 2 or later,” that is compatible with GPLv3"), checked 2026-12-27
+- Free Software Foundation: ["How to Use GNU Licenses for Your Own Software"](https://www.gnu.org/licenses/gpl-howto.html), checked 2026-12-27
+- SIL International: ["SIL Open Font License Official Text"](https://openfontlicense.org/open-font-license-official-text/) ("provided that each copy contains the above copyright notice and this license"), checked 2026-12-27
+- U.S. Copyright Office: ["Copyright and Artificial Intelligence, Part 2: Copyrightability"](https://www.copyright.gov/ai/Copyright-and-Artificial-Intelligence-Part-2-Copyrightability-Report.pdf) ("Copyright does not extend to purely AI-generated material"; "prompts do not alone provide sufficient control"), checked 2026-12-27
+- WordPress: ["License"](https://wordpress.org/about/license/) ("the GPLv2 (or later)"), checked 2026-12-27

@@ -83,3 +83,11 @@ The numbers follow the order the machines joined. Of the two 8 GB machines, the 
 
 - Phase 1 step 0.3: the router's name and the address reservations; step 2.2: the node hostnames and the cluster name.
 - Phase 3 steps 1.4 and 2.3: the EKS cluster, node group, NodePools and `Name` tags.
+
+## References
+
+- AWS: ["Hostname types"](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/hostname-types.html) (the resource name, `i-0123456789abcdef.ec2.internal`, against the IP name), checked 2026-12-27
+- ICANN: ["Approved Resolutions | Special Meeting of the ICANN Board | 29 July 2024"](https://www.icann.org/en/board-activities-and-meetings/materials/approved-resolutions-special-meeting-of-the-icann-board-29-07-2024-en) ("the Board reserves .INTERNAL from delegation in the DNS root zone permanently"), checked 2026-12-27
+- Kubernetes: ["Object Names and IDs"](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/) (DNS label names "contain at most 63 characters"), checked 2026-12-27
+- Sidero Labs: ["HostnameConfig"](https://docs.siderolabs.com/talos/v1.12/reference/configuration/network/hostnameconfig), checked 2026-12-27
+- Sidero Labs: ["What's New in Talos 1.12.0"](https://docs.siderolabs.com/talos/v1.12/getting-started/what%27s-new-in-talos) (`hostname` in `.machine.network` "replaced by HostnameConfig"), checked 2026-12-27

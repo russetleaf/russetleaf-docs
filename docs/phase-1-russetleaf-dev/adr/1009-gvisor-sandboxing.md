@@ -5,6 +5,8 @@
 - **Applies to:** seccomp on both sites; gVisor on the on-premises cluster only
 - **Phase:** 1. Later: Phase 2 runs the evaluation jobs on the sandboxed runners; Phase 3 does not use gVisor on EKS.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Amazon EKS now offers a managed sandboxed runtime: **isolated pods**, each run in its own Nitro Sandbox, "a lightweight virtual machine (a Firecracker microVM)", chosen per pod with `runtimeClassName: isolated-sandbox`, on clusters that run Kubernetes 1.36 or later and on supported instance types ([AWS: "Sandboxing on Amazon EKS with isolated and confidential pods"](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing.html)). This meets the **When to revisit** trigger "AWS offering a managed sandboxed runtime for EKS", and replaces "EKS offers neither as a managed option" and "historically bare-metal instances only" below. The decision stands until it is reviewed: the runners still run only on premises, and AWS lists limits that apply here, with no GPU passthrough and no `hostNetwork` ([AWS: "Considerations"](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-limitations.html)), and alternate CNI plugins such as Cilium "are not validated for isolated and confidential pods that run in Nitro Sandboxes at launch" ([AWS: "Alternate CNI plugins for Amazon EKS clusters"](https://docs.aws.amazon.com/eks/latest/userguide/alternate-cni-plugins.html)).
+
 ## Context
 
 Containers on a node share its Linux kernel, so a kernel exploit from inside one container could compromise the whole node. The design already limits what containers can do (Pod Security `baseline`, non-root, read-only root filesystem, dropped capabilities, CiliumNetworkPolicies, Falco), but did not require a **seccomp** profile and had no **sandboxed runtime**.
@@ -52,3 +54,14 @@ Constraints: on-premises nodes have 8 GB of RAM; Talos offers official system ex
 - Phase 1 step 6.5: load-test WordPress with and without gVisor; record response times and the decision.
 - Phase 1 step 6.5: confirm the ARC runner jobs (evaluation, staging tests) all work under gVisor.
 - Phase 1 step 7.1: confirm Falco's gVisor event source detects a shell in a sandboxed pod.
+
+## References
+
+- AWS: ["Alternate CNI plugins for Amazon EKS clusters"](https://docs.aws.amazon.com/eks/latest/userguide/alternate-cni-plugins.html), checked 2026-12-27
+- AWS: ["Considerations"](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-limitations.html) (Nitro Sandboxes on EKS: "GPU and other device passthrough are not supported at launch"; pods with `hostNetwork: true` "fail to start"), checked 2026-12-27
+- AWS: ["Sandboxing on Amazon EKS with isolated and confidential pods"](https://docs.aws.amazon.com/eks/latest/userguide/sandboxing.html), checked 2026-12-27
+- AWS: ["Simplify compute management with AWS Fargate"](https://docs.aws.amazon.com/eks/latest/userguide/fargate.html) ("Daemonsets aren’t supported on Fargate"; "GPUs aren’t currently available on Fargate"), checked 2026-12-27
+- gVisor: ["Configuring Falco with gVisor"](https://gvisor.dev/docs/tutorials/falco/), checked 2026-12-27
+- gVisor: ["What is gVisor?"](https://gvisor.dev/docs/) ("may provide poor performance for system call heavy workloads"; "gVisor does not presently implement every system call"), checked 2026-12-27
+- Kubernetes: ["Restrict a Container's Syscalls with seccomp"](https://kubernetes.io/docs/tutorials/security/seccomp/), checked 2026-12-27
+- Sidero Labs: ["siderolabs/extensions: Talos Linux System Extensions"](https://github.com/siderolabs/extensions) (`gvisor`, core tier, and `kata-containers`, extra tier), checked 2026-12-27
