@@ -127,10 +127,6 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 - **Images:** `ghcr.io/russetleaf/<repo>` ([ADR 1004](../phase-1-russetleaf-dev/adr/1004-ghcr-not-ecr.md)), or `ghcr.io/russetleaf/rl-<purpose>` for an image with no repo of its own (`rl-forensics`); tagged with the release (`v1.4.0`) and the commit (`sha-<7 characters>`), and always deployed by digest.
 - **Charts:** the repo's name (`russetleaf-wordpress`).
 
-## WordPress
-
-- **Users:** `rl-<role>` (`rl-admin`), named by the role, never the person, since WordPress shows the login name in its admin pages and REST responses.
-
 ## Observability and detection
 
 - **Alerts:** PascalCase, the component then the condition (`FalcoNotRunning`, `KubeBreakGlassAdminUsed`); each alert's runbook is `docs/runbooks/<alert>.md` ([runbook index](../runbooks.md)).
