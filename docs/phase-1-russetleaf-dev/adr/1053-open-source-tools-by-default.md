@@ -5,7 +5,7 @@
 - **Applies to:** all repos, both sites, and the operator's workstation
 - **Phase:** 1. Later phases apply the same rule to the tools they add.
 
-> **Update (decision log, 2026-12-27):** WPScan's exception now covers queries **weekly and on pull requests that change the plugin lock file**, one call for WordPress and one per plugin from WordPress's directory, about six a scan, within the free daily limit of 25 ([step 5.1 spec](../../specs/phase-1/5.1-wordpress-image.md#decisions), decision 4; [decision log](../plan.md#decision-log)).
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** WPScan's exception now covers queries **weekly and on pull requests that change the plugin lock file**, one call for WordPress and one per plugin from WordPress's directory, about six a scan, within the free daily limit of 25 ([step 5.1 spec](../../specs/phase-1/5.1-wordpress-image.md#decisions), decision 4; [decision log](../plan.md#decision-log)).
 
 ## Context
 
@@ -69,3 +69,28 @@ There was no rule for choosing between an open-source tool and one that is not, 
 - Phase 1 step 0.2: confirm the S3 offload plugin works against Moto's S3 endpoint (it replaces the LocalStack-or-MinIO choice).
 - Phase 1 step 5.1: Opengrep in CI, with the project's rules and any outside rule set whose license allows it.
 - Phase 1 step 5.4: the ci tests against Moto.
+
+## References
+
+- HashiCorp: ["HashiCorp adopts Business Source License"](https://www.hashicorp.com/en/blog/hashicorp-adopts-business-source-license), checked 2026-12-27
+- OpenTofu: ["FAQ"](https://opentofu.org/faq/), checked 2026-12-27
+- OpenTofu: ["OpenTofu lets you declaratively manage your cloud infrastructure"](https://github.com/opentofu/opentofu), checked 2026-12-27
+- Semgrep: ["Important updates to Semgrep OSS"](https://semgrep.dev/blog/2024/important-updates-to-semgrep-oss/), checked 2026-12-27
+- Opengrep: ["Opengrep: the most advanced open source SAST engine"](https://www.opengrep.dev/), checked 2026-12-27
+- LocalStack: ["LocalStack Pricing"](https://www.localstack.cloud/pricing), checked 2026-12-27
+- MinIO: ["MinIO is a high-performance, S3 compatible object store"](https://github.com/minio/minio), checked 2026-12-27
+- Material for MkDocs: ["Zensical: A modern static site generator built by the Material for MkDocs team"](https://squidfunk.github.io/mkdocs-material/blog/2025/11/05/zensical/), checked 2026-12-27
+- Zensical: ["Migrate from MkDocs"](https://zensical.org/compatibility/configuration/), checked 2026-12-27
+- Moto: ["Non-Python SDK's / Server Mode"](https://docs.getmoto.org/en/latest/docs/server_mode.html), checked 2026-12-27
+- Better Stack: ["Pricing"](https://betterstack.com/pricing), checked 2026-12-27
+- UptimeRobot: ["Slack integration for uptime alerts"](https://uptimerobot.com/integrations/slack-integration/), checked 2026-12-27
+- Healthchecks.io: ["Open-source cron job and background task monitoring service"](https://github.com/healthchecks/healthchecks), checked 2026-12-27
+- WPScan: ["Pricing"](https://wpscan.com/pricing/), checked 2026-12-27
+- WPScan: ["WPScan Public Source License"](https://github.com/wpscanteam/wpscan/blob/master/LICENSE), checked 2026-12-27
+- Aegis: ["A free, secure and open source app for Android to manage your 2-step verification tokens"](https://github.com/beemdevelopment/Aegis), checked 2026-12-27
+- Ente: ["Ente Auth: Open source 2FA authenticator, with E2EE backups"](https://ente.com/auth/), checked 2026-12-27
+- Infracost: ["Cloud cost intelligence for AI coding agents"](https://github.com/infracost/cli), checked 2026-12-27
+- CrowdSec: ["Open-source IDS/IPS, WAF and bot detection for Linux, Windows, Docker and Kubernetes"](https://github.com/crowdsecurity/crowdsec), checked 2026-12-27
+- BerriAI: ["LiteLLM license"](https://github.com/BerriAI/litellm/blob/main/LICENSE), checked 2026-12-27
+- Grafana Labs: ["Grafana, Loki, and Tempo will be relicensed to AGPLv3"](https://grafana.com/blog/2021/04/20/grafana-loki-tempo-relicensing-to-agplv3/), checked 2026-12-27
+- Grafana Labs: ["k6: A modern load testing tool, using Go and JavaScript"](https://github.com/grafana/k6), checked 2026-12-27

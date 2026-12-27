@@ -5,6 +5,8 @@
 - **Applies to:** both
 - **Phase:** 1, and every later phase
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** GitHub Actions' `schedule` no longer accepts only UTC: "By default, scheduled workflows run in UTC", and a schedule can "optionally specify a timezone using an IANA timezone string for timezone-aware scheduling", as in `timezone: "America/New_York"` beside the `cron` line; in the spring change, a run in a skipped hour moves to the next valid time ([Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), read 2026-12-27). It is no longer an example of a tool that accepts only UTC, so under the second rule below its schedules would be written in New York time; whether existing workflows change is open.
+
 ## Context
 
 Time zones come up in many places: server and node clocks, logs, database timestamps, scheduled jobs (backups, scans, reports, Kubernetes CronJobs, GitHub Actions), update and maintenance windows (Renovate), the workstation, dashboards, and times written in the documents. Without one rule, each is set differently, and times in logs, schedules and documents cannot be compared without converting them. The operator and the site's expected readers are in the eastern United States, whose clocks follow `America/New_York`: Eastern Standard Time (UTC−5) in winter and Eastern Daylight Time (UTC−4) from March to November.
@@ -35,3 +37,11 @@ Standard practice separates two questions. Machine time (clocks, logs, timestamp
 
 - The site's readers or the people running it move mainly to another time zone: change `America/New_York` to theirs.
 - The project gains people in several time zones: consider UTC for every schedule.
+
+## References
+
+- IANA: ["Time Zones"](https://www.iana.org/time-zones), checked 2026-12-27
+- Kubernetes: ["CronJob"](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/), checked 2026-12-27
+- Renovate: ["Configuration Options"](https://docs.renovatebot.com/configuration-options/#timezone), checked 2026-12-27
+- GitHub: ["Events that trigger workflows"](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), checked 2026-12-27
+- Grafana Labs: ["Modify dashboard settings"](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/modify-dashboard-settings/), checked 2026-12-27

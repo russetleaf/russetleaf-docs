@@ -36,3 +36,7 @@ Every release needs testing against real AWS services, real models and realistic
 ## Open items
 
 - Phase 1 steps 5.6 and 5.7.
+
+## References
+
+- Argo Project: ["Automated Sync Policy"](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/), checked 2026-12-27

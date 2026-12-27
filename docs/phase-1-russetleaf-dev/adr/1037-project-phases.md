@@ -47,3 +47,7 @@ Build in **three phases**, each complete and usable on its own, with its own des
 ## Open items
 
 - ~~Phase 1 step 1.1: move the `docs/` tree into `russetleaf-gitops`~~: the docs stay in their own repo ([ADR 1038](1038-documentation-repo-and-site.md)).
+
+## References
+
+- None: this decision rests on the project's own reasoning, checked 2026-12-27.
