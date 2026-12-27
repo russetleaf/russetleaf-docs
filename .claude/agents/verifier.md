@@ -20,4 +20,6 @@ Report one line per step, in the procedure's order:
 - **Differs:** what the documentation says instead, quoted exactly, with the URL.
 - **Not documented:** no official page covers it; name the pages checked.
 
+For a step done in a web console or app, also check that its click path starts from the service's home page or dashboard, that its actions are in the order the screens present them (no check in one place and the change in another that sends the operator back), and that every change names the button that saves or confirms it, as `AGENTS.md` requires; report each departure as **Differs**.
+
 Then list anything the procedure needs that it does not mention (a prerequisite, a required selection, a permission, a check after any step that creates or replaces a Bitwarden item, that the item is found and that its value works, which `AGENTS.md` requires). Do not rewrite the procedure, and do not guess: when the documentation is unclear or contradicts itself, say so and quote both. The documentation can lag behind the screen, so the operator's screen remains the final check; the report says where the screen is most likely to differ.
