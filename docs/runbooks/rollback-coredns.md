@@ -3,6 +3,9 @@
 > [!WARNING]
 > **Drafted on 2026-12-27 and not yet rehearsed.** The commands come from Kubernetes', CoreDNS's, Argo CD's and Sidero Labs' documentation, checked on the dates in [References](#references), and from the CoreDNS manifests in `russetleaf-gitops` (`platform/coredns`, step 4.5), but none has been run against a cluster for this runbook. The [rehearsal](#rehearsal) runs every fix in a local Talos-in-Docker cluster first; until then, the runbook stays **Planned** in the [runbook index](../runbooks.md). Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
 
+> [!NOTE]
+> **Two points pending the operator's decision:** (1) the test pod in Checks, step 3, and in Checks after a fix runs in a temporary namespace `dns-test`, while the [naming standard](../standards/naming.md)'s rule puts a pod that tests a component in that component's namespace (here `kube-system`), and it carries only the `app.kubernetes.io/name` label, while Kyverno (step 6.1) requires `app.kubernetes.io/part-of` and `env` as well; (2) the [runbook index](../runbooks.md) links this file while its status is **Planned**, although the index says Planned runbooks appear as plain paths, and `AGENTS.md` says an existing file is linked.
+
 ## Summary
 
 Use this runbook when a change to CoreDNS, the cluster's DNS server, breaks name resolution after it was synced: a new image, a change to its Deployment, or a change to its configuration, the Corefile, in `russetleaf-gitops` (`platform/coredns/base/`). It also covers CoreDNS's objects deleted or replaced by a `talosctl upgrade-k8s`.
@@ -15,6 +18,8 @@ CoreDNS runs from the Argo CD Application `coredns`, in `kube-system`, from `pla
 | Deployment | `coredns` | Three replicas; required pod anti-affinity on `kubernetes.io/hostname`, so one pod per node; rolling update with `maxSurge: 0` and `maxUnavailable: 1` |
 | PodDisruptionBudget | `coredns` | `maxUnavailable: 1`, `unhealthyPodEvictionPolicy: AlwaysAllow` |
 | Service | `kube-dns` | `10.96.0.10`, the address every pod's resolver uses |
+| ServiceAccount | `coredns` | The pods' identity |
+| ClusterRole and ClusterRoleBinding | `system:coredns` | Read access for the `kubernetes` plugin (Services, EndpointSlices, Pods, Namespaces) |
 
 The Application `coredns` syncs only by hand, like Cilium's, and has no resources finalizer, so deleting it leaves CoreDNS running ([ADR 1016](../phase-1-russetleaf-dev/adr/1016-rollback-strategy.md)). Argo CD needs cluster DNS itself: its repo server resolves `github.com` to fetch the commit that reverts a change, and its components find each other by Service name (the application controller's default repo server address is `argocd-repo-server:8081`). With every CoreDNS pod failing, Argo CD cannot sync anything, so the revert in Git (Fix 1) works only while at least one CoreDNS pod still answers correctly. Otherwise the way back is from the workstation (Fix 2): the Kubernetes API server runs on the nodes' host network and the kubeconfig names it by address, so `kubectl` works without cluster DNS.
 
@@ -44,6 +49,7 @@ How much breaks depends on the change:
 - **A new image or pod template that fails:** the rolling update stops after the first new pod, which never becomes `Ready` and so receives no queries; the two old pods keep serving. Little or no impact, but the cluster runs with two DNS pods instead of three.
 - **A Corefile that is valid but wrong** (a wrong `forward` address, a missing plugin): the `reload` plugin loads it into all three pods within about two minutes, with no rollout to stop it, since a ConfigMap change does not change the pod template. Every query is affected.
 - **A Corefile that does not parse:** the `reload` plugin keeps the old configuration ("CoreDNS will continue to run the old config and an error message will be printed to the log"), so nothing breaks until a pod restarts; each restarted pod then fails. A latent fault: the next node restart or rollout turns it into an outage, one pod at a time.
+- **A Corefile that parses but whose new listener fails** (for example `health` or `prometheus` moved to a port already in use): the `reload` plugin aborts and keeps the old process, but CoreDNS's page notes that the old listener is already closed, so "the health endpoint is broken"; the liveness probe on `/health` (port 8080) then restarts the pods, and each restarted pod reads the new Corefile. Treat it as the Corefile case above.
 - **CoreDNS's objects deleted** (pruned by a `talosctl upgrade-k8s`): no DNS at all.
 
 After step 4.7, `kubectl` signs in through Dex at `https://login.russetleaf.dev`, which depends on the cluster's own DNS through Cloudflare Tunnel; a token already cached keeps working until it expires (within the hour). If sign-in fails, use the break-glass admin kubeconfig as `docs/runbooks/lost-access.md` sets out (planned, step 4.7).
@@ -61,18 +67,19 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     kubectl -n kube-system logs -l k8s-app=kube-dns --tail=30 --prefix
     ```
 
-    Healthy: the Deployment `3/3`, three pods `Running` and `Ready`, one on each of `rl-onprem-cp01`, `rl-onprem-cp02` and `rl-onprem-cp03`, three endpoint addresses, and `ALLOWED DISRUPTIONS` `1`. A `NotFound` for the Deployment means its objects were deleted: go to Fix 2, step 2. Log lines from `plugin/reload` report a Corefile that failed to load; lines from `plugin/errors` report failing queries.
+    **Expected:** the Deployment `3/3`, three pods `Running` and `Ready`, one on each of `rl-onprem-cp01`, `rl-onprem-cp02` and `rl-onprem-cp03`, three endpoint addresses, and `ALLOWED DISRUPTIONS` `1`. A `NotFound` for the Deployment means its objects were deleted: go to Fix 2, step 2. Log lines from `plugin/reload` report a Corefile that failed to load; lines from `plugin/errors` report failing queries.
 
 2. **What changed:** the last syncs of the `coredns` Application, the commits they applied, and the Deployment's revisions:
 
     ```bash
+    kubectl config view --minify -o jsonpath='{..namespace}'; echo
     kubectl config set-context --current --namespace=argocd
     argocd app history coredns --core
     git -C ~/GitHub/russetleaf-gitops log --oneline -5 -- platform/coredns bootstrap/onprem/coredns.yaml
     kubectl -n kube-system rollout history deployment/coredns
     ```
 
-    Note the commit that broke CoreDNS (`<sha>`) and the commit before it, the last good one (`<good-sha>`). A change to the image or to `base/deployment.yaml`'s pod template appears as a new Deployment revision; a change to `base/configmap.yaml` does not.
+    **Expected:** the current namespace first (note it: `set-context` changes the kubeconfig itself, not only this terminal, and [Checks after a fix](#checks-after-a-fix) restores it); `Context "admin@rl-onprem" modified.`; the Application's sync history; the last commits that touched CoreDNS; the Deployment's revisions. Note the commit that broke CoreDNS; the fixes below read it into a variable by command, and take the commit before it as the last good one. A change to the image or to `base/deployment.yaml`'s pod template appears as a new Deployment revision; a change to `base/configmap.yaml` does not.
 
 3. **Whether names resolve,** from a test pod in a temporary namespace, created and deleted in this step (the [naming standard](../standards/naming.md)'s rule for temporary test pods). The image is the one Kubernetes' DNS debugging guide uses; the pod runs under the restricted Pod Security profile:
 
@@ -112,9 +119,9 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     kubectl delete namespace dns-test
     ```
 
-    Healthy: each lookup through the Service names the server `10.96.0.10`; `kubernetes.default.svc.cluster.local` resolves to `10.96.0.1` and `github.com` to public addresses; each CoreDNS pod, asked directly, answers `10.96.0.1`; and the namespace is deleted. A pod that times out or answers `SERVFAIL` is broken. Cluster names that resolve while `github.com` fails point to the `forward` part of the Corefile, or to the router, `10.10.0.1`, which CoreDNS forwards to.
+    **Expected:** `namespace/dns-test created`, `pod/dns-test created` and `condition met`; each lookup through the Service shows `Server:` with `10.96.0.10` and `Address: 10.96.0.10#53` (the test image's `nslookup` comes from the BIND tools, so its output differs from the sample in Kubernetes' guide); `kubernetes.default.svc.cluster.local` resolves to `10.96.0.1` and `github.com` to public addresses; each CoreDNS pod, asked directly, answers `10.96.0.1`; and the namespace is deleted. A pod that times out or answers `SERVFAIL` is broken. Cluster names that resolve while `github.com` fails point to the `forward` part of the Corefile, or to the router, `10.10.0.1`, which CoreDNS forwards to.
 
-4. **Which fix:** if Argo CD's pods run (`kubectl -n argocd get pods`) and step 3 resolved both names through `10.96.0.10`, use Fix 1. Otherwise use Fix 2: for a new Deployment revision found in step 2, Fix 2, step 1; for a Corefile change, a deleted object or anything else, Fix 2, step 2.
+4. **Which fix,** decided from the steps above (no command): if Argo CD's pods run (`kubectl -n argocd get pods`) and step 3 resolved both names through `10.96.0.10`, use Fix 1. Otherwise use Fix 2: for a new Deployment revision found in step 2, Fix 2, step 1; for a Corefile change, a deleted object or anything else, Fix 2, step 2.
 
 ## Likely causes
 
@@ -130,15 +137,35 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
 
 ### Fix 1: revert in Git and sync (names still resolve)
 
-1. **Revert the change** in `russetleaf-gitops`: a revert of the commit found in Checks, step 2, through a pull request as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), merged once its checks pass:
+1. **Revert the change** in `russetleaf-gitops`, through a pull request as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)). First, read-only, the clone's state:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops branch --show-current
+    git -C ~/GitHub/russetleaf-gitops status --short
+    ```
+
+    **Expected:** a branch name and no `status` output. If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. Then set the broken commit by command (the newest commit on `main` that touched CoreDNS; check that it is the one Checks, step 2, found) and create the revert. `git pull` and `git push` ask for a touch of the YubiKey plugged in (the SSH key, no PIN), and the signed revert commit asks for a touch again (the signing key):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
-    git switch main && git pull
-    git switch -c revert-coredns-<short-sha>
-    git revert --no-edit <sha>
-    git push -u origin revert-coredns-<short-sha>
+    git switch main && git pull --ff-only
+    bad="$(git log -1 --format=%H -- platform/coredns bootstrap/onprem/coredns.yaml)"
+    git log -1 --oneline "${bad}"
+    git switch -c "pm-revert-coredns-${bad:0:7}"
+    git revert --no-edit "${bad}"
+    git push -u origin "pm-revert-coredns-${bad:0:7}"
     ```
+
+    **Expected:** `Already up to date.` or a fast-forward; the broken commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop: switch back to `main`, delete the new branch, set the variable `bad` to the right commit's hash, and run the last three lines again. Then open the pull request from the repository's template, wait for its checks, and merge it:
+
+    ```bash
+    gh pr create --title "Revert the CoreDNS change ${bad:0:7} (emergency change)" --body-file .github/pull_request_template.md
+    gh pr checks --watch
+    gh pr merge --squash --delete-branch
+    git switch main && git pull --ff-only
+    ```
+
+    **Expected:** the pull request's address; every check `pass`; the merge; `main` fast-forwarded to the squashed revert. Fill in the pull request's body on GitHub (the Change section for an emergency change) before the merge.
 
 2. **Sync CoreDNS by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 
@@ -157,7 +184,9 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
     kubectl -n kube-system rollout status deployment/coredns --timeout=300s
     ```
 
-4. **Check** as in [Checks after a fix](#checks-after-a-fix).
+    **Expected:** `deployment.apps/coredns restarted`, then `deployment "coredns" successfully rolled out`.
+
+4. **Check** with [Checks after a fix](#checks-after-a-fix).
 
 Argo CD's own rollback (`argocd app rollback coredns <id>`) is also available, since the Application has no automated sync and Argo CD refuses a rollback only for "an application with automated sync enabled". It is not used: it needs the repo server like any sync, and it leaves `main` ahead of the cluster, while the project's rule is a revert in Git ([ADR 1016](../phase-1-russetleaf-dev/adr/1016-rollback-strategy.md)).
 
@@ -172,49 +201,137 @@ Argo CD's own rollback (`argocd app rollback coredns <id>`) is also available, s
 
     Expected: `deployment.apps/coredns rolled back`, then `deployment "coredns" successfully rolled out`. With `maxSurge: 0`, the Deployment replaces one pod at a time, each on its own node. `rollout undo` restores only the pod template: Kubernetes states that "when you roll back to an earlier revision, only the Deployment's Pod template part is rolled back". A change to the ConfigMap, the PodDisruptionBudget, the Service or the replica count stays; for those, go on to step 2.
 
-2. **A change to the Corefile, a deleted object, or anything else:** apply the last good commit's manifests directly, from a temporary worktree of the workstation's clone. The workstation resolves names through its own resolver, so `git fetch` works while the cluster's DNS is down. First see what the apply would change:
+2. **A change to the Corefile, a deleted object, or anything else:** apply the last good commit's manifests directly, from a temporary worktree at a fixed path, `/tmp/rl-coredns-good`. The workstation resolves names through its own resolver, so `git fetch` works while the cluster's DNS is down; it asks for a touch of the YubiKey plugged in (the SSH key, no PIN). First see what the apply would change:
 
     ```bash
-    cd ~/GitHub/russetleaf-gitops
-    git fetch origin
-    good="$(mktemp -d)"
-    git worktree add --detach "${good}" <good-sha>
-    kubectl diff --server-side -k "${good}/platform/coredns/overlays/onprem"
+    git -C ~/GitHub/russetleaf-gitops fetch origin
+    bad="$(git -C ~/GitHub/russetleaf-gitops log -1 --format=%H origin/main -- platform/coredns bootstrap/onprem/coredns.yaml)"
+    git -C ~/GitHub/russetleaf-gitops log -1 --oneline "${bad}"
+    git -C ~/GitHub/russetleaf-gitops worktree add --detach /tmp/rl-coredns-good "${bad}~1"
+    kubectl diff --server-side --force-conflicts -k /tmp/rl-coredns-good/platform/coredns/overlays/onprem; echo "diff exit: $?"
     ```
 
-    Expected: the diff shows the broken change reversed, and nothing else (a missing object appears in full). Then apply, and restart the pods so each one starts with the restored Corefile:
+    **Expected:** the broken commit's one-line summary (if it is not, stop and remove the worktree with the last line of the next block); a `Preparing worktree (detached HEAD` line; the diff showing the broken change reversed and nothing else (a missing object appears in full); `diff exit: 1`, which means differences were found. `--force-conflicts` is needed because Argo CD's field manager owns the fields, and a dry run under another manager would otherwise be refused with a conflict. Then apply under Argo CD's own field manager, `argocd-controller`, so Argo CD keeps sole ownership of every field: applied under the `kubectl` manager, the fields would be shared, since "when two or more appliers set a field to the same value, they share ownership of that field", and a field later removed from Git would stay on the live object. Then restart the pods so each one starts with the restored Corefile, and remove the worktree:
 
     ```bash
-    kubectl apply --server-side --force-conflicts -k "${good}/platform/coredns/overlays/onprem"
+    kubectl apply --server-side --force-conflicts --field-manager=argocd-controller -k /tmp/rl-coredns-good/platform/coredns/overlays/onprem
     kubectl -n kube-system rollout restart deployment/coredns
     kubectl -n kube-system rollout status deployment/coredns --timeout=300s
-    git worktree remove "${good}"
+    git -C ~/GitHub/russetleaf-gitops worktree remove /tmp/rl-coredns-good
     ```
 
-    Expected: each object `serverside-applied`, then `deployment "coredns" successfully rolled out`. The apply runs under `kubectl`'s own field manager; Argo CD's next sync takes the fields back, since Argo CD applies with `--force-conflicts`.
+    **Expected:** each object `serverside-applied`; `deployment.apps/coredns restarted`; `deployment "coredns" successfully rolled out`; no output from the worktree removal.
 
-3. **Revert in Git** as in Fix 1, step 1, so that Argo CD does not apply the broken change again; until then the `coredns` Application shows `OutOfSync`, which is expected.
-4. **Sync once Argo CD works again,** as in Fix 1, step 2, so the cluster matches `main` and Argo CD owns every field again.
-5. **Check** as in [Checks after a fix](#checks-after-a-fix).
+3. **Revert in Git,** so that Argo CD does not apply the broken change again: run both blocks of Fix 1, step 1 (the read-only check of the clone, then the revert, the pull request and the merge), with the same **Expected**. Until the merge, the `coredns` Application shows `OutOfSync`, which is expected.
+4. **Sync once Argo CD works again,** so the cluster matches `main`:
+
+    ```bash
+    argocd app get coredns --core --hard-refresh
+    argocd app sync coredns --core --timeout 300
+    kubectl -n kube-system rollout status deployment/coredns --timeout=300s
+    ```
+
+    **Expected:** `Phase: Succeeded`; `deployment "coredns" successfully rolled out`; the Application `Synced` and `Healthy`.
+5. **Check** with [Checks after a fix](#checks-after-a-fix).
 
 ### Fix 3: return to Talos's own CoreDNS (last resort)
 
 > [!WARNING]
 > An outline, **not rehearsed**, for when Fix 1 and Fix 2 both fail (the workstation's clone or GitHub unavailable as well, for example). It changes the Talos machine configuration, so declare an incident in `#rl-critical` first and follow `docs/runbooks/emergency-change.md` (planned, step 7.14). The rehearsal confirms each step before this is relied on.
 
-Talos's manifest controller creates only the objects that are missing; it never changes an existing one on its own (`russetleaf-infra`, `envs/onprem` README). Turning Talos's CoreDNS back on therefore does nothing while broken objects of the same names exist, so they are deleted first.
+Talos's manifest controller creates an object only when it is missing and not listed in Talos's inventory, the ConfigMap `kube-system/talos-bootstrap-manifests-inventory` (Talos 1.14's source, `manifest_apply.go`: "check if the resource is already in the inventory, if so, skip applying it"), and it never changes an existing one. Turning Talos's CoreDNS back on therefore re-creates the CoreDNS objects only because the hand-over removed them from the inventory, and only once broken objects of the same names are deleted. For every object that exists, it backfills the inventory instead ("backfill the inventory if the resource is missing"), so turning the inline manifests back on also puts Cilium's, Argo CD's and the root Application's objects, and CoreDNS's Service, ServiceAccount and RBAC, back into the inventory; the hand-back in step 6 removes all of them.
 
-1. **Delete the broken objects** that Talos re-creates, leaving the Service `kube-dns`, so `10.96.0.10` stays as it is:
+1. **Read-only: the inventory,** which must not list CoreDNS's objects:
+
+    ```bash
+    kubectl -n kube-system get configmap talos-bootstrap-manifests-inventory -o json | jq -r '.data | keys[]' | grep -E 'coredns|kube-dns' || echo "no CoreDNS entries"
+    ```
+
+    **Expected:** `no CoreDNS entries`. A line naming `coredns` or `kube-dns` means Talos would skip those objects: stop, since Fix 3 cannot work, and escalate.
+2. **Delete the broken objects** that Talos re-creates, leaving the Service `kube-dns`, so `10.96.0.10` stays as it is:
 
     ```bash
     kubectl -n kube-system delete deployment coredns
     kubectl -n kube-system delete configmap coredns
     ```
 
-2. **Turn Talos's CoreDNS on:** plan and apply `envs/onprem` in `russetleaf-infra` with `-var bootstrap_inline_manifests=true`, by that folder's README (the AWS sign-in, the state passphrase from Bitwarden, and the plan checked with `tools/check_plan.py` before the apply). The variable also puts back the inline manifests of Cilium, Argo CD and the root Application; Talos creates nothing from them, since their objects exist. Sidero Labs' reference for `KubeCoreDNSConfig`: "By default, CoreDNS deployment is enabled. Set to false to disable the CoreDNS deployment."
-3. **Wait for Talos's objects:** the Deployment `coredns` returns with Talos's settings (two replicas, the soft anti-affinity), and its pods become `Ready`. Check as in [Checks after a fix](#checks-after-a-fix), except that two pods are expected, and they may share a node.
-4. **Leave Talos's CoreDNS alone until it is handed back:** no sync of the `coredns` Application, and no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
-5. **Hand CoreDNS back to Argo CD** once the broken change is reverted in Git: the hand-over in `russetleaf-infra`'s `envs/onprem` README ("Handing Cilium, Argo CD and CoreDNS over to Argo CD"): a sync of `coredns`, `envs/onprem` applied with the default `bootstrap_inline_manifests = false`, and the CoreDNS objects removed from Talos's inventory with `tools/talos_handover.py`, until a `talosctl upgrade-k8s --dry-run` prunes nothing.
+    **Expected:** `deployment.apps "coredns" deleted from kube-system namespace` and `configmap "coredns" deleted from kube-system namespace`.
+3. **Sign in and load the credentials** for `envs/onprem` in `russetleaf-infra`. First the AWS sessions:
+
+    ```bash
+    for p in rl-shared-admin rl-onprem-admin; do aws sts get-caller-identity --profile "${p}" --query Arn --output text | sed -E 's/::[0-9]{12}:/::<account>:/'; done
+    ```
+
+    **Expected:** two `assumed-role/AWSReservedSSO_admin_` lines. If either fails, run `aws sso login --sso-session russetleaf` on its own: the AWS access portal, `https://russetleaf.awsapps.com/start`, asks for the IAM Identity Center user's name and password from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of the primary YubiKey, and its FIDO2 PIN from `YubiKeys - PINs` if the browser asks. Then enter the folder, where direnv reads the state passphrase from Secrets Manager with `rl-shared-admin` (no prompt):
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra/envs/onprem
+    ```
+
+    **Expected:** the `direnv: loading` lines that direnv prints, which are not pasted. Then the passphrase and Bitwarden's status:
+
+    ```bash
+    env | grep -E '^TF_VAR_state_passphrase=' | cut -d= -f1
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    **Expected:** `TF_VAR_state_passphrase`, then `Bitwarden unlocked` or `Bitwarden LOCKED`. Only if `LOCKED`, unlock it on its own; `bw unlock` asks for the Bitwarden master password of the project's account (from memory):
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    **Expected:** no output. Then the provider credentials, as the folder's README reads them:
+
+    ```bash
+    cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+    export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
+    export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+    export TF_VAR_cloudflare_zone_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Zone ID") | .value')"
+    export TF_VAR_operator_email="$(bw get username 'Google Workspace russetleaf - operator login')"
+    export TF_VAR_google_oauth_client_id="$(bw get username 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_google_oauth_client_secret="$(bw get password 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_slack_onprem_alerts_webhook_url="$(bw get notes 'Slack russetleaf #rl-onprem-alerts - incoming webhook')"
+    unset cf_item
+    ```
+
+    **Expected:** no output.
+4. **Turn Talos's CoreDNS on:** plan with the inline manifests on, check the plan, and apply it. Sidero Labs' reference for `KubeCoreDNSConfig`: "By default, CoreDNS deployment is enabled. Set to false to disable the CoreDNS deployment."
+
+    ```bash
+    tofu init -no-color >/dev/null && echo "init ok"
+    tofu plan -no-color -var bootstrap_inline_manifests=true -out=coredns-fix3.tfplan 2>&1 | grep -E '^Plan:|^No changes|Error'
+    tofu show -json coredns-fix3.tfplan > /dev/shm/coredns-fix3.json
+    AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/coredns-fix3.json; rm -f /dev/shm/coredns-fix3.json
+    ```
+
+    **Expected:** `init ok`; a `Plan:` line that changes only the three nodes' machine configurations; `0 problem(s)`. Read the plan (`tofu show -no-color coredns-fix3.tfplan`) and confirm that only the inline manifests and `KubeCoreDNSConfig` change, then apply it:
+
+    ```bash
+    tofu apply -no-color coredns-fix3.tfplan 2>&1 | grep -E '^Apply complete|Error'; rm coredns-fix3.tfplan
+    ```
+
+    **Expected:** an `Apply complete!` line with the same counts as the plan.
+5. **Wait for Talos's objects,** and lock Bitwarden:
+
+    ```bash
+    kubectl -n kube-system get deployment,configmap coredns
+    kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
+    bw lock; unset BW_SESSION CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+    ```
+
+    **Expected:** the Deployment `coredns` with Talos's settings (`2/2`, a soft anti-affinity), the ConfigMap present, two pods `Running` and `Ready` (they may share a node), then `Your vault is locked.`. Until the hand-back, sync nothing in `coredns` and run no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
+6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), apply `envs/onprem` again without the `-var` (steps 3 and 4 above, so `bootstrap_inline_manifests` takes its default, `false`), then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed:
+
+    ```bash
+    talosctl -n 10.10.0.13 -e 10.10.0.13 upgrade-k8s --to 1.36.8 --dry-run > /dev/shm/upgrade-k8s-dry-run.txt 2>&1
+    grep -c '< Pruned' /dev/shm/upgrade-k8s-dry-run.txt
+    python3 ~/GitHub/russetleaf-gitops/tools/talos_handover.py /dev/shm/upgrade-k8s-dry-run.txt
+    python3 ~/GitHub/russetleaf-gitops/tools/talos_handover.py /dev/shm/upgrade-k8s-dry-run.txt --apply
+    ```
+
+    **Expected:** a count of the objects Talos would prune (Cilium's, Argo CD's, the root Application's and CoreDNS's); the tool listing each inventory entry, then removing it. Then sync the `argocd`, `cilium`, `coredns` and `root` Applications, and run the four lines again until `grep -c` prints `0`; delete the output with `shred -u /dev/shm/upgrade-k8s-dry-run.txt`.
 
 ### Checks after a fix
 
@@ -227,8 +344,26 @@ Talos's manifest controller creates only the objects that are missing; it never 
 
     Expected: the Deployment `3/3`; three pods `Running` and `Ready`, on `rl-onprem-cp01`, `rl-onprem-cp02` and `rl-onprem-cp03`, one each; the PodDisruptionBudget's `ALLOWED DISRUPTIONS` `1`. A pod `Pending` while its node is down is expected, and it starts when the node returns.
 
-2. **Names resolve:** run the block in Checks, step 3, again. Expected: both names resolve through `10.96.0.10`, each of the three pods answers directly, and the namespace `dns-test` is deleted.
-3. **The cluster recovers:** `kubectl -n argocd get applications` shows the Applications `Synced` again (an Application left `OutOfSync` by the incident syncs by hand), and the alerts in [Symptoms](#symptoms) resolve.
+2. **Names resolve,** from a test pod created and deleted here:
+
+    ```bash
+    kubectl create namespace dns-test
+    kubectl -n dns-test run dns-test --image=registry.k8s.io/e2e-test-images/agnhost:2.39 --restart=Never --labels=app.kubernetes.io/name=dns-test --overrides='{"apiVersion":"v1","spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"runAsGroup":65534,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"dns-test","image":"registry.k8s.io/e2e-test-images/agnhost:2.39","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
+    kubectl -n dns-test wait --for=condition=Ready pod/dns-test --timeout=120s
+    kubectl -n dns-test exec dns-test -- nslookup kubernetes.default.svc.cluster.local
+    kubectl -n dns-test exec dns-test -- nslookup github.com
+    kubectl delete namespace dns-test
+    ```
+
+    **Expected:** `namespace/dns-test created`, `pod/dns-test created`, `condition met`; both lookups show `Address: 10.96.0.10#53`, with `kubernetes.default.svc.cluster.local` resolving to `10.96.0.1` and `github.com` to public addresses; `namespace "dns-test" deleted`.
+3. **The cluster recovers,** and the kubeconfig's namespace is restored:
+
+    ```bash
+    kubectl -n argocd get applications
+    kubectl config set-context --current --namespace=default
+    ```
+
+    **Expected:** every Application `Synced` and `Healthy` (an Application left `OutOfSync` by the incident syncs by hand); `Context "admin@rl-onprem" modified.` (use the namespace noted in Checks, step 2, if it was not `default`); the alerts in [Symptoms](#symptoms) resolve.
 
 ## Draining nodes
 
@@ -246,14 +381,14 @@ If no fix brings name resolution back: declare an incident in `#rl-critical` ([A
 
 Rehearsed quarterly, in a local Talos-in-Docker cluster, with the rollback drills of the [exercise program](../exercises.md). The first rehearsal comes before this runbook is marked **Written** in the [runbook index](../runbooks.md), and its results go into the [step 4.5 spec](../specs/phase-1/4.5-database-and-cache.md).
 
-1. **The cluster:** `talosctl cluster create docker --name rl-rehearsal --workers 2`, so the cluster has the three nodes the required anti-affinity needs, with Argo CD following a temporary branch of `russetleaf-gitops`, as in the [step 3.1 rehearsal](../specs/phase-1/3.1-gitops-argocd.md#rehearsal-results), and CoreDNS handed over to Argo CD by the `envs/onprem` README's procedure.
-2. **Fix 1:** a harmless change (a pod annotation) synced, then reverted in Git and synced. Expected: one pod replaced at a time, and every lookup answered throughout.
+1. **The cluster:** `talosctl cluster create docker --name rl-rehearsal --workers 2 --kubernetes-version 1.36.8`, so the cluster has the three nodes the required anti-affinity needs, with Argo CD following a temporary branch of `russetleaf-gitops`, as in the [step 3.1 rehearsal](../specs/phase-1/3.1-gitops-argocd.md#rehearsal-results), and CoreDNS handed over to Argo CD by the `envs/onprem` README's procedure.
+2. **Fix 1:** a harmless change (a pod annotation) synced, then reverted in Git and synced. Expected: one pod replaced at a time, and every lookup answered throughout. Then `kubectl -n kube-system rollout restart deployment/coredns` and `argocd app get coredns --core`: expected `Synced`, since the restart's annotation belongs to the `kubectl-rollout` field manager, which server-side diff leaves alone (inferred, to be confirmed).
 3. **Fix 2, step 1:** an image tag that does not exist, synced. Expected: the rollout stops with one pod in `ErrImagePull` and two serving, then `rollout undo` restores three pods.
 4. **Fix 2, step 2, a Corefile that does not parse:** synced. Expected: a `plugin/reload` error in the logs, lookups still answered, and after `kubectl -n kube-system rollout restart deployment/coredns`, one pod failing and two serving; the direct apply restores three.
 5. **Fix 2, step 2, a Corefile that is valid but wrong** (`forward . 192.0.2.1`, an address reserved for documentation): synced. Expected: within about two minutes and with no rollout, outside names fail on all three pods while cluster names resolve; the direct apply restores them. Record the time the `reload` plugin took.
 6. **Fix 2, step 2, deleted objects:** the Deployment and the ConfigMap deleted. Expected: the direct apply re-creates them.
 7. **The drain rule:** one node drained, then a second. Expected: the first node's pod `Pending`; the second drain refused by the budget until `kubectl uncordon` returns the first node to service.
-8. **Fix 3:** the Deployment and ConfigMap deleted, and Talos's CoreDNS turned on in the rehearsal cluster's machine config. Expected, to be confirmed: Talos re-creates them without a `talosctl upgrade-k8s`. Then the hand-back, until a dry run prunes nothing.
+8. **Fix 3:** the Deployment and ConfigMap deleted, and Talos's CoreDNS turned on in the rehearsal cluster's machine config. Expected, from Talos's source and to be confirmed: Talos re-creates them without a `talosctl upgrade-k8s`, as long as the inventory has no CoreDNS entries, and backfills the inventory with Cilium's, Argo CD's and the root Application's objects (compare `talos-bootstrap-manifests-inventory` before and after). Then the hand-back, until a dry run prunes nothing.
 
 ## Related
 
@@ -268,7 +403,9 @@ Rehearsed quarterly, in a local Talos-in-Docker cluster, with the rollback drill
 - Argo CD: ["argocd-application-controller Command Reference"](https://argo-cd.readthedocs.io/en/stable/operator-manual/server-commands/argocd-application-controller/) (`--repo-server`, default `argocd-repo-server:8081`), checked 2026-12-27
 - Argo CD: ["argocd app rollback Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_rollback/), checked 2026-12-27
 - Argo CD: ["Sync Options"](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/) (server-side apply with `--force-conflicts`), checked 2026-12-27
-- CoreDNS: ["reload"](https://coredns.io/plugins/reload/) (a 30-second check; an invalid Corefile leaves the old configuration running), checked 2026-12-27
+- CoreDNS: ["reload"](https://coredns.io/plugins/reload/) (a 30-second check with 15 seconds of jitter; an invalid Corefile leaves the old configuration running; a failed listener breaks the health endpoint), checked 2026-12-27
+- Kubernetes: ["kubectl diff"](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/) (`--force-conflicts`; exit status 1 when differences are found), checked 2026-12-27
+- Kubernetes: ["Server-Side Apply"](https://kubernetes.io/docs/reference/using-api/server-side-apply/) (shared ownership of fields set to the same value), checked 2026-12-27
 - Kubernetes: ["ConfigMaps"](https://kubernetes.io/docs/concepts/configuration/configmap/) (mounted ConfigMaps are updated automatically, after the kubelet's sync period and cache delay), checked 2026-12-27
 - Kubernetes: ["Debugging DNS Resolution"](https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/) (the test pod's image, `nslookup`, the `k8s-app=kube-dns` label), checked 2026-12-27
 - Kubernetes: ["Deployments"](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/) (rolling back; "only the Deployment's Pod template part is rolled back"), checked 2026-12-27
