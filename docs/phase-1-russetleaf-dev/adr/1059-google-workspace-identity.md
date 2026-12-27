@@ -36,7 +36,7 @@ The project needs an identity for its accounts and sign-ins: the AWS root email 
 ## Consequences
 
 - One project identity on the project's domain, with roles from groups and sign-in restricted to the domain.
-- About $7 a month for one Business Starter user (check the current price and billing period at sign-up).
+- Business Starter for two users (the daily account and the admin-only super administrator): $7.00 a user a month on the Annual plan, $8.40 on the Flexible Plan (Google's pricing pages, 2026-12-27; check the current price and billing period at sign-up).
 - Mail to russetleaf.dev, including the AWS root email path, depends on the Workspace subscription and the domain's renewal; both stay on auto-renew, and the [disaster recovery plan](../disaster-recovery.md) covers their loss.
 - One super administrator: Google recommends a second one to generate backup codes; for one operator, the backup codes in the break-glass kit take its place ([improvement I1-6](../improvements.md)).
 - Google Workspace is a proprietary hosted service, recorded as an exception in [ADR 1053](1053-open-source-tools-by-default.md).
