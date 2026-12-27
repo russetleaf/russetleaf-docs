@@ -7,6 +7,8 @@
 
 > **Update (decision log, 2026-11-18):** the project's password manager is its own Bitwarden account, created with the Workspace address once the Workspace exists, separate from the operator's personal Bitwarden account. The Workspace account's first password is therefore temporary (on paper) and is replaced by one generated in the new vault.
 
+> **Update (decision log, 2026-12-27):** Dex reads the Workspace groups through a service account with domain-wide delegation for the read-only groups scope and a JSON key, which departs from Google's secure-by-default baseline that blocks service-account keys in organizations created after 2024-05-03; the operator accepted the departure, with the project `russetleaf` exempted by tag and the key rotated yearly ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 2; [decision log](../plan.md#decision-log)).
+
 ## Context
 
 The project needs an identity for its accounts and sign-ins: the AWS root email addresses, Slack, the Google sign-in for the WordPress admins and Dex, and the Google Cloud project that issues the OAuth clients. Registering them to the operator's personal Google Account would tie the platform's identity to a personal mailbox, offer no groups for role-based access (Dex maps cluster roles from groups, [ADR 1033](1033-identity-and-access.md)), and give no administrator control over how the identity signs in.
