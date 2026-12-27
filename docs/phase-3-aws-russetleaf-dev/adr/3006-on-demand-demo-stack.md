@@ -7,7 +7,7 @@
 
 > **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** the project's budget is a **ceiling of $50 a month across all suppliers** (AWS, GitHub, Cloudflare and the others), with Phase 3's demo hours as the variable that keeps the total under it. The AWS budget alarm ($50) covers AWS only, so the monthly cost review adds the other suppliers' bills.
 
-> **Update ([ADR 3010](3010-aws-site-on-a-subdomain.md)):** the site is `aws.russetleaf.dev`, a subdomain of russetleaf.dev, and `envs/aws-edge` holds the delegated Route 53 zone and its NS and DS records at Cloudflare.
+> **Update ([ADR 3010](3010-aws-site-on-a-subdomain.md), 2026-11-10):** the site is `aws.russetleaf.dev`, a subdomain of russetleaf.dev, and `envs/aws-edge` holds the delegated Route 53 zone and its NS and DS records at Cloudflare.
 
 ## Context
 

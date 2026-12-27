@@ -706,12 +706,13 @@ function wait_for_clamav_db() {
 }
 
 ########################################
-# Malware scanning with ClamAV (decision log, 2026-12-01): every file in ~/Downloads
-# is scanned as it is opened, and a malicious one is blocked and moved to
-# QUARANTINE_DIR (ClamAV's on-access recipe for a Downloads folder, through the
-# clamav-clamonacc service Ubuntu ships); the home folder is scanned every Monday at
-# 12:00 New York time by a user timer, with a desktop notification if anything is
-# found. clamd runs as clamav, which cannot read the home folder, so both scanners
+# Malware scanning with ClamAV (decision log, 2026-12-01): each file at the top level
+# of ~/Downloads is scanned when it is accessed (not as it lands), and a malicious one
+# is blocked and moved to QUARANTINE_DIR (ClamAV's non-recursive on-access recipe for
+# a Downloads folder, OnAccessDisableDDD, through the clamav-clamonacc service Ubuntu
+# ships); files in its subfolders are covered only by the weekly scan of the home
+# folder, every Monday at 12:00 New York time by a user timer, with a desktop
+# notification if anything is found. clamd runs as clamav, which cannot read the home folder, so both scanners
 # pass it open files (--fdpass). freshclam's service keeps the signatures current;
 # clamd and clamonacc start after its first download.
 # Globals:

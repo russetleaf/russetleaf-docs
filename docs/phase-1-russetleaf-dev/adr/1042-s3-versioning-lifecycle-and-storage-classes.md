@@ -24,7 +24,7 @@ The buckets had versioning where it mattered and lifecycle rules that delete sho
 |---|---|---|---|
 | OpenTofu state | Kept | Deleted after 90 days | Standard |
 | Media (both sites) | Kept | Deleted after **90 days** | Standard |
-| Database backups | Deleted after 30 days | Deleted after 30 days | Standard |
+| Database backups | Deleted after 30 days, when each becomes a noncurrent version | Deleted after 30 days, so a dump is kept about 60 days in all | Standard |
 | Backup account copies (Object Lock, 30 days) | Deleted after **35 days** (after the lock ends) | Deleted after 1 day, once unlocked | Standard |
 | Backup account monthly copies (Object Lock, 365 days; [ADR 1018](1018-disaster-recovery.md)) | Deleted after **366 days** (after the lock ends) | Deleted after 1 day, once unlocked | **Glacier Instant Retrieval** from the start |
 | Log Archive (CloudTrail, Config, Kubernetes audit logs, VPC flow logs, Route 53 Resolver query logs; Object Lock where the writing service supports it, not on Config's bucket) | **Glacier Instant Retrieval after 30 days** (objects of 128 KB or more); deleted after **1 year** (CloudTrail kept longer only if a requirement appears) | Deleted after 1 day, once unlocked; expired delete markers removed | Standard, then **Glacier Instant Retrieval** for objects of 128 KB or more |

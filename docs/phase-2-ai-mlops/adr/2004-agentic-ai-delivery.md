@@ -5,7 +5,7 @@
 - **Applies to:** how Phases 2 and 3 are built: the repos, the on-premises cluster, the AWS accounts and the GitHub organization
 - **Phase:** 2 (first used here). Phase 3 applies it to AWS infrastructure.
 
-> **Update ([ADR 1048](../../phase-1-russetleaf-dev/adr/1048-bash-script-standard.md)):** the `AGENTS.md` and `CLAUDE.md` files start in **Phase 1** (in `russetleaf-docs` now, and in each code repo from step 1.1), carrying the bash script standard, so every Claude Code session already starts with the project's rules.
+> **Update ([ADR 1048](../../phase-1-russetleaf-dev/adr/1048-bash-script-standard.md), 2026-11-04):** the `AGENTS.md` and `CLAUDE.md` files start in **Phase 1** (in `russetleaf-docs` now, and in each code repo from step 1.1), carrying the bash script standard, so every Claude Code session already starts with the project's rules.
 
 > **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-11-25):** Phase 1's way of working is described as it is practised: Claude edits the repos through Claude Code, runs the checks, and commits each change after the operator's review; the operator does all work on hardware and accounts. What this ADR adds in Phases 2 and 3 is unchanged: agents working through a step on their own, against its spec.
 

@@ -5,7 +5,7 @@
 - **Applies to:** both clusters (the EKS-specific parts are tracked in [ADR 3004](../../phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md))
 - **Phase:** 1. EKS: [ADR 3004](../../phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md) (Phase 3).
 
-> **Update ([ADR 3004](../../phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md)):** the project is now built in three phases ([ADR 1037](1037-project-phases.md)). This ADR is Phase 1's: the Talos cluster and the controls shared by both clusters. The **EKS-specific controls** (envelope encryption with a customer-managed key, API endpoint access, kube-bench on the nodes, the checks in the AWS security review) are recorded in [ADR 3004](../../phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md) (Phase 3). The EKS entries in the table below are kept for comparison.
+> **Update ([ADR 3004](../../phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md), 2026-11-02):** the project is now built in three phases ([ADR 1037](1037-project-phases.md)). This ADR is Phase 1's: the Talos cluster and the controls shared by both clusters. The **EKS-specific controls** (envelope encryption with a customer-managed key, API endpoint access, kube-bench on the nodes, the checks in the AWS security review) are recorded in [ADR 3004](../../phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md) (Phase 3). The EKS entries in the table below are kept for comparison.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** two rows of the table below differ from what was built or planned since:
 >

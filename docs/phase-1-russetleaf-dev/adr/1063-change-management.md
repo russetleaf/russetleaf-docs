@@ -13,6 +13,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** from Phase 1 step 8.2, an emergency change made through Git is also marked by the **`emergency` label** on its pull request, alongside **emergency** on the **Type** line of its **Change** section, which is free text: the DORA metrics workflow counts the labeled pull requests, and those that link an incident thread, in the deployment rework rate ([ADR 1021](1021-slos-and-error-budgets.md)). The monthly review of changes looks at DORA's **change fail rate**, its current name for what this ADR called the change failure rate ([DORA's software delivery performance metrics](https://dora.dev/guides/dora-metrics/)).
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** the standard change catalog listed patch updates of platform charts with those of GitHub Actions and the `.mise.toml` tools, but the shared Renovate preset auto-merges only the last two, and a platform chart's patch can touch Cilium or Argo CD, which this ADR rates high risk. Platform chart patches are normal changes, merged by the operator; the catalog row is corrected.
+
 ## Context
 
 Changes are the most common cause of outages and security regressions in a working system, which is why the main frameworks the project follows all require a defined change process:
@@ -57,7 +59,7 @@ Changes to the documentation alone, to tests alone, or to local and ci clusters 
 
 | Standard change | Procedure |
 |---|---|
-| Patch updates of GitHub Actions, the `.mise.toml` tools and platform charts that Renovate merges once the required checks pass, three days after their release | [ADR 1011](1011-update-strategy.md); the Renovate preset in `russetleaf-docs` |
+| Patch updates of GitHub Actions and the `.mise.toml` tools that Renovate merges once the required checks pass, three days after their release | [ADR 1011](1011-update-strategy.md); the Renovate preset in `russetleaf-docs` |
 | Image promotions to production through the promotion pipeline, once ci, staging and the promotion gates pass | Step 5.7's `promote-to-prod` workflow |
 | Scheduled rotations of machine credentials | [ADR 1061](1061-credential-rotation.md); the credential inventory's runbook (step 4.2) |
 
@@ -78,7 +80,7 @@ Each item goes in the **Change** section of the pull request's body. Every repo'
 
 **Changes made by hand.** This covers console settings, the router, and anything else not yet in code; the GitHub organization's settings, for example, stay by hand until step 2.4. The record is the pull request that updates the setup guide or runbook describing the setting. It is opened before the change and merged once the change is verified. A change by hand that changes no document, such as an action in a console, gets an issue in `russetleaf-docs` with the `change` label and the same fields. The issue is closed once the change is verified.
 
-**Problems.** A cause that recurs, behind more than one incident or failed change, is a **problem** in the sense ITIL gives it: it gets an issue with the `problem` label in the repo where its fix belongs ([GitHub organization setup guide](../setup/github-organization.md#part-11-the-change-and-problem-labels)), linking the incidents and changes it caused. Open problems are reviewed monthly with the month's changes, and each one's fix is decided there.
+**Problems.** A cause that recurs, behind more than one incident or failed change, is a **problem**, the project's own narrower rule, based on the problem of ITIL (a cause or potential cause of one or more incidents): it gets an issue with the `problem` label in the repo where its fix belongs ([GitHub organization setup guide](../setup/github-organization.md#part-11-the-change-and-problem-labels)), linking the incidents and changes it caused. Open problems are reviewed monthly with the month's changes, and each one's fix is decided there.
 
 **Emergency changes.** Through Git, they follow the normal path, shortened: the pull request links the incident thread, can skip the window and the rehearsal, and still needs the required checks, which no one can bypass. Outside GitOps, they follow [ADR 1046](1046-incident-response-and-runbook-index.md)'s rule unchanged. Both are reviewed in the incident's postmortem.
 

@@ -5,7 +5,7 @@
 - **Applies to:** both sites
 - **Phase:** 1 (`russetleaf-infra`, steps 2.0 to 2.5). Phase 2 adds the AI pipeline's AWS resources; Phase 3 adds aws.russetleaf.dev's edge and demo stacks.
 
-> **Update ([ADR 1054](1054-opentofu-state-and-plan-encryption.md)):** state and saved plans **are encrypted** by OpenTofu from the first apply, with a passphrase kept in Secrets Manager and the break-glass kit, so the Backup account's copies stay readable without the russetleaf-infra account. The deferral below no longer applies.
+> **Update ([ADR 1054](1054-opentofu-state-and-plan-encryption.md), 2026-11-06):** state and saved plans **are encrypted** by OpenTofu from the first apply, with a passphrase kept in Secrets Manager and the break-glass kit, so the Backup account's copies stay readable without the russetleaf-infra account. The deferral below no longer applies.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** as built in step 2.4 ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decisions 4 and 5), the pipeline leaves out **tflint**, whose release binaries are under BUSL 1.1 ([ADR 1053](1053-open-source-tools-by-default.md); [improvement I1-30](../improvements.md)), and **Infracost**, whose 2.0 CLI needs a hosted login and documents no OpenTofu support ([improvement I1-31](../improvements.md)); pre-commit runs local hooks (gitleaks, `tofu fmt`, `terraform-docs` and Checkov) with the tools from the repo's `.mise.toml`, not the `pre-commit-terraform` hooks. The list of checks under Context and the Decision's bullet on the hooks are read that way.
 

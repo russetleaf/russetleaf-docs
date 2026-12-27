@@ -5,6 +5,8 @@
 - **Applies to:** both clusters
 - **Phase:** 1. Later: Phase 3 adds the EKS kubelet limits and the CloudWatch persistence alarms.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** the orphaned-resource warnings are shown in the Argo CD UI only; their route to `#rl-security` through Argo CD Notifications was never built and is recorded as deferred work (I1-62), so the Decision below is corrected to match.
+
 ## Context
 
 The design was checked against the common Kubernetes threat model, which groups threats into eight areas: trust boundaries and data flow, persistence, denial of service, malicious code execution, compromised applications in containers, attacker on the network, access to sensitive data, and privilege escalation.
@@ -22,7 +24,7 @@ Four had gaps:
 
 - **Trust boundaries and data flows** are drawn now in the overview ([Kubernetes threat model coverage](../../overview.md#kubernetes-threat-model-coverage)), with a table mapping each of the eight areas to its controls and tests. The STRIDE threat model (Phase 1 step 8.5) adds a cross-check against the eight areas.
 - **Persistence:**
-    - Argo CD **AppProjects warn about orphaned resources** (objects in managed namespaces that Argo CD does not own), shown in the UI and sent to `#rl-security` through Argo CD Notifications.
+    - Argo CD **AppProjects warn about orphaned resources** (objects in managed namespaces that Argo CD does not own), shown in the UI only until a step adds an Argo CD Notifications trigger that sends them to `#rl-security` (I1-62 in the [improvements list](../improvements.md)).
     - New audit alerts: **`KubeWorkloadCreatedOutsideArgoCD`** (Pods, Deployments, DaemonSets, StatefulSets, Jobs or CronJobs created in production or platform namespaces by anyone other than Argo CD and the expected controllers), **`KubeAdmissionWebhookChanged`** (validating or mutating webhook configurations created, changed or deleted by anyone other than Argo CD and the components that manage their own webhooks, such as Kyverno and cert-manager's CA injector) and **`KubeTokenSecretCreated`** (a long-lived service-account token Secret).
     - Kyverno **blocks** Secrets of type `kubernetes.io/service-account-token` outside an allow-list (none expected).
 - **Denial of service:**

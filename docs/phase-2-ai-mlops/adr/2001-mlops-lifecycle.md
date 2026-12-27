@@ -5,9 +5,9 @@
 - **Applies to:** `russetleaf-llm-summarizer`, the LLM gateway and the self-hosted model, on russetleaf.dev
 - **Phase:** 2, including fine-tuning ([ADR 2005](2005-fine-tuning-on-a-rented-gpu.md)).
 
-> **Update ([ADR 3002](../../phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md)):** the project is now built in three phases ([ADR 1037](../../phase-1-russetleaf-dev/adr/1037-project-phases.md)). This ADR is Phase 2's. **Fine-tuning** (the distillation pipeline and deploying a fine-tuned challenger) needs a GPU, so it moved to Phase 3 and is recorded in [ADR 3002](../../phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md); the rest of the lifecycle below runs on premises in Phase 2.
+> **Update ([ADR 3002](../../phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md), 2026-11-02):** the project is now built in three phases ([ADR 1037](../../phase-1-russetleaf-dev/adr/1037-project-phases.md)). This ADR is Phase 2's. **Fine-tuning** (the distillation pipeline and deploying a fine-tuned challenger) needs a GPU, so it moved to Phase 3 and is recorded in [ADR 3002](../../phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md); the rest of the lifecycle below runs on premises in Phase 2.
 
-> **Update ([ADR 2005](2005-fine-tuning-on-a-rented-gpu.md)):** fine-tuning is back in Phase 2, on a rented spot GPU in AWS, with drift-triggered retraining proposals; the note below about Phase 3 is superseded.
+> **Update ([ADR 2005](2005-fine-tuning-on-a-rented-gpu.md), 2026-11-02):** fine-tuning is back in Phase 2, on a rented spot GPU in AWS, with drift-triggered retraining proposals; the note below about Phase 3 is superseded.
 
 ## Context
 

@@ -84,7 +84,7 @@ Vulnerabilities in the project's sites, code or documents are reported by email 
 
 - **The cluster:** signed images built from source, admission policies, runtime detection with Falco from step 7.1, and Trivy scans.
 - **Uploads:** GuardDuty Malware Protection scans objects added to the media bucket ([ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)).
-- **The workstation:** ClamAV scans the home folder weekly, and each file as it lands in Downloads (decision log, 2026-12-01). It finds known malware only; the defenses against a targeted attack are the security keys, signed software sources and automatic updates.
+- **The workstation:** ClamAV scans the home folder weekly, and each file at the top level of Downloads when it is opened (decision log, 2026-12-01); ClamAV's on-access recipe for a downloads folder is non-recursive, so a file in a subfolder of Downloads, or one never opened, waits for the weekly scan. It finds known malware only; the defenses against a targeted attack are the security keys, signed software sources and automatic updates.
 
 ## Exceptions
 

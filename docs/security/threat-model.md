@@ -8,7 +8,7 @@ The threats to russetleaf.dev at each of its trust boundaries, sorted by the STR
 
 | ID | Boundary | Who or what crosses it |
 |---|---|---|
-| B1 | The internet to Cloudflare's edge | Visitors, bots and attackers |
+| B1 | The internet to Cloudflare's edge | Visitors, bots and attackers. The docs site, docs.russetleaf.dev, is outside B1: a DNS-only record sends its visitors straight to GitHub Pages, which serves it, so its TLS and availability are GitHub's ([supplier register](suppliers.md)) |
 | B2 | Cloudflare to the cluster | Requests through the Cloudflare Tunnel, which the cluster opens outward ([ADR 1044](../phase-1-russetleaf-dev/adr/1044-cilium-gateway-api.md)) |
 | B3 | Administrators to the applications and the cluster | The operator signing in to WordPress, Grafana, Argo CD and the Kubernetes API |
 | B4 | Workloads inside the cluster | Pods talking to each other and to their node |
@@ -50,7 +50,7 @@ The threats to russetleaf.dev at each of its trust boundaries, sorted by the STR
 | B8 | Tampering | A node boots a modified system, or its disk is read after theft | UEFI Secure Boot trusting only the images signed by Sidero Labs, and system and data partitions encrypted with keys sealed to the TPM and enrolled only with Secure Boot on ([ADR 1067](../phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md), [ADR 1032](../phase-1-russetleaf-dev/adr/1032-defense-in-depth.md)) | Step 2.2 | Built |
 | B8 | Tampering | The router or a node's management is changed | Security keys on accounts, Talos managed only through its authenticated API, reachable only from the server network and WireGuard, and each node's firmware setup and one-time boot menu behind its administrator password | Steps 0.3, 2.2 | Built |
 | B9 | Tampering | Backups deleted or encrypted by an attacker | Object lock, copies in a separate account and at another provider ([ADR 1018](../phase-1-russetleaf-dev/adr/1018-disaster-recovery.md)) | Steps 2.0, 2.5, 4.5 | Planned |
-| B9 | Information disclosure | A backup copy is read | Encryption with KMS, and GPG for the copies outside AWS | Steps 2.5, 4.5 | Planned |
+| B9 | Information disclosure | A backup copy is read | Encryption with KMS, and `age` with a post-quantum hybrid key (ML-KEM-768 with X25519) for the copies outside AWS ([cryptography inventory](cryptography.md)) | Steps 2.5, 4.5 | Planned |
 | B10 | Denial of service | Alerting is silenced: Alertmanager, the cluster or the site's internet connection is down, or Slack refuses the bot | The dead man's switch (`Watchdog` to healthchecks.io every minute, which alerts in `#rl-critical` after 6 minutes without a ping) and Better Stack's outside check of the site, at two different providers ([Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-6-the-heartbeat-check-rl-onprem-alertmanager)) | Step 4.4 | Built |
 | B10 | Spoofing | Someone with the heartbeat URL pings it and hides an outage | The URL is a secret, in Bitwarden and one Kubernetes Secret, replaced by a new check if it leaks ([credential leak runbook](../runbooks/credential-leak.md#heartbeat-url)); Better Stack checks the site independently | Step 4.4 | Built |
 | B10 | Information disclosure | Alert texts reveal internal names, addresses or state to Slack | Alerts carry summaries and runbook links, never secrets; the channels are invite-only, `#rl-critical` private; the bot token can only post ([credential leak runbook](../runbooks/credential-leak.md)) | Step 4.4 | Built |

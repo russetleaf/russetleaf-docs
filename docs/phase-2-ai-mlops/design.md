@@ -260,7 +260,7 @@ These parts of Phase 1's shared platform sections exist only once the AI pipelin
 | Workload | Allowed inbound | Allowed outbound |
 |---|---|---|
 | Summarizer | Prometheus | WordPress REST API (layer 7: `GET`/`POST` on `/wp-json/*` only), the LiteLLM gateway, `sqs.<region>.amazonaws.com` |
-| LiteLLM gateway | Summarizer, staging summarizer, ARC runners (evaluation), Prometheus | llama.cpp, `bedrock-runtime.<region>.amazonaws.com` |
+| LiteLLM gateway | Summarizer, staging summarizer, ARC runners (evaluation), kagent (step 5.2b), the knowledge base's embedding job (Argo Workflows, step 5.2c), Prometheus | llama.cpp, `bedrock-runtime.<region>.amazonaws.com` |
 | llama.cpp (the LLM node) | LiteLLM gateway, Prometheus | The model mirror bucket's S3 endpoint only (init container); nothing else |
 
 ### Site design

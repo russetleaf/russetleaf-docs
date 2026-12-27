@@ -6,7 +6,7 @@
 - **Phase:** 1. Later: `rl-onprem-cp02` becomes the dedicated LLM node in Phase 2 ([ADR 2003](../../phase-2-ai-mlops/adr/2003-self-hosted-model-on-cp02.md)).
 - **Updates:** [ADR 1006](1006-tempo-tracing.md) (Tempo always on in the on-premises cluster), [ADR 1010](1010-local-storage-no-ceph.md) (database HA from replication), [ADR 1014](1014-availability-levels.md) (on-premises availability), [ADR 1015](1015-process-allow-listing.md) (Tetragon feasible on premises), [ADR 1017](1017-intrusion-detection-and-prevention.md) (CrowdSec feasible on premises)
 
-> **Update ([ADR 1026](1026-cpu-limits.md)):** The CI runners on `rl-onprem-cp02` also get **CPU limits**, so llama.cpp and the runners together always leave at least one core for etcd, and **etcd health alerts** (disk sync latency, leader changes, proposal failures) watch whether that is enough; if they fire, the runners move to `rl-onprem-cp01`. See [ADR 1026](1026-cpu-limits.md).
+> **Update ([ADR 1026](1026-cpu-limits.md), 2026-11-01):** The CI runners on `rl-onprem-cp02` also get **CPU limits**, so llama.cpp and the runners together always leave at least one core for etcd, and **etcd health alerts** (disk sync latency, leader changes, proposal failures) watch whether that is enough; if they fire, the runners move to `rl-onprem-cp01`. See [ADR 1026](1026-cpu-limits.md).
 
 ## Context
 

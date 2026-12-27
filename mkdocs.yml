@@ -162,24 +162,24 @@ nav:
           - "1047 The on-premises cluster's own passwords are generated in the cluster and rotated automatically": phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md
           - "1048 One bash script standard for every repo, enforced by checks and agent instructions": phase-1-russetleaf-dev/adr/1048-bash-script-standard.md
           - "1049 GPL v3.0 for code and documentation; the RussetLeaf name and logo reserved": phase-1-russetleaf-dev/adr/1049-licensing.md
-          - "1050 AWS Secrets Manager with External Secrets, not HashiCorp Vault": phase-1-russetleaf-dev/adr/1050-secrets-manager-and-external-secrets.md
-          - "1051 Terraform for infrastructure as code (superseded by 1052)": phase-1-russetleaf-dev/adr/1051-terraform-for-infrastructure-as-code.md
+          - "1050 AWS Secrets Manager with External Secrets as the secrets store (not HashiCorp Vault)": phase-1-russetleaf-dev/adr/1050-secrets-manager-and-external-secrets.md
+          - "1051 Terraform for infrastructure as code (not CloudFormation, CDK, Pulumi or OpenTofu) (superseded by 1052)": phase-1-russetleaf-dev/adr/1051-terraform-for-infrastructure-as-code.md
           - "1052 OpenTofu instead of Terraform": phase-1-russetleaf-dev/adr/1052-opentofu-instead-of-terraform.md
           - "1053 Open-source tools by default, and the recorded exceptions": phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md
-          - "1054 OpenTofu state and plan encryption": phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md
-          - "1055 AWS root MFA: synced authenticator (superseded by 1056)": phase-1-russetleaf-dev/adr/1055-aws-root-mfa-synced-authenticator.md
-          - "1056 AWS root MFA: two hardware security keys": phase-1-russetleaf-dev/adr/1056-aws-root-mfa-two-security-keys.md
-          - "1057 Documentation style guide": phase-1-russetleaf-dev/adr/1057-documentation-style-guide.md
-          - "1058 Security detections as code, not a SIEM product": phase-1-russetleaf-dev/adr/1058-security-detections-as-code.md
-          - "1059 Google Workspace as the project's identity": phase-1-russetleaf-dev/adr/1059-google-workspace-identity.md
-          - "1060 GitHub organization and GitLab group": phase-1-russetleaf-dev/adr/1060-github-organization-and-gitlab-group.md
-          - "1061 Credential rotation": phase-1-russetleaf-dev/adr/1061-credential-rotation.md
-          - "1062 Time zones": phase-1-russetleaf-dev/adr/1062-time-zones.md
-          - "1063 Change management": phase-1-russetleaf-dev/adr/1063-change-management.md
-          - "1064 Server power without a UPS": phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md
-          - "1065 One naming standard": phase-1-russetleaf-dev/adr/1065-naming-standard.md
-          - "1066 Critical alerts on Slack free": phase-1-russetleaf-dev/adr/1066-critical-alerts-on-slack-free.md
-          - "1067 Talos Secure Boot keys": phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md
+          - "1054 OpenTofu state and plan encryption, with a passphrase kept in Secrets Manager and the break-glass kit": phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md
+          - "1055 AWS root MFA: a synced authenticator app, with the Google Account under Advanced Protection (accepted risk) (superseded by 1056)": phase-1-russetleaf-dev/adr/1055-aws-root-mfa-synced-authenticator.md
+          - "1056 AWS root MFA: two hardware security keys, no authenticator app": phase-1-russetleaf-dev/adr/1056-aws-root-mfa-two-security-keys.md
+          - "1057 One documentation style guide, based on Google's and enforced by Vale": phase-1-russetleaf-dev/adr/1057-documentation-style-guide.md
+          - "1058 Security detections as code in Sigma, on Loki, instead of a SIEM product": phase-1-russetleaf-dev/adr/1058-security-detections-as-code.md
+          - "1059 Google Workspace on russetleaf.dev as the project's identity": phase-1-russetleaf-dev/adr/1059-google-workspace-identity.md
+          - "1060 The repos in a GitHub organization and a GitLab group": phase-1-russetleaf-dev/adr/1060-github-organization-and-gitlab-group.md
+          - "1061 Credential rotation: on events for passwords, on a schedule for machine credentials": phase-1-russetleaf-dev/adr/1061-credential-rotation.md
+          - "1062 Time zones: UTC for machine time, New York time for schedules people set": phase-1-russetleaf-dev/adr/1062-time-zones.md
+          - "1063 Change management through pull requests, with standard, normal and emergency changes": phase-1-russetleaf-dev/adr/1063-change-management.md
+          - "1064 Server power: surge protection, without an uninterruptible power supply": phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md
+          - "1065 One naming standard for the whole project": phase-1-russetleaf-dev/adr/1065-naming-standard.md
+          - "1066 Critical alerts through Slack's free plan, with a one-minute daily gap": phase-1-russetleaf-dev/adr/1066-critical-alerts-on-slack-free.md
+          - "1067 Talos Secure Boot with images signed by Sidero Labs": phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md
@@ -196,7 +196,7 @@ nav:
       - Plan: phase-3-aws-russetleaf-dev/plan.md
       - Decisions:
           - "3001 kube-bench on both sites, on Talos with Sidero Labs' skip list": phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md
-          - "3002 Fine-tuning on the EKS GPU node pool, with the challenger served on premises": phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md
+          - "3002 Fine-tuning on the EKS GPU node pool, with the challenger served on premises (superseded by 2005)": phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md
           - "3003 Cilium on EKS in chaining mode with the VPC CNI": phase-3-aws-russetleaf-dev/adr/3003-cilium-chaining-on-eks.md
           - "3004 EKS component hardening": phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md
           - "3005 EKS access through Identity Center, and the EKS audit-log archive": phase-3-aws-russetleaf-dev/adr/3005-eks-access-and-audit-logs.md

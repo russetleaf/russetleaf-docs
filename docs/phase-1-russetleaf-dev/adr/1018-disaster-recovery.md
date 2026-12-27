@@ -5,7 +5,7 @@
 - **Applies to:** both sites, the AWS accounts, and the supporting services (GitHub, Cloudflare, Google, the domain registrar)
 - **Phase:** 1. Later: Phase 3 adds aws.russetleaf.dev's logical dump at `demo-down` and its restore drill.
 
-> **Update ([ADR 1019](1019-aws-multi-account-sra.md)):** The Organization now has a **dedicated management account** that runs nothing (rather than the workload account acting as management), and the Backup account sits in the **Security OU** alongside **Security Tooling** and **Log Archive**. CloudTrail logs are in the Log Archive account's locked buckets rather than replicated from a workload account. Member accounts have no root credentials (centralized root access management), so the break-glass kit holds only the management account's root access plus the Identity Center logins.
+> **Update ([ADR 1019](1019-aws-multi-account-sra.md), 2026-11-01):** The Organization now has a **dedicated management account** that runs nothing (rather than the workload account acting as management), and the Backup account sits in the **Security OU** alongside **Security Tooling** and **Log Archive**. CloudTrail logs are in the Log Archive account's locked buckets rather than replicated from a workload account. Member accounts have no root credentials (centralized root access management), so the break-glass kit holds only the management account's root access plus the Identity Center logins.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-11-05):** the copy outside AWS is encrypted with **GPG** instead of `age`, so one tool covers every encryption job; the private key is kept only in the break-glass kit, and can move onto a YubiKey later. The break-glass kit is kept in Bitwarden, as a printed copy in a safe, and as a passphrase-encrypted copy in Google Drive and OneDrive ([break-glass kit setup guide](../setup/break-glass-kit.md)).
 
@@ -13,7 +13,7 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-20):** the **media** are copied to Cloudflare R2 too, from step 2.5, because losing the AWS management account for good loses every member account and every copy in them (risk R21), and the media, unlike the database, have no other copy outside AWS. The way they are kept there, since the dumps' 35-day expiry cannot apply to files still in use, is set by step 2.5's spec.
 
-> **Update ([ADR 1054](1054-opentofu-state-and-plan-encryption.md)):** OpenTofu encrypts its state before writing it, so the state copies in the Backup account are opened with the **state passphrase from the break-glass kit**, still without any access to the russetleaf-shared-services account or its keys.
+> **Update ([ADR 1054](1054-opentofu-state-and-plan-encryption.md), 2026-11-06):** OpenTofu encrypts its state before writing it, so the state copies in the Backup account are opened with the **state passphrase from the break-glass kit**, still without any access to the russetleaf-shared-services account or its keys.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-11-23):** the printed and encrypted copies of the break-glass kit hold only the **root credentials** (AWS root, Bitwarden's recovery details and API key, the two Google Accounts, Microsoft, the GPG key and the YubiKeys - PINs). Every other secret that cannot be regenerated, the Talos secrets bundle and the state passphrase among them, is kept in Bitwarden, the kit's working copy, and in the encrypted vault exports kept with the kit ([break-glass kit setup guide](../setup/break-glass-kit.md)).
 

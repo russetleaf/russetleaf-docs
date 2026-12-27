@@ -41,7 +41,7 @@ Build in **three phases**, each complete and usable on its own, with its own des
 
 ## When to revisit
 
-- A job target makes one later phase more valuable (for example, MLOps roles: do Phase 2 next; cloud platform roles: Phase 3).
+- The AI pipeline's requirements or the EKS site's become more pressing than the other's: do that phase next (Phase 2 for the AI pipeline, Phase 3 for the EKS site).
 - A phase turns out too large to finish: split it further rather than leaving it half done.
 
 ## Open items
