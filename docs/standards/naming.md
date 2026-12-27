@@ -8,7 +8,7 @@ Every name the project chooses, for anything anyone creates, follows this standa
 - **A name says what the thing is for,** not what runs it, who made it or what hardware it is on, so it stays true when the implementation changes ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s rule for machines, for everything).
 - **No secrets, account IDs, personal names or personal email addresses** in a name: the repos are public. A personal account's own sign-in name is the one exception, and stays out of the repos.
 - **Numbers are never reused:** a replacement gets the next number, so old logs and records keep pointing at the old thing.
-- **The project code:** `russetleaf` names the project's top-level containers and identities, the few names read outside any one system (the GitHub organization and repos, the AWS accounts, the Google groups); `rl` names everything inside them. The short code is defined once, in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md).
+- **The project code:** `russetleaf` names the project's top-level containers and identities, the few names read outside any one system (the GitHub organization and repos, the AWS accounts, the internal Google groups); `rl` names everything inside them. The short code is defined once, in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md).
 - **Site codes** ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)): `onprem` (the on-premises environment, russetleaf.dev), `use1` and `usw2` (the AWS Regions), and `aws` for aws.russetleaf.dev as a whole. "dev" in russetleaf.dev is part of the domain, never a site or environment code.
 - **Environment codes:** `prod`, `staging`, `shared`, as the `Env` tag already uses.
 - **Scope comes first:** a name's scope follows the project code, `rl-<scope>-<purpose>[-<detail>]`, as in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s `rl-onprem-cp01`. The scope is a site code for anything that belongs to one site, even while only one site exists and even inside a container that belongs to that site; names for things that serve the whole organization carry no site. Inside AWS every name carries a scope (below). The one exception is objects inside a Kubernetes cluster (below).
@@ -143,7 +143,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 ## Google Workspace
 
-- **Groups:** named by their address, the part before the `@` ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s Update of 2026-12-07).
+- **Groups:** named by their address, the part before the `@` ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s Update of 2026-12-07). A **public contact address** (published for people outside the project) uses RFC 2142's or a common role name, without the project code (`security@`, `privacy@`, `postmaster@`, `webmaster@`); an **internal group**, never published, keeps the `russetleaf-` prefix (`russetleaf-wordpress-admin@`, `russetleaf-platform-admin@`) (decision log, 2026-12-27).
 - **OAuth clients and service accounts:** `rl-<site>-<app>` (`rl-onprem-wordpress`, `rl-onprem-dex`).
 - **Google Cloud projects:** `russetleaf`, the project that holds the OAuth clients; the project ID is the one Google suggests from the name, since project IDs are global.
 
