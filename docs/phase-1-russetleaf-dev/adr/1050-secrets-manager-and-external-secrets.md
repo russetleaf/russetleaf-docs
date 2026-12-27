@@ -5,6 +5,8 @@
 - **Applies to:** both sites
 - **Phase:** 1 (the on-premises cluster, step 4.2). Phase 2 adds the summarizer's secrets (such as its WordPress application password) to the same store; Phase 3 uses it on EKS, where External Secrets signs in with **EKS Pod Identity** and RDS keeps its **managed master password** there.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-26):** on premises the key's Secret is copied by hand from the Secrets Manager entry `rl/onprem/external-secrets/aws-access-key`, which OpenTofu writes; the IAM user is denied that entry, so no `ExternalSecret` can copy the store's key; the store serves only labeled namespaces, from its own Argo CD Application in the last wave; and the credential leak runbook replaces the key ([step 4.2 spec](../../specs/phase-1/4.2-secrets-and-certificates.md)).
+
 ## Context
 
 The clusters need secrets that come from outside them: API tokens (Cloudflare, Slack, Google OAuth, the Cloudflare R2 backup token), SMTP credentials, WordPress's keys and salts, and, until keyless access ([step 9.1](../plan.md#step-91-keyless-aws-access-for-pods)), the scoped IAM keys. Secrets created and used only inside a cluster are generated there instead ([ADR 1047](1047-in-cluster-credentials-and-rotation.md)), and nothing secret goes in Git.

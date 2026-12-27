@@ -36,4 +36,4 @@ Public TLS is handled at the edge: Cloudflare (russetleaf.dev) and ACM (aws.russ
 
 ## Open items
 
-- Phase 1 step 4.2: cert-manager, trust-manager and the internal CA; expiry alerts.
+- Phase 1 step 4.2: cert-manager, trust-manager and the internal CA (done 2026-12-16, [step 4.2 spec](../../specs/phase-1/4.2-secrets-and-certificates.md)); expiry alerts (done with step 4.4's alert rules, `CertificateExpiringSoon` and `CertificateNotReady`).

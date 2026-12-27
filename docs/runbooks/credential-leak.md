@@ -208,7 +208,7 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
     tofu plan -replace=cloudflare_zero_trust_tunnel_cloudflared.this -out=onprem.tfplan
     tofu show -no-color onprem.tfplan > /dev/shm/onprem-plan.txt
     tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
-    python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
+    AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
     ```
 
     Expected: in the saved plan, the tunnel `cloudflare_zero_trust_tunnel_cloudflared.this` and its configuration replaced, the four `CNAME` records replaced or updated in place, and `aws_secretsmanager_secret_version.tunnel_token` replaced, since its `secret_string`, the new tunnel's token, is unknown until the apply and the AWS provider replaces a version whose `secret_string` changes; nothing else; then `0 problem(s)`. Then apply it; deleting the old tunnel ends its token:
@@ -334,7 +334,7 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
     tofu plan -replace='aws_iam_access_key.cluster["external-secrets"]' -out=onprem.tfplan
     tofu show -no-color onprem.tfplan > /dev/shm/onprem-plan.txt
     tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
-    python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
+    AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
     ```
 
     Expected: in the saved plan, two resources replaced and nothing else: `aws_iam_access_key.cluster["external-secrets"]`, created before it is destroyed, and `aws_secretsmanager_secret_version.external_secrets_key`, which the AWS provider replaces when `secret_string` changes (the old version stays in Secrets Manager as `AWSPREVIOUS`); then `0 problem(s)`. Then apply it:
