@@ -124,6 +124,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 - **ClusterRoles for people:** `platform-admin`, `operator`, `read-only`, bound to the Workspace groups `russetleaf-platform-admin@`, `russetleaf-operator@` and `russetleaf-read-only@russetleaf.dev` (as `oidc:<address>`); a role's added rules, in separate ClusterRoles that aggregate into it, are `<role>-extra` (`operator-extra`).
 - **Network policies:** a `CiliumNetworkPolicy` is named after the component it selects (`wordpress`, `mariadb`, `loki`); the cluster-wide ones follow the rule for cluster-scoped objects, in `platform/network-policies/` (`network-policies-baseline`, `network-policies-node-ports`, `network-policies-node-control-ports`).
 - **Admission policies:** a Kyverno policy adapted from the official policy library keeps the library's name (`disallow-latest-tag`); the project's own is `<subject>-<rule>` (`externalsecret-key-prefix`); a Kyverno `PolicyException` is `<workload>-<policy group>` (`alloy-host-access`); a `ValidatingAdmissionPolicy` and its binding are `backstop-<rule>` (`backstop-allowed-registries`).
+- **etcd snapshot files:** `rl-<site>-etcd-<YYYYMMDDTHHMMSSZ>.snapshot` (`rl-onprem-etcd-20261227T150000Z.snapshot`): the site code, since the file is kept outside the cluster, what the file holds, and the time it was taken in UTC, the machine time of [ADR 1062](../phase-1-russetleaf-dev/adr/1062-time-zones.md); the interim snapshots kept on the workstation and step 2.5's CronJob use the same name.
 
 ## Container images and Helm charts
 
@@ -175,7 +176,7 @@ With firmware 2.4.10, the names of IP address entries, IP groups and access-cont
 
 ## Documents and tracking
 
-Documents follow the [documentation style guide](documentation.md) (a file is its title in lower case with hyphens); ADRs are `<number>-<title>.md`; specs `docs/specs/phase-<n>/<step>-<short name>.md`; Well-Architected review summaries `docs/reviews/well-architected-<YYYY-MM-DD>.md`; screenshots `docs/assets/screenshots/<tool>-<view>.png`; runbooks are listed in the [runbook index](../runbooks.md); Timewarrior tags are the plan step, or `pm`, plus `rework` or `agents` ([roadmap](../phase-1-russetleaf-dev/roadmap.md#tracking-and-reporting)).
+Documents follow the [documentation style guide](documentation.md) (a file is its title in lower case with hyphens); ADRs are `<number>-<title>.md`; specs `docs/specs/phase-<n>/<step>-<short name>.md`; Well-Architected review summaries `docs/reviews/well-architected-<YYYY-MM-DD>.md`; project-wide reviews of the decisions against standards `docs/reviews/project-review-<YYYY-MM-DD>.md`; screenshots `docs/assets/screenshots/<tool>-<view>.png`; runbooks are listed in the [runbook index](../runbooks.md); Timewarrior tags are the plan step, or `pm`, plus `rework` or `agents` ([roadmap](../phase-1-russetleaf-dev/roadmap.md#tracking-and-reporting)).
 
 ## Phase 2
 
