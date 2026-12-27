@@ -11,6 +11,8 @@
 
 > **Update (step 9.2, 2026-12-27):** the project cites only what it has read, and the *ITIL 4 Change Enablement Practice Guide* and ISO/IEC 27001:2022 are sold, not free to read. This ADR's ITIL and ISO terms come from the public pages in its [references](#references), not from the full paid texts: the ITIL change types and change authority from AWS's *Change enablement in the cloud* guide and ITSM.tools' summary, and the wording of control 8.32 from HT Black's summary, which quotes the standard. ISO's own catalogue page for ISO/IEC 27001 refused automated reading when checked, so it is not cited.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** from Phase 1 step 8.2, an emergency change made through Git is also marked by the **`emergency` label** on its pull request, alongside **emergency** on the **Type** line of its **Change** section, which is free text: the DORA metrics workflow counts the labeled pull requests, and those that link an incident thread, in the deployment rework rate ([ADR 1021](1021-slos-and-error-budgets.md)). The monthly review of changes looks at DORA's **change fail rate**, its current name for what this ADR called the change failure rate ([DORA's software delivery performance metrics](https://dora.dev/guides/dora-metrics/)).
+
 ## Context
 
 Changes are the most common cause of outages and security regressions in a working system, which is why the main frameworks the project follows all require a defined change process:
@@ -86,7 +88,7 @@ Each item goes in the **Change** section of the pull request's body. Every repo'
 - The weekly OpenTofu drift check for the AWS and Cloudflare resources.
 - From step 2.4, the same drift check for the GitHub organization's settings.
 
-**Review.** In the monthly maintenance window, the operator reviews the month's production changes that failed, were rolled back or were made as emergencies, and records what changes as a result in the decision log. From step 8.2, the change failure rate from the DORA metrics workflow is part of that review.
+**Review.** In the monthly maintenance window, the operator reviews the month's production changes that failed, were rolled back or were made as emergencies, and records what changes as a result in the decision log. From step 8.2, the change fail rate and the deployment rework rate from the DORA metrics workflow are part of that review.
 
 **Records** are kept for the life of the repos: the pull requests and Git history on GitHub, with the history mirrored to GitLab, and the incident threads in Slack.
 
@@ -118,13 +120,13 @@ In Phase 1 most changes are written with Claude and reviewed by the operator bef
 
 - A second person starts making changes: require an approving review from someone other than the author for normal changes (GitHub's branch rules support this), and for emergency changes afterwards.
 - The project takes on customers or contracts that require a SOC 2 or ISO/IEC 27001 audit: check the process against the auditor's expectations, including the separation of duties.
-- The change failure rate stays high in the monthly reviews: tighten the risk criteria or require rehearsals for medium-risk changes.
+- The change fail rate stays high in the monthly reviews: tighten the risk criteria or require rehearsals for medium-risk changes.
 
 ## Open items
 
 - Step 5.7: the promotion pipeline exists, so its catalog entry applies from then on.
 - Step 7.14: `docs/runbooks/emergency-change.md` links this ADR for emergency changes through Git.
-- Step 8.2: the change failure rate joins the monthly review.
+- Step 8.2: the change fail rate and the deployment rework rate join the monthly review, and the `emergency` label is created in every repo and named in the pull request templates.
 - Step 8.5: the control matrix maps ISO/IEC 27001:2022 8.32, SOC 2 CC8.1 and NIST CM-3, CM-4 and CM-5 to this ADR.
 
 ## References
@@ -132,6 +134,7 @@ In Phase 1 most changes are written with Claude and reviewed by the operator bef
 - AICPA & CIMA: ["2017 Trust Services Criteria (With Revised Points of Focus – 2022)"](https://www.aicpa-cima.com/resources/download/2017-trust-services-criteria-with-revised-points-of-focus-2022) (criterion CC8.1; the document needs a free account), checked 2026-12-01
 - AWS: ["Change enablement in ITIL®4"](https://docs.aws.amazon.com/wellarchitected/latest/change-enablement-in-the-cloud/change-enablement-in-itil4.html) (the practice's purpose, quoting the ITIL 4 practice guide), checked 2026-12-27
 - AWS: ["Change enablement in the cloud"](https://docs.aws.amazon.com/wellarchitected/latest/change-enablement-in-the-cloud/change-enablement-cloud.html) (the ITIL standard change: documented and proven, pre-authorized, usually low risk; change models), checked 2026-12-27
+- DORA: ["DORA's software delivery performance metrics"](https://dora.dev/guides/dora-metrics/) (the change fail rate and the deployment rework rate), checked 2026-12-27
 - DORA: ["Streamlining change approval"](https://dora.dev/capabilities/streamlining-change-approval/), checked 2026-12-01
 - HT Black: ["ISO 27001 Change Management Explained | Annex A 8.32"](https://hightable.io/iso27001-annex-a-8-32-change-management) (by Stuart Barker; quotes the wording of ISO/IEC 27001:2022 Annex A control 8.32), checked 2026-12-27
 - ITSM.tools: ["Change Enablement in ITIL 4: Definition, Practice & Best Approaches"](https://itsm.tools/change-enablement/) (by Sophie Danby; ITIL 4's standard, normal and emergency changes, and change authority assigned by risk), checked 2026-12-27

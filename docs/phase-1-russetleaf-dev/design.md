@@ -1366,7 +1366,7 @@ These practices go beyond building the system: running the platform as a product
 
 ### Delivery measurement (DORA metrics)
 
-A scheduled workflow computes the four **DORA metrics** from GitHub (pull requests, releases), Argo CD (syncs) and the incident and rollback records: **deployment frequency**, **lead time for changes**, **change failure rate** and **time to restore**. It publishes them to Prometheus for a Grafana dashboard with monthly trends, reviewed in the monthly operations review.
+A scheduled workflow computes DORA's five **software delivery performance metrics** ([DORA's software delivery performance metrics](https://dora.dev/guides/dora-metrics/)): **change lead time**, **deployment frequency**, **change fail rate**, **failed deployment recovery time** (from the rollback records) and **deployment rework rate** (from the deployments whose pull request is an emergency change, marked by the `emergency` label, or links an incident thread). Deployments come from Git, the promotion commits on `russetleaf-gitops` `main` and the release tags, with the time each reached production from Argo CD's notifications, since Argo CD keeps only the last 10 syncs of each Application by default; the metrics can therefore be computed back to go-live. The time to restore any outage stays in the incident process ([ADR 1046](adr/1046-incident-response-and-runbook-index.md)). The workflow publishes the metrics to Prometheus for a Grafana dashboard with monthly trends, reviewed in the monthly operations review ([ADR 1021](adr/1021-slos-and-error-budgets.md)).
 
 ### Internal developer platform: golden paths and multi-tenancy
 
