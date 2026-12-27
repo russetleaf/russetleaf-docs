@@ -1307,6 +1307,17 @@ spec:
         enabled: true
 ```
 
+**Physical backups for the replica only** (once the replica-recovery change built on 2026-12-27 is applied; [ADR 1020](adr/1020-three-node-ha-onprem-cluster.md)): MariaDB Operator rebuilds a replica that reports error 1236 from a physical backup (`mariadb-backup`), through the suspended `PhysicalBackup` template `mariadb-replica-bootstrap`, which it runs only when a recovery needs it, on the node of the member it copies (`podAffinity`), from a ready replica or, with none, from the primary (`target: PreferReplica`). These backups are not part of disaster recovery: they cannot be restored into RDS, and the logical dumps above remain the restore path.
+
+| Setting | Value |
+|---|---|
+| Location | The same bucket, under the sibling prefix `mariadb-physical/`, so the backup, restore and staging users (scoped to `mariadb/`) cannot read them; they hold every database user's password hash |
+| Credentials | The IAM user `rl-onprem-db-physical-backup` (under `/rl-onprem-cluster/`): list, read and write `mariadb-physical/` only, no delete; its key in the Secrets Manager secret `rl/onprem/wordpress/db-physical-backup-access-key`, synced by External Secrets into `mariadb-physical-backup-s3` |
+| Encryption | SSE-KMS with the backup key (`alias/rl-onprem-db-backups`), whose key policy names the user; TLS for the upload ([ADR 1043](adr/1043-database-encryption.md)) |
+| Retention | The bucket's lifecycle rule; the template's `maxRetention` is `1440h` (60 days), longer than the rule's 30 days, so the operator's own clean-up never deletes, and the user needs no delete permission |
+| Replication setting | `log_slave_updates=1`, so a promoted replica's binary log keeps the history a returning member asks for |
+| Trigger | `spec.replication.replica.recovery.enabled: true`, with `errorDurationThreshold: 5m` for errors other than 1236 |
+
 **Media is backed up separately:** uploads live in russetleaf.dev's S3 media bucket, which has versioning on, so deleted or overwritten files can be recovered from older versions for 90 days ([ADR 1042](adr/1042-s3-versioning-lifecycle-and-storage-classes.md)).
 
 ### On-premises component mapping and costs
