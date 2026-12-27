@@ -5,6 +5,8 @@
 - **Applies to:** russetleaf.dev. aws.russetleaf.dev has no equivalent passwords: WordPress uses IAM authentication through RDS Proxy, and the ElastiCache AUTH token is regenerated on every `demo-up` ([ADR 3007](../../phase-3-aws-russetleaf-dev/adr/3007-rds-mariadb-with-rds-proxy.md)).
 - **Phase:** 1
 
+> **Update ([step 4.5 spec](../../specs/phase-1/4.5-database-and-cache.md), 2026-12-26):** the vendors' code changed four details, corrected below. The `wordpress` users' passwords come from **External Secrets' `Password` generator**, like Valkey's, since MariaDB Operator generates only root's (decision 4). Each generated Secret's `ExternalSecret` has **`refreshPolicy: OnChange`**: with the default `Periodic` policy and `refreshInterval: 0`, External Secrets ignores the `force-sync` annotation (the next note quotes its documentation). A rotation **writes new values** (the `force-sync` annotation, after which External Secrets writes a new password and the operator applies it), never deletes a Secret. There is **no backup user:** the operator's backup Job connects as root, so the job rotates root instead. Valkey's ACL file is written by its chart's init container from the generated passwords, not by an External Secrets template.
+
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** `refreshInterval: 0` with the default `Periodic` refresh policy does not let the rotation job regenerate the Valkey passwords with `force-sync`. External Secrets documents that "When `spec.refreshInterval` is set to zero, it will only create the secret once and not update it afterward", and that a manual refresh works only "If supported by the configured `refreshPolicy`"; the `OnChange` policy updates the Secret "only when the `ExternalSecret`'s metadata or specification changes" and "is independent of the `refreshInterval` value" ([External Secrets: ExternalSecret](https://external-secrets.io/latest/api/externalsecret/)). The controller's code returns without a refresh for `Periodic` when the interval is zero and the resource has synced once. The [step 4.5 spec](../../specs/phase-1/4.5-database-and-cache.md) already sets `refreshPolicy: OnChange` on the `ExternalSecret`, so `force-sync` regenerates the passwords and nothing else does; the decision is unchanged.
 
 ## Context
@@ -28,18 +30,18 @@ The on-premises cluster has passwords that are created and used only inside it: 
 - **`exporter`:** only the commands `redis_exporter` reads (`INFO`, `PING`, `SLOWLOG`, `LATENCY`, `CLIENT LIST` and similar)
 - **`admin`:** everything, used only for recovery and forensics (such as the cache dump in the compromised-container runbook; [ADR 1045](1045-container-forensics.md))
 
-The three passwords come from one `ExternalSecret` using the `Password` generator, with `refreshInterval: 0` so they change only when asked; its template also renders Valkey's ACL file. Each client reads only its own password. If authentication fails, the cache plugin's graceful mode falls back to the database, so the site slows down rather than failing.
+The passwords come from one `ExternalSecret` using the `Password` generator, with `refreshPolicy: OnChange` so they change only when asked (the `force-sync` annotation); Valkey's chart writes them, hashed, into its ACL file when the pod starts. Each client reads only its own password. If authentication fails, the cache plugin's graceful mode falls back to the database, so the site slows down rather than failing.
 
-**MariaDB gets two alternating WordPress users,** `wordpress_a` and `wordpress_b`, with identical grants and operator-generated passwords. WordPress reads whichever is active from a `wordpress-db-active` Secret. A valid login therefore exists at every moment of a rotation.
+**MariaDB gets two alternating WordPress users,** `wordpress_a` and `wordpress_b`, with identical grants and passwords from External Secrets' `Password` generator (MariaDB Operator generates only root's). WordPress reads whichever is active from a `wordpress-db-active` Secret. A valid login therefore exists at every moment of a rotation.
 
 **A `secret-rotation` CronJob** (`platform/secret-rotation/`) rotates them **quarterly and automatically**:
 
-1. **WordPress database user:** a new password for the inactive user; confirm it works; switch `wordpress-db-active` to it; restart WordPress and wait until healthy; confirm no sessions remain for the old user; then change the old user's password too.
-2. **Backup user:** a new password; the next scheduled backup uses it.
+1. **WordPress database user:** a new password for the inactive user (its `ExternalSecret`'s `force-sync` annotation; MariaDB Operator applies the new Secret); confirm it works; switch `wordpress-db-active` to it; restart WordPress and wait until healthy; confirm no sessions remain for the old user; then change the old user's password too.
+2. **Root,** which the backup Job connects as: a new value in its Secret, which MariaDB Operator applies with `ALTER USER` and reverts if that fails; the next scheduled backup uses it.
 3. **Valkey:** regenerate the passwords (the `ExternalSecret`'s `force-sync` annotation); restart Valkey, then WordPress. WordPress runs without the cache between the two restarts.
 4. **Report:** the result goes to `#rl-deploys`. A failed run, or none successful for 100 days, fires **`SecretRotationFailed`** in `#rl-security`.
 
-Supporting settings: the job's ServiceAccount may only read and update the named Secrets, annotate the one `ExternalSecret` and restart the named workloads, and it is on the expected-readers list of `KubeUnexpectedSecretRead`. Argo CD ignores the restart annotations, so self-heal does not undo a rotation. **Running the job by hand** is the first response to a leak of any of these passwords (`credential-leak.md`; [ADR 1046](1046-incident-response-and-runbook-index.md)). The MariaDB root password is managed by the operator, and rotated only if the installed version supports it.
+Supporting settings: the job's ServiceAccount may only read and update the named Secrets, annotate the named `ExternalSecret`s and restart the named workloads, and it is on the expected-readers list of `KubeUnexpectedSecretRead`. Argo CD ignores the restart annotations, so self-heal does not undo a rotation. **Running the job by hand** is the first response to a leak of any of these passwords (`credential-leak.md`; [ADR 1046](1046-incident-response-and-runbook-index.md)). The MariaDB root password is generated by the operator, which also applies a new value written to its Secret; the job rotates it.
 
 ## Alternatives considered
 
@@ -59,7 +61,7 @@ Supporting settings: the job's ServiceAccount may only read and update the named
 - The cache has a second layer of protection, and every password the cluster owns is rotated every quarter without anyone remembering to.
 - Rotating the database password causes no errors; rotating Valkey's costs a minute or two of cache misses, and the cache starts empty each quarter.
 - Two database users and their grants to maintain, and a job with permission to read and change the most sensitive Secrets in the cluster; its permissions are narrow, and its reads are expected by the audit alert.
-- A database **restore** can bring back old copies of the user accounts, whose passwords no longer match the current Secrets. The data-rollback runbook therefore ends by re-applying the current passwords (re-running the rotation job, or letting the operator reconcile the users), then flushing the cache.
+- A database **restore** brings back no user account: the backups dump only the `wordpress` database, not the `mysql` schema, and MariaDB Operator re-applies each user's current password at every reconcile anyway. The data-rollback runbook still ends by checking the logins and flushing the cache, and re-running the rotation job if a full-server dump was ever restored.
 - After a full rebuild, all these passwords are new; nothing outside the cluster depends on them, so nothing else changes.
 
 ## When to revisit
@@ -70,7 +72,7 @@ Supporting settings: the job's ServiceAccount may only read and update the named
 
 ## Open items
 
-- Phase 1 step 4.5: the ACL users, the two database users, the rotation job and its alert. Confirm whether the installed MariaDB Operator applies a changed generated password by itself (otherwise the job runs `ALTER USER`), whether it re-applies passwords after a restore, and whether it can rotate root ([ADR 1043](1043-database-encryption.md)).
+- Phase 1 step 4.5: the ACL users, the two database users, the rotation job and its alert, prepared in `russetleaf-gitops`; the operator applies a changed password, a restore brings back no user, and root can be rotated (answered from the operator's source in [ADR 1043](1043-database-encryption.md)'s open items). To be shown in the cluster: a rotation run with a client connecting every second, and a failing run firing `SecretRotationFailed`.
 - Phase 1 step 5.2: rotation under load with no database errors.
 - Phase 1 step 7.8: the password step at the end of `rollback-data.md`, tested in the staging restore drill.
 
