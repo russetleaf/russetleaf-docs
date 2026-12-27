@@ -5,6 +5,8 @@
 - **Applies to:** every RussetLeaf repo, and the brand assets of both sites
 - **Phase:** 1 (`russetleaf-docs` now; each code repo from step 1.1; the brand assets in step 5.10)
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27, step 5.1):** "GPL v3.0" means version 3 **or any later version**, the FSF's recommended notice ("either version 3 of the License, or (at your option) any later version"), so the SPDX identifier in package metadata, image labels and plugin headers is `GPL-3.0-or-later`; WordPress itself is GPL-2.0-or-later, and "or later" is the norm across its ecosystem.
+
 ## Context
 
 The repos are public ([ADR 1030](1030-github-actions-ci.md)). The project's scripts already carried a GPL v3.0 license line, and `russetleaf-docs` now has the GPL v3.0 `LICENSE` they refer to. The GPL lets anyone copy, change and redistribute what it covers, which suits code, configuration and documentation that are published to be read and reused.
