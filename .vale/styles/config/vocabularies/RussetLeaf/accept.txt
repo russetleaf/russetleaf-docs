@@ -254,3 +254,4 @@ netplan
 Packagist
 Gravatar
 EDPB
+Isovalent
