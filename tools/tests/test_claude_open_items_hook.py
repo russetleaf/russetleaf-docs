@@ -146,6 +146,67 @@ class HandoffTest(unittest.TestCase):
         self.assertIn(hook.SSH_REASON, reason)
 
 
+GOOD_BRIEF = """**Decision 1 of 2: CoreDNS sync mode**
+
+- **The problem:** DNS changes are risky.
+- **The standard:** Argo CD says "Automated sync will not occur if the previous sync failed" (https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/).
+- **Options:**
+    - **A (recommended): manual sync.** Cost: none.
+    - **B: automatic sync with self-heal.** Cost: none.
+- **Recommendation: A**, because a bad commit never applies itself.
+
+## Open items
+
+- Independent background work: 0 running
+"""
+
+
+class DecisionTest(unittest.TestCase):
+    def test_full_brief_accepted(self):
+        self.assertEqual(hook.decision_problems(GOOD_BRIEF), [])
+
+    def test_no_decision_no_check(self):
+        self.assertEqual(hook.decision_problems('Done.\n\n- **Decisions waiting:** 4a\n'), [])
+
+    def test_missing_quote_and_url_refused(self):
+        text = GOOD_BRIEF.replace('"Automated sync will not occur if the previous sync failed" '
+                                  '(https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/)',
+                                  'common practice')
+        problems = hook.decision_problems(text)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('quoted word for word with its URL', problems[0])
+
+    def test_url_without_quote_refused(self):
+        text = GOOD_BRIEF.replace('"Automated sync will not occur if the previous sync failed"', 'it')
+        self.assertIn('quoted word for word', hook.decision_problems(text)[0])
+
+    def test_blockquote_counts_as_quote(self):
+        text = GOOD_BRIEF.replace('Argo CD says "Automated sync will not occur if the previous sync failed"',
+                                  'Argo CD:\n\n> Automated sync will not occur if the previous sync failed\n\n')
+        self.assertEqual(hook.decision_problems(text), [])
+
+    def test_single_option_refused(self):
+        text = GOOD_BRIEF.replace('    - **B: automatic sync with self-heal.** Cost: none.\n', '')
+        self.assertIn('options A and B', hook.decision_problems(text)[0])
+
+    def test_missing_recommendation_refused(self):
+        text = GOOD_BRIEF.replace('- **Recommendation: A**, because a bad commit never applies itself.\n', '')
+        self.assertIn('"Recommendation"', hook.decision_problems(text)[0])
+
+    def test_quote_in_open_items_does_not_count(self):
+        text = GOOD_BRIEF.replace(
+            '- **The standard:** Argo CD says "Automated sync will not occur if the previous sync failed" '
+            '(https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/).\n', '')
+        text += '- see "a long quoted passage here" https://example.com/x\n'
+        self.assertIn('quoted word for word', hook.decision_problems(text)[0])
+
+    def test_decide_blocks_a_bad_brief(self):
+        text = GOOD_BRIEF.replace('- **Recommendation: A**, because a bad commit never applies itself.\n', '')
+        result = hook.decide({'last_assistant_message': text})
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('fixed form', result['reason'])
+
+
 class ScriptTest(unittest.TestCase):
     def run_hook(self, stdin):
         return subprocess.run([sys.executable, str(HOOK)], input=stdin, capture_output=True,

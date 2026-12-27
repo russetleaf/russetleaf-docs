@@ -29,8 +29,10 @@ GitHub and GitLab show as plain text; on a paragraph that starts with a bold not
 ("**Note:**", "**Warning:**", "**Important:**", "**Tip:**", "**Caution:**"); and on an alert
 marker of another type or not in capitals, which Zensical does not recognize.
 
-Allowed: code blocks, inline code, link targets, HTML comments, and quoted text ("...") such as
-commands, test inputs or sample prompts, which must stay verbatim. A line can also be exempted
+Allowed: code blocks, inline code, link targets, HTML comments, and quoted text such as
+commands, test inputs, sample prompts or a standard's own words, which must stay verbatim: text
+between straight or curly double quotes, also when the quotation runs over several lines, and
+Markdown blockquotes ("> ..."), except GitHub-style alerts, whose text is the project's own. A line can also be exempted
 by ending it with the comment <!-- style: allow -->.
 
 Usage: tools/check_doc_style.py [files...]   (default: every Markdown file in the repo)
@@ -61,6 +63,28 @@ ADMONITION = re.compile(r'^\s*(!!!|\?\?\?\+?)\s')
 BOLD_NOTE = re.compile(r'^\s*(>\s*)?\*\*(Note|Warning|Important|Tip|Caution):\*\*', re.I)
 ALERT = re.compile(r'^\s*>\s*\[!(\w+)\]')
 ALERT_TYPES = ('NOTE', 'IMPORTANT', 'WARNING')
+BLOCKQUOTE = re.compile(r'^\s*>')
+
+
+def quote_state(line, open_quote):
+    """The quotation still open at the end of the line: None, '"' or '“'."""
+    for ch in line:
+        if open_quote is None and ch in '"“':
+            open_quote = ch
+        elif open_quote == '"' and ch == '"' or open_quote == '“' and ch == '”':
+            open_quote = None
+    return open_quote
+
+
+def unquoted(line, open_quote):
+    """The line with its quoted text removed, given the quotation open at its start."""
+    if open_quote:
+        close = '"' if open_quote == '"' else '”'
+        end = line.find(close)
+        if end < 0:
+            return ''
+        line = line[end + 1:]
+    return re.sub(r'"[^"]*$|“[^”]*$', '', PROTECT.sub('', line))
 
 
 def load_vocab():
@@ -161,11 +185,18 @@ def check_note(line):
 
 def check(path, vocab):
     problems = []
-    fence = comment = False
+    fence = comment = alert = False
+    open_quote = None
     for n, line in enumerate(path.read_text().splitlines(), 1):
         if line.lstrip().startswith('```'):
             fence = not fence
             continue
+        if not line.strip():
+            open_quote = None
+        if BLOCKQUOTE.match(line):
+            alert = alert or bool(ALERT.match(line))
+        else:
+            alert = False
         if fence or line.rstrip().endswith(ALLOW):
             continue
         if comment:
@@ -183,7 +214,9 @@ def check(path, vocab):
             msg = check_heading(heading.group(2), vocab)
             if msg:
                 problems.append((n, msg))
-        text = PROTECT.sub('', line)
+        quoted_block = BLOCKQUOTE.match(line) and not alert
+        text = '' if quoted_block else unquoted(re.sub(r'`[^`]*`|\]\([^)]*\)|https?://\S+', '', line), open_quote)
+        open_quote = None if quoted_block else quote_state(re.sub(r'`[^`]*`', '', line), open_quote)
         for m in SECOND_PERSON.finditer(text):
             problems.append((n, f'second person "{m.group(0)}"; use "the operator", the imperative, or rephrase'))
         for m in CONTRACTION.finditer(text):

@@ -15,6 +15,10 @@ AGENTS.md (hand-offs), checked on every reply:
   a shell code block, or a block ending in `ssh -T git@github.com`, has copied it with
   `wl-copy` in the same turn; and a reply that gives a step ends with the next reply
   written out (`Reply: ...`).
+- **Decision briefs follow a fixed form:** a reply with a decision (a heading or bold line
+  starting "Decision", such as "**Decision 2 of 4: ...**") has, after it, a passage quoted
+  word for word with its URL, an "Options" part with options A and B, and a
+  "Recommendation" (decision log, 2026-12-27).
 
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
@@ -41,6 +45,22 @@ SHELL_LANGS = {'bash', 'sh', 'shell', 'console'}
 STEP = re.compile(r'^\s*\*\*Step \d+[a-z]?\b', re.IGNORECASE | re.MULTILINE)
 NEXT_REPLY = re.compile(r'^\s*(\*\*)?Reply:', re.IGNORECASE | re.MULTILINE)
 BACKGROUND = re.compile(r'independent background work:', re.IGNORECASE)
+# A decision put to the operator: "**Decision ...", "## Decision ...", "Decision 2 of 4" (never
+# "Decisions", as in the Open items list's "Decisions waiting").
+DECISION = re.compile(r'^\s*(#{1,6}\s*)?(\*\*|__)?Decision(?!s)\b', re.MULTILINE)
+URL = re.compile(r'https?://\S+')
+QUOTED = re.compile(r'"[^"\n]{15,}"|“[^”]{15,}”|^\s*>\s*\S', re.MULTILINE)
+OPTIONS = re.compile(r'^\s*([-*]\s*|\d+\.\s*)?(#{1,6}\s*)?(\*\*|__)?Options\b', re.MULTILINE | re.IGNORECASE)
+RECOMMENDATION = re.compile(r'\bRecommendation\b', re.IGNORECASE)
+
+
+def option_label(letter):
+    """A line that starts an option: "- **A:**", "**A (recommended):**", "Option A", "A."."""
+    return re.compile(r'^\s*([-*]\s*|\d+\.\s*)?(\*\*|__)?(Option\s+)?' + letter + r'\b\s*[:.)(—–-]',
+                      re.MULTILINE)
+
+
+OPTION_A, OPTION_B = option_label('A'), option_label('B')
 
 REASON = (
     'The reply does not end with its open items. AGENTS.md (hand-offs): end every reply '
@@ -67,6 +87,15 @@ COPY_REASON = (
     'AGENTS.md (hand-offs, "Copied one step at a time"): every step with commands is '
     'copied (timeout 10 wl-copy) in the reply that gives it. Copy the step\'s commands now '
     'and say they are on the clipboard.'
+)
+DECISION_REASON = (
+    'The reply puts a decision to the operator that is not in the fixed form. AGENTS.md '
+    '(engineering practice, "Decision briefs follow a fixed form, checked before sending"): '
+    'each decision is its own brief with the problem; the standard, quoted word for word '
+    'with its URL and read in this session; options labelled A and B (and C), each with '
+    'what gets built, its cost, its risk, the work left for later and any departure; and a '
+    'recommendation tied to the standard. Missing: {missing}. Rewrite the brief; if the '
+    'point has only one sensible answer, state it as the plan instead of asking.'
 )
 NEXT_REASON = (
     'The reply gives a step but does not end with the next reply written out. AGENTS.md '
@@ -152,6 +181,25 @@ def handoff_problems(reply, calls):
     return problems
 
 
+def decision_problems(reply):
+    """The reason a decision brief in the reply lacks a part of the fixed form, if any."""
+    found = DECISION.search(reply)
+    if not found:
+        return []
+    brief = reply[found.start():]
+    heading = HEADING.search(brief)
+    if heading:
+        brief = brief[:heading.start()]
+    missing = []
+    if not (URL.search(brief) and QUOTED.search(brief)):
+        missing.append('a passage quoted word for word with its URL')
+    if not (OPTIONS.search(brief) and OPTION_A.search(brief) and OPTION_B.search(brief)):
+        missing.append('an "Options" part with options A and B')
+    if not RECOMMENDATION.search(brief):
+        missing.append('a "Recommendation"')
+    return [DECISION_REASON.format(missing='; '.join(missing))] if missing else []
+
+
 def decide(data):
     """The hook's output for its input: None to let the stop through, or a block."""
     if data.get('stop_hook_active'):
@@ -170,6 +218,7 @@ def decide(data):
     else:
         problems = []
     problems += handoff_problems(reply, calls)
+    problems += decision_problems(reply)
     if not problems:
         return None
     return {'decision': 'block', 'reason': ' '.join(problems)}

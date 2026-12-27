@@ -17,7 +17,7 @@ The project follows the [Google developer documentation style guide](https://dev
 
 ## Voice and tone
 
-- **Third person.** Write "the operator", name Claude or the coding agent when one is meant, and never use "you", "we", "us" or "I", except inside quoted text such as a sample prompt.
+- **Third person.** Write "the operator", name Claude or the coding agent when one is meant, and never use "you", "we", "us" or "I", except inside quoted text such as a sample prompt or a standard's own words, quoted word for word: text in double quotes, also over several lines, and blockquotes (`> ...`), but not the text of an alert, which is the project's own.
 - **The imperative for instructions:** "Install the hooks", not "The operator should install the hooks".
 - **The present tense.** Write "the job deletes old copies", not "the job will delete old copies".
 - **No contractions:** "cannot", "does not", "it is".
