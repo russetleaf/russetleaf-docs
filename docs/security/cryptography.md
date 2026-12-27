@@ -66,4 +66,5 @@ A change that adds, changes or removes a use of cryptography updates its row in 
 - GnuPG: ["Plans for Post-Quantum Cryptography in GnuPG"](https://lists.gnupg.org/pipermail/gnupg-users/2026-April/068248.html) (gnupg-users), checked 2026-12-06
 - IETF: ["Post-Quantum Cryptography in OpenPGP"](https://datatracker.ietf.org/doc/draft-ietf-openpgp-pqc-17) (published as RFC 9980), checked 2026-12-06
 - age: ["age(1) manual"](https://man.archlinux.org/man/age.1.en.txt) (post-quantum keys), checked 2026-12-06
-- ISO/IEC 27001:2022, Annex A control 8.24 (a paid standard; not quoted here)
+- NIST: ["800-53-Rev5-to-ISO 27001-2022 Informative Reference Details"](https://csrc.nist.gov/projects/olir/informative-reference-catalog/details?referenceId=155) and its [crosswalk spreadsheet](https://csrc.nist.gov/csrc/media/Projects/olir/documents/submissions/sp800-53r5-to-iso-27001-mapping-2022-OLIR-2023-10-12-UPDATED.xlsx) (the free NIST mapping of SP 800-53 Rev. 5 to ISO/IEC 27001:2022, version 1.0.0; Annex A control 8.24 by number; ISO/IEC 27001 itself is sold and was not read), checked 2026-12-27
+- ISMS.online: ["ISO 27001:2022 Annex A Explained"](https://www.isms.online/iso-27001/annex-a-2022/) (the title of control 8.24, use of cryptography), checked 2026-12-27

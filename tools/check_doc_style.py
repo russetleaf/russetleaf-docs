@@ -18,7 +18,10 @@ every item in it must carry the date its page was checked ("checked YYYY-MM-DD")
 dated the same way; an ADR resting only on the project's own reasoning lists the single item
 "- None: this decision rests on the project's own reasoning, checked YYYY-MM-DD.". There is no
 undated exception: a standard that cannot be read free of charge is cited through the free pages
-actually read, each dated.
+actually read, each dated. The security documents (docs/security/*.md) and the runbooks
+(docs/runbooks/*.md) are held to the same dating rule wherever they have a "## References" section,
+which they are not required to have. In all four kinds of document, the old undated form for a sold
+standard ("(a paid standard", "not quoted here") fails wherever it appears.
 
 Notes and warnings are GitHub-style alerts ("> [!NOTE]", "> [!IMPORTANT]" or "> [!WARNING]"),
 which render on GitHub, GitLab and the site. Fails on Zensical's "!!! note" admonitions, which
@@ -51,6 +54,8 @@ LABEL = re.compile(r'^(?:Stage|Step|Part|ADR|Phase|Spec)(?:\s+[\w.]+)?(?:\s+\(op
 WORD = re.compile(r"[A-Za-z][\w.'’/+-]*")
 SETUP_GUIDE = re.compile(r'(^|/)docs/phase-[^/]+/setup/[^/]+\.md$')
 ADR = re.compile(r'(^|/)docs/phase-[^/]+/adr/[^/]+\.md$')
+DATED_ONLY = re.compile(r'(^|/)docs/(security|runbooks)/[^/]+\.md$')
+UNDATED_PAID = re.compile(r'\(a paid standard|not quoted here', re.I)
 CHECKED = re.compile(r'checked \d{4}-\d{2}-\d{2}\b')
 ADMONITION = re.compile(r'^\s*(!!!|\?\?\?\+?)\s')
 BOLD_NOTE = re.compile(r'^\s*(>\s*)?\*\*(Note|Warning|Important|Tip|Caution):\*\*', re.I)
@@ -105,19 +110,27 @@ def markdown_files():
 
 
 def check_references(path, lines):
-    """A setup guide or an ADR needs a References section whose every item is dated."""
+    """A setup guide or an ADR needs a References section whose every item is dated; a security
+    document or a runbook that has one is held to the same dating rule; none of them cites a sold
+    standard in the old undated form."""
     posix = path.as_posix()
     if SETUP_GUIDE.search(posix):
         kind, what = 'setup guide', 'the official pages it follows'
     elif ADR.search(posix):
         kind, what = 'ADR', 'the pages its decision rests on'
+    elif DATED_ONLY.search(posix):
+        kind, what = 'document', None
     else:
         return []
+    problems = [(n, 'undated citation of a sold standard ("a paid standard; not quoted here"); cite the free pages '
+                 'read instead, each with "checked YYYY-MM-DD"')
+                for n, line in enumerate(lines, 1) if UNDATED_PAID.search(line)]
     try:
         start = lines.index('## References')
     except ValueError:
-        return [(len(lines), f'{kind} has no "## References" section listing {what}')]
-    problems = []
+        if what is None:
+            return problems
+        return problems + [(len(lines), f'{kind} has no "## References" section listing {what}')]
     if kind == 'ADR':
         last_h2 = max(n for n, line in enumerate(lines) if line.startswith('## '))
         if last_h2 != start:

@@ -93,7 +93,7 @@ An exception to this policy is recorded in the plan's [decision log](../phase-1-
 ## References
 
 - NIST: ["The NIST Cybersecurity Framework (CSF) 2.0"](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf) (the Policy category, GV.PO), checked 2026-12-01
-- ISO/IEC 27001:2022, *Information security, cybersecurity and privacy protection: Information security management systems: Requirements*, Annex A controls 5.1, 5.10, 5.12, 8.7 and 8.17 (a paid standard; not quoted here)
+- NIST: ["800-53-Rev5-to-ISO 27001-2022 Informative Reference Details"](https://csrc.nist.gov/projects/olir/informative-reference-catalog/details?referenceId=155) and its [crosswalk spreadsheet](https://csrc.nist.gov/csrc/media/Projects/olir/documents/submissions/sp800-53r5-to-iso-27001-mapping-2022-OLIR-2023-10-12-UPDATED.xlsx) (the free NIST mapping of SP 800-53 Rev. 5 to ISO/IEC 27001:2022, version 1.0.0; Annex A controls 5.1, 5.10, 5.12, 8.7 and 8.17 by number; ISO/IEC 27001 itself is sold and was not read), checked 2026-12-27
 - IETF: ["RFC 9116: A File Format to Aid in Security Vulnerability Disclosure"](https://www.rfc-editor.org/rfc/rfc9116.html), checked 2026-12-01
 - Sidero Labs: ["Time synchronization"](https://docs.siderolabs.com/talos/v1.14/networking/configuration/time) (the default time server and Network Time Security), checked 2026-12-01
 - AWS: ["View AWS account identifiers"](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-identifiers.html), checked 2026-12-27
