@@ -143,7 +143,7 @@ Accounts, SCPs, RCPs, declarative policies, Identity Center, tag policies and Ac
 
 ## Security foundations
 
-How the controls fit together by layer (cloud, cluster, container, code) is in the overview's [Defense in depth](../overview.md#defense-in-depth), alongside the threat model, platform security and compliance views. These are the Phase 1 foundations beyond the AWS accounts.
+How the controls fit together by trust boundary, matching the [threat model](../security/threat-model.md), is in the overview's [Defense in depth](../overview.md#defense-in-depth), alongside the threat model, platform security and compliance views. These are the Phase 1 foundations beyond the AWS accounts.
 
 ### SaaS account hardening
 
