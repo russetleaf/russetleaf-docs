@@ -135,14 +135,14 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
 
     Expected: `Connection successfully activated` and three replies.
 2. **Reserve the nodes' addresses before they start,** with the MAC addresses from Part 1's table, so that each node gets its address the first time: import them into the router as in the server network guide's [Part 2, step 4](server-network.md#part-2-wan-lan-and-addresses), then check **Network → LAN → Address Reservation** lists `rl-onprem-cp01`, `rl-onprem-cp02` and `rl-onprem-cp03` at `10.10.0.11`, `10.10.0.12` and `10.10.0.13`, each **Enabled**.
-3. **Get the Secure Boot ISO** for the project's schematic, with the extensions `siderolabs/gvisor` and `siderolabs/intel-ucode` (the [step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md#approach)). On the workstation, ask Image Factory for the schematic's ID, then download the ISO for Talos 1.14.8:
+3. **Get the Secure Boot ISO** for the project's schematic, with the extensions `siderolabs/gvisor` and `siderolabs/intel-ucode` (the [step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md#approach)). On the workstation, ask Image Factory for the schematic's ID, then download the ISO for Talos 1.14.9:
 
     ```bash
     cd "$(mktemp -d)"
-    printf 'customization:\n  systemExtensions:\n    officialExtensions:\n      - siderolabs/gvisor\n      - siderolabs/intel-ucode\n' > schematic.yaml
+    printf 'customization:\n  extraKernelArgs:\n    - security=apparmor\n    - -selinux\n    - selinux=0\n  systemExtensions:\n    officialExtensions:\n      - siderolabs/gvisor\n      - siderolabs/intel-ucode\n' > schematic.yaml
     SCHEMATIC_ID="$(curl --fail --silent --show-error -X POST --data-binary @schematic.yaml https://factory.talos.dev/schematics | jq -r .id)"
     echo "${SCHEMATIC_ID}"
-    curl --fail --location --output metal-amd64-secureboot.iso "https://factory.talos.dev/image/${SCHEMATIC_ID}/v1.14.8/metal-amd64-secureboot.iso"
+    curl --fail --location --output metal-amd64-secureboot.iso "https://factory.talos.dev/image/${SCHEMATIC_ID}/v1.14.9/metal-amd64-secureboot.iso"
     ```
 
     Expected: a 64-character hexadecimal ID (the form of every ID in Image Factory's documentation), and an ISO of a few hundred MB. OpenTofu's `talos_image_factory_schematic` in `envs/onprem` creates the same schematic and gets the same ID.
