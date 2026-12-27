@@ -12,15 +12,18 @@ The procedure that creates Grafana's organization `Security` and its data source
 
 ## Part 1: Check the starting state
 
-1. **Bring up the tunnel and check Grafana and its volume:**
+1. **Bring up the tunnel and check the cluster, Grafana and its volume:**
 
     ```bash
     nmcli connection up rl-onprem-vpn
+    kubectl config current-context
     kubectl -n monitoring get pvc monitoring-grafana
     kubectl -n monitoring get pods -l app.kubernetes.io/name=grafana -o wide
+    kubectl -n monitoring get pods -l app.kubernetes.io/name=grafana \
+      -o jsonpath='{.items[*].spec.containers[?(@.name=="grafana")].image}{"\n"}'
     ```
 
-    **Expected:** `Connection successfully activated`; the claim `monitoring-grafana` `Bound` with capacity `1Gi`; one Grafana pod `Running` (`3/3` or as many containers as the chart gives) on `rl-onprem-cp03`. If the claim is `Pending`, stop: the volume is not ready, and the organization would be lost again.
+    **Expected:** a line starting `Connection successfully activated (D-Bus active path:`; the context `admin@rl-onprem` (from step 4.7 on, the operator's sign-in context through kubelogin); the claim `monitoring-grafana` `Bound` with capacity `1Gi`; one Grafana pod `Running`, `3/3`, on `rl-onprem-cp03`; the image `docker.io/grafana/grafana:13.4.0-distroless@sha256:c8375d4b…` or the version Renovate has since moved it to, whose labels this guide's paths are checked against. If the context is another cluster's, stop. If the claim is `Pending`, stop: the volume is not ready, and the organization would be lost again.
 
 2. **Sign in to Grafana:** open `https://monitoring.russetleaf.dev` in the browser.
     - **Until step 4.7:** Cloudflare Access asks first for its sign-in (its Google login method, or the one-time PIN sent to the operator's address); then Grafana asks for its user name, `admin`, and the password from the Bitwarden item `rl-onprem - Grafana admin login`.
@@ -34,22 +37,22 @@ The procedure that creates Grafana's organization `Security` and its data source
 
 ## Part 2: Create the organization and its data source
 
-1. **Create the organization:** on the **Organizations** page, select **New org**; **Org. name** `Security`; select **Create**.
+1. **Create the organization:** on the **Organizations** page, select **+ New org**; enter the name `Security`; select **Create**.
 
-    **Expected:** Grafana opens the new organization's settings page, with the name `Security`.
+    **Expected:** Grafana creates the organization, makes the signed-in user its administrator, and opens its **Default preferences** page; it may already have switched into **Security**.
 
-2. **Switch to it:** select the organization switcher at the top of the menu, then **Security**.
+2. **Switch to it,** if Grafana has not already: select the user icon in the top right corner, then **Switch organization**, then **Switch to** next to **Security** (or, on the **Profile** page, **Select** next to **Security**).
 
-    **Expected:** the switcher shows **Security**.
+    **Expected:** **Security** is the current organization (marked **Current** on the **Profile** page).
 
-3. **Create the data source:** **Connections** > **Data sources** > **Add new data source**; select **Loki**; then set:
+3. **Create the data source:** **Connections** in the left-side menu > **Add new connection**; type `Loki` in the search bar and select **Loki**; select **Add new data source** in the upper right; then set:
     - **Name** `Loki`;
     - **Connection** > **URL** `http://logging-loki.logging.svc:3100`;
-    - **HTTP headers** > **Add header**: **Header** `X-Scope-OrgID`, **Value** `security`;
+    - **Authentication** > **Custom HTTP headers**: **Header** `X-Scope-OrgID`, **Value** `security`;
 
     and select **Save & test**.
 
-    **Expected:** "Data source successfully connected."
+    **Expected:** a green success message confirming that the data source works (its exact text is recorded here from the screen the first time the guide is followed).
 
 ## Checks
 
@@ -64,12 +67,18 @@ The procedure that creates Grafana's organization `Security` and its data source
 3. **It survives a restart:** delete Grafana's pod, wait for the new one, and sign in again:
 
     ```bash
-    kubectl -n monitoring delete pod -l app.kubernetes.io/name=grafana
-    kubectl -n monitoring rollout status deployment/monitoring-grafana --timeout=180s
+    old="$(kubectl -n monitoring get pods -l app.kubernetes.io/name=grafana -o jsonpath='{.items[0].metadata.name}')"
+    kubectl -n monitoring delete pod "${old}" --wait=true
+    kubectl -n monitoring wait --for=condition=Ready pod -l app.kubernetes.io/name=grafana --timeout=180s
+    kubectl -n monitoring get pods -l app.kubernetes.io/name=grafana
+    echo "old pod: ${old}"
     ```
 
-    **Expected:** `deployment "monitoring-grafana" successfully rolled out`; in Grafana, the organization switcher still lists **Security**, and check 1 still shows audit events.
+    **Expected:** `pod "<old name>" deleted` (the command returns once the old pod is gone, which `Recreate` requires before the new one starts); `condition met` for one pod; the pod listed is not the old pod's name, `Running`, `3/3`. In Grafana, signed in again, **Administration** > **General** > **Organizations** still lists **Security**, and check 1 still shows audit events.
 
 ## References
 
 - Grafana Labs: ["Configure Grafana"](https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/), the database section ("SQLite isn't recommended for production environments"), checked 2026-12-27
+- Grafana Labs: ["Organization management"](https://grafana.com/docs/grafana/latest/administration/organization-management/) (**+ New org**, **Create**, the **Default preferences** page), checked 2026-12-27
+- Grafana Labs: ["Manage users in an organization"](https://grafana.com/docs/grafana/v13.4/administration/user-management/manage-org-users/) and ["User preferences"](https://grafana.com/docs/grafana/v13.4/administration/user-management/user-preferences/) (**Switch organization**, **Switch to**), checked 2026-12-27
+- Grafana Labs: ["Configure the Loki data source"](https://grafana.com/docs/grafana/latest/datasources/loki/configure/) (**Add new connection**, **Custom HTTP headers**, **Save & test**), checked 2026-12-27
