@@ -266,3 +266,5 @@ Automattic
 Lindqvist
 Soriano
 Nirmata
+Corefile
+[Dd]escheduler
