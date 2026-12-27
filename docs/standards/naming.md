@@ -149,6 +149,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 ## Google Workspace
 
 - **Groups:** named by their address, the part before the `@` ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s Update of 2026-12-07). A **public contact address** (published for people outside the project) uses RFC 2142's or a common role name, without the project code (`security@`, `privacy@`, `postmaster@`, `webmaster@`); an **internal group**, never published, keeps the `russetleaf-` prefix (`russetleaf-wordpress-admin@`, `russetleaf-platform-admin@`) (decision log, 2026-12-27).
+- **User accounts:** a person's daily account is `<name>@russetleaf.dev`; a person who is a super administrator has a second account, used only for administration, `<name>-admin@russetleaf.dev`, as Google's own examples name one, with its Bitwarden item `Google Workspace russetleaf - super admin login` beside `Google Workspace russetleaf - operator login` (decision log, 2026-12-27). An account is never shared by two people, since Google asks for each super administrator account to be "managed by a separate individual".
 - **OAuth clients and service accounts:** `rl-<site>-<app>` (`rl-onprem-wordpress`, `rl-onprem-dex`).
 - **Google Cloud projects:** `russetleaf`, the project that holds the OAuth clients; the project ID is the one Google suggests from the name, since project IDs are global.
 
