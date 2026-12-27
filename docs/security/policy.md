@@ -15,7 +15,7 @@ The rules that protect RussetLeaf's systems and the information in them, and who
 
 ## Principles
 
-- **Defense in depth** across the cloud, cluster, container and code layers ([ADR 1032](../phase-1-russetleaf-dev/adr/1032-defense-in-depth.md)).
+- **Defense in depth** at every trust boundary in the [threat model](threat-model.md), so an attack that gets past one control meets another ([ADR 1032](../phase-1-russetleaf-dev/adr/1032-defense-in-depth.md)).
 - **Least privilege:** every person, workload and tool gets only the access it needs, for as long as it needs it ([ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md)).
 - **Phishing-resistant sign-in:** security keys wherever a service supports them, and a second factor on every account ([account sign-in setup guide](../phase-1-russetleaf-dev/setup/account-sign-in.md)).
 - **Everything as code and through review:** every change to production is a pull request that passes the required checks ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)).
