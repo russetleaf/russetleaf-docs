@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: rotate the OpenTofu GitHub apps' private keys (due 2027-12-24)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: rotate the OpenTofu app keys" "Due 2027-12-24 (yearly, ADR 1061): russetleaf-opentofu and russetleaf-opentofu-read. Credential leak runbook, 'OpenTofu GitHub apps private keys'. Ask Claude for the hand-off."

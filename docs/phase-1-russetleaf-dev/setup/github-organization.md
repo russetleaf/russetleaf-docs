@@ -424,6 +424,9 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 
 ## Part 14: Base permissions
 
+> [!IMPORTANT]
+> This part was added on 2026-12-27 and its steps compared with GitHub's ["Setting base permissions for an organization"](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization) and ["Get an organization"](https://docs.github.com/en/rest/orgs/orgs#get-an-organization) the same day, but it has not yet been through the verifier. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
+
 The organization's members get **Read** on every repo by default ([ADR 1060](../adr/1060-github-organization-and-gitlab-group.md)), so a member added later gains no write access unless a repo grants it. The setting is made by hand until the organization's own settings are in OpenTofu (improvement I1-32 in the [improvements list](../improvements.md)).
 
 1. **Check first** (read-only):
@@ -432,11 +435,12 @@ The organization's members get **Read** on every repo by default ([ADR 1060](../
     gh api orgs/russetleaf --jq '.default_repository_permission,.members_can_create_repositories'
     ```
 
-    Expected: two lines, the base permission (`read` once this part is done) and whether members can create repositories. GitHub shows these fields only to an organization owner with full access to the organization's details; if both lines are `null`, the token lacks that access, and the check is made on the page in step 2 instead. If the first line is already `read`, skip step 3.
+    Expected: two lines, the base permission (`read` once this part is done) and whether members can create repositories (`true` or `false`). Both fields are part of the organization's full details, which GitHub returns only to an owner: "To see the full details about an organization, the authenticated user must be an organization owner", and a personal access token (classic) or OAuth app token, which `gh` uses, needs "the admin:org scope to see the full details about an organization". If both lines are `null`, the signed-in account or its token lacks that access, and the check is made on the page in step 3 instead. If the first line is already `read`, the part is done: skip steps 2 to 5.
 
-2. Profile picture → **Organizations** → **russetleaf** → **Settings** (under the organization name; if it is not shown, the **More** menu, then **Settings**). In the **Access** section of the sidebar, select **Member privileges**.
-3. Under **Base permissions**, open the menu and select **Read**, then confirm with **Change default permission to Read** (GitHub names the chosen level on the button).
-4. **Check the change:** run the command of step 1 again. Expected: the first line is `read`; or, if the fields are `null`, **Base permissions** on the **Member privileges** page shows **Read** after the page is reloaded.
+2. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Organizations**, and click **russetleaf**.
+3. Under the organization name, click **Settings** (if the **Settings** tab is not shown, open the **More** menu, then click **Settings**). In the **Access** section of the sidebar, click **Member privileges**. Expected: the **Member privileges** page, with **Base permissions** near the top and its menu showing the current level.
+4. Under **Base permissions**, open the menu and click **Read**. GitHub asks to review the change: click **Change default permission to Read** (the button names the level chosen, as in "Change default permission to PERMISSION"). Expected: the **Base permissions** menu shows **Read**.
+5. **Check the change:** reload the page, and run the command of step 1 again. Expected: **Base permissions** still shows **Read** after the reload, and the command's first line is `read` (or `null`, for the reason in step 1, in which case the page is the check).
 
 ## Checks
 

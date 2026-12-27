@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: the weekly progress review
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: weekly progress review" "Monday review (roadmap, Tracking and reporting): tools/progress_report.py dry run, checked, then --apply; the lead times and open waits (the AWS quota case)."

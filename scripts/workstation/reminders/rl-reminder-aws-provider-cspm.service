@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: does the AWS provider accept SECURITYHUB_CSPM_POLICY yet?
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: AWS provider and Security Hub CSPM" "Weekly check (improvement I1-27): does the newest hashicorp/aws release accept SECURITYHUB_CSPM_POLICY? Check its release notes and Renovate's pull request in russetleaf-infra; if so, adopt the policy into OpenTofu."

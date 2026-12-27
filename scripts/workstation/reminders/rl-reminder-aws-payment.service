@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: check the AWS management account's payment method
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=critical "RussetLeaf: AWS payment method" "Quarterly check: AWS management account setup guide, Part 6. The default card must be valid past the next check, with no payment due (risk R21)."

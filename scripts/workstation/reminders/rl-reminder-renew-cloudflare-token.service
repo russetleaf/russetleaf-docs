@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: renew the Cloudflare API token rl-onprem-opentofu (expires about 2027-12-17)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: renew the Cloudflare API token" "rl-onprem-opentofu expires about 2027-12-17 (the date is in its Bitwarden item's notes). Plan recurring tasks, 'Renew the Cloudflare API token'. Ask Claude for the hand-off."

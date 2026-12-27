@@ -1,0 +1,9 @@
+[Unit]
+Description=RussetLeaf reminder each quarter at 09:00 New York time
+
+[Timer]
+OnCalendar=*-01,04,07,10-01 09:00:00 America/New_York
+Persistent=true
+
+[Install]
+WantedBy=timers.target

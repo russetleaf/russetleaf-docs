@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: rotate the OpenTofu state passphrase (due 2027-12-25)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: rotate the state passphrase" "Due 2027-12-25 (yearly, ADR 1054): v2 to v3, the OpenTofu state runbook, Part 4. Ask Claude for the hand-off."
