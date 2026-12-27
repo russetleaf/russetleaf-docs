@@ -5,6 +5,8 @@
 - **Applies to:** all four repos (and repos created from the golden-path template)
 - **Phase:** 1. Later: Phase 2 adds `russetleaf-llm-summarizer`; Phase 3 runs the demo workflows on the on-premises runners.
 
+> **Update (decision log, 2026-12-27):** the **self-hosted runners serve only one private repository, `russetleaf-onprem-jobs`**, on the **GitHub Team** plan, and the public repositories trigger its workflows from `main` with `workflow_dispatch` through the GitHub App `russetleaf-dispatch` ([step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md#decisions); [decision log](../plan.md#decision-log)). This replaces "the self-hosted label limited to specific trusted workflows" below, since limits by workflow exist only on GitHub Enterprise Cloud. GitHub's guidance: "We recommend that you only use self-hosted runners with private repositories. This is because forks of your public repository can potentially run dangerous code on your self-hosted runner machine by creating a pull request that executes the code in a workflow." The Team plan keeps rulesets and environments on that private repository, which GitHub Free does not give private repositories. The included Actions compute of GitHub Free is now expressed as 12 USD a month rather than about 2,000 minutes, and standard GitHub-hosted runners in public repositories and self-hosted runners stay free. A per-minute platform charge for self-hosted runners, announced for 2026-03-01, was postponed and appears on no current billing page; it is checked under **When to revisit**.
+
 ## Context
 
 The project needs CI for OpenTofu, manifests, images, charts, evaluation and promotion, plus scheduled workflows (scans, reports, demos). The code lives on GitHub. The repos were planned to stay **private** until the end (Phase 1 step 9.2), but GitHub's free plan gives private repos only about **2,000 Actions minutes a month** (check current limits), which image builds, kind clusters, scans and integration tests across four repos would use up quickly. Some jobs also need to reach the on-premises cluster or a restricted EKS API.
@@ -38,6 +40,7 @@ The project needs CI for OpenTofu, manifests, images, charts, evaluation and pro
 
 ## When to revisit
 
+- GitHub starts charging for self-hosted runner minutes (announced for 2026-03-01, then postponed): weigh the cost against GitHub-hosted runners with a network connection, or no self-hosted runners.
 - The project needs private code: move to a paid plan, or run most CI on self-hosted runners.
 - GitHub's free-tier terms change.
 - The code moves off GitHub, or pipelines need control that GitHub Actions cannot give (for example, builds that must run entirely on the project's own hardware): reconsider a self-hosted server such as Jenkins, or the CI of the new code host.

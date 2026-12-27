@@ -313,7 +313,7 @@ The full AWS design costs roughly **$0.70 an hour** while running. Run `tofu app
 | 10 hours | ~$7 |
 | 20 hours | ~$14 |
 
-Together with the on-premises environment (about $14–33 a month always on), the total is about **$30–50 a month** at 20 demo hours. If the AWS accounts are new, their free-tier credits can cover some of this.
+Together with the on-premises environment (about $18–37 a month always on, of which the $4 GitHub Team plan is outside the AWS budget), the total is about **$34–54 a month** at 20 demo hours. If the AWS accounts are new, their free-tier credits can cover some of this.
 
 **Tip:** set an AWS Budget with an email alert (for example, at $25) so a forgotten `tofu destroy` does not run up a bill. NAT Gateways and RDS are the most expensive items to leave running.
 

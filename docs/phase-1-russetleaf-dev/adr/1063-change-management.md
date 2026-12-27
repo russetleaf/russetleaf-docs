@@ -7,6 +7,8 @@
 
 > **Update (step 1.2, 2026-12-01):** PeopleCert, which owns ITIL, now offers **ITIL (Version 5)** ("The new ITIL is here!") alongside ITIL 4, with a bridge course from ITIL 4. Its certification page gives no retirement date for ITIL 4 and still offers the ITIL 4 Change Enablement practice, so this ADR's change types, taken from the ITIL 4 practice guide, stay as they are. The **problem** paragraph below adds the problem management of ITIL, with the `problem` label. ITIL Version 5's practice material is checked at the yearly self-assessment, and the references are updated if it renames or changes change enablement.
 
+> **Update (decision log, 2026-12-27):** until on-demand staging exists (Phase 1 step 5.6), the rehearsal for a medium-risk application change is the ci kind test of step 5.4, named in the pull request's **Change** section ([step 5.3 spec](../../specs/phase-1/5.3-image-promotion.md#decisions), decision 3; [decision log](../plan.md#decision-log)); from step 5.6 on, staging is the rehearsal as below.
+
 ## Context
 
 Changes are the most common cause of outages and security regressions in a working system, which is why the main frameworks the project follows all require a defined change process:

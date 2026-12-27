@@ -5,6 +5,8 @@
 - **Applies to:** both sites
 - **Phase:** 1. Later: Phase 3 serves aws.russetleaf.dev's media from its own bucket through CloudFront.
 
+> **Update (decision log, 2026-12-27):** on premises the media are now served through **CloudFront with Origin Access Control** at `media.russetleaf.dev`, not from S3 directly: the bucket stays private under the step 2.1b guardrails, and its policy lets only the distribution read the uploads prefix, AWS's documented pattern ("We recommend that you use OAC") and the same as Phase 3's ([step 5.2 spec](../../specs/phase-1/5.2-wordpress-deployment.md#decisions), decision 1; [decision log](../plan.md#decision-log)).
+
 ## Context
 
 WordPress needs somewhere to keep `wp-content`: uploaded media, plus (traditionally) plugins and themes. When WordPress runs on several servers or pods, they must all see the same files. Many WordPress-on-AWS guides, including AWS's own reference architecture for WordPress on EC2 Auto Scaling groups, put `wp-content` on **Amazon EFS**, a shared network filesystem.
