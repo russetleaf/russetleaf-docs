@@ -15,7 +15,7 @@ Every name the project chooses, for anything anyone creates, follows this standa
 
 ## Machines, nodes and clusters
 
-`rl-<site>-<role><nn>`, for example `rl-onprem-cp03`; clusters `rl-<site>` (`rl-onprem`, `rl-use1`); a throwaway kind cluster that a CI run creates and deletes belongs to no site and is `rl-ci`. The roles, rules and inventory are in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md).
+`rl-<site>-<role><nn>`, for example `rl-onprem-cp03`; clusters `rl-<site>` (`rl-onprem`, `rl-use1`); a throwaway kind cluster that a CI run creates and deletes belongs to no site and is `rl-ci`. Other throwaway resources a CI run creates are `rl-ci-<purpose>-test` (`rl-ci-media-test` for a test bucket, `rl-ci-admin-test` for a test site's administrator). The roles, rules and inventory are in [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md).
 
 ## AWS
 
@@ -80,7 +80,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 - **Branches:** `<step>-<short description>` for plan-step work and `pm-<short description>` for work that belongs to no step, the same tags as Timewarrior's (`2.1b-specs`, `pm-naming-standard`), at most 50 characters. The prep agent's branches add `prep-` in front (`prep-6.1-kyverno-policies`); Renovate's are its own (`renovate/…`), and the promotion bot's are `promote/<image>-<version>` (`promote/wordpress-v1.4.0`).
 - **Pull request titles:** `Step <n>: <what changed>`, or the change alone for work outside a step.
 - **Releases and tags:** `v<major>.<minor>.<patch>` ([Semantic Versioning](https://semver.org/)) for the repos that release something (the WordPress chart and image, the summarizer); the other repos are not tagged.
-- **Issue labels** come from `tools/plan_to_issues.py`: `phase-<n>`, `tier:<tier>`, `stage:<n>`.
+- **Issue labels** come from `tools/plan_to_issues.py`: `phase-<n>`, `tier:<tier>`, `stage:<n>`. Release labels on a code repo's pull requests are `release:<part>` (`release:minor`, `release:major`), raising that part of the next version.
 - **Environments:** by what they guard, in lower case (`apply`, `promote-prod`).
 - **Actions secrets and variables:** upper case with underscores, the service first (`CLOUDFLARE_API_TOKEN`, `AWS_ROLE_PLAN`).
 - **Workflow files:** `<what it does>.yml` in lower case with hyphens (`doc-checks.yml`, `staging-test.yml`); the workflow's `name:` is the file name without `.yml` (`opentofu-drift`), since AWS trust policies match it through GitHub's `workflow` claim; a job's ID likewise.
@@ -126,6 +126,11 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 - **Images:** `ghcr.io/russetleaf/<repo>` ([ADR 1004](../phase-1-russetleaf-dev/adr/1004-ghcr-not-ecr.md)), or `ghcr.io/russetleaf/rl-<purpose>` for an image with no repo of its own (`rl-forensics`); tagged with the release (`v1.4.0`) and the commit (`sha-<7 characters>`), and always deployed by digest.
 - **Charts:** the repo's name (`russetleaf-wordpress`).
+- **Users inside an image:** the application's name (`wordpress`, UID 10033), as the official images name theirs (`postgres`, `redis`).
+
+## WordPress
+
+- **Users:** `rl-<role>` (`rl-admin`), named by the role, never the person, since WordPress can expose login names (author archives, the REST API's users), and hardening guidance says never to use the default `admin`.
 
 ## Observability and detection
 
