@@ -17,7 +17,9 @@ on:
       - "scripts/lib/**"
       - ".github/workflows/workstation-scripts.yml"
   schedule:
-    - cron: "17 6 * * 1"
+    # Mondays at 01:17 New York time (ADR 1062).
+    - cron: "17 1 * * 1"
+      timezone: "America/New_York"
   workflow_dispatch:
 
 permissions:
