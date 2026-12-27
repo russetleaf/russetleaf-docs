@@ -162,3 +162,43 @@ class NotesTest(unittest.TestCase):
 
     def test_other_bold_labels_pass(self):
         self.assertEqual(self.run_check('# Page\n\n**Expected:** text.\n\n- **Notes:** a field.\n'), [])
+
+
+class QuotedTextTest(unittest.TestCase):
+    """Quoted text stays verbatim: a standard's own words may say "you"."""
+
+    def run_check(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'page.md'
+            path.write_text(text)
+            return [msg for _, msg in cds.check(path, cds.load_vocab())]
+
+    def test_quote_on_one_line_passes(self):
+        self.assertEqual(self.run_check('Google says "you should add a key".\n'), [])
+
+    def test_quote_over_two_lines_passes(self):
+        text = 'Google says "your organization should have\nmore than one account, so you can recover".\n'
+        self.assertEqual(self.run_check(text), [])
+
+    def test_curly_quote_over_two_lines_passes(self):
+        self.assertEqual(self.run_check('It says “you can’t\nundo this”.\n'), [])
+
+    def test_text_after_a_closed_quote_is_checked(self):
+        msgs = self.run_check('It says "a key"\nand then you add it.\n')
+        self.assertTrue(any('second person' in m for m in msgs))
+
+    def test_open_quote_ends_at_the_paragraph(self):
+        msgs = self.run_check('An unclosed "quote\n\nThen you write.\n')
+        self.assertTrue(any('second person' in m for m in msgs))
+
+    def test_blockquote_passes(self):
+        self.assertEqual(self.run_check('> If you lose the key, you can recover it.\n'), [])
+
+    def test_alert_text_is_still_checked(self):
+        msgs = self.run_check('> [!NOTE]\n> Then you run the command.\n')
+        self.assertTrue(any('second person' in m for m in msgs))
+
+    def test_plain_text_still_checked(self):
+        msgs = self.run_check('Then you can\'t stop.\n')
+        self.assertTrue(any('second person' in m for m in msgs))
+        self.assertTrue(any('contraction' in m for m in msgs))
