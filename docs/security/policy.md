@@ -52,6 +52,23 @@ With one operator, no second person approves changes; the compensating controls 
 
 Personal data is further governed by the [record of processing](../phase-1-russetleaf-dev/plan.md#step-512-compliance-scope-and-privacy-gdpr-basics) (step 5.12).
 
+### Why account IDs are not published
+
+AWS account IDs and the Organization ID are **Internal**: placeholders such as `<account-id>` stand in for them in the repositories, and the real values are read from OpenTofu's outputs and Bitwarden. Keeping them out of the public repositories is **defense in depth, not a control**. It denies an outsider an easy first step, and nothing the project protects depends on it.
+
+<!-- vale off -->
+<!-- Vale's dictionary lacks the publishers Plerion and Palo Alto Networks; the vocabulary is shared by every repo, so the names are allowed here only. -->
+
+- **AWS does not treat account IDs as secret:** "While account IDs, like any identifying information, should be used and shared carefully, they are not considered secret, sensitive, or confidential information" (AWS, ["View AWS account identifiers"](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-identifiers.html)). AWS's own pages write placeholder IDs, such as `111122223333` in the examples of its ["Default key policy"](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html) page.
+- **The community is split, leaning toward "not a secret, but not published":** Plerion holds that "For practical reasons, AWS account IDs should be treated as confidential" (["The Final Answer: AWS Account IDs Are Secrets"](https://plerion.com/blog/the-final-answer-aws-account-ids-are-secrets)). Trivy removed its rule that reported account IDs as secrets, a rule taken from AWS Labs' `git-secrets`, its maintainer writing "We just followed their approach, and the document says differently" ([Trivy discussion 4491](https://github.com/aquasecurity/trivy/discussions/4491)); `git-secrets` still lists account ID assignments among the patterns that `git secrets --register-aws` adds ([`git-secrets`](https://github.com/awslabs/git-secrets)).
+- **An ID alone enables reconnaissance:** with an account ID, AWS's error messages confirm which IAM user names exist, "provided we have a given AWS Account ID", a vector Rhino Security Labs rates "low risk in itself – most useful as part of a larger campaign" (["Using AWS Account ID's for IAM User Enumeration"](https://rhinosecuritylabs.com/aws/aws-iam-user-enumeration/)). The same works for roles: "Given any valid AWS account ID and a well-tailored wordlist, you can enumerate the account's existing roles without restrictions", and the target account "will not see anything in their CloudTrail logs until you successfully assume a misconfigured role" (["Assume the Worst: Enumerating AWS Roles through 'AssumeRole'"](https://rhinosecuritylabs.com/aws/assume-worst-aws-assume-role-enumeration/)).
+- **It is the first step of attacks on loosely trusted roles:** Unit 42 "found the customer's production AWS account ID from the customer's GitHub page", and "With the account ID, researchers were able to enumerate the misconfigured IAM Roles by attempting to assume a list of role names" (Palo Alto Networks Unit 42, ["Misconfigured IAM Roles Lead to Thousands of Compromised Cloud Workloads"](https://unit42.paloaltonetworks.com/iam-roles-compromised-workloads/)). For a role trusted through OIDC whose trust policy checks only the audience claim, "anyone with knowledge of the AWS account ID and the ARN of this role can use their own GitLab account and assume the gitlab role in this account" (Pwned Labs, ["Abusing Identity Providers in AWS"](https://pwnedlabs.io/blog/abusing-identity-providers-in-aws)). The example is GitLab's; the same holds for any identity provider that many users share, GitHub's included, and the project's CI roles are trusted through GitHub's.
+- **Keeping IDs private costs almost nothing:** a placeholder in a document and a value read at run time deny that first step at the project's main outside trust boundary, the GitHub workflows' OIDC roles (B6 in the [threat model](threat-model.md)).
+- **It is not a control:** account IDs leak in many ways (AWS's error messages and ARNs, resources shared with other accounts, screenshots, suppliers and partners), and can be discovered. The protection is the trust policies themselves: each CI role trusts `token.actions.githubusercontent.com` only with the audience `sts.amazonaws.com`, the organization's and the repository's IDs (`repository_owner_id`, `repository_id`) and a literal `sub` for a pull request, the protected `apply` environment, or `main` with a named workflow ([step 2.1 spec](../specs/phase-1/2.1-opentofu-bootstrap.md)). Those conditions stay as strict whether or not an ID is known. The rule is never the reason a role is safe: a reviewer checks every trust policy on its own merits, as if its account ID were public.
+- **Bucket names:** AWS's account regional namespace puts the account ID in every bucket name, which the project declined for this reason ([ADR 1065](../phase-1-russetleaf-dev/adr/1065-naming-standard.md)).
+
+<!-- vale on -->
+
 ## Time
 
 - **Machine time is UTC,** and schedules people set are in New York time ([ADR 1062](../phase-1-russetleaf-dev/adr/1062-time-zones.md)).
@@ -80,7 +97,21 @@ An exception to this policy is recorded in the plan's [decision log](../phase-1-
 
 ## References
 
+<!-- vale off -->
+<!-- The publishers Plerion and Palo Alto Networks are not in Vale's dictionary; the vocabulary is shared by every repo, so they are allowed here only. -->
+
 - NIST: ["The NIST Cybersecurity Framework (CSF) 2.0"](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf) (the Policy category, GV.PO), checked 2026-12-01
 - ISO/IEC 27001:2022, *Information security, cybersecurity and privacy protection: Information security management systems: Requirements*, Annex A controls 5.1, 5.10, 5.12, 8.7 and 8.17 (a paid standard; not quoted here)
 - IETF: ["RFC 9116: A File Format to Aid in Security Vulnerability Disclosure"](https://www.rfc-editor.org/rfc/rfc9116.html), checked 2026-12-01
 - Sidero Labs: ["Time synchronization"](https://docs.siderolabs.com/talos/v1.14/networking/configuration/time) (the default time server and Network Time Security), checked 2026-12-01
+- AWS: ["View AWS account identifiers"](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-identifiers.html), checked 2026-12-27
+- AWS: ["Default key policy"](https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html) (the placeholder account ID `111122223333`), checked 2026-12-27
+- AWS Labs: ["`git-secrets`"](https://github.com/awslabs/git-secrets) (the patterns `--register-aws` adds), checked 2026-12-27
+- Aqua Security: ["AWS Account ID detected as a secret although it's not a secret"](https://github.com/aquasecurity/trivy/discussions/4491) (Trivy discussion 4491), checked 2026-12-27
+- Palo Alto Networks Unit 42: ["Unit 42 Cloud Threat Report: Misconfigured IAM Roles Lead to Thousands of Compromised Cloud Workloads"](https://unit42.paloaltonetworks.com/iam-roles-compromised-workloads/), checked 2026-12-27
+- Plerion: ["The Final Answer: AWS Account IDs Are Secrets"](https://plerion.com/blog/the-final-answer-aws-account-ids-are-secrets), checked 2026-12-27
+- Pwned Labs: ["Abusing Identity Providers in AWS"](https://pwnedlabs.io/blog/abusing-identity-providers-in-aws), checked 2026-12-27
+- Rhino Security Labs: ["Assume the Worst: Enumerating AWS Roles through 'AssumeRole'"](https://rhinosecuritylabs.com/aws/assume-worst-aws-assume-role-enumeration/), checked 2026-12-27
+- Rhino Security Labs: ["Using AWS Account ID's for IAM User Enumeration"](https://rhinosecuritylabs.com/aws/aws-iam-user-enumeration/), checked 2026-12-27
+
+<!-- vale on -->
