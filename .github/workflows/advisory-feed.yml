@@ -13,7 +13,7 @@ name: advisory-feed
 
 on:
   schedule:
-    # Every hour at minute 23, in UTC (ADR 1062). GitHub starts scheduled runs late or drops
+    # Every hour at minute 23: an interval, so it needs no time zone (ADR 1062). GitHub starts scheduled runs late or drops
     # them under load, so the runs that find nothing new post nothing, and the first one after
     # 00:00 UTC posts the day before (about 19:23 New York time in winter).
     - cron: "23 * * * *"

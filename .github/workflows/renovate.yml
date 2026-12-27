@@ -11,9 +11,7 @@ name: renovate
 
 on:
   schedule:
-    # Every four hours at minute 17. GitHub Actions takes cron only in UTC (ADR 1062):
-    # 00:17, 04:17, 08:17, 12:17, 16:17 and 20:17 UTC are 19:17, 23:17, 03:17, 07:17, 11:17
-    # and 15:17 New York time in winter (EST), an hour later in summer (EDT).
+    # Every four hours at minute 17: an interval, so it needs no time zone (ADR 1062).
     - cron: "17 */4 * * *"
   workflow_dispatch:
 
