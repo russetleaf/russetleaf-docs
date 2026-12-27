@@ -1323,7 +1323,7 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Database | MariaDB in-cluster (MariaDB Operator), primary–replica replication with automatic failover, operator-generated passwords, TLS | RDS for MariaDB Multi-AZ behind RDS Proxy (IAM auth), restored from snapshot | $0 |
 | Object cache | Valkey in-cluster | ElastiCache Valkey | $0 |
 | Volumes | local-path-provisioner (no Ceph or Longhorn; see [ADR 1010](adr/1010-local-storage-no-ceph.md)) | EBS | $0 |
-| Media | **Real S3 bucket** (russetleaf.dev) + offload plugin | Its own S3 bucket (always on) + CloudFront | ~$1 |
+| Media | **Real S3 bucket** (russetleaf.dev) + offload plugin, served through **CloudFront with Origin Access Control** on its free flat-rate plan ([step 5.2 spec](../specs/phase-1/5.2-wordpress-deployment.md#decisions)) | Its own S3 bucket (always on) + CloudFront | ~$1 |
 | Secrets | **Real AWS Secrets Manager** + External Secrets Operator | Same | ~$2 |
 | Container images | GHCR (free) | GHCR (optional ECR pull-through cache) | $0 |
 | Monitoring | `kube-prometheus-stack` (Prometheus, Grafana, Alertmanager) | Same, or Amazon Managed Prometheus | $0 |
@@ -1337,12 +1337,13 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Cost visibility | OpenCost | OpenCost or Kubecost EKS bundle | $0 |
 | Staging (on demand) | Created per promotion on the on-premises cluster, deleted after tests; own bucket and secrets (Phase 2 adds a queue and a small Bedrock budget) | None (AWS versions are tested on premises first) | ~$0–1 |
 | ci test clusters | kind in GitHub Actions with Moto (Phase 2 adds a mock LLM) | Same | $0 |
+| Source hosting and CI | GitHub **Team** plan, one user, for the private repository `russetleaf-onprem-jobs` that the self-hosted runners serve ([step 5.5 spec](../specs/phase-1/5.5-self-hosted-runners.md#decisions)); GitHub-hosted runners in the public repositories and the self-hosted runners stay free | Same | $4 |
 | Logs | Loki (single binary, S3 storage) + Alloy, 7-day retention | Same, 14-day retention | <$1 |
 | Alerting | Alertmanager → Slack, dead man's switch, uptime checks, Cloudflare notifications | Same, plus CloudWatch alarms via SNS and Amazon Q Developer | $0 |
 | Account threat detection | Organization CloudTrail + GuardDuty (always on) | Same organization | ~$1–5 |
 | AWS security services (SRA) | Security Hub, Config, KMS keys (organization-wide; GuardDuty and CloudTrail above) | Same organization | ~$5–15 |
 | Disaster recovery copies | Backup account: Object Lock buckets in `us-west-2`, replication, daily repo mirrors | Same (shared) | <$1 |
-| **Total (24/7)** | | | **~$14–$33 / month** |
+| **Total (24/7)** | | | **~$18–$37 / month** |
 
 ## Engineering practices
 
