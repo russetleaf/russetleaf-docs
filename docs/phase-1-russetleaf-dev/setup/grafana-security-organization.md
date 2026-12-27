@@ -54,6 +54,15 @@ The procedure that creates Grafana's organization `Security` and its data source
 
     **Expected:** a green success message confirming that the data source works (its exact text is recorded here from the screen the first time the guide is followed).
 
+4. **From step 4.7 on, restart Grafana before the checks:** Grafana's `org_mapping` (step 4.7) reads its organizations when Grafana starts, so the group mapping to **Security** applies only after a restart. Before step 4.7 this step is skipped.
+
+    ```bash
+    kubectl -n monitoring rollout restart deployment/monitoring-grafana
+    kubectl -n monitoring rollout status deployment/monitoring-grafana --timeout=180s
+    ```
+
+    **Expected:** `deployment.apps/monitoring-grafana restarted`, then `deployment "monitoring-grafana" successfully rolled out`; signed in again through Google, **Administration** > **General** > **Organizations** lists **Security** with ID `2`.
+
 ## Checks
 
 1. **The audit log is in the organization Security:** with the organization **Security** selected, **Explore**, data source **Loki**, the query `{job="kube-audit"}` over the last hour.
