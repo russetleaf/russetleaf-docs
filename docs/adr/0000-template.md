@@ -30,3 +30,7 @@ The specific conditions that would make this decision worth reopening.
 ## Open items
 
 Anything still to be confirmed, with the build-plan step that resolves it. Remove this section once everything is resolved.
+
+## References
+
+The official pages the decision rests on (prices, plan limits, terms, features), read before citing, each `- <Publisher>: ["<page title>"](<URL>), checked YYYY-MM-DD`; or the single item `- None: this decision rests on the project's own reasoning, checked YYYY-MM-DD.` Keep this section last.

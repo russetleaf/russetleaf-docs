@@ -22,6 +22,7 @@ CNIs?
 commenters?
 cookieless
 Crossplane
+Danby
 Deepfence
 Dex
 DORA(?:'s)?
