@@ -791,10 +791,11 @@ The passwords the cluster generates for itself: the MariaDB users `wordpress_a` 
 kubectl -n wordpress get cronjob secret-rotation
 job="secret-rotation-manual-$(date -u +%Y%m%d%H%M)"
 kubectl -n wordpress create job --from=cronjob/secret-rotation "${job}"
+kubectl -n wordpress wait --for=condition=Ready pod -l "job-name=${job}" --timeout=120s
 kubectl -n wordpress logs -f "job/${job}"
 ```
 
-Expected: the CronJob listed with `SUSPEND` `False`; the Job `created`; a log ending with `Rotated: wordpress users (wordpress_<a or b> now active) root valkey`. If it fails, follow [`SecretRotationFailed`'s runbook](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/SecretRotationFailed.md). Then find how the copy left the cluster (the Kubernetes audit log's Secret reads, step 4.6). The operator's replication and monitoring users are not rotated by the job; their replacement is not yet a written procedure ([improvement I1-37](../phase-1-russetleaf-dev/improvements.md)), and after a leak it is planned in the incident's session.
+Expected: the CronJob listed with `SUSPEND` `False`; the Job `created`; its pod `condition met`; a log ending with `Rotated: wordpress users (wordpress_<a or b> now active) root valkey`. If it fails, follow [`SecretRotationFailed`'s runbook](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/SecretRotationFailed.md). Then find how the copy left the cluster (the Kubernetes audit log's Secret reads, step 4.6). The operator's replication and monitoring users are not rotated by the job; their replacement is not yet a written procedure ([improvement I1-37](../phase-1-russetleaf-dev/improvements.md)), and after a leak it is planned in the incident's session.
 
 ### OpenTofu GitHub apps' private keys
 
