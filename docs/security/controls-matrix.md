@@ -47,7 +47,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 5.33 Protection of records | Yes | Git history and the decision log, mirrored to GitLab; backups with object lock ([ADR 1018](../phase-1-russetleaf-dev/adr/1018-disaster-recovery.md)) | Partly implemented |
 | 5.34 Privacy and protection of PII | Yes | The record of processing and privacy notice (step 5.12) | Planned |
 | 5.35 Independent review of information security | Yes | A yearly self-assessment against this statement, in the [operations table](../phase-1-russetleaf-dev/plan.md#ongoing-operations-after-the-build); with one operator it is a self-assessment, not an independent review | Partly implemented |
-| 5.36 Compliance with policies, rules and standards for information security | Yes | The required checks in CI and pre-commit; this statement | Partly implemented |
+| 5.36 Compliance with policies, rules and standards for information security | Yes | The required checks in CI and pre-commit; this statement; the CIS Kubernetes Benchmark checked on the on-premises cluster by kube-bench (monthly and after every upgrade, with Sidero Labs' skip list for Talos) and Trivy Operator's compliance report, with accepted findings in `docs/security/kube-bench-accepted.yaml` (step 7.2, [ADR 3001](../phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md)) | Partly implemented |
 | 5.37 Documented operating procedures | Yes | Setup guides and the [runbook index](../runbooks.md) | Partly implemented |
 
 ### People controls
@@ -119,7 +119,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 8.31 Separation of development, test and production environments | Yes | Local, ci, staging and production environments ([ADR 1029](../phase-1-russetleaf-dev/adr/1029-on-demand-staging.md), step 5.4) | Planned |
 | 8.32 Change management | Yes | [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md) | Implemented |
 | 8.33 Test information | Yes | Scrubbed staging data and test credentials (steps 5.4, 5.6) | Planned |
-| 8.34 Protection of information systems during audit testing | Yes | Read-only scans (Prowler, Kubescape) run with read-only roles ([ADR 1007](../phase-1-russetleaf-dev/adr/1007-prowler-not-threatmapper.md), [ADR 1003](../phase-1-russetleaf-dev/adr/1003-kubescape-cli-not-operator.md)) | Planned |
+| 8.34 Protection of information systems during audit testing | Yes | Read-only scans (Prowler, Kubescape) run with read-only roles ([ADR 1007](../phase-1-russetleaf-dev/adr/1007-prowler-not-threatmapper.md), [ADR 1003](../phase-1-russetleaf-dev/adr/1003-kubescape-cli-not-operator.md)); kube-bench, which needs host access, runs as short-lived Jobs in its own privileged namespace with a named Kyverno exception, `kube-bench-host-access` (step 7.2, [ADR 3001](../phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md)) | Planned |
 
 ## NIST CSF 2.0 categories
 

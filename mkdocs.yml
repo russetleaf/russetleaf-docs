@@ -191,7 +191,7 @@ nav:
       - Design: phase-3-aws-russetleaf-dev/design.md
       - Plan: phase-3-aws-russetleaf-dev/plan.md
       - Decisions:
-          - "3001 kube-bench on EKS only; Talos checked with its own hardening checks and Trivy Operator": phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md
+          - "3001 kube-bench on both sites, on Talos with Sidero Labs' skip list": phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md
           - "3002 Fine-tuning on the EKS GPU node pool, with the challenger served on premises": phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md
           - "3003 Cilium on EKS in chaining mode with the VPC CNI": phase-3-aws-russetleaf-dev/adr/3003-cilium-chaining-on-eks.md
           - "3004 EKS component hardening": phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md
