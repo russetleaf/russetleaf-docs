@@ -9,6 +9,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-11-22):** the ER605 reaches the ISP router through powerline adapters, not a Wi-Fi range extender: the extender replaced the ER605's MAC address with its own, so the ISP router could not reserve the ER605's WAN address.
 
+> **Update ([project review](../../reviews/project-review-2026-12-27.md), 2026-12-27, finding `3d`):** "Grafana, Argo CD and Hubble UI stay behind Cloudflare Access", under the Decision, holds for requests from the internet only. A device on the server network or a WireGuard client can send a request with an admin hostname straight to the gateway's NodePort, which Cloudflare Access never sees; the review reached Hubble UI this way from a pod. Grafana and Argo CD keep their own sign-in; Hubble UI has none. Step 6.3's policy admitting ingress to the gateway from cloudflared only closes the path ([step 6.3 spec](../../specs/phase-1/6.3-network-policies.md); [ADR 1035](1035-platform-security.md)'s Update of 2026-12-27; [risk register](../../security/risk-register.md), R26).
+
 ## Context
 
 [ADR 1032](1032-defense-in-depth.md) requires the cluster to be separated from devices on the main network. The main network is the internet service provider's router (the **ISP router**; here a Spectrum SAX1V1K), a pair of powerline adapters (TP-Link TL-PA4010, AV600) carrying a wired link from the ISP router to the server room over the electrical wiring, and an unmanaged switch (a TP-Link TL-SG105) connecting the servers. None of these can create VLANs or isolate wired devices, and the ISP router does not allow custom routes. The workstation is on the main network's Wi-Fi and must stay there.
