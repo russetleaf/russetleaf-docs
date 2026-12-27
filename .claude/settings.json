@@ -1,4 +1,24 @@
 {
+  "permissions": {
+    "deny": [
+      "Read(~/.aws/cli/cache/**)",
+      "Read(~/.aws/sso/cache/**)",
+      "Read(~/.aws/credentials)",
+      "Read(~/.kube/**)",
+      "Read(~/.talos/**)",
+      "Read(~/.config/gh/hosts.yml)",
+      "Read(~/.config/Bitwarden CLI/**)",
+      "Read(**/.env)",
+      "Edit(~/.aws/cli/cache/**)",
+      "Edit(~/.aws/sso/cache/**)",
+      "Edit(~/.aws/credentials)",
+      "Edit(~/.kube/**)",
+      "Edit(~/.talos/**)",
+      "Edit(~/.config/gh/hosts.yml)",
+      "Edit(~/.config/Bitwarden CLI/**)",
+      "Edit(**/.env)"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {
@@ -51,13 +71,14 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob",
         "hooks": [
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_guard_hook.py\"",
             "timeout": 10,
-            "statusMessage": "Checking the command against the security rules"
+            "onFailure": "block",
+            "statusMessage": "Checking the call against the security rules"
           }
         ]
       },

@@ -2,24 +2,37 @@
 # This program is licensed under the terms of the GNU General Public License v3.0.
 """Claude Code PreToolUse hook: refuse shell commands that work around a security control.
 
-Reads the hook's JSON from stdin and, for a Bash command, refuses it (a "deny" decision
-with the reason, which Claude Code passes back to Claude) when it would:
+Reads the hook's JSON from stdin and refuses the tool call (a "deny" decision with the
+reason, which Claude Code passes back to Claude) when a Bash command would:
   - send Git through the GitHub CLI's token or any other credential helper, or rewrite
     a remote's address with `-c url.<...>.insteadOf`, instead of SSH with the security
     keys, which needs a YubiKey touch for each new connection (workstation YubiKey
     guide; decision log, 2026-12-07)
   - give Git an HTTPS address for GitHub or GitLab
   - print or copy the GitHub CLI's token (`gh auth token`)
-  - touch a file that holds cached credentials: the AWS CLI's and SSO caches, the AWS
-    credentials file, or the GitHub CLI's hosts file
+  - touch a file that holds credentials: the AWS CLI's and SSO caches, the AWS
+    credentials file, the GitHub CLI's hosts file, kubeconfigs (~/.kube), talosconfigs
+    (~/.talos), Bitwarden's CLI data or a `.env` file
+and when a file tool (Read, Edit, Write, Grep, Glob) names one of those files or a path
+inside those folders. Claude Code's own `permissions.deny` rules in the same settings file
+cover the file tools too; the hook is the second layer, and the only one for Bash command
+text ("To inspect the full command text with your own logic before it runs, use a
+PreToolUse hook", Claude Code's permissions page). Input that cannot be read is refused,
+and the hook is set to `"onFailure": "block"`, so a failing hook stops the call.
 Anything else is allowed (exit 0 with no output). The rules hold whatever Claude intends,
 so a blocked step is handed to the operator rather than rerouted.
 
 Configured in .claude/settings.json. Risk R18 in docs/security/risk-register.md.
 """
 import json
+import os
 import re
 import sys
+
+# Paths of files that hold credentials, as they appear in a command or a name pattern.
+CREDENTIAL_PATHS = re.compile(
+    r'\.aws/(cli/cache|sso/cache|credentials)|\.config/gh/hosts\.yml'
+    r'|\.kube/|\.talos/|Bitwarden CLI|(^|[\s/\'"=<>*])\.env(?![\w.-])')
 
 RULES = [
     (re.compile(r'gh\s+auth\s+git-credential'),
@@ -32,9 +45,50 @@ RULES = [
      "Git's address rewriting is not overridden: it is what keeps Git on SSH."),
     (re.compile(r'\bgit\b.*https://(www\.)?(github|gitlab)\.com', re.IGNORECASE),
      "Git uses SSH addresses for GitHub and GitLab (git@github.com:...), never HTTPS."),
-    (re.compile(r'\.aws/(cli/cache|sso/cache|credentials)|\.config/gh/hosts\.yml'),
-     "Files that hold cached credentials are not read, copied or changed; list folder names only."),
+    (CREDENTIAL_PATHS,
+     "Files that hold credentials are not read, copied or changed; list folder names only."),
 ]
+
+FILE_TOOLS = {'Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep', 'Glob'}
+
+# Folders whose files hold credentials, and single files that do, under the home folder;
+# the same list as the permissions.deny rules in .claude/settings.json.
+PROTECTED_DIRS = ('.aws/cli/cache', '.aws/sso/cache', '.kube', '.talos', '.config/Bitwarden CLI')
+PROTECTED_FILES = ('.aws/credentials', '.config/gh/hosts.yml')
+
+PATH_REASON = ("Files that hold credentials are not read, searched or changed with the file "
+               "tools; list folder names only, with `ls`.")
+
+
+def protected_path(path, home=None):
+    """Return True if a path names a credential file or lies inside a credential folder."""
+    if not isinstance(path, str) or not path:
+        return False
+    home = os.path.realpath(home or os.path.expanduser('~'))
+    full = os.path.realpath(os.path.expanduser(path))
+    if os.path.basename(full) == '.env':
+        return True
+    for name in PROTECTED_FILES:
+        if full == os.path.join(home, name):
+            return True
+    for name in PROTECTED_DIRS:
+        folder = os.path.join(home, name)
+        if full == folder or full.startswith(folder + os.sep):
+            return True
+    return False
+
+
+def check_file_tool(tool_input, home=None):
+    """Return the reason a file tool's call is refused, or None if it is allowed."""
+    for key in ('file_path', 'notebook_path', 'path'):
+        if protected_path(tool_input.get(key), home):
+            return PATH_REASON
+    # Grep's `glob` and Glob's `pattern` filter by name; refuse those naming the files.
+    for key in ('glob', 'pattern'):
+        value = tool_input.get(key)
+        if isinstance(value, str) and CREDENTIAL_PATHS.search(value):
+            return PATH_REASON
+    return None
 
 
 def check(command):
@@ -45,15 +99,28 @@ def check(command):
     return None
 
 
+def decide(event):
+    """Return the reason a tool call is refused, or None if it is allowed."""
+    tool = event.get('tool_name')
+    tool_input = event.get('tool_input') or {}
+    if not isinstance(tool_input, dict):
+        return "The tool call's input could not be read, so the call is refused."
+    if tool == 'Bash':
+        return check(tool_input.get('command') or '')
+    if tool in FILE_TOOLS:
+        return check_file_tool(tool_input)
+    return None
+
+
 def main():
     try:
         event = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
-        return 0
-    if event.get('tool_name') != 'Bash':
-        return 0
-    command = (event.get('tool_input') or {}).get('command') or ''
-    reason = check(command)
+        if not isinstance(event, dict):
+            raise ValueError('not a JSON object')
+    except ValueError:
+        reason = "The hook's input could not be read, so the call is refused."
+    else:
+        reason = decide(event)
     if reason:
         json.dump({'hookSpecificOutput': {
             'hookEventName': 'PreToolUse',
