@@ -40,3 +40,15 @@ Each post gets a short AI-generated summary. Summaries must not slow down publis
 ## Open items
 
 - Phase 2 steps 2.1–2.5: build and deploy the pipeline; step 2.6: set KEDA and gateway limits from the burst test.
+
+## References
+
+- AWS: ["Amazon SQS Pricing"](https://aws.amazon.com/sqs/pricing/) ("All customers can make 1 million Amazon SQS requests for free each month."), checked 2026-12-27
+- AWS: ["Models at a glance"](https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html) (Anthropic's Claude Haiku 4.5 and Claude Haiku 5.5; Amazon Nova Lite and Nova 2 Lite), checked 2026-12-27
+- AWS: ["Using dead-letter queues in Amazon SQS"](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html), checked 2026-12-27
+- KEDA: ["AWS SQS Queue"](https://keda.sh/docs/latest/scalers/aws-sqs/), checked 2026-12-27
+- KEDA: ["Scaling Deployments, StatefulSets & Custom Resources"](https://keda.sh/docs/latest/concepts/scaling-deployments/) ("When no messages are pending processing, KEDA can scale the deployment to zero."), checked 2026-12-27
+- LiteLLM: ["Fallbacks (Provider Failover)"](https://docs.litellm.ai/docs/proxy/reliability), checked 2026-12-27
+- LiteLLM: ["litellm/LICENSE at main · BerriAI/litellm"](https://github.com/BerriAI/litellm/blob/main/LICENSE) (MIT License, except the `enterprise/` directory), checked 2026-12-27
+- LiteLLM: ["Router - Load Balancing"](https://docs.litellm.ai/docs/routing) ("Set `weight` on a deployment to pick one deployment more often than others."), checked 2026-12-27
+- LiteLLM: ["Virtual Keys"](https://docs.litellm.ai/docs/proxy/virtual_keys) (`max_budget`, `tpm_limit` and `rpm_limit`), checked 2026-12-27

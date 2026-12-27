@@ -42,3 +42,10 @@ russetleaf.dev is the project's public face, so it needs a custom design and a l
 
 - Phase 1 step 5.10: the brief, theme, logo and brand assets, and the Site Editor lock.
 - Phase 1 step 5.11: visual regression, accessibility and Lighthouse gates.
+
+## References
+
+- U.S. Copyright Office: ["Copyright and Artificial Intelligence, Part 2: Copyrightability"](https://www.copyright.gov/ai/Copyright-and-Artificial-Intelligence-Part-2-Copyrightability-Report.pdf) ("Copyright does not extend to purely AI-generated material"), checked 2026-12-27
+- WordPress: ["Create Block Theme"](https://wordpress.org/plugins/create-block-theme/) ("Save user changed templates and styles to the active theme"), checked 2026-12-27
+- WordPress: ["Global Settings and Styles (theme.json)"](https://developer.wordpress.org/themes/global-settings-and-styles/), checked 2026-12-27
+- WordPress: ["Introduction to Templates"](https://developer.wordpress.org/themes/templates/introduction-to-templates/) ("Any changes that users make are saved in their site’s database."), checked 2026-12-27

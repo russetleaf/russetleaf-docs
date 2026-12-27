@@ -48,3 +48,13 @@ Do not run a service mesh. Cover a mesh's benefits with tools already in the des
 
 - **EKS WireGuard support:** confirm whether Cilium's WireGuard encryption is supported in chaining mode with the VPC CNI for the Cilium version installed (Phase 3 step 1.4). If not, record it here; application-level TLS then covers encryption in transit on EKS.
 - **Optional Istio ambient experiments:** if run, add the findings (memory used, latency added, setup issues with Cilium, what it added) from the local kind experiment (Phase 1 step 6.4) and the EKS experiment (Phase 3 step 4.3).
+
+## References
+
+- AWS: ["What is Amazon VPC Lattice?"](https://docs.aws.amazon.com/vpc-lattice/latest/ug/what-is-vpc-lattice.html) ("You can use VPC Lattice with a single virtual private cloud (VPC) or across multiple VPCs from one or more accounts."), checked 2026-12-27
+- Cilium: ["AWS VPC CNI plugin"](https://docs.cilium.io/en/stable/installation/cni-chaining-aws-cni/) ("Some advanced Cilium features may be limited when chaining with other CNI plugins", with its other transparent encryption mode as the example; WireGuard is not named, which is the open item above), checked 2026-12-27
+- Cilium: ["Network Observability with Hubble"](https://docs.cilium.io/en/stable/observability/hubble/), checked 2026-12-27
+- Cilium: ["Overview of Network Policy"](https://docs.cilium.io/en/stable/security/policy/index.html) (layer 7 and DNS-based policies), checked 2026-12-27
+- Cilium: ["WireGuard Transparent Encryption"](https://docs.cilium.io/en/stable/security/network/encryption-wireguard/), checked 2026-12-27
+- Istio: ["Overview"](https://istio.io/latest/docs/ambient/overview/) (ambient mode: "a per-node Layer 4 (L4) proxy" and "optionally a per-namespace Layer 7 (L7) proxy"), checked 2026-12-27
+- Istio: ["Performance and Scalability"](https://istio.io/latest/docs/ops/deployment/performance-and-scalability/) (a sidecar "consumes about 0.20 vCPU and 60 MB of memory", the per-node proxy about 12 MB and a waypoint about 60 MB; no fixed figure for `istiod`, whose needs grow with the configuration), checked 2026-12-27

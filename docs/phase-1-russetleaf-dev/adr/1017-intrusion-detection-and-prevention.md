@@ -59,3 +59,14 @@ Falco provides runtime detection inside containers, but on its own it is not an 
 - Phase 1 steps 2.2 and 4.6: the Talos audit policy, collection into Loki, and the audit alert rules.
 - Phase 1 step 2.3: Cloudflare managed rules, rate limiting and XML-RPC blocking.
 - Phase 1 step 7.9 (optional): CrowdSec.
+
+## References
+
+- AWS: ["Amazon GuardDuty Pricing"](https://aws.amazon.com/guardduty/pricing/) (EKS Runtime Monitoring $1.50 per vCPU a month for the first 500 vCPUs; Malware Protection for S3 $0.09 per GB scanned in US East (N. Virginia)), checked 2026-12-27
+- AWS: ["AWS Network Firewall Pricing"](https://aws.amazon.com/network-firewall/pricing/) ($0.395 an hour per firewall endpoint and $0.065 per GB processed in US East (N. Virginia)), checked 2026-12-27
+- AWS: ["DDoS Protection Pricing, Plans & Free Tier - AWS Shield Advanced"](https://aws.amazon.com/shield/pricing/) ("starting at $3,000/month with a one-year commitment"; Shield Standard "at no additional cost for all AWS customers"), checked 2026-12-27
+- AWS: ["GuardDuty EKS Protection"](https://docs.aws.amazon.com/guardduty/latest/ug/kubernetes-protection.html), checked 2026-12-27
+- AWS: ["Using DNS Firewall to filter outbound DNS traffic"](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/resolver-dns-firewall.html), checked 2026-12-27
+- Cloudflare: ["Managed Rules"](https://developers.cloudflare.com/waf/managed-rules/) (the Cloudflare Free Managed Ruleset is "Available on all Cloudflare plans"), checked 2026-12-27
+- Cloudflare: ["Rate limiting rules"](https://developers.cloudflare.com/waf/rate-limiting-rules/) (one rule on the Free plan), checked 2026-12-27
+- Kubernetes: ["Auditing"](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/), checked 2026-12-27

@@ -7,6 +7,8 @@
 
 > **Update (2026-11-12):** setup guides give the full click path to each setting, with a standard note that consoles change, instead of naming only the setting ([style guide: setup guides](../../standards/documentation.md#setup-guides); decision log, 2026-11-12).
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** two facts this ADR gives were checked again. Zensical now renders GitHub's callout syntax (`> [!NOTE]`) when the `pymdownx.quotes` extension is configured with `callouts` turned on ([Zensical: "Admonitions"](https://zensical.org/docs/authoring/admonitions/)), which meets the **When to revisit** trigger on callout syntax; the rule of bold labels instead of callouts stands until it is reviewed. And the Kubernetes documentation style guide does not name Google's guide as its base ([Kubernetes: "Documentation Style Guide"](https://kubernetes.io/docs/contribute/style/style-guide/)), so "Kubernetes among them" under **Alternatives considered** is not borne out by that page; the choice of Google's guide still rests on its maintained Vale package.
+
 ## Context
 
 The documentation is the project's main output alongside the code: designs, plans, ADRs, setup guides and runbooks, published at docs.russetleaf.dev and read on GitHub. Its writing rules were spread across `AGENTS.md` and the [overview](../../overview.md) (third person, no contractions, references are links, the plan format), and only those few were checked. Headings, lists, code blocks, names, dates and units varied between documents, and nothing stopped the variation from growing as Claude and, from Phase 2, coding agents write more of them.
@@ -47,3 +49,12 @@ The same Markdown files render in two places, GitHub and Zensical, which do not 
 - Google changes its guide in a way the project does not want to follow, or the Vale package stops being maintained.
 - A second writer joins, and the differences from Google's guide cause friction.
 - Zensical or GitHub changes how either renders Markdown, for example by supporting the other's callout syntax.
+
+## References
+
+- Google: ["Contractions"](https://developers.google.com/style/contractions), checked 2026-12-27
+- Google: ["Highlights"](https://developers.google.com/style/highlights) ("Use second person"; "Use serial commas"), checked 2026-12-27
+- Kubernetes: ["Documentation Style Guide"](https://kubernetes.io/docs/contribute/style/style-guide/), checked 2026-12-27
+- Vale: ["Releases · vale-cli/Google"](https://github.com/vale-cli/Google/releases) (v0.7.1, released 4 August; the latest is v0.8.0), checked 2026-12-27
+- Vale: ["vale/LICENSE at v3 · vale-cli/vale"](https://github.com/vale-cli/vale/blob/v3/LICENSE) (MIT License), checked 2026-12-27
+- Zensical: ["Admonitions"](https://zensical.org/docs/authoring/admonitions/), checked 2026-12-27

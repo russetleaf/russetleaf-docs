@@ -5,6 +5,8 @@
 - **Applies to:** the EKS cluster
 - **Phase:** 3
 
+> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** the VPC CNI's network policies now go beyond standard NetworkPolicies. From VPC CNI 1.21.0 it also enforces the cluster-wide `ClusterNetworkPolicy`, in admin and baseline tiers, at layers 3 and 4 ([AWS: "Limit Pod traffic with Kubernetes network policies"](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html)); DNS-based egress rules (`ApplicationNetworkPolicy` with `domainNames`) also exist, but "are only applicable to workloads running in EC2 instances launched by EKS Auto Mode" ([AWS: "Using network policies with EKS Auto Mode"](https://docs.aws.amazon.com/eks/latest/userguide/auto-net-pol.html)), and "Amazon EKS Auto Mode does not support alternate CNI plugins or network policy plugins" ([AWS: "Alternate CNI plugins for Amazon EKS clusters"](https://docs.aws.amazon.com/eks/latest/userguide/alternate-cni-plugins.html)). The **When to revisit** trigger "AWS adds DNS-based policies to the VPC CNI" is therefore met for EKS Auto Mode only. This design uses a managed node group and Karpenter, not Auto Mode, and the VPC CNI still has no HTTP rules or Hubble, so the decision stands until it is reviewed. The same AWS page states that Cilium is "not validated for isolated and confidential pods that run in Nitro Sandboxes at launch".
+
 ## Context
 
 [ADR 1027](../../phase-1-russetleaf-dev/adr/1027-cilium-cni.md) chose Cilium on both clusters so they share one policy model (CiliumNetworkPolicies with DNS-name and layer-7 rules), Hubble and WireGuard. On EKS, the **Amazon VPC CNI** is the default and gives pods VPC IP addresses, which security groups, the ALB's `ip` targets and VPC endpoints rely on.
@@ -35,3 +37,13 @@
 ## Open items
 
 - Phase 3 step 1.4: install, connectivity tests and the WireGuard check; step 2.3: the startup taint.
+
+## References
+
+- AWS: ["Alternate CNI plugins for Amazon EKS clusters"](https://docs.aws.amazon.com/eks/latest/userguide/alternate-cni-plugins.html) ("The Amazon VPC CNI plugin for Kubernetes is the only CNI plugin supported by Amazon EKS with Amazon EC2 nodes."), checked 2026-12-27
+- AWS: ["Limit Pod traffic with Kubernetes network policies"](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html), checked 2026-12-27
+- AWS: ["Using network policies with EKS Auto Mode"](https://docs.aws.amazon.com/eks/latest/userguide/auto-net-pol.html), checked 2026-12-27
+- Cilium: ["AWS VPC CNI plugin"](https://docs.cilium.io/en/stable/installation/cni-chaining-aws-cni/) (`cni.chainingMode=aws-cni`, `cni.exclusive=false`, `enableIPv4Masquerade=false`, `routingMode=native`), checked 2026-12-27
+- Cilium: ["Considerations on Node Pool Taints and Unmanaged Pods"](https://docs.cilium.io/en/stable/installation/taints/), checked 2026-12-27
+- Cilium: ["WireGuard Transparent Encryption"](https://docs.cilium.io/en/stable/security/network/encryption-wireguard/) (with CNI chaining, set `cni.enableRouteMTUForCNIChaining` to `true`), checked 2026-12-27
+- Karpenter: ["NodePools"](https://karpenter.sh/docs/concepts/nodepools/) (`startupTaints`, with Cilium's `node.cilium.io/agent-not-ready=true:NoExecute` as the example), checked 2026-12-27
