@@ -1340,7 +1340,7 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Secrets | **Real AWS Secrets Manager** + External Secrets Operator | Same | ~$2 |
 | Container images | GHCR (free) | GHCR (optional ECR pull-through cache) | $0 |
 | Monitoring | `kube-prometheus-stack` (Prometheus, Grafana, Alertmanager) | Same, or Amazon Managed Prometheus | $0 |
-| Database backups | MariaDB Operator logical backups to **S3** every 6 hours (30-day retention by the bucket's lifecycle rule) | RDS automated backups + final snapshot on destroy | <$1 |
+| Database backups | MariaDB Operator logical backups to **S3** every 6 hours (kept about 60 days by the bucket's lifecycle rule) | RDS automated backups + final snapshot on destroy | <$1 |
 | Progressive delivery | Argo Rollouts | Same | $0 |
 | Supply chain and policy | cosign, Syft, Trivy, Kyverno CLI in CI; Kyverno in the cluster | Same | $0 |
 | Networking and policies | Cilium (full CNI, no kube-proxy), CiliumNetworkPolicies, Hubble | Cilium (chaining with the VPC CNI), CiliumNetworkPolicies, Hubble | $0 |
