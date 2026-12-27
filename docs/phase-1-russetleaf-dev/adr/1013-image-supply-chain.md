@@ -7,6 +7,8 @@
 
 > **Update ([ADR 1053](1053-open-source-tools-by-default.md)):** SAST uses **Opengrep**, the open-source fork of Semgrep's engine, with the same rule syntax, because Semgrep moved features and its maintained rules away from open source. The rules are the project's own plus open rule sets. The reasoning below for Semgrep over CodeQL applies to Opengrep unchanged.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** from version 4, `actions/attest-build-provenance` is a wrapper around `actions/attest`, and its README says new implementations should use `actions/attest` instead; existing users may keep it ([actions/attest-build-provenance](https://github.com/actions/attest-build-provenance), read 2026-12-27). The decision (signed SLSA provenance from GitHub's artifact attestations, built in a reusable workflow) is unchanged; step 5.1 chooses which of the two actions the release workflow calls.
+
 ## Context
 
 The image pipelines already had gitleaks, Checkov, Trivy (critical vulnerabilities), WPScan, Syft SBOMs, cosign keyless signing, signed SBOM attestations and Rekor transparency-log entries, with Kyverno verifying signatures and SBOM attestations at admission. Missing were: language linting and application security analysis (SAST) for the project's own Python and PHP; dependency checks before the build; Dockerfile linting; deeper workflow security analysis; checks on the built image's properties; secrets baked into image layers; **build provenance** (how and where an image was built); in-pipeline verification of signatures; and an audit of the repos' own security practices.
@@ -50,3 +52,18 @@ The image pipelines already had gitleaks, Checkov, Trivy (critical vulnerabiliti
 - Phase 1 step 5.1 and Phase 2 step 2.4: implement the pipeline in both repos; record the first release's Rekor links.
 - Phase 1 step 6.1: confirm Kyverno can verify the GitHub provenance attestation with the release workflow's identity, and enforce it.
 - Record the initial OpenSSF Scorecard scores in the decision log.
+
+## References
+
+- GitHub: ["Artifact attestations"](https://docs.github.com/en/actions/concepts/security/artifact-attestations), checked 2026-12-27
+- GitHub: ["Using artifact attestations and reusable workflows to achieve SLSA v1 Build Level 3"](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/increase-security-rating), checked 2026-12-27
+- GitHub: ["Action for generating build provenance attestations for workflow artifacts"](https://github.com/actions/attest-build-provenance), checked 2026-12-27
+- Kyverno: ["Sigstore"](https://release-1-18-0.kyverno.io/docs/policy-types/cluster-policy/verify-images/sigstore/), checked 2026-12-27
+- GitHub: ["Supported languages and frameworks"](https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/), checked 2026-12-27
+- Docker: ["Build attestations"](https://docs.docker.com/build/metadata/attestations/), checked 2026-12-27
+- Aqua Security: ["Secret"](https://trivy.dev/latest/docs/scanner/secret/), checked 2026-12-27
+- zizmor: ["Welcome"](https://docs.zizmor.sh/), checked 2026-12-27
+- Google: ["container-structure-test: validate the structure of your container images"](https://github.com/GoogleContainerTools/container-structure-test), checked 2026-12-27
+- OpenSSF: ["OpenSSF Scorecard: Security health metrics for Open Source"](https://github.com/ossf/scorecard), checked 2026-12-27
+- OpenSSF: ["Official GitHub Action for OpenSSF Scorecard"](https://github.com/ossf/scorecard-action), checked 2026-12-27
+- Chainguard: ["Understanding Chainguard's container image categories"](https://www.chainguard.dev/docs/chainguard/containers/concepts/container-categories), checked 2026-12-27

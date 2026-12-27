@@ -5,6 +5,12 @@
 - **Applies to:** aws.russetleaf.dev's database, `russetleaf-wordpress`'s `db.php` drop-in, `russetleaf-infra/envs/aws`
 - **Phase:** 3
 
+> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** three facts behind this decision have changed:
+>
+> - **IAM authentication's connection rate:** the RDS user guide's page on IAM database authentication no longer recommends it only for low connection rates, and since June 30, 2026 "IAM database authentication performance now scales with available instance resources" for RDS for MariaDB, MySQL and PostgreSQL ([Amazon RDS Enhances IAM Database Authentication with Connection Rate Scaling](https://aws.amazon.com/about-aws/whats-new/2026/06/amazon-rds-iam/), [IAM database authentication for MariaDB, MySQL, and PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.html), read 2026-12-27). For throttling, AWS still advises "connection pooling using RDS Proxy in order to reuse established connections" ([Troubleshooting for IAM DB authentication](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.Troubleshooting.html)), so the proxy keeps its pooling and failover reasons; the second alternative below no longer rests on an AWS limit.
+> - **End-to-end IAM authentication through RDS Proxy:** since September 12, 2025 the proxy can connect to the database with IAM authentication "instead of retrieving credentials from Secrets Manager" ([Configuring IAM authentication for RDS Proxy](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy-iam-setup.html)). The announcement names MySQL and PostgreSQL only ([Amazon RDS Proxy announces support for end-to-end IAM authentication](https://aws.amazon.com/about-aws/whats-new/2025/09/amazon-rds-proxy-end-to-end-iam-authentication)), and the RDS Proxy page's MariaDB limitations neither list nor exclude it ([Amazon RDS Proxy](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy.html)). If it works for MariaDB, the proxy's `wordpress` password, its secret and its rotation would no longer be needed; whether to test it in Phase 3 step 1.6 is open.
+> - **OpenTofu versions:** ephemeral resources and write-only attributes both arrived in OpenTofu 1.11 ([OpenTofu v1.11.0](https://opentofu.org/blog/opentofu-1-11-0/), December 9, 2025), not ephemeral resources in 1.10 as written below; the 1.10 release notes list neither ([OpenTofu 1.10.0: A Well-Seasoned Release](https://opentofu.org/blog/opentofu-1-10-0/)). The minimum version is 1.11.
+
 ## Context
 
 On premises, MariaDB runs in the cluster with operator-generated passwords (Phase 1). The AWS design should show the managed equivalent and the cloud's stronger option: an application with **no database password at all**. WordPress opens a new connection on almost every request, and the site's backups must move between the two sites without conversion.
@@ -47,3 +53,21 @@ On premises, MariaDB runs in the cluster with operator-generated passwords (Phas
 ## Open items
 
 - Phase 3 step 1.6: the PHP IAM token test, RDS, RDS Proxy and Valkey; step 3.1: WordPress on the proxy; step 3.2: the seed and snapshot cycle.
+
+## References
+
+- AWS: ["IAM database authentication for MariaDB, MySQL, and PostgreSQL"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.html), checked 2026-12-27
+- AWS: ["Troubleshooting for IAM DB authentication"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.Troubleshooting.html), checked 2026-12-27
+- AWS: ["Amazon RDS Enhances IAM Database Authentication with Connection Rate Scaling"](https://aws.amazon.com/about-aws/whats-new/2026/06/amazon-rds-iam/), checked 2026-12-27
+- AWS: ["Amazon RDS Proxy"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy.html), checked 2026-12-27
+- AWS: ["Configuring IAM authentication for RDS Proxy"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy-iam-setup.html), checked 2026-12-27
+- AWS: ["Amazon RDS Proxy announces support for end-to-end IAM authentication"](https://aws.amazon.com/about-aws/whats-new/2025/09/amazon-rds-proxy-end-to-end-iam-authentication), checked 2026-12-27
+- AWS: ["Amazon RDS Proxy Pricing"](https://aws.amazon.com/rds/proxy/pricing/), checked 2026-12-27
+- AWS: ["What is Amazon Aurora?"](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_AuroraOverview.html), checked 2026-12-27
+- AWS: ["Password management with Amazon RDS and AWS Secrets Manager"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html), checked 2026-12-27
+- AWS: ["Lambda function rotation strategies"](https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotation-strategy.html), checked 2026-12-27
+- AWS: ["Learn how EKS Pod Identity grants pods access to AWS services"](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html), checked 2026-12-27
+- OpenTofu: ["OpenTofu v1.11.0"](https://opentofu.org/blog/opentofu-1-11-0/), checked 2026-12-27
+- OpenTofu: ["OpenTofu 1.10.0: A Well-Seasoned Release"](https://opentofu.org/blog/opentofu-1-10-0/), checked 2026-12-27
+- HashiCorp: ["Ephemeral: aws_secretsmanager_random_password"](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/ephemeral-resources/secretsmanager_random_password.html.markdown), checked 2026-12-27
+- HashiCorp: ["Resource: aws_secretsmanager_secret_version"](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/secretsmanager_secret_version.html.markdown), checked 2026-12-27

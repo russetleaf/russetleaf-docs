@@ -54,3 +54,17 @@ Constraints: `rl-onprem-cp01` of the on-premises environment has 8 GB of RAM and
 
 - Phase 1 step 4.6: record actual memory use and daily log volume after a week.
 - Phase 3 step 2.4: confirm the 14-day retention is enough for reviewing demos.
+
+## References
+
+- Grafana Labs: ["Loki deployment modes"](https://grafana.com/docs/loki/latest/get-started/deployment-modes/), checked 2026-12-27
+- Grafana Labs: ["Storage"](https://grafana.com/docs/loki/latest/configure/storage/), checked 2026-12-27
+- Grafana Labs: ["Label best practices"](https://grafana.com/docs/loki/latest/get-started/labels/bp-labels/), checked 2026-12-27
+- Grafana Labs: ["Promtail agent"](https://grafana.com/docs/loki/latest/send-data/promtail/), checked 2026-12-27
+- Sidero Labs: ["Logging"](https://docs.siderolabs.com/talos/v1.11/configure-your-talos-cluster/logging-and-telemetry/logging), checked 2026-12-27
+- AWS: ["Send control plane logs to CloudWatch Logs"](https://docs.aws.amazon.com/eks/latest/userguide/control-plane-logs.html), checked 2026-12-27
+- AWS: ["Amazon CloudWatch Pricing"](https://aws.amazon.com/cloudwatch/pricing/), checked 2026-12-27
+- AWS: ["Amazon OpenSearch Service Pricing"](https://aws.amazon.com/opensearch-service/pricing/), checked 2026-12-27
+- Elastic: ["Elasticsearch Is Open Source. Again!"](https://www.elastic.co/blog/elasticsearch-is-open-source-again), checked 2026-12-27
+- OpenSearch Project: ["FAQ"](https://opensearch.org/faq/), checked 2026-12-27
+- Linux Foundation: ["Linux Foundation Announces OpenSearch Software Foundation to Foster Open Collaboration in Search and Analytics"](https://www.linuxfoundation.org/press/linux-foundation-announces-opensearch-software-foundation-to-foster-open-collaboration-in-search-and-analytics), checked 2026-12-27

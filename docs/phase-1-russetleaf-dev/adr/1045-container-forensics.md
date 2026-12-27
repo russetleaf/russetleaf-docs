@@ -94,3 +94,21 @@ Each platform also limits what can be collected:
 - Phase 1 step 7.13: confirm that `gcore` works on a WordPress process from the toolkit pod under Talos, and whether `runsc checkpoint` can be run from a pod.
 - Phase 1 step 7.13: add the evidence bucket to the record of processing and the retention schedule ([ADR 1036](1036-compliance-frameworks-and-privacy.md)).
 - Phase 3 step 5.1c: SSM and AVML on the EKS nodes, the isolation security group, the forensic hold in `demo-down` and the safety net, and a drill on EKS. Check whether the kubelet checkpoint API works there.
+
+## References
+
+- Sidero Labs: ["Philosophy"](https://docs.siderolabs.com/talos/v1.11/learn-more/philosophy), checked 2026-12-27
+- Sidero Labs: ["Adding a Kernel Module"](https://docs.siderolabs.com/talos/v1.11/build-and-extend-talos/custom-images-and-development/kernel-module), checked 2026-12-27
+- Sidero Labs: ["Disk Encryption"](https://docs.siderolabs.com/talos/v1.11/configure-your-talos-cluster/storage-and-disk-management/disk-encryption), checked 2026-12-27
+- Sidero Labs: ["talosctl"](https://docs.siderolabs.com/talos/v1.11/reference/cli), checked 2026-12-27
+- Cilium: ["Deny Policies"](https://docs.cilium.io/en/stable/security/policy/deny/), checked 2026-12-27
+- Karpenter: ["Disruption"](https://karpenter.sh/docs/concepts/disruption/), checked 2026-12-27
+- AWS: ["Spot Instance interruption notices"](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-instance-termination-notices.html), checked 2026-12-27
+- AWS: ["Locking objects with Object Lock"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html), checked 2026-12-27
+- AWS: ["Forensics account"](https://docs.aws.amazon.com/prescriptive-guidance/latest/security-reference-architecture-cyber-forensics/forensics-account.html), checked 2026-12-27
+- AWS: ["GuardDuty Runtime Monitoring"](https://docs.aws.amazon.com/guardduty/latest/ug/runtime-monitoring.html), checked 2026-12-27
+- Microsoft: ["AVML - Acquire Volatile Memory for Linux"](https://github.com/microsoft/avml), checked 2026-12-27
+- gVisor: ["Checkpoint/Restore"](https://gvisor.dev/docs/user_guide/checkpoint_restore/), checked 2026-12-27
+- gVisor: ["Debugging"](https://gvisor.dev/docs/user_guide/debugging/), checked 2026-12-27
+- Kubernetes: ["Kubelet Checkpoint API"](https://kubernetes.io/docs/reference/node/kubelet-checkpoint-api/), checked 2026-12-27
+- Kubernetes: ["Debug Running Pods"](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/), checked 2026-12-27
