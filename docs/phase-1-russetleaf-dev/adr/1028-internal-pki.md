@@ -5,6 +5,8 @@
 - **Applies to:** both clusters
 - **Phase:** 1. Later: Phase 3 uses the same internal CA setup on EKS.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** as built in step 4.2 ([step 4.2 spec](../../specs/phase-1/4.2-secrets-and-certificates.md)), the PKI is three folders in `russetleaf-gitops`, each with its own Argo CD Application: `platform/cert-manager/` (cert-manager), `platform/trust-manager/` (trust-manager) and `platform/internal-ca/` (the CA's issuers, certificates and bundle), not cert-manager's folder alone.
+
 ## Context
 
 Public TLS is handled at the edge: Cloudflare (russetleaf.dev) and ACM (aws.russetleaf.dev). Inside the clusters, several things need certificates: MariaDB's TLS for WordPress connections (required for the `wordpress` user), the optional client-certificate login, and any internal endpoint that should use TLS (for example, OTLP receivers, internal admin services). The design referred to "certificates from the operator or cert-manager" without deciding.

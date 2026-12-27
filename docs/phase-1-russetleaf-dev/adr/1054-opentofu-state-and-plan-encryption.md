@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-11-23):** the state passphrase is kept in Bitwarden and in the encrypted vault exports kept with the break-glass kit, not in the kit's printed and encrypted copies, which hold only the root credentials; recovery reads it from Bitwarden, or from a vault export if Bitwarden is lost.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** as built (`bootstrap/passphrase.tf` in `russetleaf-infra`), the secret `rl/org/opentofu/state-passphrase` is readable by the CI plan and apply roles **and by the operator's `admin` and `break-glass` Identity Center sessions** in russetleaf-shared-services, which each folder's `.envrc` uses for the local plans and applies; the secret's resource policy denies every other principal. "Readable only by the plan and apply roles" under Decision is read that way.
+
 ## Context
 
 OpenTofu state holds secret values in plain text: the **Talos machine secrets** (which can rebuild the cluster's certificate authorities), generated passwords where a resource returns them, and every attribute of every resource. Saved plan files, which the pipeline keeps as short-lived workflow artifacts so the reviewed plan is the one applied ([ADR 1030](1030-github-actions-ci.md)), hold the same values.

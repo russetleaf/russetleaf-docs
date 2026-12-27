@@ -14,7 +14,7 @@
 - **Access entries only** (authentication mode API, no `aws-auth` ConfigMap), with the cluster creator's automatic admin access turned off.
 - **IAM Identity Center permission sets** mapped to EKS access policies: **view** (`AmazonEKSViewPolicy`) for day-to-day, **edit** (`AmazonEKSEditPolicy`) for operating, **cluster-admin** (`AmazonEKSClusterAdminPolicy`) only through a separate, break-glass permission set; plus the CI apply role scoped to what OpenTofu needs.
 - **Audit logs:** control-plane audit logging on with short CloudWatch retention, plus a **subscription filter → Firehose → the Log Archive account's Object Lock bucket**, kept **1 year**.
-- **Persistence alerts** ([ADR 1034](../../phase-1-russetleaf-dev/adr/1034-kubernetes-threat-model-coverage.md)) from the audit log as CloudWatch Logs metric filters and alarms to `#rl-security`, created and destroyed with the demo stack; GuardDuty's EKS audit-log monitoring on.
+- **Persistence alerts** ([ADR 1034](../../phase-1-russetleaf-dev/adr/1034-kubernetes-threat-model-coverage.md)) from the audit log as CloudWatch Logs metric filters and alarms to `#rl-security`, created and destroyed with the demo stack; GuardDuty's EKS audit-log monitoring on, pending the decision on EKS Protection in Phase 3 step 1.4 (it is off organization-wide until then).
 
 ## Alternatives considered
 

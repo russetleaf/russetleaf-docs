@@ -7,6 +7,8 @@
 
 > **Update ([ADR 1054](1054-opentofu-state-and-plan-encryption.md)):** state and saved plans **are encrypted** by OpenTofu from the first apply, with a passphrase kept in Secrets Manager and the break-glass kit, so the Backup account's copies stay readable without the russetleaf-infra account. The deferral below no longer applies.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** as built in step 2.4 ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decisions 4 and 5), the pipeline leaves out **tflint**, whose release binaries are under BUSL 1.1 ([ADR 1053](1053-open-source-tools-by-default.md); [improvement I1-30](../improvements.md)), and **Infracost**, whose 2.0 CLI needs a hosted login and documents no OpenTofu support ([improvement I1-31](../improvements.md)); pre-commit runs local hooks (gitleaks, `tofu fmt`, `terraform-docs` and Checkov) with the tools from the repo's `.mise.toml`, not the `pre-commit-terraform` hooks. The list of checks under Context and the Decision's bullet on the hooks are read that way.
+
 ## Context
 
 [ADR 1051](1051-terraform-for-infrastructure-as-code.md) chose Terraform for all infrastructure outside Kubernetes (AWS, Cloudflare, GitHub and the Talos cluster), and kept it over **OpenTofu**, its open-source fork, because Terraform is the better-known name and the checks target it first. A review of the project's tools the same day ([ADR 1053](1053-open-source-tools-by-default.md)) set a rule of **open-source tools by default**, and Terraform is not open source: since 2023 it is under HashiCorp's **Business Source License (BSL)**, and HashiCorp is now part of IBM.
