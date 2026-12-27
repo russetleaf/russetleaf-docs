@@ -184,10 +184,10 @@ Run them locally before pushing:
 ```bash
 pre-commit run --all-files
 zensical build --strict
-docker run --rm -v "$PWD":/workdir davidanson/markdownlint-cli2:v0.14.0
+sudo docker run --rm -v "$PWD":/workdir davidanson/markdownlint-cli2:v0.14.0
 ```
 
-The markdownlint command uses Docker because the workstation does not install Node.js; its version matches the one CI runs. Vale needs its style package once per clone: run `vale sync`.
+The markdownlint command uses Docker because the workstation does not install Node.js; its version matches the one CI runs. It runs through `sudo` because the operator is not in the `docker` group, whose membership "grants root-level privileges to the user" ([Docker's post-installation steps](https://docs.docker.com/engine/install/linux-postinstall/)); a coding agent relies on CI's markdownlint job instead. Vale needs its style package once per clone: run `vale sync`.
 
 **When a check is wrong:**
 

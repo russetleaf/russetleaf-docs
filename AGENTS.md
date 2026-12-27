@@ -111,6 +111,6 @@ bats -r scripts                # the scripts' tests
 zensical build --strict        # broken links and anchors (in a venv with requirements-docs.txt)
 ```
 
-CI also runs **markdownlint** (`.markdownlint-cli2.yaml`: heading levels, one H1, `-` bullets, list numbering, blank lines around headings, lists, tables and code blocks, four-space nested lists, code-block languages). The workstation does not install Node.js, so run it through Docker: `docker run --rm -v "$PWD":/workdir davidanson/markdownlint-cli2:v0.14.0`.
+CI also runs **markdownlint** (`.markdownlint-cli2.yaml`: heading levels, one H1, `-` bullets, list numbering, blank lines around headings, lists, tables and code blocks, four-space nested lists, code-block languages). The workstation does not install Node.js, so run it through Docker, which needs `sudo` because the operator is not in the `docker` group (decision log, 2026-12-27): `sudo docker run --rm -v "$PWD":/workdir davidanson/markdownlint-cli2:v0.14.0`. A coding agent, which never runs `sudo`, relies on CI's markdownlint job instead.
 
 Install the hooks once per clone with `pre-commit install`, and Vale's style package with `vale sync`. The tools come from `scripts/workstation/setup-ubuntu.sh`.

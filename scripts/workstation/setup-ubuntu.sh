@@ -110,8 +110,6 @@ function init_script() {
   # Global variables
   no_color="false"
   verbose="false"
-  needs_relogin="false"
-  current_user="$(id -un)"
 }
 
 ########################################
@@ -343,11 +341,12 @@ function set_screen_lock() {
 }
 
 ########################################
-# Install Docker Engine from Docker's repository, and add the user to the docker
-# group
+# Install Docker Engine from Docker's repository. The user is not added to the
+# docker group, which "grants root-level privileges to the user" (Docker's
+# post-installation steps): docker and kind run through sudo, so root still needs
+# the security key's touch (decision log, 2026-12-27).
 # Globals:
-#   DOCKER_KEY_FPR, DOCKER_PACKAGES, KEYRING_DIR, VERSION_CODENAME, current_user (read)
-#   needs_relogin (set)
+#   DOCKER_KEY_FPR, DOCKER_PACKAGES, KEYRING_DIR, VERSION_CODENAME (read)
 # Arguments:
 #   None
 ########################################
@@ -361,11 +360,6 @@ function install_docker() {
     "deb [arch=${arch} signed-by=${KEYRING_DIR}/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable"
   apt_get update
   apt_get install -y "${DOCKER_PACKAGES[@]}"
-
-  if ! id -nG "${current_user}" | grep -qw docker; then
-    sudo usermod -aG docker "${current_user}"
-    needs_relogin="true"
-  fi
 }
 
 ########################################
@@ -859,7 +853,7 @@ function install_python_tools() {
 ########################################
 # Print the next steps
 # Globals:
-#   needs_relogin (read)
+#   None
 # Arguments:
 #   None
 # Outputs:
@@ -868,9 +862,6 @@ function install_python_tools() {
 function print_next_steps() {
   local first_step="Open a new terminal (or run: source ~/.bashrc)."
 
-  if [[ "${needs_relogin}" == "true" ]]; then
-    first_step="Log out and back in, so the docker group applies."
-  fi
   log_step "Done"
   log_ok "The workstation is set up."
   cat <<EOF
