@@ -149,7 +149,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | PR.AA Identity Management, Authentication, and Access Control | Security keys, Workspace identity, least privilege ([ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md), [ADR 1059](../phase-1-russetleaf-dev/adr/1059-google-workspace-identity.md)) | Partly implemented |
 | PR.AT Awareness and Training | The yearly policy review; tabletop exercises (step 7.14) | Planned |
 | PR.DS Data Security | Encryption, backups and object lock ([ADR 1043](../phase-1-russetleaf-dev/adr/1043-database-encryption.md), [ADR 1018](../phase-1-russetleaf-dev/adr/1018-disaster-recovery.md)) | Planned |
-| PR.PS Platform Security | Talos, signed images, updates within deadlines ([ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md), [ADR 1035](../phase-1-russetleaf-dev/adr/1035-platform-security.md)) | Partly implemented |
+| PR.PS Platform Security | Talos, signed images, updates within deadlines ([ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md), [ADR 1035](../phase-1-russetleaf-dev/adr/1035-platform-security.md)); containerd's default AppArmor profile on the Talos nodes (step 6.1, [ADR 1015](../phase-1-russetleaf-dev/adr/1015-process-allow-listing.md)) | Partly implemented |
 | PR.IR Technology Infrastructure Resilience | The three-node cluster, network segmentation, power ([ADR 1020](../phase-1-russetleaf-dev/adr/1020-three-node-ha-onprem-cluster.md), [ADR 1040](../phase-1-russetleaf-dev/adr/1040-server-network-and-wireguard.md), [ADR 1064](../phase-1-russetleaf-dev/adr/1064-server-power-surge-protection.md)) | Partly implemented |
 
 ### Detect (DE)

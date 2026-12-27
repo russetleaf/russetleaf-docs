@@ -181,6 +181,7 @@ Claude
 Cloudflare
 Cloudflare Tunnel
 CloudFront(?:'s)?
+containerd(?:'s)?
 External Secrets
 Gateway API
 Git
