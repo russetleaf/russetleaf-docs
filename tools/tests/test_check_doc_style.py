@@ -68,9 +68,10 @@ class ReferencesTest(unittest.TestCase):
         msgs = self.run_check('docs/phase-1-x/adr/1999-example.md', text)
         self.assertTrue(any('lists nothing' in m for m in msgs))
 
-    def test_paid_standard_undated_passes(self):
+    def test_paid_standard_undated_fails(self):
         text = ADR_PASS + '- ISO: *ISO/IEC 27001:2022* (a paid standard; not quoted here)\n'
-        self.assertEqual(self.run_check('docs/phase-1-x/adr/1999-example.md', text), [])
+        msgs = self.run_check('docs/phase-1-x/adr/1999-example.md', text)
+        self.assertTrue(any('checked YYYY-MM-DD' in m for m in msgs))
 
     def test_template_is_not_checked(self):
         self.assertEqual(self.run_check('docs/adr/0000-template.md', '# T\n'), [])

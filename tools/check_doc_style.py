@@ -16,9 +16,9 @@ Setup guides (docs/phase-<n>-<site>/setup/*.md) must end with a "## References" 
 every item in it must carry the date its page was checked ("checked YYYY-MM-DD"). ADRs
 (docs/phase-<n>-<site>/adr/*.md) must have "## References" as their last H2 section, every item
 dated the same way; an ADR resting only on the project's own reasoning lists the single item
-"- None: this decision rests on the project's own reasoning, checked YYYY-MM-DD.". A paid
-standard that cannot be read online is cited undated, marked "(a paid standard; not quoted here)"
-or "(a paid guide; not quoted here)".
+"- None: this decision rests on the project's own reasoning, checked YYYY-MM-DD.". There is no
+undated exception: a standard that cannot be read free of charge is cited through the free pages
+actually read, each dated.
 
 Allowed: code blocks, inline code, link targets, HTML comments, and quoted text ("...") such as
 commands, test inputs or sample prompts, which must stay verbatim. A line can also be exempted
@@ -46,7 +46,6 @@ WORD = re.compile(r"[A-Za-z][\w.'’/+-]*")
 SETUP_GUIDE = re.compile(r'(^|/)docs/phase-[^/]+/setup/[^/]+\.md$')
 ADR = re.compile(r'(^|/)docs/phase-[^/]+/adr/[^/]+\.md$')
 CHECKED = re.compile(r'checked \d{4}-\d{2}-\d{2}\b')
-PAID = re.compile(r'\ba paid (standard|guide)\b')
 
 
 def load_vocab():
@@ -119,7 +118,7 @@ def check_references(path, lines):
     for n, line in enumerate(lines[start + 1:], start + 2):
         if line.startswith('## '):
             break
-        if line.startswith('- ') and not CHECKED.search(line) and not PAID.search(line):
+        if line.startswith('- ') and not CHECKED.search(line):
             problems.append((n, 'reference has no "checked YYYY-MM-DD" date'))
     return problems
 
