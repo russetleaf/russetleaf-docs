@@ -5,6 +5,8 @@
 - **Applies to:** the on-premises Talos cluster's bootstrap (`russetleaf-infra/envs/onprem`, `russetleaf-gitops/platform/`)
 - **Phase:** 1. Phase 3 bootstraps EKS differently ([ADR 3003](../../phase-3-aws-russetleaf-dev/adr/3003-cilium-chaining-on-eks.md)).
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** removing an inline manifest no longer leaves its resources in place through the next Kubernetes upgrade. Talos itself "never edits or deletes resources, even if they are modified or removed from the machine configuration" ([Talos: inline and extra manifests](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/inlinemanifests)), but since Talos 1.13 `talosctl upgrade-k8s` prunes them: "If any services were deleted or disabled, the resources associated with them will be pruned", and "Pruning can be disabled by passing the `--manifests-no-prune` flag" ([Talos: Upgrading Kubernetes](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/upgrading-kubernetes)). The hand-off below, followed by a plain `upgrade-k8s`, would therefore delete Cilium and Argo CD. The [step 3.1 spec](../../specs/phase-1/3.1-gitops-argocd.md) (decision 4) takes this into account with Talos's documented hand-over procedure; the decision to hand off to Argo CD is unchanged.
+
 ## Context
 
 A new Talos cluster has no network plugin (Talos's default Flannel and kube-proxy are turned off for Cilium, [ADR 1027](1027-cilium-cni.md)), so nothing can run until Cilium is installed, including Argo CD, which is meant to manage everything afterwards. The plan installed Cilium with OpenTofu's Helm provider right after bootstrap, then Argo CD with Helm by hand, and only then handed both to GitOps. That is three tools and a manual step before the cluster is usable.
@@ -40,3 +42,12 @@ Talos images cannot contain Kubernetes applications: Image Factory only adds sys
 ## Open items
 
 - Phase 1 step 2.2: render the inline manifests and bootstrap; step 3.1: the hand-off and its check.
+
+## References
+
+- Sidero Labs: ["Deploy Cilium CNI"](https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium) (the inline manifest and Cilium CLI methods), checked 2026-12-27
+- Sidero Labs: ["Image Factory"](https://docs.siderolabs.com/talos/v1.14/learn-more/image-factory) (schematics carry system extensions, kernel arguments, META and overlays only), checked 2026-12-27
+- Sidero Labs: ["inlineManifests and extraManifests"](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/inlinemanifests) (additive only; `KubeInlineManifestConfig` from Talos 1.14), checked 2026-12-27
+- Sidero Labs: ["KubeInlineManifestConfig"](https://docs.siderolabs.com/talos/v1.14/reference/configuration/kubernetes/kubeinlinemanifestconfig), checked 2026-12-27
+- Sidero Labs: ["Release v1.13.0"](https://github.com/siderolabs/talos/releases/tag/v1.13.0) (bootstrap manifests applied with inventory-backed server-side apply), checked 2026-12-27
+- Sidero Labs: ["Upgrading Kubernetes"](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/upgrading-kubernetes) (pruning and `--manifests-no-prune`), checked 2026-12-27

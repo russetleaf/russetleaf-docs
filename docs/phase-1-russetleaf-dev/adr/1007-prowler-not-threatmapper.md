@@ -7,6 +7,8 @@
 
 > **Update ([ADR 1019](1019-aws-multi-account-sra.md)):** The project now follows the AWS Security Reference Architecture, with **Security Hub** (AWS Foundational Security Best Practices and CIS standards) as the **continuous** posture check across all accounts. Prowler remains as a free monthly **second opinion**, now run against every account. The "AWS Security Hub" alternative below was rejected on cost at the time; [ADR 1019](1019-aws-multi-account-sra.md) accepts that cost (about $5–15/month with Config and KMS).
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** ThreatMapper's current system requirements give the management console "8 cores" and "16 GB" of RAM on a single Docker host, or "3 nodes, 4 cores each" and "3 nodes, 8 GB each" on Kubernetes, more than the 4 cores this ADR recorded ([ThreatMapper: System Requirements](https://threatmapper.org/threatmapper/docs/console/requirements)). The console still needs more than `rl-onprem-cp01` has, so the decision stands.
+
 ## Context
 
 Deepfence ThreatMapper is an open-source security platform combining vulnerability, secret and malware scanning, Kubernetes and cloud-account posture checks, and **ThreatGraph**, which ranks findings by attack path using observed network topology. (Live runtime detection is in Deepfence's commercial ThreatStryker, not ThreatMapper.)
@@ -62,3 +64,12 @@ ThreatMapper's management console bundles several databases and services; its do
 - Phase 1 step 7.5: first Prowler run; record the baseline and accepted findings.
 - Phase 3 step 4.1: first run with the demo stack up.
 - Check ThreatMapper's current project status if this decision is revisited.
+
+## References
+
+- AWS: ["AWS managed policies for job functions"](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_job-functions.html) (`SecurityAudit` and `ViewOnlyAccess`), checked 2026-12-27
+- Deepfence: ["System Requirements"](https://threatmapper.org/threatmapper/docs/console/requirements) (the management console's cores and memory), checked 2026-12-27
+- Deepfence: ["ThreatMapper - Runtime Threat Management and Attack Path Enumeration for Cloud Native"](https://github.com/deepfence/ThreatMapper) (ThreatStryker as the enterprise version), checked 2026-12-27
+- GitHub: ["Configuring OpenID Connect in Amazon Web Services"](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws), checked 2026-12-27
+- Prowler: ["prowler"](https://github.com/prowler-cloud/prowler) (Apache License 2.0; the CIS frameworks), checked 2026-12-27
+- Prowler: ["Prowler Hub"](https://hub.prowler.com/compliance/aws_foundational_security_best_practices_aws) (the AWS Foundational Security Best Practices framework for AWS), checked 2026-12-27

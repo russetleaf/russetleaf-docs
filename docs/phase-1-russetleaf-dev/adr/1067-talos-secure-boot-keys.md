@@ -36,3 +36,8 @@ Talos offers two ways ([Secure Boot](https://docs.siderolabs.com/talos/v1.14/pla
 - Sidero Labs' signing key is compromised, or Image Factory stops publishing Secure Boot images.
 - A second operator or an audit requires the project to control its own boot chain.
 - A requirement to run a custom-built Talos image, which needs the project's own keys anyway.
+
+## References
+
+- Sidero Labs: ["SecureBoot"](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/secureboot) (images signed with the Sidero Labs key, **Enroll Secure Boot keys: auto**, and the own-keys alternative), checked 2026-12-27
+- Sidero Labs: ["VolumeConfig"](https://docs.siderolabs.com/talos/v1.14/reference/configuration/block/volumeconfig) (`checkSecurebootStatusOnEnroll`), checked 2026-12-27
