@@ -5,7 +5,7 @@
 - **Applies to:** both sites
 - **Phase:** 1. Later: Phase 3 serves aws.russetleaf.dev's media from its own bucket through CloudFront.
 
-> **Update (decision log, 2026-12-27):** on premises the media are now served through **CloudFront with Origin Access Control** at `media.russetleaf.dev`, not from S3 directly: the bucket stays private under the step 2.1b guardrails, and its policy lets only the distribution read the uploads prefix, AWS's documented pattern ("We recommend that you use OAC") and the same as Phase 3's ([step 5.2 spec](../../specs/phase-1/5.2-wordpress-deployment.md#decisions), decision 1; [decision log](../plan.md#decision-log)).
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** on premises the media are now served through **CloudFront with Origin Access Control** at `media.russetleaf.dev`, not from S3 directly: the bucket stays private under the step 2.1b guardrails, and its policy lets only the distribution read the uploads prefix, AWS's documented pattern ("We recommend that you use OAC") and the same as Phase 3's ([step 5.2 spec](../../specs/phase-1/5.2-wordpress-deployment.md#decisions), decision 1; [decision log](../plan.md#decision-log)).
 
 ## Context
 
@@ -54,3 +54,12 @@ Also considered:
 ## Open items
 
 - **Offload plugin choice** (Phase 1 step 5.1): compare **S3-Uploads** (Human Made; writes directly to S3, so no writable uploads folder) and **WP Offload Media Lite** (writes locally first, then copies to S3). Check uploads, thumbnails, deletion, the media URL (S3 on premises, CloudFront on AWS) and custom S3 endpoint support. Record the choice and reasons here, and whether the uploads `emptyDir` is needed.
+
+## References
+
+- AWS: ["Amazon EFS Pricing"](https://aws.amazon.com/efs/pricing/) (EFS Standard storage $0.30 per GB-month in US East (N. Virginia), read from AWS's Price List API offer file for the Region, from which the page draws its table), checked 2026-12-27
+- AWS: ["S3 Pricing"](https://aws.amazon.com/s3/pricing/) (S3 Standard $0.023 per GB-month for the first 50 TB in US East (N. Virginia), from the same Price List API offer file), checked 2026-12-27
+- AWS: ["aws-samples/aws-refarch-wordpress: This reference architecture provides best practices and a set of YAML CloudFormation templates for deploying WordPress on AWS."](https://github.com/aws-samples/aws-refarch-wordpress) (an Amazon EFS file system shared by the web Auto Scaling group), checked 2026-12-27
+- AWS: ["Restrict access to an Amazon S3 origin"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) ("We recommend that you use OAC"), checked 2026-12-27
+- WordPress: ["Editing wp-config.php"](https://developer.wordpress.org/advanced-administration/wordpress/wp-config/) (`DISALLOW_FILE_MODS` "will block users being able to use the plugin and theme installation/update functionality"), checked 2026-12-27
+- Human Made: ["humanmade/S3-Uploads: The WordPress Plugin to Store Uploads on Amazon S3"](https://github.com/humanmade/S3-Uploads) (uploads stored on S3 "instead of the local filesystem"; another S3-compatible endpoint set through the `s3_uploads_s3_client_params` filter), checked 2026-12-27

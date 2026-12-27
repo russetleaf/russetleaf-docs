@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-26):** on premises the key's Secret is copied by hand from the Secrets Manager entry `rl/onprem/external-secrets/aws-access-key`, which OpenTofu writes; the IAM user is denied that entry, so no `ExternalSecret` can copy the store's key; the store serves only labeled namespaces, from its own Argo CD Application in the last wave; and the credential leak runbook replaces the key ([step 4.2 spec](../../specs/phase-1/4.2-secrets-and-certificates.md)).
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** HashiCorp now recommends "at least 5 servers for a standard production deployment" of Vault's Raft storage, more than the three replicas under Alternatives considered ([References](#references)). The decision stands: five servers make a self-hosted Vault or OpenBao heavier still for a three-node cluster.
+
 ## Context
 
 The clusters need secrets that come from outside them: API tokens (Cloudflare, Slack, Google OAuth, the Cloudflare R2 backup token), SMTP credentials, WordPress's keys and salts, and, until keyless access ([step 9.1](../plan.md#step-91-keyless-aws-access-for-pods)), the scoped IAM keys. Secrets created and used only inside a cluster are generated there instead ([ADR 1047](1047-in-cluster-credentials-and-rotation.md)), and nothing secret goes in Git.
@@ -49,3 +51,17 @@ The design has always kept these secrets in **AWS Secrets Manager** and synced t
 - **The project moves away from AWS,** or the on-premises site must work without it.
 - **The number of secrets grows** to where Secrets Manager costs tens of dollars a month: move values that never rotate to Parameter Store.
 - **Encryption or PKI services** beyond cert-manager's ([ADR 1028](1028-internal-pki.md)) are needed by applications.
+
+## References
+
+- AWS: ["AWS Secrets Manager Pricing"](https://aws.amazon.com/secrets-manager/pricing/) ($0.40 per secret a month and $0.05 per 10,000 API calls in US East (N. Virginia), read from AWS's Price List API offer file for the Region), checked 2026-12-27
+- AWS: ["Password management with Amazon RDS and AWS Secrets Manager"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html) ("RDS generates the password and stores it in Secrets Manager"; rotated every seven days by default), checked 2026-12-27
+- AWS: ["Choosing parameter tiers in Parameter Store"](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-advanced-parameters.html) (standard parameters at "No additional charge"; sharing across accounts only in the advanced tier), checked 2026-12-27
+- AWS: ["Working with shared parameters in Parameter Store"](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-shared-parameters.html) ("To share a parameter, it must be in the advanced parameter tier"), checked 2026-12-27
+- External Secrets: ["AWS Secrets Manager"](https://external-secrets.io/latest/provider/aws-secrets-manager/) (static credentials through `auth.secretRef`; `AWSPREVIOUS` through `remoteRef.version`), checked 2026-12-27
+- External Secrets: ["Bitwarden Secrets Manager"](https://external-secrets.io/latest/provider/bitwarden-secrets-manager/) (a machine account token, and the Bitwarden SDK server as a separate HTTPS service), checked 2026-12-27
+- HashiCorp: ["HashiCorp adopts Business Source License"](https://www.hashicorp.com/blog/hashicorp-adopts-business-source-license) (future releases of HashiCorp products move from MPL 2.0 to the Business Source License, 2023-08-10), checked 2026-12-27
+- HashiCorp: ["Seal/Unseal"](https://developer.hashicorp.com/vault/docs/concepts/seal) ("When you start a Vault server, it starts in a sealed state"), checked 2026-12-27
+- HashiCorp: ["Raft integrated storage"](https://developer.hashicorp.com/vault/docs/internals/integrated-storage) ("at least 5 servers for a standard production deployment"), checked 2026-12-27
+- HashiCorp: ["HashiCorp Flex Consumption Pricing Table and Terms"](https://www.hashicorp.com/en/pricing/consumption-table) (HCP Vault Dedicated: a Standard Edition Small cluster at $1.578 an hour in US East (N. Virginia); the Development Edition at $0.030 an hour, a single node for non-production use), checked 2026-12-27
+- OpenBao: ["OpenBao"](https://openbao.org/) ("an open source, community-driven secrets manager and fork of Vault managed by the Linux Foundation's OpenSSF"), checked 2026-12-27

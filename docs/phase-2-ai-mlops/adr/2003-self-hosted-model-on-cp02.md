@@ -38,3 +38,11 @@ The gateway ([ADR 2002](2002-summary-pipeline-architecture.md)) needs a fallback
 ## Open items
 
 - Phase 2 step 1.3: label and taint `rl-onprem-cp02`; step 3.1: deploy llama.cpp and record time per summary and memory use; step 3.2: gateway routing.
+
+## References
+
+- ggml-org: ["llama.cpp/tools/server at master"](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) ("OpenAI API compatible chat completions, responses, and embeddings routes"; a Prometheus-compatible metrics endpoint with `--metrics`), checked 2026-12-27
+- Intel: ["Intel Core i5-6500T Processor (6M Cache, up to 3.10 GHz) - Product Specifications"](https://www.intel.com/content/www/us/en/products/sku/88183/intel-core-i56500t-processor-6m-cache-up-to-3-10-ghz/specifications.html) (4 cores, 4 threads), checked 2026-12-27
+- Qwen: ["`Qwen/Qwen2.5-3B-Instruct`"](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct) (3.09B parameters; license `qwen-research`), checked 2026-12-27
+- Meta: ["`meta-llama/Llama-3.2-3B-Instruct`"](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct) (3.21B parameters; the Llama 3.2 Community License), checked 2026-12-27
+- Kubernetes: ["Taints and Tolerations"](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/) (dedicated nodes: a `dedicated=groupName:NoSchedule` taint and a matching label), checked 2026-12-27

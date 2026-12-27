@@ -36,3 +36,14 @@
 ## Open items
 
 - Phase 3 step 1.4: envelope encryption, endpoint access, node settings; step 2.5: kube-bench; step 4.1: the review.
+
+## References
+
+- AWS: ["Default envelope encryption for all Kubernetes API Data"](https://docs.aws.amazon.com/eks/latest/userguide/envelope-encryption.html) ("By default, this KEK is owned by AWS, but you can optionally bring your own from AWS KMS"), checked 2026-12-27
+- AWS: ["Cluster API server endpoint"](https://docs.aws.amazon.com/eks/latest/userguide/cluster-endpoint.html) (public access CIDRs; with private access on, node traffic uses the private endpoint), checked 2026-12-27
+- AWS: ["Identity and access management"](https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html) (block pods from instance metadata "by requiring the instance to use IMDSv2 only and updating the hop count to 1"), checked 2026-12-27
+- AWS: ["Pod security"](https://docs.aws.amazon.com/eks/latest/best-practices/pod-security.html) (Pod Security Admission modes set by namespace labels), checked 2026-12-27
+- AWS: ["Best practices for security"](https://docs.aws.amazon.com/eks/latest/best-practices/security.html) ("AWS is responsible for managing of the EKS managed Kubernetes control plane"), checked 2026-12-27
+- AWS: ["AWS Key Management Service Pricing"](https://aws.amazon.com/kms/pricing/) ($1 a month per customer managed key in US East (N. Virginia), read from AWS's Price List API offer file for the Region), checked 2026-12-27
+- Karpenter: ["NodeClasses"](https://karpenter.sh/docs/concepts/nodeclasses/) (kubelet `systemReserved`, `kubeReserved` and `evictionHard`; metadata defaults `httpTokens: required` and `httpPutResponseHopLimit: 1`), checked 2026-12-27
+- Aqua Security: ["aquasecurity/kube-bench: Checks whether Kubernetes is deployed according to security best practices"](https://github.com/aquasecurity/kube-bench) (the `job-eks.yaml` job for EKS), checked 2026-12-27

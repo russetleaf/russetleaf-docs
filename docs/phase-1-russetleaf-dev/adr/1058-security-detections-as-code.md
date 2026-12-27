@@ -7,6 +7,8 @@
 
 > **Update (2026-11-13):** step 7.16 adds two sources to the `security` tenant, with their own Sigma rules: the DMARC aggregate reports for russetleaf.dev (parsed by parsedmarc) and the Google Workspace sign-in and admin events (from the Admin SDK Reports API) ([ADR 1059](1059-google-workspace-identity.md)).
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Wazuh's installation guide now gives its indexer a minimum of 8 GB of memory and recommends 16 GB per node, more than the "about 4–8 GB" under Alternatives considered ([References](#references)). The decision stands: the higher figure widens the gap with the memory left on the three nodes.
+
 ## Context
 
 The design has no SIEM (security information and event management system). Its functions are spread across separate tools: Falco and the Kubernetes audit alert rules in Loki ([ADR 1017](1017-intrusion-detection-and-prevention.md)), GuardDuty and Security Hub in the Security Tooling account, CloudTrail and Config history in the Log Archive account ([ADR 1019](1019-aws-multi-account-sra.md)), the Cloudflare WAF and CrowdSec. Every alert reaches `#rl-security`. [ADR 1005](1005-loki-alloy-for-logs.md) left security analysis across sources to [ADR 1019](1019-aws-multi-account-sra.md)'s trigger, which adopts Security Lake once a SIEM is connected.
@@ -63,3 +65,14 @@ A full SIEM is recorded in the [improvements list](../improvements.md) (I1-4), w
 
 - Phase 1 step 7.1: the `security` tenant's 90-day retention and Falco's events, so step 7.15's test finds security events 30 days old ([decision log](../plan.md#decision-log), 2026-12-08).
 - Phase 1 step 7.15: check the licenses of `sigma-cli` and the pySigma Loki backend against [ADR 1053](1053-open-source-tools-by-default.md), and the license of any SigmaHQ community rule adapted (the Detection Rule License requires attribution); record the security tenant's daily volume and Loki's memory after a week.
+
+## References
+
+- SigmaHQ: ["SigmaHQ/sigma: Main Sigma Rule Repository"](https://github.com/SigmaHQ/sigma) ("a generic and open signature format"; the rules are under the Detection Rule License 1.1), checked 2026-12-27
+- SigmaHQ: ["SigmaHQ/Detection-Rule-License: Detection Rule License (DRL)"](https://github.com/SigmaHQ/Detection-Rule-License) ("Vendors using a rule licensed under DRL must include the author in views that show matches"), checked 2026-12-27
+- Grafana Labs: ["grafana/pySigma-backend-loki: pySigma backend for generating Grafana Loki/LogQL rules"](https://github.com/grafana/pySigma-backend-loki) (the `ruler` output format; correlation rules of the count and `temporal` types, not `temporal_ordered`), checked 2026-12-27
+- Grafana Labs: ["Log retention"](https://grafana.com/docs/loki/latest/operations/storage/retention/) (per-tenant `retention_period` in the runtime overrides), checked 2026-12-27
+- Wazuh: ["Wazuh indexer - Installation guide"](https://documentation.wazuh.com/current/installation-guide/wazuh-indexer/index.html) (8 GB of memory minimum and 16 GB recommended per node), checked 2026-12-27
+- Security Onion Solutions: ["Hardware Requirements"](https://docs.securityonion.net/en/2.4/hardware.html) (a standalone installation needs "at minimum 24GB RAM"; a small network "should plan on 16GB RAM or more"), checked 2026-12-27
+- OpenSearch: ["About Security Analytics"](https://docs.opensearch.org/latest/security-analytics/) ("prepackaged, open source Sigma rules" and a correlation engine), checked 2026-12-27
+- AWS: ["Amazon OpenSearch Service Pricing"](https://aws.amazon.com/opensearch-service/pricing/) (`t3.small.search` at $0.036 an hour, about $26 a month, in US East (N. Virginia), read from AWS's Price List API offer file for the Region), checked 2026-12-27
