@@ -271,19 +271,19 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 
 | Plan | Core | Extended | Advanced | Total |
 |---|---|---|---|---|
-| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~453–710 | ~228–380 | ~146–231 | **~827–1,321** |
+| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~455–713 | ~228–380 | ~146–231 | **~829–1,324** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
 | [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~74–123 | ~14–22 | ~16–25 | **~104–170** |
-| **Whole project** | ~573–915 | ~275–456 | ~226–360 | **~1,074–1,731** |
+| **Whole project** | ~579–922 | ~275–456 | ~226–360 | **~1,080–1,738** |
 
 **Calendar time at about 20 hours a week:**
 
 | Scope | Hours | Calendar |
 |---|---|---|
-| Phase 1, Core tier | ~453–710 | 22–35 weeks (5–8 months) |
-| Phase 1, everything | ~827–1,321 | 41–66 weeks (9–15 months) |
-| Phases 1 and 2 | ~970–1,561 | 48–78 weeks (11–18 months) |
-| All three phases | ~1,074–1,731 | 54–86 weeks (12–20 months; 25–40 months at 10 hours a week) |
+| Phase 1, Core tier | ~455–713 | 22–35 weeks (5–8 months) |
+| Phase 1, everything | ~829–1,324 | 41–66 weeks (9–15 months) |
+| Phases 1 and 2 | ~976–1,568 | 48–78 weeks (11–18 months) |
+| All three phases | ~1,080–1,738 | 54–86 weeks (12–20 months; 25–40 months at 10 hours a week) |
 
 Phase 1's estimates were re-estimated step by step on 2026-12-01, after its first steps took several times their estimates ([decision log](phase-1-russetleaf-dev/plan.md#decision-log)); Phases 2 and 3 are re-estimated the same way before they start, so their figures here are likely low.
 
@@ -666,7 +666,7 @@ Every decision, in number order. Each lives in the `adr/` folder of the phase th
 | [1012](phase-1-russetleaf-dev/adr/1012-opencost-and-aws-billing.md) | OpenCost for in-cluster allocation, AWS billing for actual costs, and how cost alerts flow | 1 |
 | [1013](phase-1-russetleaf-dev/adr/1013-image-supply-chain.md) | Image supply chain: SLSA provenance, Opengrep for SAST, and the build pipeline's tools | 1 |
 | [1014](phase-1-russetleaf-dev/adr/1014-availability-levels.md) | Availability levels: on-premises environment without HA; AWS designed for HA but run as a demo | 1 |
-| [1015](phase-1-russetleaf-dev/adr/1015-process-allow-listing.md) | Process allow-listing with Falco; AppArmor and SELinux not used; Tetragon and custom seccomp as optional extras | 1 |
+| [1015](phase-1-russetleaf-dev/adr/1015-process-allow-listing.md) | Process allow-listing with Falco; containerd's default AppArmor profile on Talos; Tetragon and custom seccomp as optional extras | 1 |
 | [1016](phase-1-russetleaf-dev/adr/1016-rollback-strategy.md) | Rollback strategy: Git revert by default, automatic canary rollback, back up before schema changes | 1 |
 | [1017](phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md) | Intrusion detection and prevention in layers | 1 |
 | [1018](phase-1-russetleaf-dev/adr/1018-disaster-recovery.md) | Disaster recovery with off-account immutable copies and a break-glass kit | 1 |

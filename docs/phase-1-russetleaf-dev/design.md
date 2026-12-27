@@ -315,7 +315,7 @@ Falco is one layer among several. The design combines **prevention** (stopping a
 
 ### Process allow-listing
 
-The goal of process allow-listing is "**only these programs may run in this container**". It is done with Falco (detection, both sites) rather than AppArmor or SELinux profiles. The reasoning is recorded in [ADR 1015](adr/1015-process-allow-listing.md).
+The goal of process allow-listing is "**only these programs may run in this container**". It is done with Falco (detection, both sites) rather than custom AppArmor or SELinux profiles; on premises, containerd's default AppArmor profile adds a mandatory access control layer under every container. The reasoning is recorded in [ADR 1015](adr/1015-process-allow-listing.md).
 
 | Mechanism | Used? | Why |
 |---|---|---|
@@ -324,8 +324,9 @@ The goal of process allow-listing is "**only these programs may run in this cont
 | **Fewer programs in the images** | **Yes** | The read-only root filesystem, non-root user, and images without download tools (`curl`, `wget`) or package managers leave little for an attacker to run; container-structure-test checks this |
 | **Tetragon enforcement** | **Optional** (tried on EKS first, then on premises, where the three-node cluster now has the memory) | Cilium's eBPF runtime-security tool can **kill a process the moment it starts** if it is not on the allow-list, blocking rather than reporting; integrates with Cilium and Hubble; roughly 100–300 MB per node |
 | **Custom per-workload seccomp profiles** | **Optional (Advanced tier)** | The Security Profiles Operator records the exact system calls each app uses and builds a tight profile; works on both clusters, but a missed call breaks the app after an update |
-| **AppArmor** | **No** | Talos does not ship it, and EKS's Amazon Linux 2023 nodes do not use it |
-| **Custom SELinux policies** | **No** | Talos's SELinux support is limited (check its current status) and AL2023 typically runs SELinux in permissive mode; writing container policies is a large effort for little gain here |
+| **AppArmor (containerd's default profile)** | **Yes** (on premises, from step 6.1; not on EKS) | Talos applies containerd's default profile to every workload when the nodes boot with `security=apparmor` in the Image Factory schematic's kernel arguments; no runtime cost; Pod Security `baseline` refuses overrides. EKS's Amazon Linux 2023 nodes do not use AppArmor |
+| **Custom AppArmor profiles** | **No** | Talos documents no way to load them, and the EKS nodes do not use AppArmor |
+| **SELinux** | **Off on Talos; AL2023's default on EKS** | Talos turns SELinux off (`-selinux selinux=0`) when AppArmor is on, because the two cannot run together; on Talos it is experimental and permissive by default, so it enforced nothing. AL2023 runs SELinux in permissive mode by default; writing custom container policies is a large effort for little gain here |
 
 **The allow-lists** (Falco rules in `platform/falco/`, alerting `#rl-security`):
 
