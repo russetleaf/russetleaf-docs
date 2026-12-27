@@ -53,6 +53,8 @@ The status of each finding is one of these:
 - **Correcting (review fixes):** a mechanical correction in one of the two review-fix pull requests.
 - **Decided:** the operator's decision is recorded in the [decision log](../phase-1-russetleaf-dev/plan.md#decision-log), with the code fix or the hand-off that carries it out named.
 - **Open: decision:** waits on the operator's decision.
+- **Spec updated:** the step's spec carries the fix, which is built with the step.
+- **Spec updated; decision pending:** the step's spec carries the fix, with the operator's choice between its options written as a decision there and still pending.
 - **Open:** a fix not yet started.
 
 ### Security exposures in what is built (group 1)
@@ -103,9 +105,9 @@ Most severe first.
 | `8i` | evidence | Step 4.7 promises an alert on break-glass use of the talosconfig, which nothing can raise yet; narrow the goal, or check the `apid` logs | [step 4.7 spec](../specs/phase-1/4.7-cluster-access.md) | Open |
 | `9o` | risk | `russetleaf.dev` has no `security.txt`, which RFC 9116 expects for each domain | [security policy](../security/policy.md) | Open |
 | `12a` | error | The `harden-users` plugin blocks the REST users routes, `/users/me` included, for every user who is not an admin, so the block editor breaks for editors; fix with `is_user_logged_in` | [step 5.1 spec](../specs/phase-1/5.1-wordpress-image.md) | Open |
-| `12c` | risk | Personal-data exports are written under `uploads/`, so they are public through CloudFront and stay cached after deletion; move them with the `wp_privacy_exports_dir` filter, or deny the path | [step 5.1 spec](../specs/phase-1/5.1-wordpress-image.md), [step 5.12 spec](../specs/phase-1/5.12-compliance-and-privacy.md) | Open |
-| `12d` | risk | The PostSync install hook runs after the public route is live, so `install.php` can be taken over; fix with a PreSync hook or a sync wave, and deny `install.php` | [step 5.2 spec](../specs/phase-1/5.2-wordpress-deployment.md) | Open |
-| `12e` | inconsistency | Step 5.6 counts CSP violations, which cannot be counted without `report-to` (deferred as I1-47) | [step 5.6 spec](../specs/phase-1/5.6-on-demand-staging.md) | Open |
+| `12c` | risk | Personal-data exports are written under `uploads/`, so they are public through CloudFront and stay cached after deletion; move them with the `wp_privacy_exports_dir` filter, or deny the path | [step 5.1 spec](../specs/phase-1/5.1-wordpress-image.md), [step 5.2 spec](../specs/phase-1/5.2-wordpress-deployment.md#decisions) (decision 8), [step 5.12 spec](../specs/phase-1/5.12-compliance-and-privacy.md) | Spec updated; decision pending |
+| `12d` | risk | The PostSync install hook runs after the public route is live, so `install.php` can be taken over; fix with a PreSync hook or a sync wave, and deny `install.php` | [step 5.2 spec](../specs/phase-1/5.2-wordpress-deployment.md) | Spec updated |
+| `12e` | inconsistency | Step 5.6 counts CSP violations, which cannot be counted without `report-to` (deferred as I1-47) | [step 5.6 spec](../specs/phase-1/5.6-on-demand-staging.md#decisions) (decision 5), [Phase 1 plan](../phase-1-russetleaf-dev/plan.md#step-56-on-demand-staging) | Spec updated; decision pending |
 | `14a` | error | Claude Haiku 4.5 on Amazon Bedrock needs a geographic or global inference profile, and the Region SCP blocks its cross-Region routing (`us-east-2`); decide in Phase 2 step 1.2: an SCP exemption by `InferenceProfileArn`, or `bedrock-mantle` | [Phase 2 plan](../phase-2-ai-mlops/plan.md), [ADR 2002](../phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md) | Open: decision |
 | `14c` | risk | A customer-managed RDS key in the demo stack means the final snapshots cannot be restored once the stack is destroyed; keep the key in `aws-edge` with `prevent_destroy` | [ADR 3006](../phase-3-aws-russetleaf-dev/adr/3006-on-demand-demo-stack.md), [ADR 3007](../phase-3-aws-russetleaf-dev/adr/3007-rds-mariadb-with-rds-proxy.md) | Open |
 | `14f` | risk | Validation of the summary's output is only in the Extended tier, and the Editor role has `unfiltered_html`; move the validation to step 2.3, use a custom role and `esc_html` | [Phase 2 plan](../phase-2-ai-mlops/plan.md) | Open |
