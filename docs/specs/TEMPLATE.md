@@ -33,6 +33,14 @@ How it is built: the components, files and repos touched, key settings, and anyt
 that is not already in an ADR. If a decision is significant or hard to reverse, write or update an ADR
 instead of deciding it here.
 
+## Decisions
+
+Each choice the step needs from the operator, written as `AGENTS.md` asks of every decision brief: the problem in plain terms; the industry standard (what the vendor documents and what comparable production systems do, quoted with its source); each option with what it means in practice (what gets built, cost, risk, work now and later, any departure from a standard, the plan or an ADR); and the recommendation with its reason. Once answered, the line above the list records the date and the answers.
+
+1. **<the choice, as a question>** <the problem>. <the industry standard, with its source>:
+    - A: **<the recommended option>:** <what it means in practice>;
+    - B: <the other option>: <what it means in practice>.
+
 ## Tasks
 
 Small enough to finish and check in a sitting each (roughly 1–3 hours).
