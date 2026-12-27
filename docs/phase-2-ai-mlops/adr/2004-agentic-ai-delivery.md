@@ -11,6 +11,8 @@
 
 > **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-01):** Phase 1 stays supervised AI assistance, with two narrow subagents: a read-only **verifier** that checks every procedure against the vendors' documentation before the operator follows it, and a **prep** agent, used only when the operator asks, that builds cluster-free work in its own worktree for review. Their hours are tagged `agents` (and redone work `rework`) in the time tracking, so Phase 1's baseline shows which hours were agent-assisted, and the weekly progress review compares the steps that used them with those that did not.
 
+> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** Claude Code now reads `AGENTS.md` by itself, from version 2.1.277: a repository with an `AGENTS.md` and no `CLAUDE.md` needs no import or setting; when a repository has both files, Claude Code reads only the `CLAUDE.md` files, so a `CLAUDE.md` that imports `AGENTS.md` still loads both ([Claude Code's memory documentation](https://code.claude.com/docs/en/memory)). The decision below, a `CLAUDE.md` that imports `AGENTS.md`, keeps working; this note records the new fact only, and the decision stands until the operator reviews it.
+
 ## Context
 
 Phase 1 is built with supervised AI assistance (Claude edits the repos through Claude Code, and the operator reviews every change and does all work on hardware and accounts), not with autonomous agents. Phases 2 and 3 are built with **AI coding agents** (for example Claude Code): agents that read the repo, edit files, run tools and tests, and iterate on their own until a task's checks pass.
@@ -57,3 +59,10 @@ Agents speed up work that has fast, objective checks (code, OpenTofu, manifests,
 
 - Phase 2 step 1.1b: agent workspace, identities and `AGENTS.md`; step 5.3: the write-up.
 - Phase 3 step 0.3: the plan-only AWS role for agents.
+
+## References
+
+- Agentic AI Foundation: ["AGENTS.md"](https://agents.md/), checked 2026-12-27
+- Anthropic: ["Claude Code GitHub Actions"](https://code.claude.com/docs/en/github-actions), checked 2026-12-27
+- Anthropic: ["Configure permissions"](https://code.claude.com/docs/en/permissions), checked 2026-12-27
+- Anthropic: ["How Claude remembers your project"](https://code.claude.com/docs/en/memory), checked 2026-12-27 <!-- style: allow -->

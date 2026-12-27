@@ -34,3 +34,14 @@
 ## Open items
 
 - Phase 3 step 1.4: access entries and audit-log archive; step 4.1: verify both in the security review.
+
+## References
+
+- AWS: ["Change authentication mode to use access entries"](https://docs.aws.amazon.com/eks/latest/userguide/setting-up-access-entries.html), checked 2026-12-27
+- AWS: ["Create access entries"](https://docs.aws.amazon.com/eks/latest/userguide/creating-access-entries.html), checked 2026-12-27
+- AWS: ["CreateAccessConfigRequest"](https://docs.aws.amazon.com/eks/latest/APIReference/API_CreateAccessConfigRequest.html) (`bootstrapClusterCreatorAdminPermissions`), checked 2026-12-27
+- AWS: ["Cross-account cross-Region log data sharing using Firehose"](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CrossAccountSubscriptions-Firehose.html), checked 2026-12-27
+- AWS: ["Grant IAM users access to Kubernetes with EKS access entries"](https://docs.aws.amazon.com/eks/latest/userguide/access-entries.html), checked 2026-12-27
+- AWS: ["GuardDuty EKS Protection"](https://docs.aws.amazon.com/guardduty/latest/ug/kubernetes-protection.html), checked 2026-12-27
+- AWS: ["Review access policy permissions"](https://docs.aws.amazon.com/eks/latest/userguide/access-policy-permissions.html), checked 2026-12-27
+- AWS: ["Send control plane logs to CloudWatch Logs"](https://docs.aws.amazon.com/eks/latest/userguide/control-plane-logs.html), checked 2026-12-27

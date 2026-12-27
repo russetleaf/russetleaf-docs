@@ -53,3 +53,11 @@ Most of this is already covered by tools in the design:
 
 - First on-premises cluster scan (Phase 1 step 7.2): record the baseline scores and any accepted findings.
 - First EKS scan (Phase 3 step 2.5).
+
+## References
+
+- Aqua Security: ["aquasecurity/kube-bench"](https://github.com/aquasecurity/kube-bench), checked 2026-12-27
+- CNCF: ["Kubescape"](https://www.cncf.io/projects/kubescape/), checked 2026-12-27
+- Kubescape: ["Frameworks"](https://kubescape.io/docs/frameworks-and-controls/frameworks/), checked 2026-12-27
+- Kubescape: ["Installing in your cluster"](https://kubescape.io/docs/install-operator/), checked 2026-12-27
+- Kubescape: ["Scanning your environment"](https://kubescape.io/docs/scanning/), checked 2026-12-27

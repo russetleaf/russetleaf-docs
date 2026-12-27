@@ -5,6 +5,11 @@
 - **Applies to:** both clusters, GHCR, the observability stack
 - **Phase:** 1. Later: Phase 2 adds the summarizer's signing identity; Phase 3 adds the EKS checks.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** two facts this ADR rests on have changed; this note records them, and the decision stands until the operator reviews them:
+>
+> - **CEL can now mutate:** Kubernetes' MutatingAdmissionPolicy is "Stable since Kubernetes v1.36; enabled by default" ([Kubernetes: Mutating Admission Policy](https://kubernetes.io/docs/reference/access-authn-authz/mutating-admission-policy/)), so "CEL cannot … mutate", under the alternatives, no longer holds; CEL policies still cannot verify signatures or attestations or generate resources, which keeps Kyverno in place. This touches the first trigger under "When to revisit".
+> - **The kubelet serving-certificate setting has a new form in Talos 1.14:** Sidero Labs' guide sets `rotate-server-certificates: true` in the `extraArgs` of a `KubeletConfig` document, and gives `machine.kubelet.extraConfig.serverTLSBootstrap: true` as "the older deprecated configuration field" for "Talos versions 1.13 and earlier" ([Sidero Labs: Deploy the Metrics Server](https://docs.siderolabs.com/kubernetes-guides/monitoring-and-observability/deploy-metrics-server)). The decision below, kubelet serving certificates signed by the cluster CA with an approver, is unchanged; the setting that turns it on follows the installed Talos version.
+
 ## Context
 
 The design was checked against the common platform security topics: supply chain security, the image repository, observability, service mesh, Kubernetes PKI, mutual TLS and admission controllers.
@@ -71,3 +76,21 @@ Supply chain security was strong (signed images with SBOM and SLSA provenance ve
 - Phase 1 step 6.1: Kyverno replicas, failure policy, timeouts, ValidatingAdmissionPolicy backstop.
 - Phase 1 step 7.2: admission plugin check; CA rotation runbook and rehearsal.
 - Phase 3 step 4.1: the same checks on EKS.
+
+## References
+
+- GitHub: ["Configuring a package's access control and visibility"](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility), checked 2026-12-27
+- GitHub: ["Deleting and restoring a package"](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package), checked 2026-12-27
+- GitHub: ["Working with the Container registry"](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry), checked 2026-12-27
+- Grafana Labs: ["Data source management"](https://grafana.com/docs/grafana/latest/administration/data-source-management/), checked 2026-12-27
+- Grafana Labs: ["Manage tenant isolation"](https://grafana.com/docs/loki/latest/operations/multi-tenancy/), checked 2026-12-27
+- Kubernetes: ["Admission Control in Kubernetes"](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/), checked 2026-12-27
+- Kubernetes: ["Mutating Admission Policy"](https://kubernetes.io/docs/reference/access-authn-authz/mutating-admission-policy/), checked 2026-12-27
+- Kubernetes: ["Validating Admission Policy"](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), checked 2026-12-27
+- Kyverno: ["High Availability"](https://kyverno.io/docs/guides/high-availability/), checked 2026-12-27
+- Kyverno: ["Installation"](https://kyverno.io/docs/installation/methods/), checked 2026-12-27
+- Sidero Labs: ["CA Rotation"](https://docs.siderolabs.com/talos/v1.14/security/ca-rotation), checked 2026-12-27
+- Sidero Labs: ["Deploy the Metrics Server"](https://docs.siderolabs.com/kubernetes-guides/monitoring-and-observability/deploy-metrics-server), checked 2026-12-27
+- Sidero Labs: ["How to manage PKI and certificate lifetimes with Talos Linux"](https://docs.siderolabs.com/talos/v1.14/security/cert-management), checked 2026-12-27
+- Trivy: ["Local VEX Files"](https://trivy.dev/latest/docs/supply-chain/vex/file/), checked 2026-12-27
+- Trivy: ["Overview"](https://trivy.dev/latest/docs/supply-chain/vex/) (VEX), checked 2026-12-27
