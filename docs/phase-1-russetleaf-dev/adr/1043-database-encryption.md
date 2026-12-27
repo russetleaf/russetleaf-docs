@@ -73,3 +73,16 @@ Cilium's WireGuard encryption already protects pod traffic between on-premises n
 - Phase 1 step 2.3: the customer-managed key for the database backup bucket.
 - Phase 2 step 4.4: TLS for MLflow's database.
 - Phase 3 step 1.6: the RDS key, the TLS settings and the tests.
+
+## References
+
+- AWS: ["CreateDBProxy"](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_CreateDBProxy.html) (`RequireTLS`), checked 2026-12-27
+- AWS: ["Encrypting Amazon RDS resources"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.html), checked 2026-12-27
+- AWS: ["Pricing - AWS Key Management Service (KMS)"](https://aws.amazon.com/kms/pricing/), checked 2026-12-27
+- AWS: ["RDS Proxy concepts and terminology"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy.howitworks.html), checked 2026-12-27
+- AWS: ["Reducing the cost of SSE-KMS with Amazon S3 Bucket Keys"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-key.html), checked 2026-12-27
+- Cilium: ["WireGuard Transparent Encryption"](https://docs.cilium.io/en/stable/security/network/encryption-wireguard/), checked 2026-12-27
+- MariaDB: ["Server System Variables"](https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables) (`require_secure_transport`), checked 2026-12-27
+- MariaDB: ["SSL/TLS System Variables"](https://mariadb.com/docs/server/security/securing-mariadb/encryption/data-in-transit-encryption/ssltls-system-variables) (`tls_version`), checked 2026-12-27
+- MariaDB Operator: ["TLS"](https://github.com/mariadb-operator/mariadb-operator/blob/main/docs/tls.md), checked 2026-12-27
+- Sidero Labs: ["Disk Encryption"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/storage-and-disk-management/disk-encryption), checked 2026-12-27

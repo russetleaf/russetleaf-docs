@@ -54,3 +54,18 @@ The project has many layers that need regular updates: WordPress core, plugins a
 - Phase 1 step 5.1: move plugins to Composer with WPackagist, and add WPScan to CI and a weekly schedule.
 - Phase 1 step 7.6: build the version-age report workflow.
 - Record the first Talos and Kubernetes upgrade (with timings and any issues) in the decision log.
+
+## References
+
+- CISA: ["Known Exploited Vulnerabilities Catalog"](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), checked 2026-12-27
+- GitHub: ["Automating Dependabot with GitHub Actions"](https://docs.github.com/en/code-security/dependabot/working-with-dependabot/automating-dependabot-with-github-actions), checked 2026-12-27
+- GitHub: ["Dependabot supported ecosystems and repositories"](https://docs.github.com/en/code-security/dependabot/ecosystems-supported-by-dependabot/supported-ecosystems-and-repositories), checked 2026-12-27
+- Renovate: ["Automated Dependency Updates for Argo CD"](https://docs.renovatebot.com/modules/manager/argocd/), checked 2026-12-27
+- Renovate: ["Automated Dependency Updates for Composer"](https://docs.renovatebot.com/modules/manager/composer/), checked 2026-12-27
+- Renovate: ["Automated Dependency Updates for mise-en-place"](https://docs.renovatebot.com/modules/manager/mise/), checked 2026-12-27
+- Renovate: ["Custom Manager Support using Regex"](https://docs.renovatebot.com/modules/manager/regex/), checked 2026-12-27
+- Sidero Labs: ["Upgrading Talos Linux"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/lifecycle-management/upgrading-talos), checked 2026-12-27
+- Snyk: ["Troubleshoot fixing vulnerabilities with Snyk Open Source"](https://docs.snyk.io/scan-fix-and-prevent/scan-with-snyk/snyk-open-source/manage-vulnerabilities/troubleshoot-fixing-vulnerabilities-with-snyk-open-source), checked 2026-12-27
+- WordPress: ["Editing wp-config.php"](https://developer.wordpress.org/advanced-administration/wordpress/wp-config/), checked 2026-12-27
+- WPackagist: ["WPackagist: Manage your WordPress® plugins and themes with Composer"](https://wpackagist.org/), checked 2026-12-27
+- WPScan: ["Pricing"](https://wpscan.com/pricing/), checked 2026-12-27

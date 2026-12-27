@@ -44,3 +44,14 @@ Everything outside the Kubernetes manifests is built as code in one repo, `russe
 - **HashiCorp's license terms, or Terraform's pricing or availability, change** in a way that affects the project, or a needed tool starts to support only OpenTofu: switch to OpenTofu.
 - **The infrastructure becomes AWS-only** (for example, the on-premises site, Cloudflare and GitHub settings are no longer managed here): CloudFormation or CDK would become reasonable, though not worth a migration on its own.
 - **The platform team grows** and wants infrastructure requested through Kubernetes resources: consider Crossplane for application-level resources, with Terraform keeping the foundations.
+
+## References
+
+The pages this superseded decision rested on, read again on the date shown; [ADR 1052](1052-opentofu-instead-of-terraform.md) records the decision that replaced it.
+
+- CNCF: ["OpenTofu"](https://www.cncf.io/projects/opentofu/), checked 2026-12-27
+- HashiCorp: ["Backend Type: s3"](https://developer.hashicorp.com/terraform/language/backend/s3), checked 2026-12-27
+- HashiCorp: ["HashiCorp adopts Business Source License"](https://www.hashicorp.com/en/blog/hashicorp-adopts-business-source-license), checked 2026-12-27
+- Linux Foundation: ["Linux Foundation Launches OpenTofu: A New Open Source Alternative to Terraform"](https://www.linuxfoundation.org/press/announcing-opentofu), checked 2026-12-27
+- OpenTofu: ["State and Plan Encryption"](https://opentofu.org/docs/language/state/encryption/), checked 2026-12-27
+- Sidero Labs: ["Talos Provider"](https://registry.terraform.io/providers/siderolabs/talos/latest/docs), checked 2026-12-27

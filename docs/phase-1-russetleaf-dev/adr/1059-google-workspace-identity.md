@@ -7,7 +7,7 @@
 
 > **Update (decision log, 2026-11-18):** the project's password manager is its own Bitwarden account, created with the Workspace address once the Workspace exists, separate from the operator's personal Bitwarden account. The Workspace account's first password is therefore temporary (on paper) and is replaced by one generated in the new vault.
 
-> **Update (decision log, 2026-12-27):** Dex reads the Workspace groups through a service account with domain-wide delegation for the read-only groups scope and a JSON key, which departs from Google's secure-by-default baseline that blocks service-account keys in organizations created after 2024-05-03; the operator accepted the departure, with the project `russetleaf` exempted by tag and the key rotated yearly ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 2; [decision log](../plan.md#decision-log)).
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Dex reads the Workspace groups through a service account with domain-wide delegation for the read-only groups scope and a JSON key, which departs from Google's secure-by-default baseline that blocks service-account keys in organizations created after 2024-05-03; the operator accepted the departure, with the project `russetleaf` exempted by tag and the key rotated yearly ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 2; [decision log](../plan.md#decision-log)).
 
 ## Context
 
@@ -51,3 +51,15 @@ The project needs an identity for its accounts and sign-ins: the AWS root email 
 - Phase 1 step 2.3: the domain's Google records imported into OpenTofu with the rest of russetleaf.dev's DNS.
 - Phase 1 step 4.7: Dex's Google connector reading Workspace groups (a service account with read access to the Directory API).
 - Phase 1 step 7.16: the DMARC reports and the account's sign-in and admin events in the `security` tenant, with detection rules.
+
+## References
+
+- Dex: ["Authentication Through Google"](https://dexidp.io/docs/connectors/google/), checked 2026-12-27
+- Google: ["Compare Flexible Pricing Plan Options"](https://workspace.google.com/pricing), checked 2026-12-27
+- Google: ["Deploy 2-Step Verification"](https://knowledge.workspace.google.com/admin/security/deploy-2-step-verification), checked 2026-12-27
+- Google: ["Enable user enrollment in the Advanced Protection Program"](https://knowledge.workspace.google.com/admin/security/enable-user-enrollment-in-the-advanced-protection-program), checked 2026-12-27
+- Google: ["Manage Google Cloud security baseline constraints"](https://docs.cloud.google.com/resource-manager/docs/secure-by-default-organizations), checked 2026-12-27
+- Google: ["Protect users with the Advanced Protection Program"](https://knowledge.workspace.google.com/admin/security/protect-users-with-the-advanced-protection-program), checked 2026-12-27
+- Google: ["Recovering administrator access to your account"](https://knowledge.workspace.google.com/admin/users/recovering-administrator-access-to-your-account), checked 2026-12-27
+- Google: ["Security best practices for administrator accounts"](https://knowledge.workspace.google.com/admin/users/security-best-practices-for-administrator-accounts), checked 2026-12-27
+- Slack: ["Sign in to Slack"](https://slack.com/help/articles/212681477-Sign-in-to-Slack), checked 2026-12-27
