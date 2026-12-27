@@ -54,3 +54,15 @@ On the on-premises cluster, Talos manages the control-plane components and their
 - Phase 1 step 6.1: PSA namespace labels, Kyverno `restricted` set, service-account token default.
 - Phase 1 step 7.2: the verification checks, recorded in `docs/talos-hardening.md`.
 - EKS: see [ADR 3004](../../phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md).
+
+## References
+
+- AWS: ["Default envelope encryption for all Kubernetes API Data"](https://docs.aws.amazon.com/eks/latest/userguide/envelope-encryption.html) (the optional customer managed key), checked 2026-12-27
+- Kubernetes: ["Configure Service Accounts for Pods"](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/) (`automountServiceAccountToken: false`), checked 2026-12-27
+- Kubernetes: ["Pod Security Admission"](https://kubernetes.io/docs/concepts/security/pod-security-admission/) (the `enforce`, `audit` and `warn` namespace labels), checked 2026-12-27
+- Kubernetes: ["Pod Security Standards"](https://kubernetes.io/docs/concepts/security/pod-security-standards/) (the `restricted` profile), checked 2026-12-27
+- Kubernetes: ["Restrict a Container's Syscalls with seccomp"](https://kubernetes.io/docs/tutorials/security/seccomp/) (`seccompDefault`), checked 2026-12-27
+- Sidero Labs: ["Deploy Cilium CNI"](https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium) (without kube-proxy), checked 2026-12-27
+- Sidero Labs: ["Disk Encryption"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/storage-and-disk-management/disk-encryption) (keys derived from the TPM), checked 2026-12-27
+- Sidero Labs: ["Ingress Firewall"](https://docs.siderolabs.com/talos/v1.14/networking/ingress-firewall), checked 2026-12-27
+- Sidero Labs: ["Talos Default Hardening and CIS Compliance"](https://docs.siderolabs.com/talos/v1.14/security/talos-default-hardening-and-cis-compliance) (the defaults the checks verify), checked 2026-12-27

@@ -62,3 +62,13 @@ Requests blocked by WAF do not count toward the allowance; exceeding it never ad
 - Phase 3 step 1.2: the Free plan subscription, the edge web ACL, the managed policies and the three cache behaviors.
 - Phase 3 step 1.7: the ALB web ACL (full rule set).
 - Phase 3 step 4.1: confirm both web ACLs in the security review.
+
+## References
+
+- AWS: ["Available Plans"](https://docs.aws.amazon.com/PricingPlanManager/latest/UserGuide/plans.html) (the plan tiers, their prices and allowances), checked 2026-12-27
+- AWS: ["AWS Managed Rules rule groups list"](https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-list.html) (the core rule set, known bad inputs, IP reputation, anonymous IP, WordPress, PHP and SQL database groups), checked 2026-12-27
+- AWS: ["CDN Pricing, Plans & Free Tier - Amazon CloudFront - AWS"](https://aws.amazon.com/cloudfront/pricing/) (Free at $0 and Pro at $15 a month), checked 2026-12-27
+- AWS: ["CloudFront flat-rate pricing plans"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html) (features by tier, the required web ACL, unsupported features, usage allowances and the one-time spike up to three times the allowance), checked 2026-12-27
+- AWS: ["Use managed cache policies"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html) (`CachingDisabled`), checked 2026-12-27
+- AWS: ["Use managed origin request policies"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-origin-request-policies.html) (`AllViewerExceptHostHeader`), checked 2026-12-27
+- AWS: ["Use managed response headers policies"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-response-headers-policies.html) (`SecurityHeadersPolicy`), checked 2026-12-27

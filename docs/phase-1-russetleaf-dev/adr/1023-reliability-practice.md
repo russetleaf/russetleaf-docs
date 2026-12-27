@@ -36,3 +36,12 @@ The design had rollback, node-failure and disaster drills, but no regular, hypot
 ## Open items
 
 - Phase 1 step 8.6: Chaos Mesh, the first experiments, the postmortem template and the first two postmortems.
+
+## References
+
+- AWS: ["What is AWS Fault Injection Service?"](https://docs.aws.amazon.com/fis/latest/userguide/what-is.html) (experiments on AWS resources), checked 2026-12-27
+- Chaos Mesh: ["Chaos Mesh Overview"](https://chaos-mesh.org/docs/) (Kubernetes-native, with scheduled experiments), checked 2026-12-27
+- Chaos Mesh: ["Simulate Network Faults"](https://chaos-mesh.org/docs/simulate-network-chaos-on-kubernetes/) (`externalTargets` by address or domain), checked 2026-12-27
+- Google: ["Google SRE - Blameless Postmortem for System Resilience"](https://sre.google/sre-book/postmortem-culture/), checked 2026-12-27
+- LitmusChaos: ["ChaosCenter installation"](https://docs.litmuschaos.io/docs/getting-started/installation) (its server, authentication server, front end and MongoDB), checked 2026-12-27
+- Shopify: ["toxiproxy"](https://github.com/Shopify/toxiproxy) (the latency toxic), checked 2026-12-27

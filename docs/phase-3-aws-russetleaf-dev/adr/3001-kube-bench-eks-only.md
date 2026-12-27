@@ -5,6 +5,8 @@
 - **Applies to:** both sites
 - **Phase:** 3. In Phase 1, the on-premises cluster relies on Trivy Operator, Kubescape and the Talos hardening checks ([ADR 1031](../../phase-1-russetleaf-dev/adr/1031-kubernetes-component-hardening.md)).
 
+> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** two facts behind the Talos half of this decision have changed, and they touch its first "When to revisit" trigger. Sidero Labs now documents running kube-bench on Talos, as Jobs with `--benchmark cis-1.10` and a published `--skip` list for the checks that do not apply, so that "A clean run on Talos should produce" `[PASS]`, `[INFO]` for the skipped checks, `[WARN]` for manual ones and "`0 checks FAIL` in the summary" ([Talos: Talos Default Hardening and CIS Compliance](https://docs.siderolabs.com/talos/v1.14/security/talos-default-hardening-and-cis-compliance)); the noisy report described below is what a run without that list produces. CIS also publishes a **CIS Talos Linux Benchmark** (version 2.0.0), "secure configuration guidelines developed for Talos Linux" ([CIS Talos Linux Benchmarks](https://www.cisecurity.org/benchmark/talos_linux)); its page does not say whether it covers Kubernetes. Whether to run kube-bench on Talos as well is for the operator.
+
 ## Context
 
 **kube-bench** checks a cluster against the **CIS Kubernetes Benchmark** by running on a node and inspecting configuration files, file permissions and process arguments (kubelet, API server, etcd) in the locations used by standard Linux distributions and kubeadm-style installs.
@@ -51,3 +53,13 @@ Both sites run **Trivy Operator**, which produces **CIS compliance reports** con
 
 - Phase 3 step 2.5: create the per-node-pool Job templates and the accepted-findings file; record the first results.
 - Phase 1 step 7.2: confirm Trivy Operator's compliance metrics appear in Prometheus and the Compliance dashboard works.
+
+## References
+
+- Aqua Security: ["CIS Kubernetes Benchmark support"](https://github.com/aquasecurity/kube-bench/blob/main/docs/platforms.md) (the `eks-1.x` benchmarks), checked 2026-12-27
+- Aqua Security: ["ClusterComplianceReport"](https://aquasecurity.github.io/trivy-operator/latest/docs/crds/clustercompliance-report/) (Trivy Operator's CIS report), checked 2026-12-27
+- Aqua Security: ["Running kube-bench"](https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md) (`job-eks.yaml` for the node checks on EKS), checked 2026-12-27
+- AWS: ["Center for Internet Security (CIS) scans for Amazon EC2 instance operating systems"](https://docs.aws.amazon.com/inspector/latest/user/scanning-cis.html), checked 2026-12-27
+- CIS: ["CIS Talos Linux Benchmarks"](https://www.cisecurity.org/benchmark/talos_linux), checked 2026-12-27
+- OpenSCAP: ["Getting Started"](https://www.open-scap.org/getting-started/) (scans a host against SCAP content), checked 2026-12-27
+- Sidero Labs: ["Talos Default Hardening and CIS Compliance"](https://docs.siderolabs.com/talos/v1.14/security/talos-default-hardening-and-cis-compliance) (Talos's defaults, and kube-bench on Talos with its skip list), checked 2026-12-27

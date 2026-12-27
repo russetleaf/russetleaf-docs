@@ -5,6 +5,8 @@
 - **Applies to:** russetleaf.dev. aws.russetleaf.dev has no equivalent passwords: WordPress uses IAM authentication through RDS Proxy, and the ElastiCache AUTH token is regenerated on every `demo-up` ([ADR 3007](../../phase-3-aws-russetleaf-dev/adr/3007-rds-mariadb-with-rds-proxy.md)).
 - **Phase:** 1
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** `refreshInterval: 0` with the default `Periodic` refresh policy does not let the rotation job regenerate the Valkey passwords with `force-sync`. External Secrets documents that "When `spec.refreshInterval` is set to zero, it will only create the secret once and not update it afterward", and that a manual refresh works only "If supported by the configured `refreshPolicy`"; the `OnChange` policy updates the Secret "only when the `ExternalSecret`'s metadata or specification changes" and "is independent of the `refreshInterval` value" ([External Secrets: ExternalSecret](https://external-secrets.io/latest/api/externalsecret/)). The controller's code returns without a refresh for `Periodic` when the interval is zero and the resource has synced once. The [step 4.5 spec](../../specs/phase-1/4.5-database-and-cache.md) already sets `refreshPolicy: OnChange` on the `ExternalSecret`, so `force-sync` regenerates the passwords and nothing else does; the decision is unchanged.
+
 ## Context
 
 The on-premises cluster has passwords that are created and used only inside it: the MariaDB users (WordPress, backup, root) and, newly, Valkey's. Three problems were found:
@@ -71,3 +73,11 @@ Supporting settings: the job's ServiceAccount may only read and update the named
 - Phase 1 step 4.5: the ACL users, the two database users, the rotation job and its alert. Confirm whether the installed MariaDB Operator applies a changed generated password by itself (otherwise the job runs `ALTER USER`), whether it re-applies passwords after a restore, and whether it can rotate root ([ADR 1043](1043-database-encryption.md)).
 - Phase 1 step 5.2: rotation under load with no database errors.
 - Phase 1 step 7.8: the password step at the end of `rollback-data.md`, tested in the staging restore drill.
+
+## References
+
+- AWS: ["Pricing"](https://aws.amazon.com/secrets-manager/pricing/) (Secrets Manager, $0.40 per secret per month), checked 2026-12-27
+- External Secrets: ["ExternalSecret"](https://external-secrets.io/latest/api/externalsecret/) (refresh policies, `refreshInterval: 0` and `force-sync`), checked 2026-12-27
+- External Secrets: ["Password"](https://external-secrets.io/latest/api/generator/password/) (the `Password` generator), checked 2026-12-27
+- MariaDB: ["ALTER USER"](https://mariadb.com/docs/server/reference/sql-statements/account-management-sql-statements/alter-user) (no clause that keeps a second password for one user), checked 2026-12-27
+- Valkey: ["ACL"](https://valkey.io/topics/acl/) (disabling the `default` user; command categories per user), checked 2026-12-27

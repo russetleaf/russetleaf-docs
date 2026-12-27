@@ -46,3 +46,11 @@ Two further facts apply whatever is decided about sync:
 - A second person needs root or administrator access, the project takes on customer data or paying users, or a compliance audit is required: move root to hardware MFA only (two security keys) and give it a separate root mailbox.
 - Any incident involving the Google Account, the phone or the root user.
 - Google changes Advanced Protection, or Google Authenticator's sync gains (or loses) end-to-end encryption.
+
+## References
+
+- AWS: ["Multi-factor authentication for AWS account root user"](https://docs.aws.amazon.com/IAM/latest/UserGuide/enable-mfa-for-root.html) (security keys as the phishing-resistant factor; virtual authenticator apps), checked 2026-12-27
+- AWS: ["Security Hub CSPM controls for AWS Identity and Access Management"](https://docs.aws.amazon.com/securityhub/latest/userguide/iam-controls.html) (IAM.6, "Hardware MFA should be enabled for the root user", mapped to the CIS AWS Foundations Benchmark), checked 2026-12-27
+- Google: ["Advanced Protection Program"](https://landing.google.com/advancedprotection/) (a passkey or security key at every sign-in), checked 2026-12-27
+- Google: ["Common questions with Advanced Protection Program"](https://support.google.com/accounts/answer/7539956) (stricter account recovery, which "takes a few days"), checked 2026-12-27
+- Google: ["Get verification codes with Google Authenticator"](https://support.google.com/accounts/answer/1066447) (syncing codes to the Google Account), checked 2026-12-27
