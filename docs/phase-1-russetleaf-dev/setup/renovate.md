@@ -21,7 +21,7 @@ Have these ready:
 | Base | `config:recommended` | Renovate's recommended defaults, including the Dependency Dashboard and updates of actions pinned by commit hash along with their version comments |
 | Schedule | Mondays, 00:00 to 06:00 New York time (`America/New_York`, [ADR 1062](../adr/1062-time-zones.md)) | One weekly batch to review ([update strategy](../design.md#renovate-settings-all-four-repos)) |
 | Security updates | At any time, from the OSV vulnerability database, so on the workflow's next run (every four hours) | They skip the weekly schedule; OSV needs no dependency graph, which is off in most repos |
-| Auto-merge | Patch updates of GitHub Actions and the `.mise.toml` tools, three days after their release, once the required checks pass | The design's low-risk tier; the three days let a bad release be pulled before it lands |
+| Auto-merge | Patch updates of GitHub Actions and the `.mise.toml` tools, three days after their release, once the required checks pass; in `russetleaf-infra`, the required check `plan-github` runs only once the operator approves the job in the `plan` environment, so no Renovate pull request there merges without the operator (decision log, 2026-12-27) | The design's low-risk tier; the three days let a bad release be pulled before it lands |
 | Renovate's own version | The `renovate-version` in the workflow is tracked by a custom rule; the workflow's actions are tracked like any other | Renovate updates itself through reviewed pull requests |
 | Not updated | The shared workflows from `russetleaf-docs` (`russetleaf/russetleaf-docs/.github/workflows/<name>.yml@<commit>` in the code repos) | Moving that pin also needs the copied tool files updated, or the drift check fails, so it is done by hand |
 
