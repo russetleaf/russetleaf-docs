@@ -55,6 +55,7 @@ Constraints: `rl-onprem-cp01` of the on-premises environment has 8 GB of RAM and
 
 - Phase 1 step 7.4: before installing, check that Grafana still publishes and supports a single-binary Helm chart for Tempo 3.x; if it does not, this decision reopens.
 - Phase 1 step 7.4: record Tempo's memory use and the sampling rates that work.
+- Phase 3 step 2.4: before starting, review whether the on-premises departure from Grafana's guidance (single-binary Tempo on Kubernetes, accepted on 2026-12-27) also applies to the EKS demos, which live a few hours with 100% sampling and keep 7 days of traces in a bucket that outlives each demo; record the decision in the decision log.
 - Phase 3 step 2.4: Tempo on EKS, on for every demo; confirm a page request's trace and add a screenshot to the docs.
 - Confirm the current OpenTelemetry PHP package names for WordPress, database and HTTP auto-instrumentation when building the image.
 
