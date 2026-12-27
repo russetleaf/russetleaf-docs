@@ -256,3 +256,7 @@ Gravatar
 EDPB
 Isovalent
 Nygard
+Akismet
+Automattic
+Lindqvist
+Soriano
