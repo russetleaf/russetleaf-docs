@@ -2,7 +2,7 @@
 
 The procedure that tests the AWS Organization's policies in the policy test account, `russetleaf-policy-test`, in the Policy Staging OU (Phase 1 [step 2.0](../plan.md#step-20-aws-organization-and-accounts-security-reference-architecture)). Every policy is attached to Policy Staging first and tested here before it is attached to the other OUs, and the tests are run again whenever a policy changes. The policies, their reasons and the OU structure are in [ADR 1019](../adr/1019-aws-multi-account-sra.md); the policy documents are in `russetleaf-infra/envs/org/policies/`.
 
-Part 1 is a read-only script. Parts 2 to 5 change the account: each creates what it tests (a volume, a bucket, a CloudFront distribution, a move to the Suspended OU) and removes it in the same part, so each part is run from start to end in **one terminal**, since its later blocks use the variables its earlier blocks set. Every resource is named by the [naming standard](../../standards/naming.md#aws)'s rule for test resources.
+Part 1 is a read-only script. Parts 2 to 5 change the account: each creates what it tests (a volume, a bucket, a CloudFront distribution, a move to the Suspended OU) and removes it in the same part; Part 6's calls are refused, or are dry runs, so they create nothing, so each part is run from start to end in **one terminal**, since its later blocks use the variables its earlier blocks set. Every resource is named by the [naming standard](../../standards/naming.md#aws)'s rule for test resources.
 
 > [!NOTE]
 > The commands in this guide are those the AWS CLI accepted when the procedure was last carried out, on 2026-12-20. AWS changes its services and their messages without notice, and its documentation can lag behind them. Before following a step, check AWS's current documentation, linked in [References](#references); where the output still differs, follow what AWS shows and fix this guide to match.
@@ -22,6 +22,7 @@ Have these ready:
 
 - **The Region restriction:** a live request in `eu-west-1` is refused.
 - **Every SCP deny,** through the IAM policy simulator, which evaluates SCPs but not RCPs, with the request set in `us-east-1` so that the Region SCP cannot produce the deny on its own: IAM users and access keys, passwords, the Identity Center SAML provider, leaving the Organization and closing the account, and the security services (denied to the read-only role, allowed to the admin role, the SCP's exception). An action that should be allowed is checked as a control. In `russetleaf-onprem`, users under the `/rl-onprem-cluster/` path are expected to be allowed.
+- **The identity-provider and log-key denies** of the change built on 2026-12-27 ([project review](../../reviews/project-review-2026-12-27.md), findings `1c` and `1d`), once it is applied: `iam:CreateSAMLProvider` and `iam:TagSAMLProvider` on a SAML provider that is not Identity Center's, and `sso:CreateInstance`; and `ProtectLogKeys`'s five key actions (`kms:ScheduleKeyDeletion`, `kms:DisableKey`, `kms:PutKeyPolicy`, `kms:CreateGrant`, `kms:DisableKeyRotation`) on a simulated key whose `kms:ResourceAliases` context holds `alias/rl-org-cloudtrail` or `alias/rl-org-config`, the same action on a key with another alias as a control that must stay allowed, and `kms:DeleteAlias` and `kms:UpdateAlias` on `alias/rl-org-config`. The SCPs still on Policy Staging alone (`ProtectLogKeys`, and `ProtectIdentityProviders` if option B of finding `1c` is chosen, a decision pending) are tested only in `russetleaf-policy-test`; in another account the script prints a warning that they are not tested there, until the rollout's first change turns the check on ([improvement I1-64](../improvements.md)). Part 6 adds the live tests.
 - **The declarative policy for EC2,** in both Regions: VPC Block Public Access, the instance metadata defaults, the serial console, and the snapshot and AMI public access blocks, each `ManagedBy` `declarative-policy`.
 - **No default VPC** in either Region.
 - **The AI services opt-out and the tag policy,** as effective policies.
@@ -392,6 +393,43 @@ The Suspended OU has the `DenyAll` SCP: moving a compromised account there is th
 
     Expected: `allowed after check <n>`, `allowed again: yes`, `in Policy Staging: yes`, `0`; for each Region `block-bidirectional` with `declarative-policy`, then `False` with `declarative-policy`; then the three policy types. If a Region still shows `account` or `off`, wait 2 minutes and run the block again from `for reg`.
 
+## Part 6: Live tests of the identity-provider and log-key denies
+
+> [!IMPORTANT]
+> This part is written for the change built on 2026-12-27 ([project review](../../reviews/project-review-2026-12-27.md), findings `1c` and `1d`), whose apply is pending, and goes through the verifier, checked against AWS's current documentation, before it is used for the first time. Its first step is also the last step of that change's hand-off; its second belongs to the first change of `ProtectLogKeys`'s rollout ([improvement I1-64](../improvements.md)).
+
+Part 1 simulates every deny. These two live calls add evidence that AWS refuses the real request, and each is safe whatever the answer: the first sends a document IAM would reject as SAML metadata, so nothing is created even if the SCP failed, and the second is a dry run, which "will always fail" in KMS (the [AWS KMS Developer Guide](https://docs.aws.amazon.com/kms/latest/developerguide/testing-permissions.html)). Three denied calls are never made live: `sso:CreateInstance`, which has no dry run and would create an Identity Center account instance if the deny failed, and `kms:ScheduleKeyDeletion` and `kms:PutKeyPolicy` on a log key, which KMS cannot dry-run and which would really change the key.
+
+1. **After the change is applied: a new SAML provider in `russetleaf-policy-test` is refused.** The metadata document is placeholder text, not SAML metadata:
+
+    ```bash
+    doc="<x>$(printf '%01000d' 0)</x>"
+    aws iam create-saml-provider --profile rl-policytest-admin \
+      --name rl-policytest-saml-test --saml-metadata-document "${doc}" 2>&1 |
+      grep -oE 'AccessDenied|with an explicit deny in a service control policy' | sort -u
+    aws iam list-saml-providers --profile rl-policytest-admin \
+      --query "SAMLProviderList[?ends_with(Arn, '/rl-policytest-saml-test')] | length(@)" \
+      --output text
+    unset doc
+    ```
+
+    Expected: `AccessDenied`, `with an explicit deny in a service control policy`, then `0`. If the first lines are missing and the error is `InvalidInput`, IAM checked the document before the SCP, so the SCP was not tested; nothing was created. If the count is not `0`, delete the provider with `aws iam delete-saml-provider --profile rl-policytest-admin --saml-provider-arn <arn>` and stop: the deny failed.
+
+2. **In the rollout's first change, once `ProtectLogKeys` is attached to `russetleaf-log-archive`: a grant on Config's key is refused.** The key's ID and the account's ID are looked up and never shown:
+
+    ```bash
+    key="$(aws kms describe-key --profile rl-logs-admin --region us-east-1 \
+      --key-id alias/rl-org-config --query KeyMetadata.KeyId --output text)"
+    id="$(aws sts get-caller-identity --profile rl-logs-admin --query Account --output text)"
+    aws kms create-grant --profile rl-logs-admin --region us-east-1 --key-id "${key}" \
+      --grantee-principal "arn:aws:iam::${id}:root" --operations Decrypt --dry-run 2>&1 |
+      grep -oE 'AccessDeniedException|DryRunOperationException|with an explicit deny in a service control policy' |
+      sort -u
+    unset key id
+    ```
+
+    Expected: `AccessDeniedException` and `with an explicit deny in a service control policy`. `DryRunOperationException` means the call would have been allowed: stop, the deny failed. `AccessDeniedException` without the SCP line means something else refused it, so the SCP was not shown to work: stop and check the message.
+
 ## Checks
 
 These match the step's test in the [plan](../plan.md#step-20-aws-organization-and-accounts-security-reference-architecture):
@@ -401,6 +439,7 @@ These match the step's test in the [plan](../plan.md#step-20-aws-organization-an
 - [ ] The tag policy refuses a wrong value and reports a wrong-case key (Part 3).
 - [ ] An anonymous request and a request over plain HTTP are refused by the RCPs, and CloudFront with origin access control reads the bucket (Part 4); nothing from the test is left.
 - [ ] An account in the Suspended OU is denied everything, and back in Policy Staging has its policies again (Part 5).
+- [ ] Once the change built on 2026-12-27 is applied: a new SAML provider is refused by an SCP, and none is created; at the rollout's first change, a dry-run grant on Config's key is refused by an SCP (Part 6).
 
 ## If something goes wrong
 
@@ -420,4 +459,6 @@ These match the step's test in the [plan](../plan.md#step-20-aws-organization-an
 - AWS: ["DistributionConfig"](https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_DistributionConfig.html), CloudFront API reference, checked 2026-12-20
 - AWS: ["Use managed cache policies"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html), checked 2026-12-20
 - AWS: ["GetCallerIdentity"](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html), checked 2026-12-20
+- AWS: ["Use Service Control Policies to control account instance creation"](https://docs.aws.amazon.com/singlesignon/latest/userguide/control-account-instance.html), IAM Identity Center User Guide, checked 2026-12-27
+- AWS: ["Testing your permissions"](https://docs.aws.amazon.com/kms/latest/developerguide/testing-permissions.html), AWS KMS Developer Guide, checked 2026-12-27
 - AWS: ["AWS global condition context keys"](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html), checked 2026-12-20
