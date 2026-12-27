@@ -3,7 +3,7 @@
 Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cybersecurity Framework 2.0, with whether it applies to RussetLeaf, what implements it, and its status. It is the project's control matrix: started in [Phase 1 step 1.2](../phase-1-russetleaf-dev/plan.md#step-12-security-and-risk-governance) for the system as designed, kept current by **every later step, which updates the rows of the controls it implements in the same pull request**, and completed in step 8.5, which links each control's evidence and adds the CIS Controls, OWASP ASVS, NIST SP 800-190 and SSDF mappings. It answers to the [security policy](policy.md) and treats the risks in the [risk register](risk-register.md).
 
 - **Status:** **Planned** (a later step or document implements it), **Partly implemented** (some of it is built), **Implemented** (built, with evidence still to be linked) or **Not applicable** (with the reason). Step 8.5 adds **Evidenced**.
-- **ISO/IEC 27001:2022 control titles** are taken from public lists of Annex A, since the standard's text is paid, and are written in sentence case; the standard's own wording may differ slightly.
+- **ISO/IEC 27001:2022 controls:** the standard is sold, so it is cited through free pages that were read, listed in the [references](#references). The control numbers are checked against the free NIST mapping of SP 800-53 Rev. 5 to ISO/IEC 27001:2022, which covers 91 of the 93 controls (it maps nothing to 7.6 or 8.34); the titles, and those two numbers, come from ISMS.online's list of Annex A, written in sentence case, and the standard's own wording may differ slightly. No control's wording is quoted here.
 - **NIST CSF 2.0 categories** are as NIST publishes them.
 
 ## ISO/IEC 27001:2022 controls
@@ -178,5 +178,5 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 ## References
 
 - NIST: ["The NIST Cybersecurity Framework (CSF) 2.0"](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf) (the functions and categories), checked 2026-12-01
-- ISMS.online: ["ISO 27001:2022 Annex A Explained"](https://www.isms.online/iso-27001/annex-a-2022/) (the list of Annex A control titles), checked 2026-12-01
-- ISO/IEC 27001:2022, *Information security, cybersecurity and privacy protection: Information security management systems: Requirements*, Annex A (a paid standard; not quoted here)
+- NIST: ["800-53-Rev5-to-ISO 27001-2022 Informative Reference Details"](https://csrc.nist.gov/projects/olir/informative-reference-catalog/details?referenceId=155) and its [crosswalk spreadsheet](https://csrc.nist.gov/csrc/media/Projects/olir/documents/submissions/sp800-53r5-to-iso-27001-mapping-2022-OLIR-2023-10-12-UPDATED.xlsx) (the free NIST mapping of SP 800-53 Rev. 5 to ISO/IEC 27001:2022, version 1.0.0; the Annex A control numbers, for 91 of the 93 controls: it maps no SP 800-53 control to 7.6 or 8.34; ISO/IEC 27001 itself is sold and was not read), checked 2026-12-27
+- ISMS.online: ["ISO 27001:2022 Annex A Explained"](https://www.isms.online/iso-27001/annex-a-2022/) (the Annex A control titles, and the numbers of 7.6 and 8.34), checked 2026-12-27

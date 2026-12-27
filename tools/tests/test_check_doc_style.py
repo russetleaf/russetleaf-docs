@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""Tests for check_doc_style.py's References rule for setup guides and ADRs, and its rule
-that notes and warnings are GitHub-style alerts.
+"""Tests for check_doc_style.py's References rule for setup guides, ADRs, security documents and
+runbooks, and its rule that notes and warnings are GitHub-style alerts.
 
 Nothing is run or written outside a temporary folder."""
 import sys
@@ -73,6 +73,43 @@ class ReferencesTest(unittest.TestCase):
         text = ADR_PASS + '- ISO: *ISO/IEC 27001:2022* (a paid standard; not quoted here)\n'
         msgs = self.run_check('docs/phase-1-x/adr/1999-example.md', text)
         self.assertTrue(any('checked YYYY-MM-DD' in m for m in msgs))
+
+    def test_paid_standard_phrase_fails_even_when_dated(self):
+        text = ADR_PASS + '- ISO: *ISO/IEC 27001:2022* (a paid standard; not quoted here), checked 2026-12-27\n'
+        msgs = self.run_check('docs/phase-1-x/adr/1999-example.md', text)
+        self.assertTrue(any('sold standard' in m for m in msgs))
+
+    def test_security_document_dated_references_pass(self):
+        text = '# Policy\n\nText.\n\n## References\n\n- NIST: ["A page"](https://csrc.nist.gov/x), checked 2026-12-27\n'
+        self.assertEqual(self.run_check('docs/security/policy.md', text), [])
+
+    def test_security_document_without_references_passes(self):
+        self.assertEqual(self.run_check('docs/security/threat-model.md', '# Threat model\n\nText.\n'), [])
+
+    def test_security_document_undated_item_fails(self):
+        text = '# Policy\n\n## References\n\n- NIST: ["A page"](https://csrc.nist.gov/x)\n'
+        msgs = self.run_check('docs/security/policy.md', text)
+        self.assertTrue(any('checked YYYY-MM-DD' in m for m in msgs))
+
+    def test_security_document_paid_standard_fails(self):
+        text = '# Policy\n\n## References\n\n- ISO/IEC 27001:2022, Annex A control 5.1 (a paid standard; not quoted here)\n'
+        msgs = self.run_check('docs/security/policy.md', text)
+        self.assertTrue(any('sold standard' in m for m in msgs))
+        self.assertTrue(any('checked YYYY-MM-DD' in m for m in msgs))
+
+    def test_runbook_undated_item_fails(self):
+        text = '# Runbook\n\n## References\n\n- Sidero Labs: ["A page"](https://docs.siderolabs.com/x)\n\n## Other\n\n- Not a reference\n'
+        msgs = self.run_check('docs/runbooks/rollback-cilium.md', text)
+        self.assertEqual(sum('checked YYYY-MM-DD' in m for m in msgs), 1)
+
+    def test_runbook_paid_standard_outside_references_fails(self):
+        text = '# Runbook\n\nAs ISO/IEC 27001 says (not quoted here).\n'
+        msgs = self.run_check('docs/runbooks/dispose-equipment.md', text)
+        self.assertTrue(any('sold standard' in m for m in msgs))
+
+    def test_runbook_index_is_not_checked(self):
+        text = '# Runbooks\n\n## References\n\n- Undated item\n'
+        self.assertEqual(self.run_check('docs/runbooks.md', text), [])
 
     def test_template_is_not_checked(self):
         self.assertEqual(self.run_check('docs/adr/0000-template.md', '# T\n'), [])

@@ -23,4 +23,4 @@ Every outside service RussetLeaf depends on: what it holds or does, how critical
 ## References
 
 - NIST: ["The NIST Cybersecurity Framework (CSF) 2.0"](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf) (GV.SC Cybersecurity Supply Chain Risk Management), checked 2026-12-01
-- ISO/IEC 27001:2022, *Information security, cybersecurity and privacy protection: Information security management systems: Requirements*, Annex A controls 5.19 to 5.23 (a paid standard; not quoted here)
+- NIST: ["800-53-Rev5-to-ISO 27001-2022 Informative Reference Details"](https://csrc.nist.gov/projects/olir/informative-reference-catalog/details?referenceId=155) and its [crosswalk spreadsheet](https://csrc.nist.gov/csrc/media/Projects/olir/documents/submissions/sp800-53r5-to-iso-27001-mapping-2022-OLIR-2023-10-12-UPDATED.xlsx) (the free NIST mapping of SP 800-53 Rev. 5 to ISO/IEC 27001:2022, version 1.0.0; Annex A controls 5.19 to 5.23 by number; ISO/IEC 27001 itself is sold and was not read), checked 2026-12-27
