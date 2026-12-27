@@ -42,7 +42,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 | Resource | Format | Example |
 |---|---|---|
-| S3 bucket | `rl-<scope>-<purpose>-<suffix>`: 8 random lowercase letters and digits from OpenTofu's `random_string`, kept in state; the name is read from OpenTofu's outputs | `rl-org-opentofu-state-k3x9q2ab`, `rl-onprem-db-backups-<suffix>` |
+| S3 bucket | `rl-<scope>-<purpose>-<suffix>`: 8 random lowercase letters and digits from OpenTofu's `random_string`, kept in state; the name is read from OpenTofu's outputs; the shared global namespace rather than AWS's recommended account regional namespace, whose names contain the account ID, is an accepted departure ([ADR 1065](../phase-1-russetleaf-dev/adr/1065-naming-standard.md)) | `rl-org-opentofu-state-k3x9q2ab`, `rl-onprem-db-backups-<suffix>` |
 | KMS key alias | `alias/rl-<scope>-<purpose>` | `alias/rl-org-opentofu-state` |
 | IAM role or customer-managed policy | `rl-<scope>-<who uses it>-<purpose>` | `rl-onprem-github-plan`, `rl-shared-github-apply` |
 | Secrets Manager secret | `rl/<scope>/<area>/<name>`; a cluster's secrets `rl/<site>/<namespace>/<name>` | `rl/org/opentofu/state-passphrase`, `rl/onprem/wordpress/rest-api` |
