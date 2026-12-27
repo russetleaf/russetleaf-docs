@@ -66,3 +66,13 @@ Four had gaps:
 - Phase 1 steps 6.3 and 7.2: exfiltration test; RBAC review and accepted findings.
 - Phase 1 step 8.5: map the threat model to the eight areas.
 - Phase 3 steps 1.4 and 2.3: kubelet limits on EKS nodes; the persistence alerts from the EKS audit log; step 4.1: the checks in the security review.
+
+## References
+
+- The Linux Foundation: ["Kubernetes and Cloud Native Security Associate (KCSA)"](https://training.linuxfoundation.org/certification/kubernetes-and-cloud-native-security-associate-kcsa/) (the published curriculum's Kubernetes Threat Model domain, whose topics are the eight areas, with malicious code execution and compromised applications in containers listed together), checked 2026-12-27
+- Kubernetes: ["Process ID Limits And Reservations"](https://kubernetes.io/docs/concepts/policy/pid-limiting/) (a per-pod PID limit "helps to prevent simple fork bombs from affecting operation of an entire cluster"), checked 2026-12-27
+- Kubernetes: ["Node-pressure Eviction"](https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/) (hard eviction thresholds and their defaults), checked 2026-12-27
+- Kubernetes: ["API Priority and Fairness"](https://kubernetes.io/docs/concepts/cluster-administration/flow-control/) (`apiserver_flowcontrol_rejected_requests_total`), checked 2026-12-27
+- Kubernetes: ["Role Based Access Control Good Practices"](https://kubernetes.io/docs/concepts/security/rbac-good-practices/) (the `escalate`, `bind` and `impersonate` verbs, `nodes/proxy`, wildcards and workload creation), checked 2026-12-27
+- Kubernetes: ["Secrets"](https://kubernetes.io/docs/concepts/configuration/secret/) (a `kubernetes.io/service-account-token` Secret "is a legacy mechanism that provides long-lived ServiceAccount credentials"), checked 2026-12-27
+- Argo CD: ["Orphaned Resources Monitoring"](https://argo-cd.readthedocs.io/en/stable/user-guide/orphaned-resources/) (`spec.orphanedResources.warn` in the AppProject), checked 2026-12-27

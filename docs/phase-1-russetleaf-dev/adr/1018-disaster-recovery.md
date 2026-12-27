@@ -17,6 +17,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-11-23):** the printed and encrypted copies of the break-glass kit hold only the **root credentials** (AWS root, Bitwarden's recovery details and API key, the two Google Accounts, Microsoft, the GPG key and the YubiKeys - PINs). Every other secret that cannot be regenerated, the Talos secrets bundle and the state passphrase among them, is kept in Bitwarden, the kit's working copy, and in the encrypted vault exports kept with the kit ([break-glass kit setup guide](../setup/break-glass-kit.md)).
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Veeam's pricing page no longer lists the free edition of Kasten for small clusters that Alternatives considered names: its only free offer is a 60-day Enterprise Trial, and the editions after it are paid subscriptions ([References](#references)). The decision stands: Kasten was set aside for its weight and its overlap with GitOps and the database dumps, and a paid license only adds to that.
+
 ## Context
 
 The design could already rebuild most things from code (OpenTofu, GitOps, image builds), back up the databases (MariaDB to S3 every 6 hours; RDS snapshots), version media, and roll back changes ([ADR 1016](1016-rollback-strategy.md)). But:
@@ -80,3 +82,17 @@ The design could already rebuild most things from code (OpenTofu, GitOps, image 
 - Phase 2 step 4.4: backups for MLflow's database (the model registry).
 - Phase 1 step 2.5: Backup-account keys on every replication rule, replication monitoring, the freshness check and the monthly copies; Phase 2 steps 4.4 and 4.7 add the MLflow and DVC buckets to replication and the monthly copies.
 - Phase 1 step 7.14: `cluster-compromise.md` and its tabletop.
+
+## References
+
+- AWS: ["Locking objects with Object Lock"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html) (governance and compliance modes; "Object Lock works only in buckets that have S3 Versioning enabled"), checked 2026-12-27
+- AWS: ["Object Lock considerations"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html) (Object Lock "does not protect against losing access to the encryption keys or encryption keys being deleted"), checked 2026-12-27
+- AWS: ["Replicating encrypted objects (SSE-S3, SSE-KMS, DSSE-KMS, SSE-C)"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-config-for-kms-objects.html) ("By default, Amazon S3 doesn't replicate objects that are encrypted with SSE-KMS"; `ReplicaKmsKeyID` sets the key for the replicas; cross-account replication needs a customer managed key in the destination account), checked 2026-12-27
+- AWS: ["Logically air-gapped vault"](https://docs.aws.amazon.com/aws-backup/latest/devguide/logicallyairgappedvault.html) (a vault with Vault Lock's compliance mode that can be shared with other accounts), checked 2026-12-27
+- AWS: ["Transferring to or from other cloud storage with AWS DataSync"](https://docs.aws.amazon.com/datasync/latest/userguide/transferring-other-cloud-storage.html) (Google Cloud Storage and Microsoft Azure Blob Storage locations), checked 2026-12-27
+- AWS: ["S3 Pricing"](https://aws.amazon.com/s3/pricing/) (S3 Standard $0.023 and Glacier Instant Retrieval $0.004 per GB-month in US East (N. Virginia), read from AWS's Price List API offer file for the Region), checked 2026-12-27
+- Cloudflare: ["Pricing"](https://developers.cloudflare.com/r2/pricing/) ("There are no charges for egress for any storage class"; the free tier includes 10 GB-month of Standard storage), checked 2026-12-27
+- Cloudflare: ["Bucket locks"](https://developers.cloudflare.com/r2/buckets/bucket-locks/) ("Bucket locks prevent the deletion and overwriting of objects in an R2 bucket for a specified period"), checked 2026-12-27
+- The `age` project: ["FiloSottile/age: A simple, modern and secure encryption tool (and Go library)"](https://github.com/FiloSottile/age) ("Support for post-quantum keys is built into age v1.3.0 and later"), checked 2026-12-27
+- Velero: ["File System Backup"](https://velero.io/docs/main/file-system-backup/) (the node agent DaemonSet and Kopia; file system backups are "less consistent than the snapshot approaches"; `hostPath` volumes are not supported), checked 2026-12-27
+- Veeam: ["Veeam pricing: plans, editions, and ways to buy"](https://veeam.com/products/cloud/kubernetes-backup/pricing.html) (Kasten: a 60-day Enterprise Trial, then paid subscriptions), checked 2026-12-27

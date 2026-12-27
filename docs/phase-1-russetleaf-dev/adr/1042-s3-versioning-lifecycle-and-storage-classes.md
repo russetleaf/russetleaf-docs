@@ -58,3 +58,14 @@ The buckets had versioning where it mattered and lifecycle rules that delete sho
 - Phase 1 step 2.1b: the Log Archive rules; step 2.1: the state bucket rules; step 2.3: the russetleaf.dev bucket rules; step 2.5: the Backup account rules.
 - Phase 2 step 4.4: the MLflow and DVC bucket rules.
 - Phase 3 step 1.2: the aws.russetleaf.dev bucket rules.
+
+## References
+
+- AWS: ["Understanding and managing Amazon S3 storage classes"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-class-intro.html) (minimum storage durations: Standard-IA 30 days, Glacier Instant Retrieval and Glacier Flexible Retrieval 90, Deep Archive 180; Intelligent-Tiering does not monitor objects under 128 KB; Flexible Retrieval and Deep Archive objects must be restored before they are read), checked 2026-12-27
+- AWS: ["Transitioning objects using Amazon S3 Lifecycle"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/lifecycle-transition-general-considerations.html) (objects smaller than 128 KB are not transitioned by default; a transition before the minimum duration is charged for the rest of it), checked 2026-12-27
+- AWS: ["Object Lock considerations"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html) ("Object Lock is maintained regardless of which storage class the object resides in and throughout S3 Lifecycle transitions between storage classes"), checked 2026-12-27
+- AWS: ["Examples of S3 Lifecycle configurations"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/lifecycle-configuration-examples.html) (expiring a current version adds a delete marker; `ExpiredObjectDeleteMarker` removes expired delete markers), checked 2026-12-27
+- AWS: ["Configuring a bucket lifecycle configuration to delete incomplete multipart uploads"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpu-abort-incomplete-mpu-lifecycle-config.html) (`AbortIncompleteMultipartUpload`), checked 2026-12-27
+- AWS: ["Working with the Delivery Channel"](https://docs.aws.amazon.com/config/latest/developerguide/manage-delivery-channel.html) ("AWS Config does not support the delivery channel to an Amazon S3 bucket where object lock is enabled with default retention enabled"), checked 2026-12-27
+- AWS: ["S3 Pricing"](https://aws.amazon.com/s3/pricing/) (S3 Standard $0.023, Standard-IA $0.0125 and Glacier Instant Retrieval $0.004 per GB-month in US East (N. Virginia), read from AWS's Price List API offer file for the Region), checked 2026-12-27
+- Grafana Labs: ["Log retention"](https://grafana.com/docs/loki/latest/operations/storage/retention/) (a blanket age-based lifecycle rule "will eventually remove objects that Loki must keep, which corrupts the store"), checked 2026-12-27
