@@ -16,7 +16,7 @@ Most of this is already covered by tools in the design:
 | Scanning manifests and Helm charts in CI | Checkov (rendered manifests, charts) and the Kyverno CLI |
 | Admission-time policy | Kyverno |
 | Vulnerability scanning of running images | Trivy Operator |
-| CIS benchmark, node and control-plane level | kube-bench (EKS); Talos hardening notes plus Trivy Operator (on-premises) |
+| CIS benchmark, node and control-plane level | kube-bench on both sites (the EKS profile; on Talos with Sidero Labs' skip list, [ADR 3001](../../phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md)), plus Talos hardening notes and Trivy Operator on premises |
 | Runtime threat detection | Falco |
 | Network policy suggestions | Hand-written CiliumNetworkPolicies, debugged with Hubble |
 | **Framework scores (NSA-CISA, MITRE ATT&CK) and RBAC risk analysis** | **Nothing (the gap)** |

@@ -350,10 +350,10 @@ Built and rehearsed in Phase 3 step 5.1c.
 
 ### Runtime security and compliance scanning
 
-- **kube-bench** (EKS only; see [ADR 3001](adr/3001-kube-bench-eks-only.md)) audits the worker nodes against the **CIS Kubernetes Benchmark** with the **EKS profile**. It runs on **every demo**, as a step in the `demo-up` workflow (not a CronJob, since the cluster only lives a few hours):
+- **kube-bench** (on EKS here; the on-premises cluster runs it too, monthly, with Sidero Labs' skip list for Talos; see [ADR 3001](adr/3001-kube-bench-eks-only.md)) audits the worker nodes against the **CIS Kubernetes Benchmark** with the **EKS profile**. It runs on **every demo**, as a step in the `demo-up` workflow (not a CronJob, since the cluster only lives a few hours):
     - **one Job per node pool** (the managed node group and the Karpenter general pool), each cleaning itself up afterwards
     - **JSON and text output**: the JSON reaches **Loki** automatically through Alloy (a Grafana panel shows pass/fail/warn counts per demo and node pool); both are kept as workflow artifacts
-    - a summary committed to `docs/security/kube-bench-eks-<date>.md`, compared with `docs/security/kube-bench-accepted.yaml` (accepted findings, each with a reason) so only **new** failures stand out
+    - a summary committed to `docs/security/kube-bench-eks-<date>.md`, compared with the `eks` section of `docs/security/kube-bench-accepted.yaml` (accepted findings, each with a reason; Phase 1 step 7.2 creates the file with its `onprem` section) so only **new** failures stand out
     - counts posted to `#rl-security`, flagging new failures
     - **EKS:** AWS manages the API server and enables Node and RBAC, plus its own webhook for IAM-based access entries; ABAC cannot be enabled. Under AWS's shared-responsibility model, the control plane is AWS's to secure, which the kube-bench summary states; kube-bench still checks the node-side settings (kubelet anonymous access and authorization mode).
 

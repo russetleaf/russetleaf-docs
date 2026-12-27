@@ -34,7 +34,7 @@ Build in **three phases**, each complete and usable on its own, with its own des
 
 ## Consequences
 
-- A complete, publishable project after Phase 1 (about 829–1,324 hours, or 455–713 for its Core tier, as re-estimated on 2026-12-01, raised for step 2.0 on 2026-12-07 and for step 6.1 on 2026-12-27).
+- A complete, publishable project after Phase 1 (about 832–1,328 hours, or 455–713 for its Core tier, as re-estimated on 2026-12-01, raised for step 2.0 on 2026-12-07 and for steps 6.1 and 7.2 on 2026-12-27).
 - Phases 2 and 3 can be skipped, reordered or done years apart without leaving half-built work.
 - Some integration work is repeated per phase (policies, network rules, monitoring for new components), adding roughly 15–25 hours overall.
 - Phase 1's design mentions later phases only in short notes; the details live in their own design documents.

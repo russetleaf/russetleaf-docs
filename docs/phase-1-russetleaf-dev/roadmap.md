@@ -12,7 +12,7 @@ This baseline replaces the earlier one of 2026-12-01, at 60 hours a week, which 
 - **Hardware:** all three servers and the ER605 router are on hand, so the cluster starts as soon as the plan reaches it.
 - **Remaining work:** every unfinished step counts at its estimate, less the hours already tracked for a step under way (step 1.1: 29–33 estimated, 25 tracked, so 4–8 remain); steps 0.1, 0.2 and 0.3 are done and not counted.
 - **Order:** the Core tier first (in plan order), then step 9.3 (the post go-live review of the [improvements list](improvements.md)), then the other Extended steps, then the Advanced steps, as the plan recommends.
-- **Estimates:** the plan's focused-hour ranges, as re-estimated on 2026-12-01 (step 2.0 raised by 4 hours on 2026-12-07, and step 6.1 by 2–3 hours on 2026-12-27 for containerd's default AppArmor profile). **Target** is the date at the midpoint of the estimates; **latest** is the date at the high end. **Start** is the first working day after the previous milestone's target date (M1: the baseline's start); the Projects board's Roadmap view draws each milestone's issues from its start to its latest date.
+- **Estimates:** the plan's focused-hour ranges, as re-estimated on 2026-12-01 (step 2.0 raised by 4 hours on 2026-12-07, step 6.1 by 2–3 hours on 2026-12-27 for containerd's default AppArmor profile, and step 7.2 by 3–4 hours the same day for kube-bench on Talos). **Target** is the date at the midpoint of the estimates; **latest** is the date at the high end. **Start** is the first working day after the previous milestone's target date (M1: the baseline's start); the Projects board's Roadmap view draws each milestone's issues from its start to its latest date.
 - **Waiting:** work that waits on someone else (an AWS review, a delivery) is started early enough to be ready when the step that needs it begins; the [lead times](#lead-times) table lists each one. The estimates count no waiting, so a lead time started late costs calendar days the dates above do not show.
 
 ## Milestones
@@ -24,11 +24,11 @@ This baseline replaces the earlier one of 2026-12-01, at 60 hours a week, which 
 | **M3 AWS, GitOps and platform services** | 2.1b, 2.3, 2.4, 3.1, 4.1–4.7 | 144–230 | Thu, Jan 14, 2027 | Fri, Mar 19, 2027 | Mon, Apr 12, 2027 | | |
 | **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 122–198 | Sat, Mar 20, 2027 | Fri, May 14, 2027 | Mon, Jun 21, 2027 | | |
 | **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 68–108 | Sat, May 15, 2027 | Tue, Jun 15, 2027 | Wed, Jul 28, 2027 | | |
-| **M6 Production hardening and operations** | 6.5, 7.1, 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 7.2–7.6, 7.8–7.16, 9.1 | 228–380 | Wed, Jun 16, 2027 | Wed, Sep 29, 2027 | Thu, Dec 9, 2027 | | |
-| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 146–231 | Thu, Sep 30, 2027 | Mon, Dec 6, 2027 | Wed, Mar 1, 2028 | | |
-| **Total remaining** | | **794–1,280** | | | | | |
+| **M6 Production hardening and operations** | 6.5, 7.1, 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 7.2–7.6, 7.8–7.16, 9.1 | 231–384 | Wed, Jun 16, 2027 | Thu, Sep 30, 2027 | Fri, Dec 10, 2027 | | |
+| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 146–231 | Fri, Oct 1, 2027 | Tue, Dec 7, 2027 | Thu, Mar 2, 2028 | | |
+| **Total remaining** | | **797–1,284** | | | | | |
 
-The whole of Phase 1 is ~829–1,324 hours, steps 0.1–0.3 and the hours already spent on 1.1 included ([plan](plan.md#priorities-and-time-estimates)).
+The whole of Phase 1 is ~832–1,328 hours, steps 0.1–0.3 and the hours already spent on 1.1 included ([plan](plan.md#priorities-and-time-estimates)).
 
 **The first weeks** (at the midpoint of the estimates):
 

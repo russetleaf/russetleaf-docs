@@ -187,7 +187,7 @@ Which compliance frameworks the project follows, and how, recorded in [ADR 1036]
 | Framework | Applies? | How it is covered |
 |---|---|---|
 | **GDPR** | Yes, lightly (a small public site holding commenters' names and emails, visitors' IPs in logs, admins' Google Accounts) | A **privacy notice** on both sites; a **record of processing** and **processors list** (Cloudflare, AWS, Google, GitHub, Slack); a **retention schedule** (logs 7–14 days, backups 30 days locked plus lifecycle and monthly copies for 12 months, security logs 90 days, audit logs 1 year, unapproved comments 30 days); runbooks for **access and erasure requests** (WordPress's built-in export and erasure tools, with an erasure log re-applied after any restore, since locked backups cannot be erased early) and **personal data breaches** (72-hour notification); **no tracking cookies**, checked in CI, so no consent banner is needed |
-| **CIS Benchmarks** | Yes | CIS Kubernetes (kube-bench on EKS, Trivy Operator, Talos hardening notes), CIS AWS Foundations (Security Hub), **CIS Docker** (Trivy's compliance check on each image), CIS Controls in the control matrix; results linked from the control matrix as evidence |
+| **CIS Benchmarks** | Yes | CIS Kubernetes (kube-bench on both clusters, Trivy Operator, Talos hardening notes), CIS AWS Foundations (Security Hub), **CIS Docker** (Trivy's compliance check on each image), CIS Controls in the control matrix; results linked from the control matrix as evidence |
 | **NIST** | As guidance, not certification | The control matrix is organized by **Cybersecurity Framework 2.0** functions, with **SP 800-190** (container security) and **SP 800-218 (SSDF)** checklists; SLSA provenance and the CI checks map onto SSDF |
 | **MITRE ATT&CK** | Yes, for detection coverage | Kubescape's ATT&CK posture score, plus a **detection map** (`docs/security/attack-coverage.md`) from each detection (Falco, audit alerts, GuardDuty, Hubble, CrowdSec) to the **ATT&CK for Containers** techniques it covers, with gaps listed; Falco alerts by technique in Grafana |
 | **HIPAA** | No (no health data) | If it ever applied: the encryption, audit logging and access controls carry over; AWS's Business Associate Agreement and HIPAA-eligible services would be needed |
@@ -218,7 +218,7 @@ What each phase builds. Phase 1 on its own is a complete project; Phases 2 and 3
 - **Layered intrusion detection and prevention:** WAFs and edge login, Cilium policies, Kyverno admission, runtime controls, plus detection at runtime (Falco), in the Kubernetes API (audit logs with alert rules) and in the AWS account (CloudTrail, GuardDuty), all reporting to Slack.
 - **Zero-trust networking with Cilium on both clusters:** WireGuard encryption between nodes, default-deny CiliumNetworkPolicies, outbound traffic allowed by DNS name, layer-7 rules where useful, and Hubble flow visibility with metrics, dashboards and alerts in the same Prometheus and Grafana. *(Completed by Phase 3.)*
 - **Supply-chain security and policy as code:** linting and Opengrep SAST for the project's own code, dependency and workflow audits (dependency review, zizmor), SBOMs and SLSA build provenance attached as signed, Rekor-logged attestations, vulnerability and secret scans and signed images in CI, OpenSSF Scorecard on every repo, signature checks on upstream images too, with the same Kyverno policies tested in CI and enforced in the cluster (signatures, tags, resource limits), plus Checkov scanning OpenTofu, rendered manifests, Helm charts, Dockerfiles and GitHub Actions workflows in all four repos, with results in GitHub code scanning.
-- **Runtime security and compliance:** Falco rules written for this application (shells in pods, writes to WordPress code, processes outside each workload's allow-list), alerts in Grafana, CIS benchmark reports from kube-bench on EKS, continuous Trivy Operator compliance reports on both clusters, periodic Kubescape NSA-CISA, MITRE ATT&CK and RBAC reports, and monthly Prowler scans of the AWS account against CIS AWS Foundations.
+- **Runtime security and compliance:** Falco rules written for this application (shells in pods, writes to WordPress code, processes outside each workload's allow-list), alerts in Grafana, CIS benchmark reports from kube-bench on both clusters (monthly and after every upgrade on premises, every demo on EKS), continuous Trivy Operator compliance reports on both clusters, periodic Kubescape NSA-CISA, MITRE ATT&CK and RBAC reports, and monthly Prowler scans of the AWS account against CIS AWS Foundations.
 - **Cost awareness (FinOps):** OpenCost shows cost per namespace and workload (and, with Phase 2, cost per summary) with cost-spike alerts; AWS Budgets and Cost Anomaly Detection alert on the real bill; and a per-demo report compares actual Cost Explorer costs with the estimates.
 - **Self-hosted CI on Kubernetes:** ephemeral GitHub Actions runners managed by ARC, with fork pull requests gated for a public repo.
 - **Pod permissions without stored keys on premises ([ADR 1033](phase-1-russetleaf-dev/adr/1033-identity-and-access.md)):** publish the Talos cluster's service-account OIDC discovery files (for example, in a public S3 bucket) and register them as an IAM OIDC provider. Pods such as WordPress (S3) and External Secrets (and, with Phase 2, the summarizer and the gateway) then assume IAM roles without stored keys, just like IRSA on EKS. Until then, the on-premises cluster uses narrowly scoped IAM user keys kept in Secrets Manager.
@@ -271,19 +271,19 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 
 | Plan | Core | Extended | Advanced | Total |
 |---|---|---|---|---|
-| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~455–713 | ~228–380 | ~146–231 | **~829–1,324** |
+| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~455–713 | ~231–384 | ~146–231 | **~832–1,328** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
 | [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~74–123 | ~14–22 | ~16–25 | **~104–170** |
-| **Whole project** | ~579–922 | ~275–456 | ~226–360 | **~1,080–1,738** |
+| **Whole project** | ~579–922 | ~278–460 | ~226–360 | **~1,083–1,742** |
 
 **Calendar time at about 20 hours a week:**
 
 | Scope | Hours | Calendar |
 |---|---|---|
 | Phase 1, Core tier | ~455–713 | 22–35 weeks (5–8 months) |
-| Phase 1, everything | ~829–1,324 | 41–66 weeks (9–15 months) |
-| Phases 1 and 2 | ~976–1,568 | 48–78 weeks (11–18 months) |
-| All three phases | ~1,080–1,738 | 54–86 weeks (12–20 months; 25–40 months at 10 hours a week) |
+| Phase 1, everything | ~832–1,328 | 42–66 weeks (10–15 months) |
+| Phases 1 and 2 | ~979–1,572 | 49–79 weeks (11–18 months) |
+| All three phases | ~1,083–1,742 | 54–87 weeks (12–20 months; 25–40 months at 10 hours a week) |
 
 Phase 1's estimates were re-estimated step by step on 2026-12-01, after its first steps took several times their estimates ([decision log](phase-1-russetleaf-dev/plan.md#decision-log)); Phases 2 and 3 are re-estimated the same way before they start, so their figures here are likely low.
 
@@ -401,8 +401,9 @@ russetleaf-gitops/
                             #   to Tempo)
     tracing/                # Grafana Tempo (single binary, S3 storage); always on in the on-premises cluster (sampled) and on EKS
     karpenter/              # Karpenter general NodePool, EC2NodeClass (aws only)
-    kube-bench/             # CIS benchmark Job templates per node pool, EKS profile (aws only; applied by the
-                            #   demo-up workflow, not synced by Argo CD)
+    kube-bench/             # CIS benchmark jobs: on premises, the privileged kube-bench namespace and a
+                            #   monthly CronJob per node (Sidero Labs' skip list); on aws, Job templates per
+                            #   node pool, EKS profile (applied by the demo-up workflow, not synced by Argo CD)
     mlflow/                 # MLflow tracking server and model registry (MariaDB metadata, S3 artifacts)
     backstage/              # Backstage developer portal (+ CloudNativePG PostgreSQL), catalog, TechDocs,
                             #   golden-path software templates
@@ -726,7 +727,7 @@ Every decision, in number order. Each lives in the `adr/` folder of the phase th
 | [2005](phase-2-ai-mlops/adr/2005-fine-tuning-on-a-rented-gpu.md) | Fine-tuning on a rented spot GPU, with drift-triggered retraining | 2 |
 | [2006](phase-2-ai-mlops/adr/2006-ai-operations-assistant.md) | A read-only AI operations assistant with kagent | 2 |
 | [2007](phase-2-ai-mlops/adr/2007-ai-diagnosis-and-remediation-proposals.md) | AI diagnosis with a project knowledge base, and remediation proposed as pull requests | 2 |
-| [3001](phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md) | kube-bench on EKS only; Talos checked with its own hardening checks and Trivy Operator | 3 |
+| [3001](phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md) | kube-bench on both sites, on Talos with Sidero Labs' skip list | 1 |
 | [3002](phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md) | Fine-tuning on the EKS GPU node pool (superseded by [2005](phase-2-ai-mlops/adr/2005-fine-tuning-on-a-rented-gpu.md)) | 3 |
 | [3003](phase-3-aws-russetleaf-dev/adr/3003-cilium-chaining-on-eks.md) | Cilium on EKS in chaining mode with the VPC CNI | 3 |
 | [3004](phase-3-aws-russetleaf-dev/adr/3004-eks-component-hardening.md) | EKS component hardening | 3 |
