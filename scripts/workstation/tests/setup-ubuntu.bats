@@ -92,6 +92,16 @@ exit 255"
   grep -q 'tee /etc/apt/sources.list.d/claude-code.list' "${BATS_TEST_TMPDIR}/sudo.log"
 }
 
+@test "a full run does not add the user to the docker group" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  run grep -q 'usermod' "${BATS_TEST_TMPDIR}/sudo.log"
+  [ "${status}" -ne 0 ]
+  [[ "$(cat "${BATS_TEST_TMPDIR}/sudo.log")" != *"docker ${USER}"* ]]
+}
+
 @test "a repository key with another fingerprint exits 65 and is removed with its source list" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run

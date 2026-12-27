@@ -70,7 +70,7 @@ In order, it:
 2. Installs the **base packages** with apt.
 3. Turns on the **firewall**, `ufw`, blocking incoming connections and allowing outgoing ones, as the CIS Benchmarks expect of a workstation; replies to the workstation's own connections, the WireGuard tunnel's included, still arrive. Docker's published ports bypass `ufw`, so containers publish to `127.0.0.1` only ([Configuration](#4-configuration)).
 4. Sets the **screen lock** for every user in the system `dconf` database, and locks the settings there so a user's own settings cannot turn it off or lengthen it (the CIS Benchmarks' screen-lock checks): the screen blanks and locks after **60 minutes** without activity, locking at once when it blanks, and the operator locks it by hand (`Super`+`L`) whenever leaving it: a departure from the CIS Benchmarks' at most 15 minutes, recorded with risk R22 (decision log, 2026-12-22). It applies at once, to the running session too: `gsettings writable org.gnome.desktop.session idle-delay` reports `false`.
-5. Adds **Docker's** signed apt repository, after checking that the downloaded key has the fingerprint pinned in the script (`9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`, the key Docker has signed its repositories with since 2017; Docker's install page no longer prints it), and installs Docker Engine with the Buildx and Compose plugins (not the snap), then adds the user to the `docker` group.
+5. Adds **Docker's** signed apt repository, after checking that the downloaded key has the fingerprint pinned in the script (`9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`, the key Docker has signed its repositories with since 2017; Docker's install page no longer prints it), and installs Docker Engine with the Buildx and Compose plugins (not the snap). It does not add the user to the `docker` group, which "grants root-level privileges to the user" ([Docker's post-installation steps](https://docs.docker.com/engine/install/linux-postinstall/)): Docker and kind run through `sudo`, so root keeps needing the security key's touch.
 6. Raises the **file-watch limits** kind needs on Ubuntu (otherwise pods fail with "too many open files").
 7. Makes every **netplan** file in `/etc/netplan` readable by root only (mode `600`): NetworkManager keeps its profiles there on Ubuntu 24.04, WireGuard keys included, and the installer writes `01-network-manager-all.yaml` readable by everyone, which netplan warns about.
 8. Sets **CUPS**, the print service, to keep no copy of a document once it has printed (`PreserveJobFiles No` in `/etc/cups/cupsd.conf`; by default it keeps each one on disk for a day), since the break-glass kit is printed from memory so that it never stays on the disk.
@@ -102,7 +102,7 @@ Both workstation scripts take `--help` (options and exit codes), `--verbose` (tr
 
 **Tested in CI** (the `workstation scripts` workflow, on every change to the scripts and weekly): **bats** tests in `scripts/workstation/tests/` cover the options, exit codes, checks before installing, messages, error and signal handling, and the Bitwarden snap step (a full run in which `sudo`, `snap` and the package tools are stubs), so they never install anything; and `fresh-ubuntu-test.sh` runs the setup script on a **fresh Ubuntu 24.04 container** (with CUPS installed, as on Ubuntu Desktop), twice, failing if the second run changes anything; checks the repository keys' fingerprints, that `ufw` is active and blocking incoming connections, that the screen-lock settings are locked, and that ClamAV's on-access configuration and weekly timer are written; then runs `check-tools.sh --system`. The weekly run catches outside changes (a rotated signing key, a renamed package) before the next real setup does.
 
-Afterwards, **log out and back in** if the script says so (when it adds the user to the `docker` group, on the first run) and run `check-tools.sh --system` ([Check the setup](#5-check-the-setup)). The tools the code repos pin come later: once each repo exists (step 1.1), run **`mise trust`** and **`mise install`** in it, then `check-tools.sh` without `--system`; from then on the daily `rl-mise-install.timer` installs each version Renovate pins, once the change is pulled. This repo pins none, so `mise install` here installs nothing new.
+Afterwards, open a new terminal and run `check-tools.sh --system` ([Check the setup](#5-check-the-setup)). The tools the code repos pin come later: once each repo exists (step 1.1), run **`mise trust`** and **`mise install`** in it, then `check-tools.sh` without `--system`; from then on the daily `rl-mise-install.timer` installs each version Renovate pins, once the change is pulled. This repo pins none, so `mise install` here installs nothing new.
 
 ### 2. What gets installed
 
@@ -199,11 +199,11 @@ PHP and Composer are not needed locally: the WordPress image installs plugins in
 
 [`scripts/workstation/check-tools.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/check-tools.sh) prints every tool's version and fails if a required one is missing. Run it with `--system` right after the setup script (before any repo is cloned), then without it inside each repo, after `mise install`, to check the tools that repo pins in its `.mise.toml` as well; the tools other repos pin are listed as not pinned there.
 
-**Now** (step 0.1), after logging out and back in for the `docker` group:
+**Now** (step 0.1). Docker and kind run through `sudo`, never through the `docker` group, which "grants root-level privileges to the user" ([Docker's post-installation steps](https://docs.docker.com/engine/install/linux-postinstall/)), so root keeps needing the security key's touch (decision log, 2026-12-27):
 
 ```bash
 scripts/workstation/check-tools.sh --system
-docker run --rm hello-world
+sudo docker run --rm hello-world
 gh auth status
 # ClamAV: three lines, each "active"; the weekly scan's timer, next Monday at 12:00 New York time
 systemctl is-active clamav-freshclam clamav-daemon clamav-clamonacc
@@ -232,11 +232,21 @@ sudo find /root/quarantine -name 'eicar-test.txt*' -print -delete
 ```bash
 # Step 1.1, inside each code repo after `mise install` (checks the tools the repo pins):
 ../russetleaf-docs/scripts/workstation/check-tools.sh
-# In russetleaf-gitops, which pins kind and kubectl:
-kind create cluster --name smoke && kubectl get nodes && kind delete cluster --name smoke
-# In russetleaf-infra, which pins talosctl and kubectl (Talos in Docker):
-talosctl cluster create docker --name local-smoke && kubectl get nodes
-talosctl cluster destroy --name local-smoke
+# In russetleaf-gitops, which pins kind and kubectl. kind needs Docker, so it runs through
+# sudo; sudo's PATH does not hold mise's tools, so the binary is named by `mise which`, and
+# the kubeconfig goes to a file of its own ("only that file is loaded", kind's quick start),
+# handed back to the operator:
+mkdir -p ~/.kube
+sudo "$(mise which kind)" create cluster --name smoke --kubeconfig ~/.kube/kind-smoke \
+  && sudo chown "$(id -u):$(id -g)" ~/.kube/kind-smoke && kubectl --kubeconfig ~/.kube/kind-smoke get nodes
+sudo "$(mise which kind)" delete cluster --name smoke --kubeconfig ~/.kube/kind-smoke && rm -f ~/.kube/kind-smoke
+# In russetleaf-infra, which pins talosctl and kubectl (Talos in Docker, also through sudo,
+# with its state and talosconfig in the operator's home, handed back afterwards):
+mkdir -p ~/.talos
+sudo "$(mise which talosctl)" cluster create docker --name local-smoke --state ~/.talos/clusters \
+  --talosconfig-destination ~/.talos/local-smoke && sudo chown -R "$(id -u):$(id -g)" ~/.talos ~/.kube
+kubectl get nodes
+sudo "$(mise which talosctl)" cluster destroy --name local-smoke --state ~/.talos/clusters
 # The destroy leaves the cluster's contexts behind (kind delete removes its own); talosctl
 # removes only a context that is not the current one:
 talosctl config context "" && talosctl config remove local-smoke --noconfirm
@@ -1625,3 +1635,4 @@ Phase 1 builds most of what these need: the shared OpenTofu modules, the base ma
 | 2026-12-27 | **russetleaf-gitops #36 was merged by hand with its `manifests` check failed.** The failure was transient (a fetch of the Gateway API manifests from `raw.githubusercontent.com`), and `main`'s CI on the merge commit `2218b31` passed every job. From now on `gh pr checks` is read before any merge, and the merge waits until every check is passed or skipped; russetleaf-infra #87 makes `manifests` a required check, so GitHub refuses such a merge. | Changes reach `main` only through a pull request whose required checks pass (`AGENTS.md`); `manifests` was not yet required, so nothing stopped the manual merge. |
 | 2026-12-27 | **Temporary test pods are named `<purpose>-test`, in the namespace of the component they test; a pod that tests the node itself runs in a temporary namespace of the same name, never in `default`** ([naming standard](../standards/naming.md#kubernetes-and-argo-cd)). The Talos window's AppArmor check therefore runs the pod `apparmor-test` in the namespace `apparmor-test`, created and deleted in the same step. | The operator's decision (option A of three: B ran the pod in an existing application namespace, C kept `default` as a departure). The standard named test namespaces (`-test`) but not test pods; step 4.5's `mariadb-client-test` already followed the pattern. The CIS Kubernetes Benchmark's control 5.7.4 reads "The default namespace should not be used" (v1.10, as reproduced in kube-bench). |
 | 2026-12-27 | **Claude Code is refused the files that hold credentials by two layers** (review finding `11d`): `permissions.deny` rules in `.claude/settings.json` (`Read` and `Edit` on the AWS CLI's and SSO caches, `~/.aws/credentials`, `~/.kube/**`, `~/.talos/**`, the GitHub CLI's hosts file, Bitwarden's CLI data and `.env` files), and `tools/claude_guard_hook.py`, now on Bash and the file tools for the same paths, refusing input it cannot read and set to `"onFailure": "block"`. | The operator's decision (option A of three: B added Claude Code's sandbox, at the cost of explicit allowances for every infrastructure tool; C accepted the gap). The hook covered Bash only and missed kubeconfigs, talosconfigs, `.env` files and Bitwarden's data. Claude Code's permissions page: "Rules are evaluated in order: deny, then ask, then allow"; "To block Claude's file tools from reading a file or directory, add a `Read` deny rule for its path"; and the limit that remains: "A subprocess that reads or writes files indirectly, like a Python or Node script that opens files itself" can still reach a denied file. Its hooks page: "To block the action instead, set `"onFailure": "block"`". |
+| 2026-12-27 | **Docker and kind run through `sudo`; the operator is not in the `docker` group** (review finding 11b): `setup-ubuntu.sh` no longer runs `usermod -aG docker`, `check-tools.sh` checks that the `docker` service is running instead of calling the daemon, and the guides run `sudo docker` and `sudo "$(mise which kind)"` (kind's kubeconfig written to a file of its own with `--kubeconfig` and handed back with `chown`). | Docker's post-installation steps: "The `docker` group grants root-level privileges to the user" (<https://docs.docker.com/engine/install/linux-postinstall/>), so any process running as the operator could become root with `docker run -v /:/host --privileged` and no security-key touch, bypassing the touch that `sudo` requires (risks R11 and R22, boundary B7). `sudo docker` restores the touch as the boundary for root at no cost; rootless Docker, the fallback, stays available if kind work in step 5.4 proves awkward under `sudo`. A coding agent, which never runs `sudo`, relies on CI for Docker-based checks such as markdownlint. The operator's decision (option A). |

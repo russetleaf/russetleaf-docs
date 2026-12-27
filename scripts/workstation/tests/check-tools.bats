@@ -35,8 +35,8 @@ function stub_system_tools() {
   stub_script docker 'case "$1" in
   --version) echo "Docker version 27.3.1, build ce12230" ;;
   compose | buildx) echo "$1 v2.29.7" ;;
-  info) exit 0 ;;
 esac'
+  stub_script systemctl 'exit 0'
 }
 
 setup() {
@@ -155,16 +155,12 @@ esac'
   [[ "${output}" =~ k9s\ +not\ installed\ \(optional\) ]]
 }
 
-@test "an unreachable Docker daemon is a warning, not a failure" {
+@test "a stopped docker service is a warning, not a failure" {
   stub_system_tools
-  stub_script docker 'case "$1" in
-  --version) echo "Docker version 27.3.1" ;;
-  compose | buildx) echo "$1 v2.29.7" ;;
-  info) exit 1 ;;
-esac'
+  stub_script systemctl '[[ "$*" != "is-active --quiet docker" ]]'
   run_isolated "${CHECK}" --system
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"warning: 'docker info' failed"* ]]
+  [[ "${output}" == *"warning: the docker service is not running"* ]]
 }
 
 @test "without --system and with no .mise.toml, no per-repo tool is required" {

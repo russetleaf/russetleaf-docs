@@ -191,7 +191,8 @@ function check_base_packages() {
 }
 
 ########################################
-# Check Docker Engine, its plugins, and whether the daemon answers
+# Check Docker Engine, its plugins, and whether its service is running (the user is
+# not in the docker group, so the daemon itself answers only through sudo)
 # Globals:
 #   missing (incremented)
 # Arguments:
@@ -216,8 +217,8 @@ function check_docker() {
     fi
   done
 
-  if ! docker info >/dev/null 2>&1; then
-    log_warn "'docker info' failed; if setup-ubuntu.sh just ran, log out and back in (docker group)"
+  if ! systemctl is-active --quiet docker; then
+    log_warn "the docker service is not running; start it with: sudo systemctl start docker"
   fi
 }
 
