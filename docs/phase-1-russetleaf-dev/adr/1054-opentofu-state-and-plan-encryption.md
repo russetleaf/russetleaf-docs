@@ -56,3 +56,12 @@ OpenTofu can encrypt the state and plan files itself, before they are written ([
 - Phase 1 step 2.1: the Secrets Manager secret (write-only value) and the CI roles' access to it.
 - Phase 1 step 2.4: the CI steps that read and mask it, and the checks that state and plan files are encrypted.
 - Phase 1 step 2.5: the restore drill decrypting a Backup-account copy with the passphrase from the kit.
+
+## References
+
+- OpenTofu: ["State and Plan Encryption"](https://opentofu.org/docs/language/state/encryption/), checked 2026-12-27
+- OpenTofu: ["Write-only attributes"](https://opentofu.org/docs/language/ephemerality/write-only-attributes/), checked 2026-12-27
+- HashiCorp: ["Resource: aws_secretsmanager_secret_version"](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/secretsmanager_secret_version.html.markdown) (`secret_string_wo`), checked 2026-12-27
+- AWS: ["get-secret-value"](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/get-secret-value.html), checked 2026-12-27
+- AWS: ["Delete an AWS KMS key"](https://docs.aws.amazon.com/kms/latest/developerguide/deleting-keys.html), checked 2026-12-27
+- GitHub: ["Workflow commands for GitHub Actions"](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands) (`add-mask`), checked 2026-12-27

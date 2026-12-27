@@ -47,3 +47,15 @@ The documentation (overview, phase designs, plans and roadmaps, the ADRs, step s
 
 - ~~Set up `docs.russetleaf.dev`~~: done 2026-11-02 (records added by hand; imported into OpenTofu in Phase 1 step 2.3).
 - Phase 1 step 1.1: add the README links and pull-request templates in the code repos, and create the issues and Projects board here.
+
+## References
+
+- GitHub: ["Using custom workflows with GitHub Pages"](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages), checked 2026-12-27
+- GitHub: ["Managing a custom domain for your GitHub Pages site"](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site), checked 2026-12-27
+- GitHub: ["Verifying your custom domain for GitHub Pages"](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages), checked 2026-12-27
+- Material for MkDocs: ["Zensical – A modern static site generator built by the Material for MkDocs team"](https://squidfunk.github.io/mkdocs-material/blog/2025/11/05/zensical/), checked 2026-12-27
+- Zensical: ["MkDocs"](https://zensical.org/docs/compatibility/mkdocs/), checked 2026-12-27
+- Zensical: ["Validation"](https://zensical.org/docs/setup/validation/), checked 2026-12-27
+- Zensical: ["Diagrams"](https://zensical.org/docs/authoring/diagrams/), checked 2026-12-27
+- Zensical: ["License"](https://zensical.org/license/), checked 2026-12-27
+- C4 model: ["The C4 model for visualising software architecture"](https://c4model.com/), checked 2026-12-27

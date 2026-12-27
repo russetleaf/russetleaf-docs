@@ -7,6 +7,8 @@
 
 > **Update ([ADR 1020](1020-three-node-ha-onprem-cluster.md)):** The on-premises cluster now has three nodes (`rl-onprem-cp03`: i5-8500T, 16 GB), so **Tempo runs always on in the on-premises cluster** (sampled, 3-day retention), not on demand.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Tempo 3.0 changed the deployment modes this decision chose from. The single binary (monolithic mode, `-target=all`) remains, and "In monolithic mode, Tempo runs all components in-process without Kafka"; but "the `scalable-single-binary` target is removed", so the step up from one binary is microservices mode, where "a Kafka-compatible system provides durable buffering between ingestion and downstream components" (Grafana, "Version 3.0 release notes"). Grafana's deployment page also says "While it's possible to deploy monolithic mode in a Kubernetes cluster, it is not recommended for production use" (Grafana, "Deploy Tempo"), while its deployment-modes page gives monolithic mode for evaluation, development, testing and small trace volumes (Grafana, "Deployment modes"). The decision is unchanged until the operator reviews it; the "scalable deployment mode" under **When to revisit** now means microservices mode with a Kafka-compatible queue.
+
 ## Context
 
 The design already has metrics (Prometheus), logs (Loki + Alloy), network flows (Hubble) and security events (Falco). Tracing was listed only as an optional WordPress-only extra, and the AWS plan had no step for it. The AI summary pipeline (WordPress → SQS → summarizer → LiteLLM gateway → Bedrock or llama.cpp) is asynchronous and crosses several services: when a summary is slow or fails, metrics and logs show *that* something went wrong, but not easily *where*.
@@ -51,3 +53,15 @@ Constraints: `rl-onprem-cp01` of the on-premises environment has 8 GB of RAM and
 - Phase 1 step 7.4: record Tempo's memory use and the sampling rates that work.
 - Phase 3 step 2.4: Tempo on EKS, on for every demo; confirm a page request's trace and add a screenshot to the docs.
 - Confirm the current OpenTelemetry PHP package names for WordPress, database and HTTP auto-instrumentation when building the image.
+
+## References
+
+- Grafana: ["Deploy Tempo"](https://grafana.com/docs/tempo/latest/setup/deployment/), checked 2026-12-27
+- Grafana: ["Deployment modes"](https://grafana.com/docs/tempo/latest/set-up-for-tracing/setup-tempo/plan/deployment-modes/), checked 2026-12-27
+- Grafana: ["Version 3.0 release notes"](https://grafana.com/docs/tempo/latest/release-notes/v3-0/), checked 2026-12-27
+- Grafana: ["Amazon S3 and S3-compatible storage"](https://grafana.com/docs/tempo/latest/configuration/hosted-storage/s3/), checked 2026-12-27
+- Grafana: ["otelcol.receiver.otlp"](https://grafana.com/docs/alloy/latest/reference/components/otelcol/otelcol.receiver.otlp/), checked 2026-12-27
+- OpenTelemetry: ["PHP zero-code instrumentation"](https://opentelemetry.io/docs/zero-code/php/auto/), checked 2026-12-27
+- OpenTelemetry: ["OpenTelemetry Wordpress auto-instrumentation"](https://github.com/open-telemetry/opentelemetry-php-contrib/tree/main/src/Instrumentation/Wordpress), checked 2026-12-27
+- LiteLLM: ["OpenTelemetry Tracing for LiteLLM: v1 Setup"](https://docs.litellm.ai/docs/observability/opentelemetry_integration), checked 2026-12-27
+- W3C: ["Trace Context"](https://www.w3.org/TR/trace-context/), checked 2026-12-27

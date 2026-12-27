@@ -5,6 +5,8 @@
 - **Applies to:** both sites, and everything the project names: accounts, cloud resources, repos and branches, Kubernetes objects, secrets and vault items, alerts, dashboards and channels
 - **Phase:** 1 (from step 2.0). Phases 2 and 3 name their resources by the same standard.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** AWS now lets bucket names be scoped to an account, the condition under **When to revisit**. A general purpose bucket can be created in the account's **account regional namespace**: "Only your account can create general purpose buckets in this namespace", and "These buckets can never be re-created by another account". But such a name must end in "a suffix that contains your 12-digit AWS Account ID, the AWS Region code, and ends with `-an`", and that suffix "counts towards the maximum number of 63-characters" (AWS, "Namespaces for general purpose buckets"). AWS's naming rules now recommend the account regional namespace, and for buckets in the shared global namespace still recommend names "that aren't predictable", such as a name ending in a GUID (AWS, "General purpose bucket naming rules"). The decision is unchanged until the operator reviews it: the account regional suffix would put account IDs in the public repos, which this decision rules out (the account ID in bucket names, under **Alternatives considered**).
+
 ## Context
 
 [ADR 1041](1041-naming-convention.md) named machines, nodes and clusters, and nothing else had a rule. The documentation standard requires every step to give the exact name of what it creates, and to propose a convention where none exists, but without one, names were chosen one at a time: AWS accounts `russetleaf-<name>`, the workstation's profiles and secrets `rl-…`, the Organization policies in PascalCase, a budget named in the console (`RussetLeaf Monthly Cost Budget`), Bitwarden items in several patterns (`AWS Org - State Passphrase`, `AWS Root - russetleaf-management`, `Slack - bot token for russetleaf`), Git branches in others (`step-1.2-operator-tasks`, `envs-org-accounts`), and the names for steps 2.1b and 2.1 were first proposed with both prefixes at once. Many names are hard to change once used: in AWS, renaming a bucket or an IAM role means replacing it, and a Kubernetes namespace, a Grafana dashboard's UID or an alert's name is referenced from code, links and runbooks. The repos are public, so no name may carry an account ID or a personal detail.
@@ -40,3 +42,9 @@
 
 - A second organization, or a resource shared with another project: names would need more than `rl` to say whose they are.
 - AWS lets bucket names be scoped to an account: the random suffix may become unnecessary.
+
+## References
+
+- Microsoft: ["Define your naming convention"](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-naming) (Cloud Adoption Framework), checked 2026-12-27
+- AWS: ["General purpose bucket naming rules"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html), checked 2026-12-27
+- AWS: ["Namespaces for general purpose buckets"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/gpbucketnamespaces.html), checked 2026-12-27

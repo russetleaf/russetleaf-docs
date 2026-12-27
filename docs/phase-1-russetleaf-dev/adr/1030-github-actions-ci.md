@@ -5,7 +5,7 @@
 - **Applies to:** all four repos (and repos created from the golden-path template)
 - **Phase:** 1. Later: Phase 2 adds `russetleaf-llm-summarizer`; Phase 3 runs the demo workflows on the on-premises runners.
 
-> **Update (decision log, 2026-12-27):** the **self-hosted runners serve only one private repository, `russetleaf-onprem-jobs`**, on the **GitHub Team** plan, and the public repositories trigger its workflows from `main` with `workflow_dispatch` through the GitHub App `russetleaf-dispatch` ([step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md#decisions); [decision log](../plan.md#decision-log)). This replaces "the self-hosted label limited to specific trusted workflows" below, since limits by workflow exist only on GitHub Enterprise Cloud. GitHub's guidance: "We recommend that you only use self-hosted runners with private repositories. This is because forks of your public repository can potentially run dangerous code on your self-hosted runner machine by creating a pull request that executes the code in a workflow." The Team plan keeps rulesets and environments on that private repository, which GitHub Free does not give private repositories. The included Actions compute of GitHub Free is now expressed as 12 USD a month rather than about 2,000 minutes, and standard GitHub-hosted runners in public repositories and self-hosted runners stay free. A per-minute platform charge for self-hosted runners, announced for 2026-03-01, was postponed and appears on no current billing page; it is checked under **When to revisit**.
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** the **self-hosted runners serve only one private repository, `russetleaf-onprem-jobs`**, on the **GitHub Team** plan, and the public repositories trigger its workflows from `main` with `workflow_dispatch` through the GitHub App `russetleaf-dispatch` ([step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md#decisions); [decision log](../plan.md#decision-log)). This replaces "the self-hosted label limited to specific trusted workflows" below, since limits by workflow exist only on GitHub Enterprise Cloud. GitHub's guidance: "We recommend that you only use self-hosted runners with private repositories. This is because forks of your public repository can potentially run dangerous code on your self-hosted runner machine by creating a pull request that executes the code in a workflow." The Team plan keeps rulesets and environments on that private repository, which GitHub Free does not give private repositories. The included Actions compute of GitHub Free is now expressed as 12 USD a month rather than about 2,000 minutes, and standard GitHub-hosted runners in public repositories and self-hosted runners stay free. A per-minute platform charge for self-hosted runners, announced for 2026-03-01, was postponed and appears on no current billing page; it is checked under **When to revisit**.
 
 ## Context
 
@@ -48,3 +48,16 @@ The project needs CI for OpenTofu, manifests, images, charts, evaluation and pro
 ## Open items
 
 - Phase 1 step 1.1: scan and make the repos public; step 5.5: runners; Phase 3 steps 1.4 and 5.1: the restricted endpoint and demo workflows on on-premises runners.
+
+## References
+
+- GitHub: ["Adding self-hosted runners"](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners), checked 2026-12-27
+- GitHub: ["Secure use reference"](https://docs.github.com/en/actions/reference/security/secure-use), checked 2026-12-27
+- GitHub: ["Managing access to self-hosted runners using groups"](https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/manage-runners/self-hosted-runners/manage-access) (the GitHub Enterprise Cloud version, the only one with "Changing which workflows can access a runner group"), checked 2026-12-27
+- GitHub: ["GitHub Actions billing"](https://docs.github.com/en/billing/concepts/product-billing/github-actions), checked 2026-12-27
+- GitHub: ["GitHub's plans"](https://docs.github.com/en/get-started/learning-about-github/githubs-plans), checked 2026-12-27
+- GitHub: ["About rulesets"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), checked 2026-12-27
+- GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), checked 2026-12-27
+- GitHub: ["Approving workflow runs from forks"](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks), checked 2026-12-27
+- GitHub: ["Configuring OpenID Connect in Amazon Web Services"](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws), checked 2026-12-27
+- GitHub: ["Actions Runner Controller"](https://docs.github.com/en/actions/concepts/runners/actions-runner-controller), checked 2026-12-27

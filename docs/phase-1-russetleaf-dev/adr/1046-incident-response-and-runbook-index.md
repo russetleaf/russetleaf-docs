@@ -96,3 +96,9 @@ The project plans runbooks for **changes and losses**: one per alert, a rollback
 - Phase 1 steps 2.4, 4.2, 4.4, 4.7, 5.8, 7.8, 7.10, 7.11 and 7.14: write the runbooks listed above, and turn each index entry into a link.
 - Phase 2 step 2.2: add the LiteLLM keys to the credential inventory.
 - Phase 3 steps 4.1 and 5.1: the AWS WAF steps and the stuck-teardown runbook.
+
+## References
+
+- Sidero Labs: ["Disaster Recovery"](https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery) (Talos), checked 2026-12-27
+- Cloudflare: ["Under Attack mode"](https://developers.cloudflare.com/fundamentals/reference/under-attack-mode/), checked 2026-12-27
+- Cloudflare: ["Configuration Rules settings"](https://developers.cloudflare.com/rules/configuration-rules/settings/), checked 2026-12-27
