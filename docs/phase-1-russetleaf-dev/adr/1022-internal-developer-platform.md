@@ -40,3 +40,12 @@ The project had become a capable platform (GitOps, signed supply chain, policies
 ## Open items
 
 - Phase 1 steps 8.3, 8.4 and 8.8; Phase 3 step 5.5.
+
+## References
+
+- Backstage: ["Backstage Software Templates"](https://backstage.io/docs/features/software-templates/), checked 2026-12-27
+- CloudNativePG: ["CloudNativePG"](https://cloudnative-pg.io/docs/current/), checked 2026-12-27
+- Argo CD: ["Cluster Generator"](https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Generators-Cluster/), checked 2026-12-27
+- AWS: ["Cluster API server endpoint"](https://docs.aws.amazon.com/eks/latest/userguide/cluster-endpoint.html), checked 2026-12-27
+- AWS: ["What Is Service Catalog?"](https://docs.aws.amazon.com/servicecatalog/latest/adminguide/introduction.html), checked 2026-12-27
+- AWS: ["Provision accounts in the Service Catalog console, with Account Factory"](https://docs.aws.amazon.com/controltower/latest/userguide/provision-as-end-user.html), checked 2026-12-27

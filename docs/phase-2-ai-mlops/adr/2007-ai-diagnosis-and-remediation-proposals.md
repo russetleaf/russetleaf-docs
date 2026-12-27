@@ -47,3 +47,12 @@
 
 - Phase 1 step 4.4: runbooks written to the structure in `docs/runbooks/TEMPLATE.md`.
 - Phase 2 step 5.2c: the knowledge base, the agents, the protected-path check and the evaluation.
+
+## References
+
+- kagent: ["Introducing kagent"](https://kagent.dev/docs/kagent/introduction/what-is-kagent), checked 2026-12-27
+- pgvector: ["pgvector"](https://github.com/pgvector/pgvector) (README), checked 2026-12-27
+- CloudNativePG: ["CloudNativePG"](https://cloudnative-pg.io/docs/current/), checked 2026-12-27
+- LiteLLM: ["/embeddings"](https://docs.litellm.ai/docs/embedding/supported_embedding), checked 2026-12-27
+- Model Context Protocol: ["Specification"](https://modelcontextprotocol.io/specification/latest), checked 2026-12-27
+- OWASP: ["LLM01:2025 Prompt Injection"](https://genai.owasp.org/llmrisk/llm01-prompt-injection/), checked 2026-12-27

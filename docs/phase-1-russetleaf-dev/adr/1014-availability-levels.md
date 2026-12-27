@@ -97,3 +97,12 @@ High availability (HA) means a site keeps working when a single component (a nod
 - Phase 1 step 2.2: rehearse a full rebuild of the cluster from Git and record the actual recovery time.
 - Phase 1 step 4.5: confirm the 6-hour recovery point with the backup schedule.
 - Phase 3 step 3.1: test a forced RDS failover (already planned) and a node loss; record recovery times.
+
+## References
+
+- AWS: ["Quotas and service limits for AWS Organizations"](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_reference_limits.html), checked 2026-12-27
+- AWS: ["Requesting a quota increase"](https://docs.aws.amazon.com/servicequotas/latest/userguide/request-quota-increase.html), checked 2026-12-27
+- AWS: ["AWS Support Plans"](https://docs.aws.amazon.com/awssupport/latest/user/aws-support-plans.html), checked 2026-12-27
+- AWS: ["AWS Support Plan Pricing"](https://aws.amazon.com/premiumsupport/pricing/), checked 2026-12-27
+- AWS: ["Case management"](https://docs.aws.amazon.com/awssupport/latest/user/case-management.html), checked 2026-12-27
+- AWS: ["Disaster recovery options in the cloud"](https://docs.aws.amazon.com/whitepapers/latest/disaster-recovery-workloads-on-aws/disaster-recovery-options-in-the-cloud.html), checked 2026-12-27

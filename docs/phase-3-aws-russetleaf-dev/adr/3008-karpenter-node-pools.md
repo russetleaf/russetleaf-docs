@@ -35,3 +35,11 @@ EKS nodes cost money by the hour, demos are short, and traffic during a load tes
 ## Open items
 
 - Phase 3 step 1.5: Karpenter's infrastructure; step 2.3: the NodePools; step 5.4: scaling behavior under load.
+
+## References
+
+- Karpenter: ["Disruption"](https://karpenter.sh/docs/concepts/disruption/), checked 2026-12-27
+- Karpenter: ["NodePools"](https://karpenter.sh/docs/concepts/nodepools/), checked 2026-12-27
+- Karpenter: ["NodeClasses"](https://karpenter.sh/docs/concepts/nodeclasses/), checked 2026-12-27
+- AWS: ["Amazon EKS Pricing"](https://aws.amazon.com/eks/pricing/), checked 2026-12-27
+- AWS: ["Simplify compute management with AWS Fargate"](https://docs.aws.amazon.com/eks/latest/userguide/fargate.html), checked 2026-12-27
