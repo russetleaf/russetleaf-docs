@@ -107,5 +107,49 @@ class CheckLeadTime(unittest.TestCase):
         self.assertTrue(pr.check_lead_time(row, {}, set(), TODAY)[1])
 
 
+def issue(number, title, state, label, closed='', body=''):
+    return {'number': number, 'title': title, 'state': state, 'labels': [{'name': label}],
+            'closedAt': closed, 'body': body}
+
+
+class DeadlineSection(unittest.TestCase):
+    """The code repo's security deadline issues and improvement I1-44's trigger (stubbed gh output)."""
+
+    def test_open_issues_listed_with_due_and_past_due(self):
+        issues = [issue(5, '[critical, due 2026-12-01] CVE-2026-1', 'OPEN', 'deadline:critical'),
+                  issue(6, '[unrated, due 2026-12-20] WPVDB-2', 'OPEN', 'deadline:unrated'),
+                  issue(7, 'Unrelated', 'OPEN', 'bug')]
+        lines, met = pr.deadline_section(issues, TODAY)
+        text = '\n'.join(lines)
+        self.assertIn('| #5 | critical | 2026-12-01 | past due |', text)
+        self.assertIn('| #6 | unrated | 2026-12-20 | open |', text)
+        self.assertNotIn('#7', text)
+        self.assertFalse(met)
+
+    def test_trigger_met_at_two_overrated_in_90_days(self):
+        body = lambda sev: f'- **Actual severity on review:** {sev} (filled in when the issue is closed)'
+        issues = [issue(1, '[unrated, due 2026-11-02] A', 'CLOSED', 'deadline:unrated', '2026-11-03T10:00:00Z', body('medium')),
+                  issue(2, '[unrated, due 2026-11-20] B', 'CLOSED', 'deadline:unrated', '2026-11-21T10:00:00Z', body('Low'))]
+        lines, met = pr.deadline_section(issues, TODAY)
+        self.assertTrue(met)
+        self.assertIn('I1-44 trigger met: build the NVD severity lookup.', lines)
+
+    def test_not_counted_when_old_critical_unfilled_or_rated(self):
+        body = lambda sev: f'- **Actual severity on review:** {sev}'
+        issues = [issue(1, 'A', 'CLOSED', 'deadline:unrated', '2026-08-01T00:00:00Z', body('low')),   # over 90 days
+                  issue(2, 'B', 'CLOSED', 'deadline:unrated', '2026-12-01T00:00:00Z', body('critical')),
+                  issue(3, 'C', 'CLOSED', 'deadline:unrated', '2026-12-01T00:00:00Z',
+                        '- **Actual severity on review:** <critical|high|medium|low>'),               # not filled in
+                  issue(4, 'D', 'CLOSED', 'deadline:high', '2026-12-01T00:00:00Z', body('low'))]       # not unrated
+        lines, met = pr.deadline_section(issues, TODAY)
+        self.assertFalse(met)
+        self.assertIn('review: 0 (trigger at 2).', lines[-1])
+
+    def test_no_issues(self):
+        lines, met = pr.deadline_section([], TODAY)
+        self.assertIn('| (none) | | | |', lines)
+        self.assertFalse(met)
+
+
 if __name__ == '__main__':
     unittest.main()

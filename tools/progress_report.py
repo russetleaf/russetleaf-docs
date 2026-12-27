@@ -22,6 +22,11 @@ on, or `pm`), the phase's plan and roadmap, and which step issues are closed, th
     recalculated from this week's forecast, so a faster pace or a re-estimate that leaves too
     little time shows at once; a lead time that no longer fits makes the status at least at
     risk (decision log, 2026-12-08)
+  - the security deadline issues in the code repo (--code-repo, russetleaf-wordpress by default):
+    each open issue labeled `deadline:<severity>` (step 5.1's tools/deadline_issues.py), with its
+    due date and whether it is past due (ADR 1011); and the `deadline:unrated` issues closed in
+    the last 90 days whose "Actual severity on review" is medium or low: two or more meet the
+    trigger of improvement I1-44, the NVD severity lookup (decision log, 2026-12-27)
 
 With --apply it also sets each step's Actual hours on the --project board, and posts the
 status, with the report, as the board's status update. It is a dry run otherwise.
@@ -149,12 +154,72 @@ def check_lead_time(row, dates, done, today):
     return f'ready {ready:%a, %b %-d} ({basis}), needed {needed_on:%a, %b %-d}: {slack} days to spare', False
 
 
+UNRATED_TRIGGER = 2          # improvement I1-44's trigger (decision log, 2026-12-27)
+UNRATED_WINDOW_DAYS = 90
+ACTUAL_SEVERITY = re.compile(r'\*\*Actual severity on review:\*\*\s*(critical|high|medium|low)\b', re.IGNORECASE)
+DUE_IN_TITLE = re.compile(r'due (\d{4}-\d{2}-\d{2})\]')
+
+
+def deadline_label(issue):
+    """The issue's `deadline:<severity>` label without its prefix, or None."""
+    for label in issue.get('labels', []):
+        name = label.get('name', '') if isinstance(label, dict) else str(label)
+        if name.startswith('deadline:'):
+            return name.split(':', 1)[1]
+    return None
+
+
+def deadline_section(issues, today):
+    """Report lines for the code repo's deadline issues, and whether I1-44's trigger is met.
+
+    issues: `gh issue list --json number,title,state,labels,closedAt,body` output, open and
+    closed. Open ones are listed with their due date (from the title) and whether they are past
+    due; closed `deadline:unrated` ones from the last 90 days whose actual severity on review is
+    medium or low are counted against the trigger."""
+    rows, overrated = [], 0
+    since = today - dt.timedelta(days=UNRATED_WINDOW_DAYS)
+    for issue in sorted(issues, key=lambda i: i.get('title', '')):
+        severity = deadline_label(issue)
+        if severity is None:
+            continue
+        if issue.get('state') == 'OPEN':
+            due = DUE_IN_TITLE.search(issue.get('title', ''))
+            due_day = dt.date.fromisoformat(due.group(1)) if due else None
+            mark = 'past due' if due_day and due_day < today else 'open'
+            rows.append(f"| #{issue['number']} | {severity} | {due_day or '?'} | {mark} |")
+        elif severity == 'unrated' and (issue.get('closedAt') or '')[:10] >= since.isoformat():
+            actual = ACTUAL_SEVERITY.search(issue.get('body') or '')
+            if actual and actual.group(1).lower() in ('medium', 'low'):
+                overrated += 1
+    met = overrated >= UNRATED_TRIGGER
+    lines = ['Security deadline issues (ADR 1011), open:', '', '| Issue | Severity | Due | |', '|---|---|---|---|',
+             *(rows or ['| (none) | | | |']), '',
+             (f'Unrated WPScan findings closed in the last {UNRATED_WINDOW_DAYS} days that were medium or low on '
+              f'review: {overrated} (trigger at {UNRATED_TRIGGER}).')]
+    if met:
+        lines.append('I1-44 trigger met: build the NVD severity lookup.')
+    return lines, met
+
+
+def code_repo_issues(repo):
+    """The code repo's deadline issues, open and closed, or None when gh cannot read them."""
+    res = subprocess.run(['gh', 'issue', 'list', '--repo', repo, '--state', 'all', '--limit', '1000',
+                          '--search', 'label:deadline:critical,deadline:high,deadline:kev,deadline:unrated',
+                          '--json', 'number,title,state,labels,closedAt,body'],
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        return None
+    return json.loads(res.stdout or '[]')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--phase-dir', required=True, help='e.g. docs/phase-1-russetleaf-dev')
     ap.add_argument('--repo', required=True, help='owner/name of the repo with the step issues')
     ap.add_argument('--project', type=int, required=True, help="number of the repo owner's Projects board")
     ap.add_argument('--apply', action='store_true', help='update the board and post the status (default: dry run)')
+    ap.add_argument('--code-repo', default='russetleaf/russetleaf-wordpress',
+                    help='owner/name of the repo with the security deadline issues')
     a = ap.parse_args()
 
     phase_dir = Path(a.phase_dir)
@@ -250,6 +315,11 @@ def main():
         lead_rows.append(f'| {row[0]} | {row[4]} | {check} |')
         status = 'AT_RISK' if late and status == 'ON_TRACK' else status
     label = {'ON_TRACK': 'On track', 'AT_RISK': 'At risk', 'OFF_TRACK': 'Off track'}[status]
+    code_issues = code_repo_issues(a.code_repo)
+    if code_issues is None:
+        deadline_lines = [f'Security deadline issues: could not read {a.code_repo} with gh.']
+    else:
+        deadline_lines, _ = deadline_section(code_issues, today)
     week_rows = [f'| {t} | {h:.1f} |' for t, h in sorted(week.items()) if t in step_nums or t == 'pm']
     report = '\n'.join([
         f'**Weekly progress review, {today:%a, %b %-d, %Y}: {label}**', '',
@@ -262,6 +332,7 @@ def main():
         '', agent_line,
         '', 'Open lead times (roadmap, "Lead times"), at this week\'s forecast; check each request\'s status too:', '',
         '| Item | Status | Forecast |', '|---|---|---|', *(lead_rows or ['| (none) | | |']),
+        '', *deadline_lines,
         *(['', 'Off track calls for re-baselining the roadmap this week (roadmap, "Re-baselining").']
           if status == 'OFF_TRACK' else [])])
     print(report)
