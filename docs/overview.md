@@ -227,7 +227,7 @@ What each phase builds. Phase 1 on its own is a complete project; Phases 2 and 3
 - **Cost awareness (FinOps):** OpenCost shows cost per namespace and workload (and, with Phase 2, cost per summary) with cost-spike alerts; AWS Budgets and Cost Anomaly Detection alert on the real bill; and a per-demo report compares actual Cost Explorer costs with the estimates.
 - **Self-hosted CI on Kubernetes:** ephemeral GitHub Actions runners managed by ARC, with fork pull requests gated for a public repo.
 - **Pod permissions without stored keys on premises ([ADR 1033](phase-1-russetleaf-dev/adr/1033-identity-and-access.md)):** publish the Talos cluster's service-account OIDC discovery files (for example, in a public S3 bucket) and register them as an IAM OIDC provider. Pods such as WordPress (S3) and External Secrets (and, with Phase 2, the summarizer and the gateway) then assume IAM roles without stored keys, just like IRSA on EKS. Until then, the on-premises cluster uses narrowly scoped IAM user keys kept in Secrets Manager.
-- **A gated OpenTofu pipeline:** linting (tflint + AWS ruleset), Checkov with custom project policies, module tests, Infracost cost diffs, secret scanning with push protection, and approved applies of the exact reviewed plan through a GitHub Environment.
+- **A gated OpenTofu pipeline:** formatting and validation, Checkov with custom project policies on the source and the plan, IAM Access Analyzer policy checks, module tests, secret scanning with push protection, and approved applies of the exact reviewed plan through a GitHub Environment.
 - **OpenTofu for both sides, in one repo (`russetleaf-infra`; [ADR 1052](phase-1-russetleaf-dev/adr/1052-opentofu-instead-of-terraform.md)):** shared modules, plus separate root modules for aws.russetleaf.dev's always-on edge, its demo stack (including Karpenter and its NodePools), and the russetleaf.dev on-premises environment (Talos provider `siderolabs/talos` for all three nodes' machine configs, Cloudflare provider for the tunnel, DNS and WAF rules, and the AWS pieces used from the on-premises cluster). *(Completed by Phase 3.)*
 - **CI on GitHub in every repo:** OpenTofu checks and plans in `russetleaf-infra`; manifest validation and Kyverno policy tests in `russetleaf-gitops`; image builds with SBOMs, scans and signing in `russetleaf-wordpress` (and, from Phase 2, `russetleaf-llm-summarizer`, with its prompt evaluation gate). Every check runs, and is visible, on each pull request without the AWS stack running.
 - **A highly available on-premises cluster:** three Talos control-plane nodes with a virtual IP, replicated MariaDB with automatic failover, workloads spread across nodes, rolling upgrades without downtime, and recorded node-failure drills (unplug a node, the site stays up).
@@ -449,17 +449,16 @@ russetleaf-infra/
                             #   policies, centralized root access management, alternate contacts,
                             #   delegated administrators, budgets, cost allocation tag activation
   envs/security/            # Security Tooling + Log Archive: organization CloudTrail trail, GuardDuty (S3 Protection;
-                            #   plans by org policy), Security Hub (FSBP + CIS), Config (focused recording,
+                            #   plans by org policy), Security Hub (FSBP + CIS v5.0.0), Config (every type,
                             #   conformance pack, aggregator), Access Analyzer, KMS keys; findings to Slack via
                             #   EventBridge, SNS and Amazon Q Developer
   modules/                  # reusable modules shared by both environments
-    s3-media/               # media bucket, versioning (old versions expire after 90 days), IAM policy
+    s3-bucket/              # every bucket (media, database backups, Loki logs, Tempo traces, access logs): versioning,
+                            #   key, lifecycle and access logging as inputs (the Secrets Manager entries are a few
+                            #   resources in each root module, not a module)
     s3-mlops/               # MLflow artifact and DVC data buckets (versioning, old versions expire, encryption; written by the
                             #   training instance's narrow role)
-    s3-logs/                # Loki log and Tempo trace buckets: encryption, lifecycle matching retention, IAM policy
-    s3-backups/             # database backup bucket: versioning, encryption, lifecycle rules, IAM policy
     sqs-queue/              # queue + dead-letter queue + alarms
-    secrets/                # Secrets Manager entries
     bedrock-access/         # model access, gateway IAM role, Bedrock budget alert
     alerting/               # SNS topics, CloudWatch alarms, Amazon Q Developer Slack channel configs
     ...                     # vpc, eks, karpenter, rds, elasticache, cloudfront, waf
@@ -486,18 +485,18 @@ russetleaf-infra/
                             #   (media and database-backup buckets, Secrets Manager, SES identity; Phase 2 adds
                             #   SQS, the model mirror bucket and Bedrock IAM), plus a second, smaller set of the same modules
                             #   for staging (Env=staging)
-  .github/workflows/        # pull requests: fmt, validate, tflint (+ AWS ruleset), Checkov (source + plan + custom
-                            #   policies, SARIF), `tofu test`, saved plan, Infracost and plan comments; after
+  .github/workflows/        # pull requests: fmt, validate, Checkov (source + plan + custom policies, SARIF),
+                            #   `tofu test`, saved plan, IAM Access Analyzer and plan comments (envs/github only); after
                             #   merge: approval in the `apply` GitHub Environment, then apply the saved plan;
                             #   scheduled: drift-check plans, the DR copies' daily freshness check and monthly
                             #   copies, repo mirrors; demo-up, demo-down and forensic-hold (Phase 3)
-  .pre-commit-config.yaml   # pre-commit-terraform hooks (fmt, validate, tflint, terraform-docs, Checkov) + gitleaks
+  .pre-commit-config.yaml   # local hooks (gitleaks, tofu fmt, terraform-docs, Checkov)
                             #   + the bash standard's hooks
   .checkov/                 # Checkov custom policies (required tags, allowed region and instance families, S3)
 ```
 
 - **State:** every environment stores state in the S3 bucket in the **russetleaf-shared-services** account, under separate keys (CI roles in each account are granted access to their own keys only), using OpenTofu's built-in S3 state locking (`use_lockfile = true`, OpenTofu 1.10+; no DynamoDB table needed).
-- **CI permissions without stored keys:** GitHub Actions authenticates to AWS through **GitHub's OIDC provider**, in each target account (russetleaf-onprem, russetleaf-aws, russetleaf-shared-services, and the security accounts for `envs/security`). Pull requests get a read-only *plan* role; the *apply* role trusts only the **`apply` GitHub Environment** (required reviewers, `main` only), which applies the **saved, reviewed plan**; see [OpenTofu pipeline](phase-1-russetleaf-dev/design.md#opentofu-pipeline-russetleaf-infra). The Cloudflare API token is a GitHub secret.
+- **CI permissions without stored keys:** GitHub Actions authenticates to AWS through **GitHub's OIDC provider**, in each target account (russetleaf-onprem, russetleaf-aws, russetleaf-shared-services, and the security accounts for `envs/security`). Pull requests get a read-only *plan* role; the *apply* role trusts only the **`apply` GitHub Environment** (required reviewers, `main` only), which applies the **saved, reviewed plan**; see [OpenTofu pipeline](phase-1-russetleaf-dev/design.md#opentofu-pipeline-russetleaf-infra). In Phase 1, CI plans and applies only `envs/github`; `bootstrap/`, `envs/org`, `envs/security` and `envs/onprem` are planned and applied from the workstation (Phase 1 step 2.4). The Cloudflare API token is kept in Bitwarden and read into the operator's terminal for the `envs/onprem` applies; no GitHub secret holds it.
 - **The on-premises environment needs local network access:** the Talos provider talks to the nodes directly, which GitHub's hosted runners cannot reach. Run the first `envs/onprem` apply from the workstation. After the cluster and ARC are up, later on-premises applies can run on the in-cluster ARC runners.
 - **Why the AWS side has two environments:** `envs/aws-edge` holds what aws.russetleaf.dev needs even when the demo is down (DNS, CloudFront, the offline page, media), and is never destroyed. `envs/aws` holds the expensive demo stack and is created and destroyed for each demo. Destroying one can never touch the other's state.
 - **Tearing down the AWS demo:** delete the Argo CD Applications first (or scale the root app to nothing) so the AWS Load Balancer Controller removes the ALB, ExternalDNS removes `origin.aws.russetleaf.dev`, and Karpenter removes its nodes. Otherwise `tofu destroy` can hang on resources OpenTofu did not create. `tofu destroy` then takes the final RDS snapshot that the next demo restores from.

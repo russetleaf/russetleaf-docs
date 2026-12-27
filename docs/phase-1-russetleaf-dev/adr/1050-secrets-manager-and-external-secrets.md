@@ -9,6 +9,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** HashiCorp now recommends "at least 5 servers for a standard production deployment" of Vault's Raft storage, more than the three replicas under Alternatives considered ([References](#references)). The decision stands: five servers make a self-hosted Vault or OpenBao heavier still for a three-node cluster.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** the on-premises cluster now holds **five** static IAM keys until step 9.1, not one: External Secrets' own key, copied into the cluster by hand, and the keys of `rl-onprem-db-backup`, `rl-onprem-db-restore`, `rl-onprem-loki` and `rl-onprem-k8s-audit-archive`, which OpenTofu writes to Secrets Manager and External Secrets syncs (`envs/onprem/iam.tf` in `russetleaf-infra`); each is listed in the [credential leak runbook](../../runbooks/credential-leak.md) with its fix. "The one static credential the cluster holds" and "one static IAM key" below are read that way.
+
 ## Context
 
 The clusters need secrets that come from outside them: API tokens (Cloudflare, Slack, Google OAuth, the Cloudflare R2 backup token), SMTP credentials, WordPress's keys and salts, and, until keyless access ([step 9.1](../plan.md#step-91-keyless-aws-access-for-pods)), the scoped IAM keys. Secrets created and used only inside a cluster are generated there instead ([ADR 1047](1047-in-cluster-credentials-and-rotation.md)), and nothing secret goes in Git.

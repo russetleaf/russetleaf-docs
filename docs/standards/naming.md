@@ -89,7 +89,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 ## OpenTofu
 
-- **Root modules:** `bootstrap/` and `envs/<target>` (`envs/org`, `envs/security`, `envs/onprem`); **modules** `modules/<kind>-<purpose>` (`s3-backups`); **files** by concern (`scps.tf`, `budgets.tf`).
+- **Root modules:** `bootstrap/` and `envs/<target>` (`envs/org`, `envs/security`, `envs/onprem`); **modules** `modules/<kind>-<purpose>` (`s3-bucket`); **files** by concern (`scps.tf`, `budgets.tf`).
 - **Resource labels, variables and outputs:** snake case; `this` for the only one of its type in a module, otherwise what it is (`aws_budgets_budget.monthly`).
 - **State keys:** the root module's path, `<path>/terraform.tfstate` (`envs/org/terraform.tfstate`).
 - **Encryption key names:** generations, `v1`, `v2` ([ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md)).
