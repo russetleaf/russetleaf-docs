@@ -5,10 +5,11 @@
 # setup-ubuntu.bats
 #
 # Tests for setup-ubuntu.sh's options, its checks before changing anything, the
-# repository key checks, the firewall, the screen lock, ClamAV and the Bitwarden
-# desktop step. They use an isolated PATH in which sudo, apt-get, snap and
-# the other commands that change the machine are stubs, so a failing test cannot
-# install anything. The installation itself is tested by fresh-ubuntu-test.sh, in
+# repository key checks, the firewall, the netplan file modes, the print spool,
+# the screen lock, ClamAV and the Bitwarden desktop step. They use an isolated
+# PATH in which sudo, apt-get, snap and the other commands that change the
+# machine are stubs, and test files in place of the system files the script
+# reads, so a failing test cannot install anything. The installation itself is tested by fresh-ubuntu-test.sh, in
 # CI, except for the snap, which a container cannot install.
 #
 # This program is licensed under the terms of the GNU General Public License v3.0.
@@ -24,8 +25,10 @@ bats_require_minimum_version 1.5.0
 # what each `sudo tee <file>` would write under ${BATS_TEST_TMPDIR}/tee/<file>.
 # Globals:
 #   BATS_TEST_TMPDIR, BIN (read)
-#   HOME, RL_DCONF_DIR, RL_CLAMD_CONF, RL_CLAMAV_DB_DIR (set and exported, so
-#   ~/.bashrc, the dconf profile, clamd.conf and the signatures are test files)
+#   HOME, RL_DCONF_DIR, RL_CLAMD_CONF, RL_CLAMAV_DB_DIR, RL_NETPLAN_DIR,
+#   RL_CUPSD_CONF (set and exported, so ~/.bashrc, the dconf profile, clamd.conf,
+#   the signatures, the netplan files and cupsd.conf are test files; cupsd.conf
+#   is not created, as on a machine without CUPS)
 # Arguments:
 #   None
 ########################################
@@ -76,6 +79,7 @@ exit 255"
   export RL_CLAMAV_DB_DIR="${BATS_TEST_TMPDIR}/clamav"
   mkdir -p "${BATS_TEST_TMPDIR}/netplan"
   export RL_NETPLAN_DIR="${BATS_TEST_TMPDIR}/netplan"
+  export RL_CUPSD_CONF="${BATS_TEST_TMPDIR}/cupsd.conf"
 }
 
 @test "a full run checks every repository key and succeeds" {
@@ -223,6 +227,36 @@ exit 0'
   [ "${status}" -eq 0 ]
   grep -qx "chmod 600 ${RL_NETPLAN_DIR}/01-network-manager-all.yaml" "${BATS_TEST_TMPDIR}/sudo.log"
   run ! grep -q '90-NM-test.yaml' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "without CUPS the print spool step changes nothing" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"CUPS is not installed: nothing to change"* ]]
+  run ! grep -q 'cupsd.conf' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "CUPS keeps no copies of printed documents, and a second run leaves cupsd.conf alone" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  stub_script systemctl '[[ "$1 $2 $3" == "is-active --quiet cups" ]]'
+  printf '%s\n' 'LogLevel warn' 'PreserveJobFiles 1d' >"${RL_CUPSD_CONF}"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -qF "sed -i -e /^[[:space:]]*PreserveJobFiles[[:space:]]/d -e /^# RussetLeaf: no copies of printed documents/d ${RL_CUPSD_CONF}" \
+    "${BATS_TEST_TMPDIR}/sudo.log"
+  grep -qx "tee -a ${RL_CUPSD_CONF}" "${BATS_TEST_TMPDIR}/sudo.log"
+  [ "$(cat "${BATS_TEST_TMPDIR}/tee${RL_CUPSD_CONF}")" == $'# RussetLeaf: no copies of printed documents (setup-ubuntu.sh)\nPreserveJobFiles No' ]
+  grep -qx 'systemctl restart cups' "${BATS_TEST_TMPDIR}/sudo.log"
+  # A cupsd.conf that already has the setting is left alone
+  printf '%s\n' 'PreserveJobFiles No' >"${RL_CUPSD_CONF}"
+  rm "${BATS_TEST_TMPDIR}/sudo.log"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Already set"* ]]
+  run ! grep -q 'cupsd.conf\|restart cups' "${BATS_TEST_TMPDIR}/sudo.log"
 }
 
 @test "the screen lock is set for every user and locked" {
