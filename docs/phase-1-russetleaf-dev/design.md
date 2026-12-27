@@ -139,7 +139,7 @@ The OUs follow the Security Reference Architecture (SRA): its Security OU holds 
 
 ### Cost
 
-Accounts, SCPs, RCPs, declarative policies, Identity Center, tag policies and Access Analyzer's external-access findings are free. **Security Hub, Config and KMS** add roughly **$5–15/month**, depending mostly on how many resources Config records (focused recording keeps the demo stack's churn in check). With `rl-onprem-cp03`'s electricity ([ADR 1020](adr/1020-three-node-ha-onprem-cluster.md)), the whole always-on cost is about **$14–33/month** (the security services are included in it, not added on top; see [On-premises component mapping and costs](#on-premises-component-mapping-and-costs)). With Phase 3 and about 20 demo hours a month (~$14), the total is about **$30–50/month**.
+Accounts, SCPs, RCPs, declarative policies, Identity Center, tag policies and Access Analyzer's external-access findings are free. **Security Hub, Config and KMS** add roughly **$5–15/month**, depending mostly on how many resources Config records (focused recording keeps the demo stack's churn in check). With `rl-onprem-cp03`'s electricity ([ADR 1020](adr/1020-three-node-ha-onprem-cluster.md)), the whole always-on cost is about **$14–33/month** (the security services are included in it, not added on top; see [On-premises component mapping and costs](#on-premises-component-mapping-and-costs)). With Phase 3 and about 20 demo hours a month (~$14), the total is about **$34–54/month**, so the demo hours are what keep it under the project's **$50 ceiling** across all suppliers ([ADR 3006](../phase-3-aws-russetleaf-dev/adr/3006-on-demand-demo-stack.md)).
 
 ## Security foundations
 
