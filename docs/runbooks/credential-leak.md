@@ -671,27 +671,28 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
 
 ### Grafana admin password
 
-The password is behind Cloudflare Access, so using it also needs a one-time PIN sent to the operator's address; replacing it is enough.
+The password is behind Cloudflare Access, so using it also needs Access's sign-in (its Google login method, or a one-time PIN sent to the operator's address); replacing it is enough. Steps 2 and 3 need the WireGuard tunnel up (`nmcli connection up rl-onprem-vpn`, **Expected** a line starting `Connection successfully activated`), the operator's kubeconfig, and the Bitwarden CLI unlocked, checked first as at the start of [Fixes](#fixes) (`Bitwarden unlocked`, or the unlock block run on its own when it prints `Bitwarden LOCKED`).
 
 1. **Replace:** in Bitwarden, open the item `rl-onprem - Grafana admin login`, select **Edit**, generate a new password ([account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases): 24 characters, `A-Z`, `a-z`, `0-9` and `!@#$%^&*`), and **Save**. **Check the item** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): searched by name, exactly one item is found, with **Username** `admin`, the new password, and the old one under **Password history**.
 2. **Put it in the cluster and in Grafana's database,** piped from Bitwarden so it is never on a command line: the Secret, for a Grafana rebuilt from an empty volume, and Grafana's own reset command, since Grafana keeps its database on a volume and reads the Secret's password only on its first start:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
     bw sync
     pw="$(bw get password 'rl-onprem - Grafana admin login')" && [ -n "${pw}" ] \
       && printf '%s' "${pw}" | kubectl -n monitoring create secret generic monitoring-grafana-admin \
            --from-literal=admin-user=admin --from-file=admin-password=/dev/stdin \
            --dry-run=client -o yaml | kubectl replace -f - \
       && printf '%s' "${pw}" | kubectl -n monitoring exec -i deployment/monitoring-grafana -c grafana -- \
-           grafana cli --homepath /usr/share/grafana admin reset-admin-password --password-from-stdin \
+           grafana cli --homepath /usr/share/grafana --config /etc/grafana/grafana.ini admin reset-admin-password --password-from-stdin \
       && echo "Password saved" || echo "Password not saved"
     unset pw
     ```
 
-    Expected: `secret/monitoring-grafana-admin replaced`, Grafana's `Admin password changed successfully ✔`, then `Password saved`. (The reset command's flags are checked against Grafana's CLI documentation before this is handed over.)
+    Expected: `Bitwarden unlocked`, `secret/monitoring-grafana-admin replaced`, Grafana's confirmation that the admin password changed (its exact text is recorded here from the screen the first time), then `Password saved`. If the Secret was replaced but the reset failed (`Password not saved` after `replaced`), Grafana still accepts the old password, and the Secret holds the new one: run the same block again, which reads the new password from Bitwarden again; until it succeeds, sign in with the old password from the item's **Password history**.
 
-3. **Check that the new password works and the old one is refused** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): sign in at `https://monitoring.russetleaf.dev`, which asks, in order, for Cloudflare Access's one-time PIN, sent to the operator's address and read from that mailbox, then Grafana's user name, `admin`, and its password, copied from the item `rl-onprem - Grafana admin login`; sign out, and sign in with the old one, copied from the item's **Password history**, which Grafana refuses.
+3. **Check that the new password works and the old one is refused** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): sign in at `https://monitoring.russetleaf.dev`, which asks, in order, for Cloudflare Access's sign-in (its Google login method with a YubiKey touch, or the one-time PIN sent to the operator's address and read from that mailbox), then Grafana's user name, `admin`, and its password, copied from the item `rl-onprem - Grafana admin login`; sign out, and sign in with the old one, copied from the item's **Password history**, which Grafana refuses.
 
 ### Heartbeat URL
 
