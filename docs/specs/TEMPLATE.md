@@ -37,9 +37,10 @@ instead of deciding it here.
 
 Each choice the step needs from the operator, written as `AGENTS.md` asks of every decision brief: the problem in plain terms; the industry standard (what the vendor documents and what comparable production systems do, quoted with its source); each option with what it means in practice (what gets built, cost, risk, work now and later, any departure from a standard, the plan or an ADR); and the recommendation with its reason. Once answered, the line above the list records the date and the answers.
 
-1. **<the choice, as a question>** <the problem>. <the industry standard, with its source>:
-    - A: **<the recommended option>:** <what it means in practice>;
-    - B: <the other option>: <what it means in practice>.
+1. **<the choice, as a question>** <the problem>. <the industry standard, with its source>.
+    - **A:** <the option>: <what it means in practice>.
+    - **B:** <the other option>: <what it means in practice>.
+    - **Recommendation:** <the option>, because <the reason>. When the recommendation is checked again and changes, say what changed and why.
 
 ## Tasks
 
