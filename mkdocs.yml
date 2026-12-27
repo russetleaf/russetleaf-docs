@@ -48,6 +48,8 @@ markdown_extensions:
         kwds:
           case: lower
   - pymdownx.details
+  - pymdownx.quotes:
+      callouts: true
   - pymdownx.tilde
   - pymdownx.tasklist:
       custom_checkbox: true

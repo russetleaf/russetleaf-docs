@@ -2,7 +2,8 @@
 
 The step-by-step procedure for preparing the three nodes of the on-premises cluster `rl-onprem` before Talos is installed (Phase 1 [step 2.2](../plan.md#step-22-talos-cluster-three-control-plane-nodes)): reading each node's firmware, updating it, setting the firmware options Talos needs, erasing any old system, putting Secure Boot into setup mode, labeling the machines, and starting each node from the Talos Secure Boot ISO so that it enrolls the keys and waits for its configuration. The reasoning is in the [step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md) and [ADR 1067](../adr/1067-talos-secure-boot-keys.md); the hardware is listed in the design's [on-premises hardware](../design.md#on-premises-hardware).
 
-**Note:** the firmware labels in this guide are those Dell's and Lenovo's manuals give, and those the screens showed when the procedure was last carried out. Firmware updates change the menus without notice, and the manuals can lag behind them. Lenovo publishes no setup menu reference for the ThinkCentre M710q, so its labels are those its screens showed during the survey in Part 1, with firmware M1AKT59A. Where a screen differs, follow what it shows and fix this guide to match.
+> [!NOTE]
+> The firmware labels in this guide are those Dell's and Lenovo's manuals give, and those the screens showed when the procedure was last carried out. Firmware updates change the menus without notice, and the manuals can lag behind them. Lenovo publishes no setup menu reference for the ThinkCentre M710q, so its labels are those its screens showed during the survey in Part 1, with firmware M1AKT59A. Where a screen differs, follow what it shows and fix this guide to match.
 
 | Node | Model | Setup key | One-time boot menu | Disk |
 |---|---|---|---|---|

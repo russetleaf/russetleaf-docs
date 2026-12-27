@@ -2,7 +2,8 @@
 
 The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, and the public Projects board that tracks the plan. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The organization's other settings (base permissions, the workflow token, allowed Actions, rulesets) are code in `russetleaf-infra/envs/github/` from step 2.4.
 
-**Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
+> [!NOTE]
+> The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
 ## Before starting
 

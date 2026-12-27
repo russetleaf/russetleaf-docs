@@ -1,6 +1,7 @@
 # Runbook: dispose of or reuse equipment
 
-**Note:** the commands in this runbook come from each tool's documentation, checked on the dates in [References](#references). The nodes' firmware setup screens differ by manufacturer and are not documented by the manufacturers for these models in a form this runbook can quote, so the BIOS steps name the setting, not the menu path: record the labels the screen shows at the first use, and fix the step. When a screen differs from this runbook, follow what the screen shows.
+> [!NOTE]
+> The commands in this runbook come from each tool's documentation, checked on the dates in [References](#references). The nodes' firmware setup screens differ by manufacturer and are not documented by the manufacturers for these models in a form this runbook can quote, so the BIOS steps name the setting, not the menu path: record the labels the screen shows at the first use, and fix the step. When a screen differs from this runbook, follow what the screen shows.
 
 ## Summary
 

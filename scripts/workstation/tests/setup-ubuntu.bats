@@ -15,6 +15,9 @@
 
 load helpers
 
+# `run !` below needs bats 1.5.0 or later; without this line bats prints warning BW02.
+bats_require_minimum_version 1.5.0
+
 ########################################
 # Stub every command a full run uses, for an Ubuntu 24.04 machine with snapd. The
 # sudo stub only records its arguments, in ${BATS_TEST_TMPDIR}/sudo.log, and keeps

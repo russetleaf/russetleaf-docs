@@ -79,7 +79,8 @@ The project follows the [Google developer documentation style guide](https://dev
 - **The click-path note,** after the opening paragraph of every guide that uses a web console:
 
     ```markdown
-    **Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
+    > [!NOTE]
+    > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
     ```
 
 - **Names are given, never left to the reader:** every step that creates something named (a host, an account, a Bitwarden item, a key, a file, a cloud resource) gives its exact name, following the [naming standard](naming.md) ([ADR 1065](../phase-1-russetleaf-dev/adr/1065-naming-standard.md); machines by [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)). Where the standard does not cover it, propose a rule for the standard first and ask the operator; never write a placeholder such as "a new item for the router", which two people following the guide would fill in differently.
@@ -93,7 +94,19 @@ The project follows the [Google developer documentation style guide](https://dev
 
 ## Notes and warnings
 
-Write a note or a warning as a paragraph that starts with a bold label: `**Note:**`, `**Warning:**` or `**Important:**`. Do not use Zensical's `!!! note` blocks or GitHub's `> [!NOTE]` alerts: each renders only on its own platform and shows as plain text on the other.
+Write a note or a warning as a GitHub-style alert: a blockquote whose first line is the marker alone, `> [!NOTE]`, `> [!IMPORTANT]` or `> [!WARNING]`, with the text on the lines that follow, each starting with `>` and a space:
+
+```markdown
+> [!NOTE]
+> The click paths in this guide are those the services showed when the procedure was last carried out.
+```
+
+- **Three types only:** `NOTE` for information the reader should notice even when skimming, `IMPORTANT` for what the reader needs to reach the goal, and `WARNING` for what must be done or avoided to prevent a problem, as GitHub defines them. GitHub's other two types are not used: `TIP` overlaps `NOTE`, and `CAUTION` overlaps `WARNING`, and a small set keeps the choice between them clear.
+- **The marker in capitals** and on its own line, with no title after it: Zensical recognizes only the uppercase marker, and GitHub and GitLab accept it.
+- **Rendered on all three:** GitHub and GitLab show the alert as a styled block, and the site does too, through the `pymdownx.quotes` extension with `callouts` turned on in `mkdocs.yml`.
+- **No `!!! note` blocks:** Zensical's admonition syntax shows as plain text on GitHub and GitLab. `tools/check_doc_style.py` fails an admonition, a paragraph that starts with a bold note label such as `**Note:**`, and an alert of another type or in lowercase.
+
+The update notes at the top of an ADR stay blockquotes that start with a bold label (`> **Update (YYYY-MM-DD):**`), since they record a change to the ADR rather than warn the reader.
 
 ## Word list
 
@@ -143,7 +156,7 @@ The same files render on GitHub and on docs.russetleaf.dev (Zensical). Write onl
 |---|---|
 | Nested lists | Indent four spaces; Zensical needs four, GitHub accepts either |
 | Lists and tables | A blank line before and after |
-| Notes and warnings | A bold label in a paragraph ([Notes and warnings](#notes-and-warnings)) |
+| Notes and warnings | A GitHub-style alert, `> [!NOTE]`, `> [!IMPORTANT]` or `> [!WARNING]` (GitHub, GitLab and the site render it); never `!!! note` ([Notes and warnings](#notes-and-warnings)) |
 | Diagrams | Mermaid in a `mermaid` code block (both render it), or a `text` block |
 | Task lists | `- [ ]` and `- [x]` (both render them) |
 | Links outside `docs/` | Full GitHub URLs |
@@ -158,7 +171,7 @@ The repos are public. Never write secrets, AWS account or Organization IDs, pers
 | Check | What it enforces | Pre-commit | Claude Code hook | CI |
 |---|---|---|---|---|
 | **Vale** (`.vale.ini`, the Google style package and the project's vocabulary) | Spelling, the capitalization of product names, Latin abbreviations, first person, future tense, ellipses, units and ordinals | Yes | Yes | Yes |
-| `tools/check_doc_style.py` | Second person, contractions and sentence-case headings | Yes | Yes | Yes |
+| `tools/check_doc_style.py` | Second person, contractions, sentence-case headings, dated references, and notes and warnings as alerts (no `!!! note`, no bold `**Note:**` label, only the three alert types) | Yes | Yes | Yes |
 | `tools/check_doc_links.py` | References to ADRs and documents are links | Yes | Yes | Yes |
 | **markdownlint** (`.markdownlint-cli2.yaml`) | Heading levels and style, one H1, `-` bullets, list numbering and indentation, blank lines, code-block languages, emphasis style | No | No | Yes |
 | `zensical build --strict` | Broken links and anchors on the site | No | No | Yes |

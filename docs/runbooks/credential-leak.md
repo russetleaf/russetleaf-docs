@@ -1,6 +1,7 @@
 # Runbook: a credential may have leaked
 
-**Note:** the click paths in this runbook come from each provider's documentation, checked on the dates in [References](#references). Providers change their consoles without notice, and their own documentation can lag behind the console. Where the screen differs, follow what the screen shows, and correct this runbook afterwards.
+> [!NOTE]
+> The click paths in this runbook come from each provider's documentation, checked on the dates in [References](#references). Providers change their consoles without notice, and their own documentation can lag behind the console. Where the screen differs, follow what the screen shows, and correct this runbook afterwards.
 
 ## Summary
 

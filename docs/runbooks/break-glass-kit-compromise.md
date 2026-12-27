@@ -1,6 +1,7 @@
 # Runbook: break-glass kit compromised
 
-**Note:** the click paths in this runbook come from each provider's documentation, checked on the dates in [References](#references). Providers change their consoles without notice, and their own documentation can lag behind the console. Where a provider's documentation does not name a button, the label comes from the screen (checked on 2026-11-19, and marked so in the step), or the step says it is not yet known: record the label the screen shows at the first drill, and fix the step. During an incident, follow what the screen shows.
+> [!NOTE]
+> The click paths in this runbook come from each provider's documentation, checked on the dates in [References](#references). Providers change their consoles without notice, and their own documentation can lag behind the console. Where a provider's documentation does not name a button, the label comes from the screen (checked on 2026-11-19, and marked so in the step), or the step says it is not yet known: record the label the screen shows at the first drill, and fix the step. During an incident, follow what the screen shows.
 
 ## Summary
 

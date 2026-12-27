@@ -8,7 +8,8 @@ Workstation (Wi-Fi, 192.168.1.x) ──WireGuard──┐
 ISP router ── powerline ── ER605 WAN (192.168.1.y) │ ER605 LAN (10.10.0.1) ── switch ── the three nodes
 ```
 
-**Note:** the click paths in this guide are those the router's web interface showed when the procedure was last carried out. Firmware updates change the interface without notice, and TP-Link's documentation can lag behind the interface. Before following a path, check TP-Link's current documentation for the ER605 (v2); where the screen still differs, follow what it shows and fix this guide to match. TP-Link's ER605 V2 user guide dates from 2022 and does not match firmware 2.4.x: where TP-Link's newer articles cover a page, the steps follow them, and the rest are confirmed against the screen when first carried out.
+> [!NOTE]
+> The click paths in this guide are those the router's web interface showed when the procedure was last carried out. Firmware updates change the interface without notice, and TP-Link's documentation can lag behind the interface. Before following a path, check TP-Link's current documentation for the ER605 (v2); where the screen still differs, follow what it shows and fix this guide to match. TP-Link's ER605 V2 user guide dates from 2022 and does not match firmware 2.4.x: where TP-Link's newer articles cover a page, the steps follow them, and the rest are confirmed against the screen when first carried out.
 
 ## Before starting
 
