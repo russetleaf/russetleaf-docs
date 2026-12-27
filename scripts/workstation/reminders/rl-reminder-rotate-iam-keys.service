@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: rotate the scoped IAM access keys (due 2027-03-23)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: rotate the scoped IAM keys" "Due 2027-03-23 (90 days, ADR 1061): the External Secrets key and any other scoped IAM access keys. Plan recurring tasks, 'Rotate scoped IAM keys'. Ask Claude for the hand-off."

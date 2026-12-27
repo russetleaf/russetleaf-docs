@@ -1,0 +1,9 @@
+[Unit]
+Description=RussetLeaf reminder on 2027-12-11 09:30:00 New York time
+
+[Timer]
+OnCalendar=2027-12-11 09:30:00 America/New_York
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: delete the retired OpenTofu state passphrase (v1)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: retired state passphrase" "The OpenTofu state runbook, Part 4, step 8: the last state copy written with v1 has expired. Ask Claude for the hand-off to delete the Bitwarden item 'OpenTofu russetleaf (retired v1) - state passphrase' and make a new vault export."

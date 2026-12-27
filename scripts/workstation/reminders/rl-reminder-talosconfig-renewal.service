@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: renew the talosconfig client certificate (expires 2027-12-15)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: renew the talosconfig" "The rl-onprem talosconfig client certificate expires 2027-12-15 (talosctl config info). ADR 1035. Ask Claude for the hand-off."

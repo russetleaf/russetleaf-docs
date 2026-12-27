@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: rotate the Renovate app's private key (due 2027-11-30)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: rotate the Renovate app key" "Due 2027-11-30 (yearly, ADR 1061): the russetleaf-renovate app's private key. Credential leak runbook, 'Renovate app private key'. Ask Claude for the hand-off."

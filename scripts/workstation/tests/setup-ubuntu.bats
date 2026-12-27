@@ -149,6 +149,33 @@ exit 255"
   grep -qx -- '--user enable --now rl-apt-vendor-updates.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
 }
 
+@test "the desktop reminders in reminders/ are copied unchanged and their timers enabled" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  stub_script systemctl "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/systemctl.log'"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local units="${BATS_TEST_TMPDIR}/.config/systemd/user" unit timers=""
+  for unit in "${SCRIPTS_DIR}"/reminders/rl-reminder-*.{service,timer}; do
+    cmp -s "${unit}" "${units}/${unit##*/}"
+    if [[ "${unit}" == *.timer ]]; then
+      timers+=" ${unit##*/}"
+    fi
+  done
+  [ -n "${timers}" ]
+  grep -qx -- "--user enable --now${timers}" "${BATS_TEST_TMPDIR}/systemctl.log"
+}
+
+@test "each reminder has a service and a timer, every timer persistent and in New York time" {
+  local timer
+  for timer in "${SCRIPTS_DIR}"/reminders/rl-reminder-*.timer; do
+    [ -f "${timer%.timer}.service" ]
+    grep -qx 'Persistent=true' "${timer}"
+    grep -q '^OnCalendar=.* America/New_York$' "${timer}"
+    grep -q '^ExecStart=/usr/bin/notify-send ' "${timer%.timer}.service"
+  done
+}
+
 @test "without a systemd user manager the idle timer is written but not enabled" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run

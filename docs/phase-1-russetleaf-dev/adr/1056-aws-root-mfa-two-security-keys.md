@@ -5,7 +5,7 @@
 - **Applies to:** the AWS management account's root user, and the operator's IAM Identity Center user
 - **Phase:** 1 (step 0.1; the Security Hub check in step 2.1b)
 
-> **Update ([ADR 1059](1059-google-workspace-identity.md), 2026-11-10):** the AWS root email addresses are no longer in the operator's personal Google Account: each AWS account's root email is a Google group on russetleaf.dev in Google Workspace, with the operator as member. The Advanced Protection point below now applies to the Workspace account that receives those groups' mail.
+> **Update ([ADR 1059](1059-google-workspace-identity.md), 2026-12-27):** the AWS root email addresses are no longer in the operator's personal Google Account: each AWS account's root email is a Google group on russetleaf.dev in Google Workspace, with the operator as member. The Advanced Protection point below now applies to the Workspace account that receives those groups' mail.
 
 ## Context
 

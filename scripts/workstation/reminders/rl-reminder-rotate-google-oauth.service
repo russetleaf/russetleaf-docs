@@ -1,0 +1,6 @@
+[Unit]
+Description=RussetLeaf reminder: rotate Cloudflare Access's Google OAuth client secret (due 2027-12-23)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: rotate the Google OAuth secret" "Due 2027-12-23 (yearly, ADR 1061): Cloudflare Access's client rl-onprem-access. Credential leak runbook, 'Google OAuth client secret rl-onprem-access'. Ask Claude for the hand-off."

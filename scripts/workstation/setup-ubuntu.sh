@@ -12,7 +12,8 @@ set -Eeuo pipefail
 # Claude Code (from Anthropic's repository), mise and direnv with their shell hooks, the Bitwarden CLI and
 # desktop app, the GitHub CLI and Opengrep, the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
-# weekly notice of updates waiting in the vendors' apt repositories. Safe to run
+# weekly notice of updates waiting in the vendors' apt repositories, and the desktop
+# reminders kept in reminders/. Safe to run
 # again: each step checks or overwrites its own files instead of appending. A
 # rerun also upgrades the packages it installs, if newer versions exist.
 #
@@ -660,6 +661,36 @@ function install_update_timers() {
 }
 
 ########################################
+# Install the desktop reminders kept in reminders/ (each rl-reminder-<subject>.service
+# and .timer, which show a notification with notify-send), and enable each timer where
+# a user service manager runs; a rerun overwrites them, so a date changed in the repo
+# reaches the workstation
+# Globals:
+#   SCRIPT_DIR, SYSTEMD_USER_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_reminders() {
+  local unit
+  local -a timers=()
+
+  log_step "Desktop reminders (rl-reminder-*.timer)"
+  mkdir -p "${SYSTEMD_USER_DIR}"
+  for unit in "${SCRIPT_DIR}"/reminders/rl-reminder-*.{service,timer}; do
+    cat "${unit}" >"${SYSTEMD_USER_DIR}/${unit##*/}"
+    if [[ "${unit}" == *.timer ]]; then
+      timers+=("${unit##*/}")
+    fi
+  done
+  if systemctl --user show-environment >/dev/null 2>&1; then
+    systemctl --user daemon-reload
+    systemctl --user enable --now "${timers[@]}"
+  else
+    log_warn "no systemd user manager here; the reminder timers are written but not enabled"
+  fi
+}
+
+########################################
 # Whether ClamAV's main and daily signature databases are in CLAMAV_DB_DIR, as
 # clamd's units require (a .cvd or .cld file, or an .inc folder, for each)
 # Globals:
@@ -888,6 +919,7 @@ function main() {
   install_vale
   install_python_tools
   install_update_timers
+  install_reminders
   print_next_steps
 }
 

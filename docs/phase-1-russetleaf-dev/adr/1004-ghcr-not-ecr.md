@@ -5,7 +5,7 @@
 - **Applies to:** both sites
 - **Phase:** 1. Later: Phase 3 may add an ECR pull-through cache for GHCR.
 
-> **Update ([ADR 1060](1060-github-organization-and-gitlab-group.md), 2026-11-10):** the images and charts are published under the `russetleaf` GitHub organization, `ghcr.io/russetleaf/`.
+> **Update ([ADR 1060](1060-github-organization-and-gitlab-group.md), 2026-11-12):** the images and charts are published under the `russetleaf` GitHub organization, `ghcr.io/russetleaf/`.
 
 > **Update ([ADR 1030](1030-github-actions-ci.md), 2026-11-01):** The repos are now made **public early** ([ADR 1030](1030-github-actions-ci.md)), so the GHCR packages are made public at first push: no private-package storage limit and no pull secrets are needed. The private-package mitigations below apply only if a repo has to stay private.
 
