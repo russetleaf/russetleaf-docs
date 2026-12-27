@@ -252,3 +252,5 @@ Logpush
 keyfile
 netplan
 Packagist
+Gravatar
+EDPB
