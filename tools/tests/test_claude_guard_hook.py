@@ -25,6 +25,12 @@ REFUSED = [
     'for f in $(find ~/.aws/cli -type f); do head "$f"; done; ls ~/.aws/sso/cache',
     'jq . ~/.aws/credentials',
     'cat ~/.config/gh/hosts.yml',
+    'cat ~/.kube/config',
+    'yq . ~/.talos/config',
+    'jq . "$HOME/.config/Bitwarden CLI/data.json"',
+    'cat .env',
+    'source ./.env',
+    'grep TOKEN infra/.env',
 ]
 
 ALLOWED = [
@@ -39,6 +45,12 @@ ALLOWED = [
     'ls -la ~/.aws/cli',
     'cat ~/.aws/config',
     "jq 'keys' ~/.aws/cli/agent-toolkit/state.json",
+    'kubectl get nodes',
+    'talosctl -n 10.10.0.11 version',
+    'direnv exec envs/onprem sh -c true',
+    'cat envs/onprem/.envrc',
+    'cp .env.example .env.sample',
+    'bw status',
 ]
 
 
@@ -70,11 +82,68 @@ class HookTest(unittest.TestCase):
         result = self.run_hook({'tool_name': 'Bash', 'tool_input': {'command': 'git push'}})
         self.assertEqual(result.stdout, '')
 
-    def test_other_tools_and_bad_input_are_left_alone(self):
+    def test_an_allowed_file_and_another_tool_get_no_output(self):
         self.assertEqual(self.run_hook({'tool_name': 'Read', 'tool_input': {'file_path': '/x'}}).stdout, '')
-        result = subprocess.run([sys.executable, str(HOOK)], input='not json',
-                                capture_output=True, text=True, check=True)
-        self.assertEqual(result.stdout, '')
+        self.assertEqual(self.run_hook({'tool_name': 'WebFetch', 'tool_input': {'url': 'https://x'}}).stdout, '')
+
+    def test_a_credential_file_gets_a_deny_decision(self):
+        result = self.run_hook({'tool_name': 'Read', 'tool_input': {'file_path': '~/.talos/config'}})
+        self.assertEqual(json.loads(result.stdout)['hookSpecificOutput']['permissionDecision'], 'deny')
+
+    def test_bad_input_is_refused(self):
+        for text in ('not json', '[]', '{"tool_name": "Bash", "tool_input": "x"}'):
+            with self.subTest(text=text):
+                result = subprocess.run([sys.executable, str(HOOK)], input=text,
+                                        capture_output=True, text=True, check=True)
+                output = json.loads(result.stdout)['hookSpecificOutput']
+                self.assertEqual(output['permissionDecision'], 'deny')
+
+
+HOME = '/home/operator'
+
+FILE_REFUSED = [
+    ('Read', {'file_path': f'{HOME}/.aws/cli/cache/abc.json'}),
+    ('Read', {'file_path': f'{HOME}/.aws/sso/cache/abc.json'}),
+    ('Read', {'file_path': f'{HOME}/.aws/credentials'}),
+    ('Read', {'file_path': f'{HOME}/.kube/config'}),
+    ('Read', {'file_path': f'{HOME}/.talos/config'}),
+    ('Read', {'file_path': f'{HOME}/.config/gh/hosts.yml'}),
+    ('Read', {'file_path': f'{HOME}/.config/Bitwarden CLI/data.json'}),
+    ('Read', {'file_path': '/srv/app/.env'}),
+    ('Edit', {'file_path': f'{HOME}/.kube/config', 'old_string': 'a', 'new_string': 'b'}),
+    ('Write', {'file_path': f'{HOME}/.talos/config', 'content': 'x'}),
+    ('NotebookEdit', {'notebook_path': f'{HOME}/.talos/notes.ipynb'}),
+    ('Grep', {'pattern': 'token', 'path': f'{HOME}/.aws/sso/cache'}),
+    ('Grep', {'pattern': 'token', 'path': f'{HOME}', 'glob': '.env'}),
+    ('Glob', {'pattern': '**/.kube/*', 'path': f'{HOME}'}),
+    ('Glob', {'pattern': '*', 'path': f'{HOME}/.talos'}),
+]
+
+FILE_ALLOWED = [
+    ('Read', {'file_path': f'{HOME}/.aws/config'}),
+    ('Read', {'file_path': f'{HOME}/GitHub/russetleaf-docs/AGENTS.md'}),
+    ('Read', {'file_path': f'{HOME}/GitHub/russetleaf-infra/envs/onprem/.envrc'}),
+    ('Read', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.env.example'}),
+    ('Read', {'file_path': f'{HOME}/.kubectl-notes.md'}),
+    ('Edit', {'file_path': f'{HOME}/GitHub/russetleaf-docs/README.md'}),
+    ('Grep', {'pattern': 'kubeconfig', 'path': f'{HOME}/GitHub/russetleaf-docs'}),
+    ('Glob', {'pattern': '**/*.md', 'path': f'{HOME}/GitHub/russetleaf-docs'}),
+]
+
+
+class FileToolTest(unittest.TestCase):
+    def test_refused(self):
+        for tool, tool_input in FILE_REFUSED:
+            with self.subTest(tool=tool, tool_input=tool_input):
+                self.assertIsNotNone(claude_guard_hook.check_file_tool(tool_input, HOME))
+
+    def test_allowed(self):
+        for tool, tool_input in FILE_ALLOWED:
+            with self.subTest(tool=tool, tool_input=tool_input):
+                self.assertIsNone(claude_guard_hook.check_file_tool(tool_input, HOME))
+
+    def test_a_relative_path_is_resolved_before_the_check(self):
+        self.assertTrue(claude_guard_hook.protected_path(f'{HOME}/GitHub/../.kube/config', HOME))
 
 
 if __name__ == '__main__':
