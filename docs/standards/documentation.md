@@ -106,7 +106,7 @@ Write a note or a warning as a GitHub-style alert: a blockquote whose first line
 - **Rendered on all three:** GitHub and GitLab show the alert as a styled block, and the site does too, through the `pymdownx.quotes` extension with `callouts` turned on in `mkdocs.yml`.
 - **No `!!! note` blocks:** Zensical's admonition syntax shows as plain text on GitHub and GitLab. `tools/check_doc_style.py` fails an admonition, a paragraph that starts with a bold note label such as `**Note:**`, and an alert of another type or in lowercase.
 
-The update notes at the top of an ADR stay blockquotes that start with a bold label (`> **Update (YYYY-MM-DD):**`), since they record a change to the ADR rather than warn the reader.
+The update notes at the top of an ADR stay blockquotes that start with a bold label naming the source of the change and its date, `> **Update (<source>, YYYY-MM-DD):**`, or the date alone when the note itself is the record; the source is a link to the decision log, the ADR or spec that made the change, or the plan step (`> **Update ([decision log](../plan.md#decision-log), 2026-12-27):**`), since they record a change to the ADR rather than warn the reader.
 
 ## Word list
 

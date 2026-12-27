@@ -5,7 +5,7 @@
 - **Applies to:** both sites
 - **Phase:** 1. Later: Phase 2 adds the summarizer and Bedrock log alerts; Phase 3 adds Loki on EKS (14-day retention).
 
-> **Update ([ADR 1058](1058-security-detections-as-code.md)):** the `security` tenant is kept for **90 days** (the `apps` tenant stays at 7), and security analysis across sources is done with **Sigma rules converted to Loki alert rules**, with CloudTrail and GuardDuty events forwarded into Loki, instead of waiting for a SIEM.
+> **Update ([ADR 1058](1058-security-detections-as-code.md), 2026-11-08):** the `security` tenant is kept for **90 days** (the `apps` tenant stays at 7), and security analysis across sources is done with **Sigma rules converted to Loki alert rules**, with CloudTrail and GuardDuty events forwarded into Loki, instead of waiting for a SIEM.
 
 ## Context
 

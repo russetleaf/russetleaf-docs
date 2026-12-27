@@ -5,7 +5,7 @@
 - **Applies to:** both sites
 - **Phase:** 1 (WordPress's allow-list; the default AppArmor profile on Talos in step 6.1). Later: Phase 2 adds the summarizer, gateway and llama.cpp lists; Phase 3 tries Tetragon enforcement on EKS.
 
-> **Update ([ADR 1020](1020-three-node-ha-onprem-cluster.md)):** With the three-node on-premises cluster's extra memory, **Tetragon enforcement is realistic on premises** after its EKS trial.
+> **Update ([ADR 1020](1020-three-node-ha-onprem-cluster.md), 2026-11-01):** With the three-node on-premises cluster's extra memory, **Tetragon enforcement is realistic on premises** after its EKS trial.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Talos no longer lacks AppArmor entirely. Since Talos 1.8, "Talos Linux can now apply the default AppArmor profiles to all workloads started via containerd, if the machine is installed with the AppArmor LSM enforced via the extraKernelArgs" (`security=apparmor`) ([Talos 1.8.0 release notes](https://github.com/siderolabs/talos/releases/tag/v1.8.0)), and Talos's SELinux page says "SELinux also needs to be disabled if you are enabling AppArmor, because both security modules cannot be enabled at the same time" ([Talos: SELinux](https://docs.siderolabs.com/talos/v1.14/security/selinux)). SELinux on Talos is still "in an experimental state", in permissive mode by default. The Context's "Talos does not ship AppArmor" and the alternative's "not available on Talos" are therefore out of date: the default AppArmor profile for containerd workloads is available on Talos at the cost of SELinux, though custom per-workload profiles are not documented. Whether this changes the decision is for the operator.
 

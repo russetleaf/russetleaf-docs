@@ -9,7 +9,7 @@
 
 ## Change
 
-A change to the reusable workflows, this repo's workflows, the Renovate preset or the shared scripts is a production change ([ADR 1063](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1063-change-management/)); for any other change, write "Not a production change" and delete the list.
+A change to the reusable workflows, this repo's workflows, the Renovate preset or the shared scripts is a production change ([ADR 1063](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1063-change-management/)), and so is a pull request that records a production change made by hand: a setup guide or runbook updated for a console, router or account setting, opened before the change and merged once it is verified; for any other change, write "Not a production change" and delete the list.
 
 - **Type:** <!-- standard (name the catalog entry), normal or emergency (link the incident thread) -->
 - **Risk:** <!-- low, medium or high, and why; high: can take the site down or lose data, changes a security control, touches Talos, etcd, Cilium, Argo CD, storage or the databases, or cannot be undone -->
@@ -25,5 +25,6 @@ Tick each item, or leave it empty and say why under it.
 
 - [ ] **Related documents updated:** other documents the change makes outdated, and the setup guides for anything set by hand
 - [ ] **Decisions recorded,** or none made: in the plan's [decision log](https://docs.russetleaf.dev/phase-1-russetleaf-dev/plan/#decision-log), and significant ones as ADRs
+- [ ] **Security governance updated,** or none affected: the [statement of applicability](https://docs.russetleaf.dev/security/controls-matrix/) for a control implemented, changed or removed, the [threat model](https://docs.russetleaf.dev/security/threat-model/) for a trust boundary, the [cryptography inventory](https://docs.russetleaf.dev/security/cryptography/) for a use of cryptography, and the [risk register](https://docs.russetleaf.dev/security/risk-register/) or [supplier register](https://docs.russetleaf.dev/security/suppliers/) for a new risk or supplier
 - [ ] **Deferred work recorded,** or none: in the phase's [improvements list](https://docs.russetleaf.dev/phase-1-russetleaf-dev/improvements/)
 - [ ] **Checks pass locally:** `pre-commit run --all-files`, `bats -r scripts`, `zensical build --strict` and markdownlint

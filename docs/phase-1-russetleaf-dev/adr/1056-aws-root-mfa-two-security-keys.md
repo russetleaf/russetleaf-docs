@@ -5,6 +5,8 @@
 - **Applies to:** the AWS management account's root user, and the operator's IAM Identity Center user
 - **Phase:** 1 (step 0.1; the Security Hub check in step 2.1b)
 
+> **Update ([ADR 1059](1059-google-workspace-identity.md), 2026-11-10):** the AWS root email addresses are no longer in the operator's personal Google Account: each AWS account's root email is a Google group on russetleaf.dev in Google Workspace, with the operator as member. The Advanced Protection point below now applies to the Workspace account that receives those groups' mail.
+
 ## Context
 
 [ADR 1055](1055-aws-root-mfa-synced-authenticator.md) kept Google Authenticator, with cloud sync on, as the root user's main factor, because the only security key lived in the safe and opening it for every sign-in was impractical. It accepted three costs: an authenticator code can be phished at AWS's sign-in page, the synced codes sit in the same Google Account as the root email address, and Security Hub's CIS control **IAM.6** (hardware MFA for the root user) had to be suppressed.

@@ -5,7 +5,7 @@
 - **Applies to:** `russetleaf-wordpress` and `russetleaf-llm-summarizer` (and Scorecard on all four repos)
 - **Phase:** 1 (`russetleaf-wordpress`). Later: Phase 2 builds `russetleaf-llm-summarizer` through the same pipeline.
 
-> **Update ([ADR 1053](1053-open-source-tools-by-default.md)):** SAST uses **Opengrep**, the open-source fork of Semgrep's engine, with the same rule syntax, because Semgrep moved features and its maintained rules away from open source. The rules are the project's own plus open rule sets. The reasoning below for Semgrep over CodeQL applies to Opengrep unchanged.
+> **Update ([ADR 1053](1053-open-source-tools-by-default.md), 2026-11-06):** SAST uses **Opengrep**, the open-source fork of Semgrep's engine, with the same rule syntax, because Semgrep moved features and its maintained rules away from open source. The rules are the project's own plus open rule sets. The reasoning below for Semgrep over CodeQL applies to Opengrep unchanged.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** from version 4, `actions/attest-build-provenance` is a wrapper around `actions/attest`, and its README says new implementations should use `actions/attest` instead; existing users may keep it ([actions/attest-build-provenance](https://github.com/actions/attest-build-provenance), read 2026-12-27). The decision (signed SLSA provenance from GitHub's artifact attestations, built in a reusable workflow) is unchanged; step 5.1 chooses which of the two actions the release workflow calls.
 

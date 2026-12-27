@@ -164,7 +164,7 @@ The project depends on more than AWS: **GitHub** (code, CI, packages, attestatio
 
 - **Helm charts are signed** with cosign like the images, verified in CI before the version-bump pull request, and **pinned by digest** in `russetleaf-gitops` (a tag can be overwritten in GHCR; a digest cannot).
 - **Mirrored third-party images:** a scheduled workflow copies the critical upstream images (Cilium, Argo CD, Kyverno, MariaDB, cert-manager and others) **by digest** into GHCR after verifying the publishers' signatures where they exist, and re-signs them; the clusters pull from the mirror, protecting against upstream deletions and Docker Hub rate limits.
-- **Hash-pinned dependencies:** uv's lock file with hashes (Python) and `composer.lock` (PHP), so a compromised package version cannot be swapped in.
+- **Pinned dependencies:** uv's lock file with hashes (Python), so a compromised package version cannot be swapped in, and `composer.lock` (PHP), which pins each package's exact version and source but, with empty checksums for these packages, is not a hash pin.
 
 ### Web application security
 
@@ -211,7 +211,7 @@ The project depends on more than AWS: **GitHub** (code, CI, packages, attestatio
 | Run as non-root | **Require Run As Non-Root** (`require-run-as-nonroot`), from the Pod Security `restricted` set | Containers run as a non-root user. The WordPress image runs Apache as `www-data` on port 8080 (non-root processes cannot use port 80) |
 | seccomp profile | **Restrict Seccomp (Strict)** (`restrict-seccomp-strict`), from the Pod Security `restricted` set | Every container runs with `seccompProfile: RuntimeDefault`, which blocks dozens of rarely needed, risky system calls at no cost; see [Sandboxed runtimes](#sandboxed-runtimes-gvisor) |
 | Sandboxed CI runners (on-premises) | A validate rule on `runtimeClassName` | Pods in the ARC runners' namespace must use the `gvisor` RuntimeClass |
-| Read-only root filesystem | **Require Read-Only Root Filesystem** (`require-ro-rootfs`) | Containers cannot write to their own filesystem. WordPress gets small writable `emptyDir` volumes for `/tmp`, Apache's run and lock directories, PHP sessions and, only if the chosen offload plugin writes uploads locally first, the uploads directory. Backs up the Falco rule on writes to `/var/www/html` |
+| Read-only root filesystem | **Require Read-Only Root Filesystem** (`require-ro-rootfs`) | Containers cannot write to their own filesystem. WordPress gets small writable `emptyDir` volumes for `/tmp`, Apache's run and lock directories, PHP sessions and, only if the chosen offload plugin writes uploads locally first, the uploads directory. Backs up the Falco rule on writes to `/usr/src/wordpress`, the code tree the image serves |
 | Health probes | **Require Pod Probes** (`require-pod-probes`) | Readiness and liveness probes on every long-running workload; Argo Rollouts, the HPA and Kubernetes' own restarts depend on them |
 | No NodePorts | **Disallow NodePort** (`restrict-nodeport`), plus a rule blocking `LoadBalancer` Services | Nothing needs them, with one named exception: traffic arrives through the Cloudflare Tunnel on premises, into the Gateway's `NodePort` Service in `ingress`, the only Service type Cilium offers besides `LoadBalancer` ([ADR 1044](adr/1044-cilium-gateway-api.md)), and through the ALB (created from an Ingress, target type `ip`) on AWS |
 | Unique Ingress hosts | **Unique Ingress Host and Path** (`unique-ingress-host-and-path`), which looks up existing Ingresses before admitting a new one | Two Ingresses (or, on premises, two HTTPRoutes, through a matching rule) cannot claim the same host and path (for example, a staging or admin hostname colliding with production) |
@@ -443,7 +443,7 @@ Both images are built in **GitHub Actions** and only reach GHCR after passing co
 - **Falco** watches running containers (using its modern eBPF driver) and alerts on suspicious behavior. Kyverno only checks resources when they are created; Falco covers what happens after. Custom rules for this design:
     - a **shell started** in a WordPress pod (and, from Phase 2, a summarizer or gateway pod), which normally never happens
     - **any process not on a workload's allow-list** (for example, anything other than `apache2` and `php` in WordPress); see [Process allow-listing](#process-allow-listing)
-    - **files written under `/var/www/html`**, since WordPress code is built into the image and `DISALLOW_FILE_MODS` is set
+    - **files written under `/usr/src/wordpress`**, since WordPress code is built into the image and `DISALLOW_FILE_MODS` is set
 - **Falcosidekick** sends Falco alerts to Alertmanager, Grafana and Slack (`#rl-security`). (On AWS, GuardDuty EKS Runtime Monitoring is the managed alternative; Falco runs the same on both clusters.)
 - **Falco runs continuously, not on a schedule:** it is a DaemonSet (one pod per node) watching system calls live, so alerts arrive within seconds. Because nothing re-runs it if it stops, **Falco's own health is monitored**: Falco's and Falcosidekick's metrics are scraped by Prometheus (ServiceMonitors), with these alerts (runbooks in `docs/runbooks/`):
 
@@ -481,7 +481,7 @@ Many WordPress-on-AWS guides, including AWS's own reference architecture, put `w
 |---|---|---|
 | What is running | Can change at runtime (admin installs, plugin updates, edited files), so it drifts from Git | **Exactly what is in Git**: a signed, scanned image, pinned by digest |
 | Rollback | Rolling back the image does not roll back files changed on EFS | Roll back the image version; done |
-| Security | A writable code directory is where attackers hide web shells, and they persist across restarts | Read-only root filesystem (Kyverno), Falco alerts on writes to `/var/www/html`; a compromised pod is replaced clean |
+| Security | A writable code directory is where attackers hide web shells, and they persist across restarts | Read-only root filesystem (Kyverno), Falco alerts on writes to `/usr/src/wordpress`; a compromised pod is replaced clean |
 | Performance | PHP reads many small files per request, each over the network (needs careful OPcache tuning) | Code is on local disk in the image; media is served by the CDN straight from S3 |
 | Cost | ~$0.30/GB-month, plus throughput charges at scale | ~$0.023/GB-month; the CDN serves media without touching the pods |
 | On-premises environment | No EFS on premises; would need an NFS server (more load on 8 GB) | The same S3 approach works identically on premises |
@@ -1088,7 +1088,7 @@ AWS only lets Budgets and Cost Explorer filter by custom tags (`Project`, `Site`
 
 ## Change management
 
-Every production change has one record, its **pull request**, which acts as the request for change: the reason, risk, tests, rollback plan, approval (the merge), implementation (Argo CD or OpenTofu applying the merged commit) and verification. Changes are **standard** (proven, pre-authorized procedures: Renovate patches, gated image promotions, scheduled machine-credential rotations), **normal** (risk-rated, with a rehearsal and a maintenance window for high-risk changes) or **emergency** (a shortened path during an incident). Changes by hand are recorded by the pull request that updates their setup guide, or by a `change` issue. Argo CD and the OpenTofu drift checks catch changes made outside the process, and failed, rolled-back and emergency changes are reviewed monthly. The process, and how it meets ISO/IEC 27001:2022 control 8.32, SOC 2 CC8.1 and NIST SP 800-53 CM-3, is in [ADR 1063](adr/1063-change-management.md).
+Every production change has one record, its **pull request**, which acts as the request for change: the reason, risk, tests, rollback plan, approval (the merge), implementation (Argo CD or OpenTofu applying the merged commit) and verification. Changes are **standard** (proven, pre-authorized procedures: Renovate patches of GitHub Actions and CLI tools, gated image promotions, scheduled machine-credential rotations), **normal** (risk-rated, with a rehearsal and a maintenance window for high-risk changes) or **emergency** (a shortened path during an incident). Changes by hand are recorded by the pull request that updates their setup guide, or by a `change` issue. Argo CD and the OpenTofu drift checks catch changes made outside the process, and failed, rolled-back and emergency changes are reviewed monthly. The process, and how it meets ISO/IEC 27001:2022 control 8.32, SOC 2 CC8.1 and NIST SP 800-53 CM-3, is in [ADR 1063](adr/1063-change-management.md).
 
 ## Update strategy
 
@@ -1100,7 +1100,7 @@ Every update, from a WordPress plugin to a Kubernetes version, arrives as a **pu
 |---|---|---|---|
 | **WordPress core, plugins, themes** (`russetleaf-wordpress`) | **Renovate** pull requests. Plugins and themes are managed with **Composer through WPackagist** (a Composer mirror of the WordPress.org plugin and theme directories), so Renovate can track them | Build → kind ci tests → **staging** → promotion PR to prod → Argo Rollouts canary | Weekly; **security releases within 48 hours** |
 | **Base images** (official `wordpress`, Python) | Renovate updates the **pinned digests**; a **weekly scheduled rebuild** picks up OS patches even without code changes | Same pipeline as above | Weekly |
-| **Platform components** (Cilium, Argo CD, Kyverno, Falco, Loki, Tempo, etc.) | Renovate in `russetleaf-gitops`, **grouped** into one pull request per component | **Patch versions:** auto-merge once CI passes. **Minor and major versions:** read the changelog, try on a **local Talos-in-Docker cluster** first, merge by hand. (Staging does not help here: platform components are shared by staging and prod.) | Weekly review; minors monthly |
+| **Platform components** (Cilium, Argo CD, Kyverno, Falco, Loki, Tempo, etc.) | Renovate in `russetleaf-gitops`, **grouped** into one pull request per component | **Patch versions:** normal changes, merged by hand once CI passes ([ADR 1063](adr/1063-change-management.md)). **Minor and major versions:** read the changelog, try on a **local Talos-in-Docker cluster** first, merge by hand. (Staging does not help here: platform components are shared by staging and prod.) | Weekly review; minors monthly |
 | **Talos and Kubernetes** (on-premises) | Versions bumped in `russetleaf-infra/envs/onprem` (Renovate tracks them with a custom version rule) | Take an **etcd snapshot** and an on-demand MariaDB backup; rehearse on a local Talos cluster; check Cilium and other components support the new Kubernetes version; upgrade **Talos one node at a time** (`rl-onprem-cp02`, `rl-onprem-cp01`, then `rl-onprem-cp03`), checking etcd health between nodes, so the site stays up throughout, then Kubernetes (`talosctl upgrade-k8s`). Roll back with `talosctl rollback` | Talos patches monthly; Kubernetes minor versions within a few months of release, staying **within the supported window** |
 | **OpenTofu providers and modules** | Renovate (with the lock file) | CI plan, Checkov, `tofu test` | Monthly |
 | **CLI tools and GitHub Actions** | Renovate (`.mise.toml`; actions pinned to commit hashes) | CI | Monthly; patches auto-merge |
@@ -1110,7 +1110,7 @@ Every update, from a WordPress plugin to a Kubernetes version, arrives as a **pu
 
 - **Schedule:** pull requests opened on a weekly window (for example, early Monday), except **security** updates, which open immediately.
 - **Grouping:** one pull request per platform component or related set (for example, all Cilium charts and images together), to keep reviews small and rollbacks clean.
-- **Auto-merge:** **patch** updates for platform charts, CLI tools and GitHub Actions merge automatically once CI passes; everything else waits for review.
+- **Auto-merge:** **patch** updates for CLI tools (`.mise.toml`) and GitHub Actions merge automatically once CI passes, three days after their release; everything else, platform chart patches included, waits for review.
 - **Dependency Dashboard:** Renovate's dashboard issue in each repo lists every pending update, so nothing is silently ignored.
 - **Custom version rules** for versions Renovate cannot find by itself (Talos and Kubernetes versions in OpenTofu, the EKS AMI version).
 
@@ -1269,12 +1269,12 @@ The database is protected in two ways. Against a **node failure**, MariaDB Opera
 |---|---|
 | Backup type | **Logical** (`mariadb-dump`, plain SQL, gzip-compressed). It can be restored into the on-premises MariaDB **and** into RDS for MariaDB. Physical backups (`mariadb-backup`) cannot be restored into RDS. |
 | Schedule | **Every 6 hours**, giving a recovery point of at most 6 hours of lost changes (the on-premises cluster has no replicated storage; see [ADR 1010](adr/1010-local-storage-no-ceph.md)) |
-| Retention | 14 days (the operator's `maxRetention`), plus an S3 lifecycle rule as a safety net |
+| Retention | **About 60 days, by the bucket's lifecycle rule:** each dump is a current object for 30 days, then a noncurrent version for 30 more, since the bucket is versioned ([ADR 1042](adr/1042-s3-versioning-lifecycle-and-storage-classes.md)); no `maxRetention`, since the backup key may write but not delete ([step 4.5 spec](../specs/phase-1/4.5-database-and-cache.md#decisions), decision 6A) |
 | Bucket | `rl-onprem-db-backups-<suffix>` ([ADR 1065](adr/1065-naming-standard.md); the suffix comes from OpenTofu's outputs), created in `russetleaf-infra/envs/onprem` with the `s3-bucket` module: versioning on, **SSE-KMS with a customer-managed key** (only the backup, restore and staging-data roles and replication may use it; [ADR 1043](adr/1043-database-encryption.md)), public access blocked, objects and old versions expire after 30 days |
 | Credentials | IAM key allowed only to write to and read from that bucket, kept in Secrets Manager and synced by External Secrets (or a keyless IAM role once keyless OIDC access (Phase 1 step 9.1) is done) |
 | Monitoring | The `Backup` runs as a Kubernetes CronJob, so kube-state-metrics reports its last success. Alertmanager alerts if the last successful backup is more than 7 hours old. |
 | Restore test | Monthly: restore the latest backup into a scratch MariaDB instance in the cluster (the operator's `Restore` resource, or a new `MariaDB` that bootstraps from the backup), check the post count, then delete it |
-| Cost | Under $1/month (dumps of a small site are a few MB each, four a day, kept 14 days) |
+| Cost | Under $1/month (dumps of a small site are a few MB each, four a day, kept about 60 days) |
 
 Example `Backup` resource (outline; check field names against the installed operator version):
 

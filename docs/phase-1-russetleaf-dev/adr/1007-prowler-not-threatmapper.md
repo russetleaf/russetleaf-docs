@@ -5,7 +5,7 @@
 - **Applies to:** every AWS account in the Organization ([ADR 1019](1019-aws-multi-account-sra.md))
 - **Phase:** 1. Later: Phase 3 adds a Prowler run per demo with the stack up.
 
-> **Update ([ADR 1019](1019-aws-multi-account-sra.md)):** The project now follows the AWS Security Reference Architecture, with **Security Hub** (AWS Foundational Security Best Practices and CIS standards) as the **continuous** posture check across all accounts. Prowler remains as a free monthly **second opinion**, now run against every account. The "AWS Security Hub" alternative below was rejected on cost at the time; [ADR 1019](1019-aws-multi-account-sra.md) accepts that cost (about $5–15/month with Config and KMS).
+> **Update ([ADR 1019](1019-aws-multi-account-sra.md), 2026-11-01):** The project now follows the AWS Security Reference Architecture, with **Security Hub** (AWS Foundational Security Best Practices and CIS standards) as the **continuous** posture check across all accounts. Prowler remains as a free monthly **second opinion**, now run against every account. The "AWS Security Hub" alternative below was rejected on cost at the time; [ADR 1019](1019-aws-multi-account-sra.md) accepts that cost (about $5–15/month with Config and KMS).
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** ThreatMapper's current system requirements give the management console "8 cores" and "16 GB" of RAM on a single Docker host, or "3 nodes, 4 cores each" and "3 nodes, 8 GB each" on Kubernetes, more than the 4 cores this ADR recorded ([ThreatMapper: System Requirements](https://threatmapper.org/threatmapper/docs/console/requirements)). The console still needs more than `rl-onprem-cp01` has, so the decision stands.
 

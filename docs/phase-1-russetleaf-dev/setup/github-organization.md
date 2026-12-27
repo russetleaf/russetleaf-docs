@@ -1,6 +1,6 @@
 # Setup guide: the GitHub organization
 
-The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, and the public Projects board that tracks the plan. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The organization's other settings (base permissions, the workflow token, allowed Actions, rulesets) are code in `russetleaf-infra/envs/github/` from step 2.4.
+The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, and the public Projects board that tracks the plan. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The workflow token, allowed Actions and rulesets are code in `russetleaf-infra/envs/github/` from step 2.4; the organization's own settings, base permissions among them, are set by hand (Part 14) until improvement I1-32 puts them in OpenTofu.
 
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
@@ -387,6 +387,22 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 
     Expected: `rl/org/slack/security-webhook` twice. Only the plan role can read it back (`bootstrap/ci-secrets.tf`); the first `opentofu-drift` run in step 2.4's tests shows it read the value, and the URL itself was checked with a test message in that guide's Part 5.
 
+## Part 14: Base permissions
+
+The organization's members get **Read** on every repo by default ([ADR 1060](../adr/1060-github-organization-and-gitlab-group.md)), so a member added later gains no write access unless a repo grants it. The setting is made by hand until the organization's own settings are in OpenTofu (improvement I1-32 in the [improvements list](../improvements.md)).
+
+1. **Check first** (read-only):
+
+    ```bash
+    gh api orgs/russetleaf --jq '.default_repository_permission,.members_can_create_repositories'
+    ```
+
+    Expected: two lines, the base permission (`read` once this part is done) and whether members can create repositories. GitHub shows these fields only to an organization owner with full access to the organization's details; if both lines are `null`, the token lacks that access, and the check is made on the page in step 2 instead. If the first line is already `read`, skip step 3.
+
+2. Profile picture → **Organizations** → **russetleaf** → **Settings** (under the organization name; if it is not shown, the **More** menu, then **Settings**). In the **Access** section of the sidebar, select **Member privileges**.
+3. Under **Base permissions**, open the menu and select **Read**, then confirm with **Change default permission to Read** (GitHub names the chosen level on the button).
+4. **Check the change:** run the command of step 1 again. Expected: the first line is `read`; or, if the fields are `null`, **Base permissions** on the **Member privileges** page shows **Read** after the page is reloaded.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -404,6 +420,7 @@ The organization's part of the step 1.1 test:
 - [ ] `gh label list -R russetleaf/<repo> --search problem` lists `problem` in each repo, and `gh label list -R russetleaf/russetleaf-docs --search change` lists `change`.
 - [ ] `gh api repos/russetleaf/russetleaf-infra/environments/apply` shows the operator as the only required reviewer, **Prevent self-review** off, and deployment limited to the branch `main` (Part 12).
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
+- [ ] **Member privileges** shows **Base permissions** set to **Read** (Part 14).
 - [ ] Both OpenTofu apps are installed on the organization with exactly their permissions, their keys are in Bitwarden (each item found, and a token minted with it) and in Secrets Manager, and no `.pem` file is left in `~/Downloads` (Part 13).
 
 ## If something goes wrong
@@ -420,6 +437,8 @@ The organization's part of the step 1.1 test:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub: ["Setting base permissions for an organization"](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization), checked 2026-12-27
+- GitHub: ["Get an organization"](https://docs.github.com/en/rest/orgs/orgs#get-an-organization) ("To see the full details about an organization, the authenticated user must be an organization owner"), checked 2026-12-27
 - GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), ["Deployments and environments"](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), ["REST API endpoints for deployment environments"](https://docs.github.com/en/rest/deployments/environments) and ["REST API endpoints for deployment branch policies"](https://docs.github.com/en/rest/deployments/branch-policies), checked 2026-12-20
 - GitHub CLI: ["gh api"](https://cli.github.com/manual/gh_api), checked 2026-12-20
 - GitHub: ["Registering a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), ["Installing your own GitHub App"](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), ["Generating a JSON Web Token (JWT) for a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app), ["Permissions required for GitHub Apps"](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps), the REST pages for [apps](https://docs.github.com/en/rest/apps/apps), [installations](https://docs.github.com/en/rest/apps/installations) and [organizations](https://docs.github.com/en/rest/orgs/orgs), checked 2026-12-24

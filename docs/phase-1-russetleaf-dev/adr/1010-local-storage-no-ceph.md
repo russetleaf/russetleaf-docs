@@ -5,7 +5,7 @@
 - **Applies to:** russetleaf.dev (on-premises environment). aws.russetleaf.dev uses AWS's managed EBS and S3.
 - **Phase:** 1.
 
-> **Update ([ADR 1020](1020-three-node-ha-onprem-cluster.md)):** The on-premises cluster now has three nodes. Still no Ceph (memory per storage daemon) and no Longhorn (unnecessary): **database availability now comes from MariaDB primary–replica replication with automatic failover** (primary on `rl-onprem-cp03`, replica on `rl-onprem-cp01`), so a node or disk loss costs seconds of data, not hours. The 6-hourly S3 backups remain for disasters.
+> **Update ([ADR 1020](1020-three-node-ha-onprem-cluster.md), 2026-11-01):** The on-premises cluster now has three nodes. Still no Ceph (memory per storage daemon) and no Longhorn (unnecessary): **database availability now comes from MariaDB primary–replica replication with automatic failover** (primary on `rl-onprem-cp03`, replica on `rl-onprem-cp01`), so a node or disk loss costs seconds of data, not hours. The 6-hourly S3 backups remain for disasters.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Ceph's documentation now asks more memory for its monitors than the "roughly 1–2 GB each" under Alternatives considered: "Minimum Hardware per Daemon" gives `ceph-mon` ">= 5 GB per daemon", and "CPU and Memory Sizing" recommends 32 GiB for the monitor and manager of very small clusters ([References](#references)). The decision stands: the higher figures make Rook-Ceph less workable on these nodes, not more.
 
@@ -33,7 +33,7 @@
 
 - No storage system to run, upgrade or debug; no memory spent on storage daemons.
 - A failure of `rl-onprem-cp01`'s disk means rebuilding the cluster and restoring the database, losing up to **6 hours** of changes, with some downtime while restoring. Acceptable for one small site with frequent backups.
-- Backup storage grows (four backups a day, kept 14 days); still only a few MB each, so cost stays under $1/month.
+- Backup storage grows (four backups a day, kept about 60 days by the bucket's lifecycle rule); still only a few MB each, so cost stays under $1/month.
 
 ## When to revisit
 

@@ -9,7 +9,7 @@
 
 > **Update ([ADR 1061](1061-credential-rotation.md), 2026-11-17):** passwords are changed on events, not on a schedule, and machine credentials are rotated on a schedule, each with its interval in the credential inventory.
 
-> **Update ([ADR 1040](1040-server-network-and-wireguard.md)):** the server network is a separate subnet behind a TP-Link ER605 router (the ISP router cannot do VLANs), and the workstation reaches the cluster over WireGuard.
+> **Update ([ADR 1040](1040-server-network-and-wireguard.md), 2026-11-02):** the server network is a separate subnet behind a TP-Link ER605 router (the ISP router cannot do VLANs), and the workstation reaches the cluster over WireGuard.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27, the operator's decision, 1032: A):** the controls are summarized **by the threat model's trust boundaries** (B1 to B10), no longer by the four layers called the 4 C's (Cloud, Cluster, Container and Code). This reverses the operator's decision of the same morning, which kept the 4 C's ([pull request #277](https://github.com/russetleaf/russetleaf-docs/pull/277)). No standard the project follows names the 4 C's; NIST defines defense in depth as barriers along the attack vectors, which the trust boundaries already list, and the four layers left the workstation, the backups, the server network and the outside alerting out of the summary. The Context, the first decision, the consequences, the alternatives and the references are rewritten to match; the controls that close the gaps are unchanged.
 
