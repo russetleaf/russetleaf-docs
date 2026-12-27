@@ -53,6 +53,8 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     bw login --apikey            # asks for client_id, then client_secret
     ```
 
+    Expected: `You are logged in!`. If it prints `You are already logged in as <email>.` instead, the folder is already signed in: run `bw logout` (it prints `You have logged out.`) and `unset BW_SESSION`, then `bw login --apikey` again, in a block of its own.
+
 3. **Unlock and sync:** the API key only signs in; reading items still needs the master password. Sync after each unlock, since the CLI works from its own copy of the vault:
 
     ```bash
@@ -68,7 +70,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 - [ ] The desktop app is signed in to the project's account, and a log-in with each YubiKey on its own succeeded.
 - [ ] **File → Settings → Preferences** shows **Clear clipboard** at **2 minutes**; a copied password is gone from the clipboard after 2 minutes.
 - [ ] **File → Settings → Security** shows the session timeout at **15 minutes** and **Timeout action** at **Lock**.
-- [ ] With `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows the Workspace address; after `bw unlock` and `bw sync`, `bw get item 'YubiKeys - PINs'` finds the item.
+- [ ] With `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows the Workspace address; after `bw unlock` and `bw sync`, `bw get item 'YubiKeys - PINs' >/dev/null && echo found` prints `found` (without the redirection, the command would print both PINs).
 - [ ] Without `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows `unauthenticated` (or the personal account, if one is signed in there), so the project's sign-in stays in its own folder.
 
 ## If something goes wrong
@@ -84,5 +86,6 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Bitwarden: ["Password Manager desktop apps"](https://bitwarden.com/help/getting-started-desktop/) (Snap's `password-manager-service` connection, **File → Settings**, adding an account), checked 2026-11-27
 - Bitwarden: ["Client app settings"](https://bitwarden.com/help/app-settings/) (**Clear clipboard**), checked 2026-11-27
 - Bitwarden: ["Session timeout"](https://bitwarden.com/help/vault-timeout/) (the timeout and its action on the desktop app), checked 2026-11-27
+- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/) (**Settings → Security → Keys → View API key**, and `bw login --apikey`, which prompts for the `client_id` and `client_secret`), checked 2026-12-27
 - Bitwarden: ["Password Manager CLI"](https://bitwarden.com/help/cli/) (`login --apikey`, `BITWARDENCLI_APPDATA_DIR`, `config server`, `unlock`, `sync`, `status`, `lock`), checked 2026-11-27
 - Bitwarden: ["Two-step login via FIDO2 WebAuthn"](https://bitwarden.com/help/setup-two-step-login-fido/) (supported on the Linux desktop app), checked 2026-11-27

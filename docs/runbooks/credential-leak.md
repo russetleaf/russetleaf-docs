@@ -108,55 +108,57 @@ unset BW_SESSION
 
 ### Bitwarden API key
 
-The key is kept only in the break-glass kit, never in the vault (decision log, 2026-12-27), so the fix ends with a refreshed kit and no Bitwarden item changes.
+The key is kept only in the break-glass kit, never in the vault (decision log, 2026-12-27), so the fix ends with a refreshed kit and no Bitwarden item changes. The old key is checked to be refused **before** the old kit's copies are replaced, since they are then its only copy.
 
 > [!IMPORTANT]
-> This fix was rewritten on 2026-12-27 for the key's move out of the vault and has not yet been carried out in this form. It goes through the verifier, as `AGENTS.md` requires, before it is followed.
+> This fix was rewritten on 2026-12-27 for the key's move out of the vault, and reordered after the verifier reviewed it the same day; it has not yet been carried out in this form. It goes through the verifier, as `AGENTS.md` requires, before it is followed.
 
-1. **Revoke:** in the Bitwarden web app, signed in to the project's account, open **Settings → Security → Keys** and select **Rotate API Key**. Bitwarden: "Rotating your key will invalidate your previous key and all active sessions using that key"; only the `client_secret` changes, and the `client_id` "does not change".
-2. **Sign the CLI in with the new key:** select **View API key**, which asks for the master password of the project's account, typed from memory, and shows the `client_id` and the new `client_secret`. In the project's data folder, log the CLI out:
+1. **Keep a copy of the old kit:** in Firefox's `personal` profile, download the encrypted kit, `russetleaf-break-glass-kit.txt.gpg`, from the kit's Google Drive folder to `~/Downloads`, before anything is replaced; step 4 reads the old key from it. After a theft of the safe this cloud copy is the only one ([break-glass kit compromise runbook](break-glass-kit-compromise.md)).
+2. **Revoke:** in the Bitwarden web app, signed in to the project's account, open **Settings → Security → Keys** and select **Rotate API Key**. Bitwarden: "Rotating your key will invalidate your previous key and all active sessions using that key"; only the `client_secret` changes, and the `client_id` "does not change". Bitwarden's documentation names no dialog after **Rotate API Key**: if one appears, follow it (a master password prompt takes the master password of the project's account, typed from memory), note its labels, and correct this step with them.
+3. **Sign the CLI in with the new key:** select **View API key**, which asks for the master password of the project's account, typed from memory, and shows the `client_id` and the new `client_secret`. In the project's data folder, log the CLI out:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw logout
+    unset BW_SESSION
+    bw status | jq -r .status
     ```
 
-    Then, in a block of its own, since it prompts: `bw login --apikey` asks for `client_id`, then `client_secret`; paste each from the **View API key** page:
+    Expected: `You have logged out.`, then `unauthenticated`. Then, in a block of its own, since it prompts: `bw login --apikey` asks `? client_id:`, then `? client_secret:`; paste each from the **View API key** dialog:
 
     ```bash
     bw login --apikey
     ```
 
-    Then check it, and unlock with `bw unlock` as above when Bitwarden is next needed ([workstation Bitwarden setup guide](../phase-1-russetleaf-dev/setup/workstation-bitwarden.md#part-2-the-cli)):
+    Expected: `You are logged in!`. Copy any harmless text, so the secret does not stay on the clipboard. Then check it, and unlock with `bw unlock` as above when Bitwarden is next needed ([workstation Bitwarden setup guide](../phase-1-russetleaf-dev/setup/workstation-bitwarden.md#part-2-the-cli)):
 
     ```bash
     bw status | jq -r '.userEmail, .status'
     ```
 
-    Expected: the Workspace address, then `locked`. The new key **works**.
-3. **Put the new key in the kit:** refresh the break-glass kit, pasting the new `client_id` and `client_secret` from the **View API key** page at Part 2, step 2 ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)); the refreshed kit replaces the old printed pages, which are shredded, and both cloud copies.
-4. **Check that the old key is refused,** before the old kit's copies are destroyed, in a separate data folder in memory, so the project's own sign-in is not touched:
+    Expected: the Workspace address, then `locked`. The new key **works**, as pasted from the page; step 5 checks the kit's copy.
+4. **Check that the old key is refused,** read from the old kit downloaded in step 1 and tried in a throwaway data folder in memory, so the project's own sign-in is not touched and the key is never typed or shown. `gpg` opens a passphrase window, **Enter passphrase**: the kit passphrase, from memory:
 
     ```bash
-    export BITWARDENCLI_APPDATA_DIR=/dev/shm/bw-old-key
-    mkdir -m 700 "${BITWARDENCLI_APPDATA_DIR}"
+    (
+      kit="$(gpg --decrypt ~/Downloads/russetleaf-break-glass-kit.txt.gpg)"
+      BW_CLIENTID="$(sed -n 's/^Bitwarden API key client_id: //p' <<<"${kit}" | tr -d '[:space:]')"
+      BW_CLIENTSECRET="$(sed -n 's/^Bitwarden API key client_secret: //p' <<<"${kit}" | tr -d '[:space:]')"
+      unset kit BW_SESSION
+      export BW_CLIENTID BW_CLIENTSECRET
+      export BITWARDENCLI_APPDATA_DIR="$(mktemp -d -p /dev/shm bw-key-check.XXXXXX)"
+      [ -n "${BW_CLIENTSECRET}" ] && echo "Old client_secret read" || echo "Old client_secret NOT read"
+      out="$(bw login --apikey --nointeraction 2>&1)" && echo "Old key: login accepted" || printf 'Old key: login refused: %s\n' "${out}"
+      bw status | jq -r '"Old key: \(.status)"'
+      bw logout >/dev/null 2>&1
+      rm -rf "${BITWARDENCLI_APPDATA_DIR}"
+    )
+    rm ~/Downloads/russetleaf-break-glass-kit*.gpg
+    ls -d /dev/shm/bw-key-check.* 2>&1
     ```
 
-    Then, in a block of its own: `bw login --apikey` asks for `client_id`, then `client_secret`; type them from the old printed kit:
-
-    ```bash
-    bw login --apikey
-    ```
-
-    Then:
-
-    ```bash
-    bw status | jq -r .status
-    rm -rf "${BITWARDENCLI_APPDATA_DIR}"
-    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    ```
-
-    Expected: the login fails with an error, and `bw status` prints `unauthenticated`: the old key is refused. If it prints `locked`, the old key still signs in: rotate again (step 1).
+    Expected: `Old client_secret read`; `Old key: login refused: client_id or client_secret is incorrect. Try again.`; `Old key: unauthenticated`; then `No such file or directory`. If it prints `login accepted`, the old key still signs in: rotate again (step 2). Bitwarden may email the account about a log-in from a new device: expected.
+5. **Put the new key in the kit:** refresh the break-glass kit, pasting the new `client_id` and `client_secret` from the **View API key** dialog at Part 2, step 2, which also checks the kit's copy ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)); the refreshed kit replaces the old printed pages, which are shredded, and both cloud copies.
 
 ### Cloudflare API token `rl-onprem-opentofu`
 

@@ -179,8 +179,9 @@ The kit file is generated from Bitwarden rather than typed, so every password an
 2. **Add Bitwarden's own recovery details,** which are kept out of the vault: with the recovery code, the account signs in without a YubiKey, and with the API key, the CLI does, so neither is left where anyone reading the unlocked vault would find it ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden); the API key since 2026-12-27, decision log).
 
     > [!IMPORTANT]
-    > The API key's two lines were added on 2026-12-27 and have not yet been carried out. This step goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
- Open the file with `vim -n -i NONE -c 'setlocal noundofile nobackup nowritebackup' "${RL_KIT}/kit.txt"` (the options keep every copy of the text in memory: `-n` turns off the swap file and `-i NONE` the `viminfo` file, which would save yanked text in the home folder, and the settings turn off undo and backup files, which a `vimrc` may send to a folder on disk), and add these four lines **below the title line**, after a blank line (`gg`, then `o` opens a new line under the title; press **Enter** once for the blank line), so the title stays the first line of the printed kit:
+    > The API key's two lines were added on 2026-12-27, and their check later that day, after a review by the verifier; they have not yet been carried out. This step goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
+
+    Open the file with `vim -n -i NONE -c 'setlocal noundofile nobackup nowritebackup' "${RL_KIT}/kit.txt"` (the options keep every copy of the text in memory: `-n` turns off the swap file and `-i NONE` the `viminfo` file, which would save yanked text in the home folder, and the settings turn off undo and backup files, which a `vimrc` may send to a folder on disk), and add these four lines **below the title line**, after a blank line (`gg`, then `o` opens a new line under the title; press **Enter** once for the blank line), so the title stays the first line of the printed kit:
 
     ```text
     Bitwarden account email: <name>@russetleaf.dev
@@ -190,6 +191,27 @@ The kit file is generated from Bitwarden rather than typed, so every password an
     ```
 
     The **recovery code is pasted, not typed:** in the Bitwarden web app, **Settings → Security → Two-step login → View recovery code** (it asks for the master password) shows it; copy it and paste it into the file (**Ctrl+Shift+V** in the terminal, in vim's insert mode). The **API key is pasted the same way:** **Settings → Security → Keys → View API key** (it asks for the master password) shows the `client_id` and the `client_secret`; copy and paste each in turn. Then copy any harmless text, so no secret stays on the clipboard. Save the file with `:wq`.
+
+    **Check the four lines, and that the kit's copy of the API key signs in:** the values are read from the kit file, not from the screen, and tried in a throwaway CLI data folder in memory, so the workstation's own sign-in is not touched and nothing secret is shown ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item), which this follows for a value kept outside the vault):
+
+    ```bash
+    for p in 'Bitwarden account email: ' 'Bitwarden two-step login recovery code: ' 'Bitwarden API key client_id: user\.' 'Bitwarden API key client_secret: '; do
+      printf '%s %s\n' "$(grep -c "^${p}" "${RL_KIT}/kit.txt")" "${p}"
+    done
+    (
+      BW_CLIENTID="$(sed -n 's/^Bitwarden API key client_id: //p' "${RL_KIT}/kit.txt" | tr -d '[:space:]')"
+      BW_CLIENTSECRET="$(sed -n 's/^Bitwarden API key client_secret: //p' "${RL_KIT}/kit.txt" | tr -d '[:space:]')"
+      unset BW_SESSION
+      export BW_CLIENTID BW_CLIENTSECRET
+      export BITWARDENCLI_APPDATA_DIR="$(mktemp -d -p /dev/shm bw-key-check.XXXXXX)"
+      out="$(bw login --apikey --nointeraction 2>&1)" && echo "Kit key: login accepted" || printf 'Kit key: login refused: %s\n' "${out}"
+      bw status | jq -r '"Kit key: \(.userEmail) \(.status)"'
+      bw logout >/dev/null 2>&1
+      rm -rf "${BITWARDENCLI_APPDATA_DIR}"
+    )
+    ```
+
+    Expected: four lines beginning `1`, one per prefix; `Kit key: login accepted`; `Kit key: <the Workspace address> locked`. A `0` or `2`, or `login refused: client_id or client_secret is incorrect. Try again.`, means a missing, doubled or wrongly pasted line: correct it in vim and run the check again. Bitwarden may email the account about a log-in from a new device: expected. `--nointeraction` makes `bw` read the key from `BW_CLIENTID` and `BW_CLIENTSECRET` instead of prompting.
 
     **The master password is not added.** The recovery code replaces only the second factor (the YubiKeys); the master password is needed with it, and Bitwarden cannot recover or reset it (its encryption is zero-knowledge). Keeping it only in memory, like the kit passphrase, means a stolen safe gives the thief the recovery code but not the vault. If it is forgotten, the vault is rebuilt in a new Bitwarden account from the latest encrypted vault export ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)), opened with the kit passphrase, so the two memorized secrets are kept **different**, and only forgetting both loses the vault. The 6-monthly check below confirms both.
 
@@ -322,7 +344,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 - [ ] The secret key export decrypted a test message in a scratch keyring (Part 1, step 3).
 - [ ] With `FPR` set to the key's fingerprint, `gpg --list-secret-keys "${FPR}"` in the workstation's own keyring finds **no** key.
 - [ ] The encrypted kit decrypts with the memorized passphrase after `gpgconf --reload gpg-agent` (Part 3, step 2), and the copies **downloaded from Google Drive** and **from OneDrive** are identical to it (Part 3, step 4).
-- [ ] The kit file holds the six items and Bitwarden's four lines (the account email, the recovery code and the API key's `client_id` and `client_secret`; no master password), and nothing else from the vault (Part 2, steps 1 and 2); the vault has no item holding the API key.
+- [ ] The kit file holds the six items and Bitwarden's four lines (the account email, the recovery code and the API key's `client_id` and `client_secret`; no master password), and nothing else from the vault (Part 2, steps 1 and 2); the kit's copy of the API key signs in (Part 2, step 2); the vault has no item holding the API key, and none in its trash: `bw list items --search Bitwarden | jq '[.[] | select(.name | test("api key"; "i"))] | length'`, and the same with `--trash` after `items`, both print `0`.
 - [ ] The safe holds the printed pages, the `paperkey` printout, the USB stick and `yubikey-backup`.
 - [ ] Bitwarden holds the GPG key's fingerprint, passphrase and public key.
 - [ ] Both exports (the vault and the `Shared accounts` collection) decrypt with the memorized passphrase after `gpgconf --reload gpg-agent`, and their item counts add up to the number `bw` lists (Part 4, step 4); the copies downloaded from Google Drive and OneDrive are identical to them, and copies are on the USB stick.
