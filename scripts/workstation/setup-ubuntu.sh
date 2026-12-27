@@ -78,7 +78,8 @@ function init_script() {
   readonly SOURCES_DIR="/etc/apt/sources.list.d"
   readonly BASHRC="${HOME}/.bashrc"
   readonly SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
-  readonly CUPSD_CONF="/etc/cups/cupsd.conf"
+  # The tests point this at a test file, to check the print-spool setting
+  readonly CUPSD_CONF="${RL_CUPSD_CONF:-/etc/cups/cupsd.conf}"
   # The tests point this at a test folder of netplan files
   readonly NETPLAN_DIR="${RL_NETPLAN_DIR:-/etc/netplan}"
   # The tests point this at a fake file, to read clamd's socket from
