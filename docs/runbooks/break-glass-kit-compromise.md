@@ -58,7 +58,10 @@ Bitwarden holds the working copy of everything else. The thief holds its recover
 4. **Replace the recovery code by using it:** at `https://vault.bitwarden.com/#/recover-2fa/`, enter the account email, the **new** master password and the current recovery code (shown under **Settings → Security → Two-step login → View recovery code**), and select **Submit**. Bitwarden turns off every two-step login method, which removes both keys, signs in, and generates a new recovery code. The thief's copy of the old code is then useless, and so is `yubikey-backup`.
 5. **Register `yubikey-primary` again at once:** **Settings → Security → Two-step login**, the **Passkey** option, **Manage** (it asks for the master password), the **Name** `yubikey-primary`, **Read Key** (touch the key, with its PIN), **Save** and **Close**. Then log out and log in once with it.
 6. **Note the new recovery code** in the incident record's sealed part, or leave it in Bitwarden to copy into the new kit (Part 15); it is never saved in the vault.
-7. **Rotate the API key:** **Settings → Security → Keys → View API key** (it asks for the master password), then **Rotate API Key**. Only the `client_secret` changes, and the CLI sessions using the old one end. Update the item `Bitwarden russetleaf - API key`, then sign the CLI in again in the project's data folder: `bw logout`, then `bw login --apikey`. **Check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item `Bitwarden russetleaf - API key` is found once, with the new `client_secret`; it **works** when `bw login --apikey` accepts the values copied from it and `bw status | jq -r .userEmail` shows the Workspace address. The old `client_secret` is not kept anywhere to try; Bitwarden's rotation invalidates it.
+7. **Rotate the Bitwarden API key:** **Settings → Security → Keys → Rotate API Key**. Bitwarden: "Rotating your key will invalidate your previous key and all active sessions using that key"; only the `client_secret` changes. Then **View API key** (it asks for the master password, typed from memory) shows the `client_id` and the new `client_secret`; sign the CLI in again in the project's data folder: `bw logout`, then, on its own since it prompts, `bw login --apikey`, which asks for `client_id`, then `client_secret`, pasted from that page. It **works** when `bw status | jq -r .userEmail` then shows the Workspace address. The key is never saved in the vault: copy it into the new kit (Part 15) from the same page (decision log, 2026-12-27). **Check that the old key is refused,** with the old key from the old kit's cloud copy, as in the [credential leak runbook](credential-leak.md#bitwarden-api-key)'s fix, step 4: `bw login --apikey` in a separate data folder in memory fails, and `bw status` there prints `unauthenticated`.
+
+    > [!IMPORTANT]
+    > This step was rewritten on 2026-12-27 for the key's move out of the vault and has not yet been carried out in this form. It goes through the verifier, as `AGENTS.md` requires, before it is followed.
 8. **Check the organization:** in the `RussetLeaf` organization, the members are still the project account (Owner) and the operator's personal account, and the `Shared accounts` collection holds its five items.
 
 ### Part 2: Google Workspace
@@ -241,7 +244,7 @@ The thief holds the secret key (on the USB stick and the `paperkey` page) and it
 ### Part 15: A new kit
 
 1. **Generate a new kit passphrase** (a [passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases): six words, separated by `-`, capitalized, with a number; [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#before-starting)), since the old one may have been exposed with the kit, and memorize it.
-2. **Make the kit again** with the setup guide, Parts 2 to 4, with Bitwarden's new recovery code, a new USB stick, and the new GPG key. Delete the old cloud copies of the kit and the vault exports from Google Drive and OneDrive.
+2. **Make the kit again** with the setup guide, Parts 2 to 4, with Bitwarden's new recovery code and new API key (Part 1), a new USB stick, and the new GPG key. Delete the old cloud copies of the kit and the vault exports from Google Drive and OneDrive.
 3. **Keep the safe somewhere new,** or change its combination, and put in it the new printed kit, the new USB stick and the replacement `yubikey-backup`.
 
 ### Part 16: Close the incident
@@ -273,7 +276,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Bitwarden: ["Account Encryption Key"](https://bitwarden.com/help/account-encryption-key/), checked 2026-11-18
 - Bitwarden: ["Recovery Code for Two-Step Login"](https://bitwarden.com/help/two-step-recovery-code/), checked 2026-11-18
 - Bitwarden: ["Passkey Two-Step Login"](https://bitwarden.com/help/setup-two-step-login-fido/), checked 2026-11-18
-- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-11-18
+- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-27
 - Bitwarden: ["Manage Devices"](https://bitwarden.com/help/manage-devices/), checked 2026-11-18
 - Google: ["Manage a user's security settings"](https://knowledge.workspace.google.com/admin/security/manage-a-users-security-settings) (security keys, password, sign-in cookies, backup codes), checked 2026-11-18
 - Google: ["User log events"](https://knowledge.workspace.google.com/admin/reports/user-log-events), checked 2026-11-18

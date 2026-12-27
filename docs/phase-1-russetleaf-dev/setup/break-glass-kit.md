@@ -10,7 +10,7 @@ The kit lives in three places, so that losing any two still leaves a way back in
 | Printed copy | The safe, with `yubikey-backup` and a USB stick holding the GPG key | Physical access to the safe | Losing Bitwarden access |
 | Encrypted copy | Google Drive and OneDrive | A **passphrase the operator memorizes**, kept out of Bitwarden and the cloud | Losing the safe and Bitwarden access together |
 
-The printed and encrypted copies hold only the **root credentials**: those that recover everything else. They are seven items from Bitwarden (listed in [Before starting](#before-starting)), plus Bitwarden's account email and two-step login recovery code, which are kept out of the vault. Bitwarden's **master password** is not in the kit: like the kit passphrase, it is only memorized, so a stolen safe does not open the vault. Every other credential is reached through Bitwarden once it is open again, and, if Bitwarden itself is lost, from the encrypted export of the whole vault, renewed after every change and quarterly ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)). So the printed kit changes only when a root credential changes, and the rest of the vault is never printed. This is the usual practice for offline emergency credentials, such as AWS's for the root user's credentials.
+The printed and encrypted copies hold only the **root credentials**: those that recover everything else. They are six items from Bitwarden (listed in [Before starting](#before-starting)), plus Bitwarden's account email, two-step login recovery code and personal API key, which are kept out of the vault (the API key since 2026-12-27, decision log). Bitwarden's **master password** is not in the kit: like the kit passphrase, it is only memorized, so a stolen safe does not open the vault. Every other credential is reached through Bitwarden once it is open again, and, if Bitwarden itself is lost, from the encrypted export of the whole vault, renewed after every change and quarterly ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)). So the printed kit changes only when a root credential changes, and the rest of the vault is never printed. This is the usual practice for offline emergency credentials, such as AWS's for the root user's credentials.
 
 ## The GPG key
 
@@ -30,9 +30,8 @@ Both of the operator's YubiKeys are Security Key NFC, which have no OpenPGP func
 Have these ready:
 
 - **The workstation**, set up with [`setup-ubuntu.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh), which installs `gnupg` and `paperkey`.
-- **The project's Bitwarden account open,** with the kit's seven items, as text in each item's fields or notes (not as attachments, which the kit cannot read). The generator in Part 2 finds them by these names, so each item is named exactly so (capitals aside); what each is for is in the [disaster recovery plan](../disaster-recovery.md#break-glass-kit). Three of them are in the `Shared accounts` collection of the project's organization ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden)):
+- **The project's Bitwarden account open,** with the kit's six items, as text in each item's fields or notes (not as attachments, which the kit cannot read). The generator in Part 2 finds them by these names, so each item is named exactly so (capitals aside); what each is for is in the [disaster recovery plan](../disaster-recovery.md#break-glass-kit). Three of them are in the `Shared accounts` collection of the project's organization ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden)):
     - `AWS russetleaf-management - root login`
-    - `Bitwarden russetleaf - API key`
     - `Google personal - operator login`
     - `Google Workspace russetleaf - operator login`
     - `Microsoft personal - operator login`
@@ -40,7 +39,7 @@ Have these ready:
     - `YubiKeys - PINs`
 
     Part 1 adds the **Note** item for the GPG key, `GnuPG russetleaf - backups key`, with its passphrase in a hidden field and its fingerprint in a text field, and the public key in the notes.
-- **The Bitwarden CLI (`bw`) signed in** with the account's personal API key, since the CLI cannot use a security key: in the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the master password) shows the `client_id` and `client_secret`, which are saved in the vault as the item `Bitwarden russetleaf - API key` ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden), step 3); run `bw login --apikey` in the project's CLI data folder (set up below) and paste them when asked ([workstation configuration](../plan.md#4-configuration)). `bw status` then shows `locked` and the Workspace address.
+- **The Bitwarden CLI (`bw`) signed in** with the account's personal API key, since the CLI cannot use a security key: in the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the master password) shows the `client_id` and `client_secret`, which are never saved in the vault: the kit holds their only copy (Part 2, step 2; [account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden), step 3); run `bw login --apikey` in the project's CLI data folder (set up below) and paste them from that page when asked ([workstation configuration](../plan.md#4-configuration)). `bw status` then shows `locked` and the Workspace address.
 - **A USB stick** for the safe, used for nothing else, formatted as **exFAT** (which Linux, Windows and macOS all read and write, so any computer at hand can open it years later) and named **`RL-KIT`**. Formatting erases the stick. Disks offers exFAT once `exfatprogs` is installed, which the setup script does.
     1. Open **Disks**: press the Super key (the Windows-logo key), type `Disks`, and press **Enter**.
     2. In the list of devices on the left, select the USB stick. Check its size and model, so the right device is erased.
@@ -142,8 +141,7 @@ The kit file is generated from Bitwarden rather than typed, so every password an
 
     ```bash
     bw sync
-    kit_items='["AWS russetleaf-management - root login", "Bitwarden russetleaf - API key",
-      "Google personal - operator login", "Google Workspace russetleaf - operator login",
+    kit_items='["AWS russetleaf-management - root login", "Google personal - operator login", "Google Workspace russetleaf - operator login",
       "Microsoft personal - operator login", "GnuPG russetleaf - backups key", "YubiKeys - PINs"]'
     bw list items \
       | jq --argjson names "${kit_items}" \
@@ -176,16 +174,22 @@ The kit file is generated from Bitwarden rather than typed, so every password an
     rm "${RL_KIT}/items.json"
     ```
 
-    Every field of a login, an SSH key, a card or an identity item is written out, with its custom fields and notes. The block prints `All kit items found`, then `7` twice (seven items, each in the file once; an `8` means two items share a name, and only one should keep it) and `0` (no item has attachments). A **Missing** line names an item that was renamed or deleted: correct its name in Bitwarden, or this list if the kit's contents changed on purpose, and generate the file again. An item with attachments is reported by name in the file: move what the attachment holds into the item's notes, and generate the file again.
+    Every field of a login, an SSH key, a card or an identity item is written out, with its custom fields and notes. The block prints `All kit items found`, then `6` twice (six items, each in the file once; a `7` means two items share a name, and only one should keep it) and `0` (no item has attachments). A **Missing** line names an item that was renamed or deleted: correct its name in Bitwarden, or this list if the kit's contents changed on purpose, and generate the file again. An item with attachments is reported by name in the file: move what the attachment holds into the item's notes, and generate the file again.
 
-2. **Add Bitwarden's own recovery details,** which are kept out of the vault: with the recovery code, the account signs in without a YubiKey, so it is not left where anyone reading the unlocked vault would find it ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden)). Open the file with `vim -n -i NONE -c 'setlocal noundofile nobackup nowritebackup' "${RL_KIT}/kit.txt"` (the options keep every copy of the text in memory: `-n` turns off the swap file and `-i NONE` the `viminfo` file, which would save yanked text in the home folder, and the settings turn off undo and backup files, which a `vimrc` may send to a folder on disk), and add these two lines **below the title line**, after a blank line (`gg`, then `o` opens a new line under the title; press **Enter** once for the blank line), so the title stays the first line of the printed kit:
+2. **Add Bitwarden's own recovery details,** which are kept out of the vault: with the recovery code, the account signs in without a YubiKey, and with the API key, the CLI does, so neither is left where anyone reading the unlocked vault would find it ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden); the API key since 2026-12-27, decision log).
+
+    > [!IMPORTANT]
+    > The API key's two lines were added on 2026-12-27 and have not yet been carried out. This step goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
+ Open the file with `vim -n -i NONE -c 'setlocal noundofile nobackup nowritebackup' "${RL_KIT}/kit.txt"` (the options keep every copy of the text in memory: `-n` turns off the swap file and `-i NONE` the `viminfo` file, which would save yanked text in the home folder, and the settings turn off undo and backup files, which a `vimrc` may send to a folder on disk), and add these four lines **below the title line**, after a blank line (`gg`, then `o` opens a new line under the title; press **Enter** once for the blank line), so the title stays the first line of the printed kit:
 
     ```text
     Bitwarden account email: <name>@russetleaf.dev
     Bitwarden two-step login recovery code: <the recovery code>
+    Bitwarden API key client_id: <the client_id>
+    Bitwarden API key client_secret: <the client_secret>
     ```
 
-    The **recovery code is pasted, not typed:** in the Bitwarden web app, **Settings → Security → Two-step login → View recovery code** (it asks for the master password) shows it; copy it and paste it into the file (**Ctrl+Shift+V** in the terminal, in vim's insert mode). Then copy any harmless text, so the code does not stay on the clipboard.
+    The **recovery code is pasted, not typed:** in the Bitwarden web app, **Settings → Security → Two-step login → View recovery code** (it asks for the master password) shows it; copy it and paste it into the file (**Ctrl+Shift+V** in the terminal, in vim's insert mode). The **API key is pasted the same way:** **Settings → Security → Keys → View API key** (it asks for the master password) shows the `client_id` and the `client_secret`; copy and paste each in turn. Then copy any harmless text, so no secret stays on the clipboard. Save the file with `:wq`.
 
     **The master password is not added.** The recovery code replaces only the second factor (the YubiKeys); the master password is needed with it, and Bitwarden cannot recover or reset it (its encryption is zero-knowledge). Keeping it only in memory, like the kit passphrase, means a stolen safe gives the thief the recovery code but not the vault. If it is forgotten, the vault is rebuilt in a new Bitwarden account from the latest encrypted vault export ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)), opened with the kit passphrase, so the two memorized secrets are kept **different**, and only forgetting both loses the vault. The 6-monthly check below confirms both.
 
@@ -232,7 +236,7 @@ The kit file is generated from Bitwarden rather than typed, so every password an
     gpg --decrypt "${RL_KIT}/russetleaf-break-glass-kit.txt.gpg" | head -n 1
     ```
 
-    It prints the kit's title line, and only that line, since the next lines hold Bitwarden's recovery code.
+    It prints the kit's title line, and only that line, since the next lines hold Bitwarden's recovery code and API key.
 
 3. **Upload** `russetleaf-break-glass-kit.txt.gpg` to a folder in **Google Drive** and a folder in **OneDrive**, through their web pages. Neither needs sharing with anyone.
 4. **Check the uploaded copies:** download the file from Google Drive and from OneDrive (to `~/Downloads`, where the browser names the second one with a number), and compare each with the file decrypted in step 2. A copy with the same bytes decrypts the same way, so the kit's contents never need to be shown on screen:
@@ -318,7 +322,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 - [ ] The secret key export decrypted a test message in a scratch keyring (Part 1, step 3).
 - [ ] With `FPR` set to the key's fingerprint, `gpg --list-secret-keys "${FPR}"` in the workstation's own keyring finds **no** key.
 - [ ] The encrypted kit decrypts with the memorized passphrase after `gpgconf --reload gpg-agent` (Part 3, step 2), and the copies **downloaded from Google Drive** and **from OneDrive** are identical to it (Part 3, step 4).
-- [ ] The kit file holds the seven items and Bitwarden's two recovery lines (no master password), and nothing else from the vault (Part 2, steps 1 and 2).
+- [ ] The kit file holds the six items and Bitwarden's four lines (the account email, the recovery code and the API key's `client_id` and `client_secret`; no master password), and nothing else from the vault (Part 2, steps 1 and 2); the vault has no item holding the API key.
 - [ ] The safe holds the printed pages, the `paperkey` printout, the USB stick and `yubikey-backup`.
 - [ ] Bitwarden holds the GPG key's fingerprint, passphrase and public key.
 - [ ] Both exports (the vault and the `Shared accounts` collection) decrypt with the memorized passphrase after `gpgconf --reload gpg-agent`, and their item counts add up to the number `bw` lists (Part 4, step 4); the copies downloaded from Google Drive and OneDrive are identical to them, and copies are on the USB stick.
@@ -341,7 +345,7 @@ Put the USB stick back in the safe afterwards.
 
 ## Keeping the kit current
 
-- **When a kit item changes** (one of the seven items, or Bitwarden's recovery code: for example a replaced YubiKey's PIN, a used or regenerated backup code, a rotated API key; [ADR 1061](../adr/1061-credential-rotation.md)): update Bitwarden, then refresh the whole kit in one sitting:
+- **When a kit item changes** (one of the six items, or Bitwarden's recovery code or API key: for example a replaced YubiKey's PIN, a used or regenerated backup code, a rotated API key; [ADR 1061](../adr/1061-credential-rotation.md)): update Bitwarden when the change is to one of the six items, then refresh the whole kit in one sitting (a new recovery code or API key goes straight into the kit file at Part 2, step 2):
     1. Run the setup lines in [Before starting](#before-starting), plug in the USB stick, and copy the GPG key's three exports from it into memory, since Part 2 prints them and appends them to the kit file: `cp "/media/${USER}/RL-KIT"/gpg-{public-key.asc,secret-key.asc,paperkey.txt} "${RL_KIT}/"`.
     2. Repeat Part 2, steps 1 to 4 (Part 2, step 5 is skipped, as the stick already holds the key's exports), and Part 3, steps 1 and 2.
     3. Make a new vault export (Part 4, steps 1 to 4), so the kit and the exports are replaced together.
@@ -399,6 +403,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Google: ["Delete files in Google Drive"](https://support.google.com/drive/answer/2375102?hl=en&co=GENIE.Platform%3DDesktop) (the trash, **Delete forever**), checked 2026-11-24
 - Microsoft: ["Delete files or folders in OneDrive"](https://support.microsoft.com/en-us/onedrive/delete-files-or-folders-in-onedrive) (the recycle bin), checked 2026-11-24
 - Bitwarden: ["Forgot My Master Password"](https://bitwarden.com/help/forgot-master-password/) (zero-knowledge: the master password cannot be reset) and ["Two-step Login Recovery Code"](https://bitwarden.com/help/two-step-recovery-code/), checked 2026-11-23
+- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/) (**Settings → Security → Keys**, **View API key**, which asks for the master password, and **Rotate API Key**), checked 2026-12-27
 - Bitwarden: ["Managing Items"](https://bitwarden.com/help/managing-items/) and ["Custom Fields"](https://bitwarden.com/help/custom-fields/), checked 2026-11-18
 - Bitwarden: ["Export Vault Data"](https://bitwarden.com/help/export-your-data/), checked 2026-11-13
 - Bitwarden: ["Encrypted Exports"](https://bitwarden.com/help/encrypted-export/), checked 2026-11-13

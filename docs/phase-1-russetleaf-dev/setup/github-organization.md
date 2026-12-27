@@ -104,10 +104,11 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
     | Repo | Required checks |
     |---|---|
     | `russetleaf-docs` | `build`, `checks / bash`, `checks / docs`, `python-tools`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
-    | `russetleaf-gitops`, `russetleaf-infra` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
-    | `russetleaf-wordpress` | the same, and `dependency-review` |
+    | `russetleaf-gitops` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor`; from step 3.1, also `manifests` |
+    | `russetleaf-infra` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor`; from step 2.4, also `plan-github` and `static` |
+    | `russetleaf-wordpress` | `bash / bash`, `dependency-review`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
 
-    From step 2.4 the rulesets are managed by OpenTofu in `russetleaf-infra/envs/github` (`rulesets.tf`), which imports the ones created here; a later change is made there, never in the settings page. Step 2.4 adds `plan-github` and `static` to `russetleaf-infra`'s required checks, from its OpenTofu workflows, and turns on **Require branches to be up to date before merging** (`strict_required_status_checks_policy: true`) for that repo only, so the saved plan its apply uses was made from the code that merged ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 7).
+    From step 2.4 the rulesets are managed by OpenTofu in `russetleaf-infra/envs/github` (`rulesets.tf`), which imports the ones created here; a later change is made there, never in the settings page. Step 2.4 adds `plan-github` and `static` to `russetleaf-infra`'s required checks, from its OpenTofu workflows, and turns on **Require branches to be up to date before merging** (`strict_required_status_checks_policy: true`) for that repo only, so the saved plan its apply uses was made from the code that merged ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 7). Step 3.1's `manifests` job in `russetleaf-gitops` (every Application rendered, schema-checked and scanned) is added to that repo's required checks in `rulesets.tf` once the job exists (decision log, 2026-12-27).
 
 3. Create the ruleset, with the repo's checks in `checks` (`15368` is the GitHub Actions app, so only a check from the repo's own workflows counts):
 
@@ -221,7 +222,7 @@ done
 
 Each command prints `✓ Label "<name>" created in russetleaf/<repo>`. `--force` updates a label that already exists, so the commands can be run again.
 
-## Part 12: The `apply` environment in `russetleaf-infra` (step 2.1)
+## Part 12: The `apply` and `plan` environments in `russetleaf-infra` (step 2.1)
 
 OpenTofu's apply jobs run in a GitHub environment named `apply`, which each account's `rl-<account code>-github-apply` role trusts through its OIDC subject `environment:apply` ([step 2.1 spec](../../specs/phase-1/2.1-opentofu-bootstrap.md)). It is created, with its protection, before any role trusts it, because "Running a workflow that references an environment that does not exist will create an environment with the referenced name", and GitHub does not say what protection that one has. Its protection is a required reviewer, the operator, and deployment limited to `main`; **Prevent self-review** stays off, since the operator is the only reviewer and also starts the runs. Required reviewers and deployment branch rules are available because the repo is public: "If you are on a GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories." From step 2.4 the environment is code in `russetleaf-infra/envs/github/`.
 
@@ -268,6 +269,40 @@ The environment is made with the GitHub CLI from the workstation; GitHub shows i
     ```
 
     Expected: `required_reviewers`, `false` and the operator's user name on one line, and `branch_policy` and `-` on another (in either order); a `wait_timer` line, if GitHub lists one, does not matter; then `{"custom_branch_policies":true,"protected_branches":false}` (the order of the keys may differ); then `main`.
+
+### The `plan` environment
+
+> [!IMPORTANT]
+> This procedure was added on 2026-12-27 from GitHub's documentation and has not yet been carried out. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
+
+OpenTofu's plan jobs on pull requests run in a second environment, `plan`: `rl-shared-github-plan` trusts its OIDC subject `environment:plan`, and no other pull-request job, since a plan runs the pull request's code with a role that reads the state passphrase, and any party able to open a pull request in the repository, the Renovate app included, could otherwise run code with it (decision log, 2026-12-27; [step 2.1 spec](../../specs/phase-1/2.1-opentofu-bootstrap.md#decisions), decision 4). Its protection is a required reviewer, the operator, with **Prevent self-review** off, since the operator approves the plans of their own pull requests; it has **no deployment branch rule**, since a pull request's branch must deploy to it, a departure from AWS's advice to "Use deployment branches and tags to restrict which branches and tags can deploy to the environment", accepted by the operator because the reviewer's approval of each run is the protection. **Allow administrators to bypass configured protection rules** stays selected, as in `apply`. It is created, like `apply`, before the role trusts it, and is code in `russetleaf-infra/envs/github/` (`environments.tf`) from step 2.4.
+
+1. **Create the environment with its protection,** in the same terminal as the `apply` steps above (`uid` set); `deployment_branch_policy: null` lets every branch deploy ("To allow all branches to deploy, set to `null`"):
+
+    ```bash
+    env_plan=repos/russetleaf/russetleaf-infra/environments/plan
+    jq -n --argjson id "${uid}" '{
+      reviewers: [{type: "User", id: $id}],
+      prevent_self_review: false,
+      deployment_branch_policy: null}' |
+      gh api -X PUT "${env_plan}" --input - --jq .name
+    ```
+
+    Expected: `plan`.
+
+2. **Check it:**
+
+    ```bash
+    gh api "${env_plan}" --jq '.protection_rules[] | [.type,
+      (if has("prevent_self_review")
+        then (.prevent_self_review | tostring) else "-" end),
+      ([.reviewers[]?.reviewer.login] | join(","))] | @tsv'
+    gh api "${env_plan}" --jq '.deployment_branch_policy'
+    ```
+
+    Expected: `required_reviewers`, `false` and the operator's user name on one line, with no `branch_policy` line (a `wait_timer` line, if GitHub lists one, does not matter); then `null`.
+
+**Approving a plan:** each pull request's plan job waits in `plan` until the operator approves it. First read the pull request's changes (**Files changed**), since the job runs that code with the plan role; then, in the workflow run, select **Review deployments**, select the `plan` environment, and select **Approve and deploy**, or **Reject**, which fails the workflow. GitHub: "Once a job is approved (and any other deployment protection rules have passed), the job will proceed."
 
 ## Part 13: The OpenTofu apps (step 2.4)
 
@@ -418,7 +453,7 @@ The organization's part of the step 1.1 test:
 - [ ] For each repo, `gh api repos/russetleaf/<repo>/actions/permissions --jq .allowed_actions` returns `selected`, and `gh api repos/russetleaf/<repo>/actions/permissions/workflow` shows `"default_workflow_permissions":"read"` and `"can_approve_pull_request_reviews":false`; every workflow in the repos still runs.
 - [ ] `gh project view <number> --owner russetleaf` shows the board as public, with every step's issue; the **Roadmap** tab shows seven groups, M1 to M7, with each issue drawn from its milestone's start date to its latest date; and running the step 3 command again prints no `retrying` line and changes nothing.
 - [ ] `gh label list -R russetleaf/<repo> --search problem` lists `problem` in each repo, and `gh label list -R russetleaf/russetleaf-docs --search change` lists `change`.
-- [ ] `gh api repos/russetleaf/russetleaf-infra/environments/apply` shows the operator as the only required reviewer, **Prevent self-review** off, and deployment limited to the branch `main` (Part 12).
+- [ ] `gh api repos/russetleaf/russetleaf-infra/environments/apply` shows the operator as the only required reviewer, **Prevent self-review** off, and deployment limited to the branch `main`; `gh api repos/russetleaf/russetleaf-infra/environments/plan` shows the operator as the only required reviewer, **Prevent self-review** off, and `deployment_branch_policy` `null` (Part 12).
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 - [ ] **Member privileges** shows **Base permissions** set to **Read** (Part 14).
 - [ ] Both OpenTofu apps are installed on the organization with exactly their permissions, their keys are in Bitwarden (each item found, and a token minted with it) and in Secrets Manager, and no `.pem` file is left in `~/Downloads` (Part 13).
@@ -440,6 +475,8 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - GitHub: ["Setting base permissions for an organization"](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization), checked 2026-12-27
 - GitHub: ["Get an organization"](https://docs.github.com/en/rest/orgs/orgs#get-an-organization) ("To see the full details about an organization, the authenticated user must be an organization owner"), checked 2026-12-27
 - GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), ["Deployments and environments"](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), ["REST API endpoints for deployment environments"](https://docs.github.com/en/rest/deployments/environments) and ["REST API endpoints for deployment branch policies"](https://docs.github.com/en/rest/deployments/branch-policies), checked 2026-12-20
+- GitHub: ["Reviewing deployments"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments) (**Review deployments**, **Approve and deploy**, **Reject**), ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) and ["REST API endpoints for deployment environments"](https://docs.github.com/en/rest/deployments/environments) (`deployment_branch_policy` set to `null` for every branch), for the `plan` environment, checked 2026-12-27
+- AWS: ["Create a role for OpenID Connect federation (console)"](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html#idp_oidc_Create_GitHub) (protection rules and deployment branches on an environment that OIDC policies use), checked 2026-12-27
 - GitHub CLI: ["gh api"](https://cli.github.com/manual/gh_api), checked 2026-12-20
 - GitHub: ["Registering a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), ["Installing your own GitHub App"](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), ["Generating a JSON Web Token (JWT) for a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app), ["Permissions required for GitHub Apps"](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps), the REST pages for [apps](https://docs.github.com/en/rest/apps/apps), [installations](https://docs.github.com/en/rest/apps/installations) and [organizations](https://docs.github.com/en/rest/orgs/orgs), checked 2026-12-24
 - AWS CLI: ["Loading parameters from a file"](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-parameters-file.html) and ["put-secret-value"](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/put-secret-value.html), checked 2026-12-24

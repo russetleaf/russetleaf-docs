@@ -12,7 +12,7 @@ Have these ready:
 - **The setup script run** ([`setup-ubuntu.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh)), which installs the desktop app (the official snap, connected to the desktop's secret service) and the CLI, `bw`, with mise.
 - **The project's Bitwarden account** (`<name>@russetleaf.dev`, on Bitwarden's cloud in the United States, `bitwarden.com`) and its **memorized master password**.
 - **Both YubiKeys**, for the account's two-step login.
-- The account's **API key** (`client_id` and `client_secret`), in the vault item `Bitwarden russetleaf - API key`; it is read from the desktop app in Part 2.
+- The account's **API key** (`client_id` and `client_secret`), which is kept only in the break-glass kit, never in the vault ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden), step 3): on the account's first setup, from the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the master password); later, from the printed kit, or from the encrypted kit decrypted into memory ([break-glass kit setup guide](break-glass-kit.md#part-3-the-encrypted-copy-in-google-drive-and-onedrive)).
 
 ## Part 1: The desktop app
 
@@ -35,6 +35,9 @@ Have these ready:
 
 ## Part 2: The CLI
 
+> [!IMPORTANT]
+> Step 2 changed on 2026-12-27, when the API key moved out of the vault into the break-glass kit, and has not yet been carried out in this form. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
+
 The CLI keeps the project's sign-in in its **own data folder**, so it never mixes with a personal one ([workstation configuration](../plan.md#4-configuration)). Each project repo's `.envrc` sets the folder; until those exist, export it in the terminal first.
 
 1. **Point the CLI at its data folder** and confirm the server:
@@ -44,10 +47,10 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     bw config server             # shows https://bitwarden.com (the default)
     ```
 
-2. **Log in with the API key:** in the desktop app, open the item `Bitwarden russetleaf - API key`, then run:
+2. **Log in with the API key,** with the `client_id` and `client_secret` from the web app's **View API key** page or the break-glass kit:
 
     ```bash
-    bw login --apikey            # asks for client_id and client_secret; paste each from the app
+    bw login --apikey            # asks for client_id, then client_secret
     ```
 
 3. **Unlock and sync:** the API key only signs in; reading items still needs the master password. Sync after each unlock, since the CLI works from its own copy of the vault:
@@ -65,14 +68,14 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 - [ ] The desktop app is signed in to the project's account, and a log-in with each YubiKey on its own succeeded.
 - [ ] **File → Settings → Preferences** shows **Clear clipboard** at **2 minutes**; a copied password is gone from the clipboard after 2 minutes.
 - [ ] **File → Settings → Security** shows the session timeout at **15 minutes** and **Timeout action** at **Lock**.
-- [ ] With `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows the Workspace address; after `bw unlock` and `bw sync`, `bw get item 'Bitwarden russetleaf - API key'` finds the item.
+- [ ] With `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows the Workspace address; after `bw unlock` and `bw sync`, `bw get item 'YubiKeys - PINs'` finds the item.
 - [ ] Without `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows `unauthenticated` (or the personal account, if one is signed in there), so the project's sign-in stays in its own folder.
 
 ## If something goes wrong
 
 - **The desktop app does not offer the security key:** select **Use another two-step login method** and choose the security key; if the key is still not offered, log in through the web app (`https://vault.bitwarden.com`) to confirm the key works there, and check the snap's version against Bitwarden's release notes.
 - **`bw` reports an item as `Not found`, or shows an old password:** run `bw sync`.
-- **The API key item is missing:** create a new key in the web app under **Settings → Security → Keys → View API key** (it asks for the master password), and save it in the vault item before logging the CLI in.
+- **The API key is not at hand:** the web app shows it under **Settings → Security → Keys → View API key** (it asks for the master password); paste it into `bw login --apikey`, and never save it in the vault. If the kit's copy no longer works (after a rotation that missed the kit), refresh the kit ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current)).
 
 ## References
 

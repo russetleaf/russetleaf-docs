@@ -33,7 +33,7 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 
 | Credential | Where it lives | What it reaches | Rotation | What breaks while it is replaced |
 |---|---|---|---|---|
-| Bitwarden API key | Bitwarden item `Bitwarden russetleaf - API key`; the break-glass kit | Signs the Bitwarden CLI in to the project's account; the vault still needs the master password to unlock | On events | The CLI on the workstation, until it signs in with the new key |
+| Bitwarden API key | The break-glass kit only (printed and encrypted copies), never the vault (decision log, 2026-12-27) | Signs the Bitwarden CLI in to the project's account without a YubiKey; the vault still needs the master password to unlock | On events | The CLI on the workstation, until it signs in with the new key |
 | Git signing key | The workstation (`~/.ssh/`, its passphrase in `rl-onprem-ws01 - RussetLeaf Git signing key`); its public part on GitHub and GitLab | Commits that show as verified | On events | Signed commits, until the new key is added |
 | GitHub CLI token | The workstation: the system keyring, or `~/.config/gh/hosts.yml` when there is none (`gh auth status` shows which) | The operator's GitHub account, with the scopes granted at `gh auth login` | On events | `gh` on the workstation, until it signs in again |
 | GitLab personal access tokens, one per repo | Bitwarden items `GitLab russetleaf/<repo> - personal access token`; the `GITLAB_PAT` secret of each repo's `gitlab-sync` environment | Pushing code to that one mirror project | Yearly (they expire after 12 months) | That repo's mirror to GitLab; it catches up at the next push |
@@ -108,17 +108,55 @@ unset BW_SESSION
 
 ### Bitwarden API key
 
-1. **Revoke:** in the Bitwarden web app, signed in to the project's account, open **Settings → Security → Keys** and select **Rotate API Key**. Rotating changes only the `client_secret`, and invalidates the old key and every session that used it.
-2. **Replace:** select **View API key**, enter the master password, and update the item `Bitwarden russetleaf - API key` with the new `client_secret`. Then sign the CLI in again in the project's data folder; `bw login --apikey` prompts for the `client_id` and the `client_secret`:
+The key is kept only in the break-glass kit, never in the vault (decision log, 2026-12-27), so the fix ends with a refreshed kit and no Bitwarden item changes.
+
+> [!IMPORTANT]
+> This fix was rewritten on 2026-12-27 for the key's move out of the vault and has not yet been carried out in this form. It goes through the verifier, as `AGENTS.md` requires, before it is followed.
+
+1. **Revoke:** in the Bitwarden web app, signed in to the project's account, open **Settings → Security → Keys** and select **Rotate API Key**. Bitwarden: "Rotating your key will invalidate your previous key and all active sessions using that key"; only the `client_secret` changes, and the `client_id` "does not change".
+2. **Sign the CLI in with the new key:** select **View API key**, which asks for the master password of the project's account, typed from memory, and shows the `client_id` and the new `client_secret`. In the project's data folder, log the CLI out:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw logout
+    ```
+
+    Then, in a block of its own, since it prompts: `bw login --apikey` asks for `client_id`, then `client_secret`; paste each from the **View API key** page:
+
+    ```bash
     bw login --apikey
     ```
 
-    The CLI is then unlocked with `bw unlock` as above ([workstation Bitwarden setup guide](../phase-1-russetleaf-dev/setup/workstation-bitwarden.md#part-2-the-cli)).
-3. **Check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item `Bitwarden russetleaf - API key` is found once, with the new `client_secret`; it **works**, since `bw login --apikey` accepted the values copied from it and `bw status | jq -r .userEmail` shows the Workspace address. The old `client_secret` is not kept anywhere to try; Bitwarden's rotation invalidates it.
+    Then check it, and unlock with `bw unlock` as above when Bitwarden is next needed ([workstation Bitwarden setup guide](../phase-1-russetleaf-dev/setup/workstation-bitwarden.md#part-2-the-cli)):
+
+    ```bash
+    bw status | jq -r '.userEmail, .status'
+    ```
+
+    Expected: the Workspace address, then `locked`. The new key **works**.
+3. **Put the new key in the kit:** refresh the break-glass kit, pasting the new `client_id` and `client_secret` from the **View API key** page at Part 2, step 2 ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)); the refreshed kit replaces the old printed pages, which are shredded, and both cloud copies.
+4. **Check that the old key is refused,** before the old kit's copies are destroyed, in a separate data folder in memory, so the project's own sign-in is not touched:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR=/dev/shm/bw-old-key
+    mkdir -m 700 "${BITWARDENCLI_APPDATA_DIR}"
+    ```
+
+    Then, in a block of its own: `bw login --apikey` asks for `client_id`, then `client_secret`; type them from the old printed kit:
+
+    ```bash
+    bw login --apikey
+    ```
+
+    Then:
+
+    ```bash
+    bw status | jq -r .status
+    rm -rf "${BITWARDENCLI_APPDATA_DIR}"
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    ```
+
+    Expected: the login fails with an error, and `bw status` prints `unauthenticated`: the old key is refused. If it prints `locked`, the old key still signs in: rotate again (step 1).
 
 ### Cloudflare API token `rl-onprem-opentofu`
 
@@ -676,7 +714,7 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 
 ## References
 
-- Bitwarden: ["Personal API Key for CLI Authentication"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-17
+- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-27
 - GitHub: ["Reviewing your authorized OAuth apps"](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps), checked 2026-12-17
 - GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), checked 2026-12-17
 - GitHub: ["Reviewing the audit log for your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/reviewing-the-audit-log-for-your-organization), checked 2026-12-17
