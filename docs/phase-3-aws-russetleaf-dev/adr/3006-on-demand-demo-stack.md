@@ -41,3 +41,14 @@ The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways
 ## Open items
 
 - Phase 3 step 1.2: the always-on edge; step 5.1: the demo workflows and safety net; step 4.2: the cost review.
+
+## References
+
+- AWS: ["Amazon EKS Pricing"](https://aws.amazon.com/eks/pricing/), checked 2026-12-27
+- AWS: ["Amazon Route 53 pricing"](https://aws.amazon.com/route53/pricing/) ($0.50 per hosted zone a month; health checks charged per check), checked 2026-12-27
+- AWS: ["Amazon VPC pricing"](https://aws.amazon.com/vpc/pricing/) (NAT gateway hours and data processing), checked 2026-12-27
+- AWS: ["Change response codes returned by CloudFront"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/custom-error-pages-response-code.html), checked 2026-12-27
+- AWS: ["Configuring DNS failover"](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-failover-configuring.html), checked 2026-12-27
+- AWS: ["Control how long CloudFront caches errors"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/custom-error-pages-expiration.html), checked 2026-12-27
+- AWS: ["Generate custom error responses"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/GeneratingCustomErrorResponses.html), checked 2026-12-27
+- AWS: ["Origin settings"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesOrigin.html) (connection timeout of 1 to 10 seconds; 1 to 3 connection attempts), checked 2026-12-27

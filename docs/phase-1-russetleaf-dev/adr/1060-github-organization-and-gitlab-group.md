@@ -38,3 +38,13 @@ The project's repos need an owner on GitHub, with their mirrors on GitLab; the o
 ## Open items
 
 - Phase 1 step 1.1: create the organization and group, the repos and their mirrors, and the docs site's domain.
+
+## References
+
+- GitHub: ["Disabling or limiting GitHub Actions for your organization"](https://docs.github.com/en/organizations/managing-organization-settings/disabling-or-limiting-github-actions-for-your-organization) (actions pinned to a full-length commit SHA; the default workflow token), checked 2026-12-27
+- GitHub: ["GitHub plans and pricing"](https://github.com/pricing) (Enterprise at $21 per user a month, with SAML single sign-on), checked 2026-12-27
+- GitHub: ["GitHub Terms of Service"](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) ("One person or legal entity may maintain no more than one free Account"), checked 2026-12-27
+- GitHub: ["Requiring two-factor authentication in your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-two-factor-authentication-for-your-organization/requiring-two-factor-authentication-in-your-organization) (only secure methods; a sole owner cannot turn off two-factor authentication), checked 2026-12-27
+- GitHub: ["Verifying or approving a domain for your organization"](https://docs.github.com/en/organizations/managing-organization-settings/verifying-or-approving-a-domain-for-your-organization), checked 2026-12-27
+- GitHub: ["Verifying your custom domain for GitHub Pages"](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages), checked 2026-12-27
+- GitLab: ["Groups"](https://docs.gitlab.com/user/group/), checked 2026-12-27
