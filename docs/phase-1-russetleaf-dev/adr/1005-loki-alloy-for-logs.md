@@ -1,11 +1,13 @@
 # ADR 1005: Loki and Grafana Alloy for logs
 
-- **Status:** Accepted; ELK alternative expanded 2026-11-06; updated by [ADR 1058](1058-security-detections-as-code.md)
+- **Status:** Accepted; ELK alternative expanded 2026-11-06; updated by [ADR 1058](1058-security-detections-as-code.md) and the [step 4.6 spec](../../specs/phase-1/4.6-logging.md)
 - **Date:** 2026-11-01
 - **Applies to:** both sites
 - **Phase:** 1. Later: Phase 2 adds the summarizer and Bedrock log alerts; Phase 3 adds Loki on EKS (14-day retention).
 
 > **Update ([ADR 1058](1058-security-detections-as-code.md), 2026-11-08):** the `security` tenant is kept for **90 days** (the `apps` tenant stays at 7), and security analysis across sources is done with **Sigma rules converted to Loki alert rules**, with CloudTrail and GuardDuty events forwarded into Loki, instead of waiting for a SIEM.
+
+> **Update ([step 4.6 spec](../../specs/phase-1/4.6-logging.md), Notes from the build; 2026-12-27):** one exception to the fixed label set: the **`node`** label on the on-premises API server audit log (`job=kube-audit`) and the Talos system logs (`job=talos`), three values each. Each node's log has its own backlog after downtime, and Loki rejects an entry older than half of `max_chunk_age` behind its stream's newest entry, so three nodes sharing one stream would lose a lagging node's lines; it also lets `KubeAuditLogMissing` see one silent node. The other streams keep the pod and the node in structured metadata. The Talos streams' `app` comes from an allow-list of Talos's service names, so it stays bounded.
 
 ## Context
 
