@@ -5,6 +5,8 @@
 - **Applies to:** every bash script in every RussetLeaf repo
 - **Phase:** 1 (this repo now; each code repo from step 1.1). Updates [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) by bringing the `AGENTS.md` and `CLAUDE.md` files forward from Phase 2.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Claude Code can now read `AGENTS.md` itself, with no `CLAUDE.md`, import or setting, from Claude Code v2.1.277, and by default only when the repository has no `CLAUDE.md` ([Anthropic](https://code.claude.com/docs/en/memory)). The decision below stands: a `CLAUDE.md` that imports `AGENTS.md` is still supported, and the same page advises the import for sessions in which Claude cannot read `AGENTS.md`.
+
 ## Context
 
 The workstation scripts (`scripts/workstation/setup-ubuntu.sh` and `check-tools.sh`) set the format the project wants for bash: a header block on every function, a fixed layout (`init_script`, `parse_params`, `usage`, the steps, `main`), named exit codes, `--help`, `--verbose` and `--no-color`, a shared library for messages and for error and signal handling, and bats tests plus an end-to-end test in CI. Writing them found real bugs that only tests and a real run caught: a setup script that failed on every second run, and a `sudo` check that failed for a common sudoers setup.
@@ -67,3 +69,12 @@ More scripts follow in every repo: CI helpers, CronJob and Job scripts in `russe
 ## Open items
 
 - Phase 1 step 1.1: in each code repo, an `AGENTS.md` (with this bash section), a `CLAUDE.md` importing it, `.pre-commit-config.yaml`, `.claude/settings.json` with the hook, copies of `scripts/lib/`, `tools/check_bash_style.py` and `tools/claude_bash_hook.py`, and a call to the reusable workflow.
+
+## References
+
+- Anthropic: ["Hooks reference"](https://code.claude.com/docs/en/hooks) (exit code 2 from a `PostToolUse` hook "Shows stderr to Claude"), checked 2026-12-27
+- Anthropic: ["How Claude remembers your project"](https://code.claude.com/docs/en/memory) (`CLAUDE.md` read at the start of every session, imports with `@path`, reading `AGENTS.md`, auto memory kept per repository), checked 2026-12-27
+- GitHub: ["Reuse workflows"](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows) (calling a reusable workflow pinned to a commit), checked 2026-12-27
+- Google: ["Shell Style Guide"](https://google.github.io/styleguide/shellguide.html) (the 100-line rule), checked 2026-12-27
+- OpenStack: ["bashate"](https://docs.openstack.org/bashate/latest/readme.html), checked 2026-12-27
+- pre-commit: ["pre-commit"](https://pre-commit.com/) (hooks that run tools already installed on the machine), checked 2026-12-27

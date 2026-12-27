@@ -39,3 +39,11 @@ The operator now has a **second YubiKey**, carried on the keychain (`yubikey-pri
 
 - A second person needs root or administrator access: give each person their own keys, and consider a shared, separately protected root mailbox.
 - AWS changes the MFA options for root (for example, passkeys tied to a platform account).
+
+## References
+
+- AWS: ["AWS Multi-factor authentication in IAM"](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa.html) (up to eight MFA devices of any type; one is enough to sign in), checked 2026-12-27
+- AWS: ["Multi-factor authentication for AWS account root user"](https://docs.aws.amazon.com/IAM/latest/UserGuide/enable-mfa-for-root.html) (recovery through the root user's email address and phone number), checked 2026-12-27
+- AWS: ["Security Hub CSPM controls for AWS Identity and Access Management"](https://docs.aws.amazon.com/securityhub/latest/userguide/iam-controls.html) (IAM.6: "passkeys, security keys, and hardware time-based one-time password (TOTP) tokens are treated as hardware MFA devices"), checked 2026-12-27
+- Google: ["Common questions with Advanced Protection Program"](https://support.google.com/accounts/answer/7539956), checked 2026-12-27
+- Yubico: ["Security Key NFC by Yubico"](https://www.yubico.com/product/security-key-nfc-by-yubico-black/) (FIDO2 and U2F only), checked 2026-12-27

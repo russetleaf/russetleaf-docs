@@ -39,3 +39,9 @@
 
 - ~~Phase 3 steps 4.5 and 4.6~~: moved to Phase 2 steps 4.8–4.10 ([ADR 2005](../../phase-2-ai-mlops/adr/2005-fine-tuning-on-a-rented-gpu.md)).
 - Confirm the teacher model's terms before generating training data.
+
+## References
+
+- AWS: ["Amazon EC2 service quotas"](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-resource-limits.html) (requesting a quota increase ahead of need), checked 2026-12-27
+- Hugging Face: ["GGUF"](https://huggingface.co/docs/hub/gguf) (models converted to GGUF for llama.cpp), checked 2026-12-27
+- Hugging Face: ["LoRA"](https://huggingface.co/docs/peft/main/en/developer_guides/lora), checked 2026-12-27
