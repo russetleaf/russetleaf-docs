@@ -90,9 +90,11 @@ OPcache
 Opengrep
 OPNsense
 OUs?
+Palo
 PCI
 phishable
 PHPStan
+Plerion
 polkit
 Promtail
 protectable
