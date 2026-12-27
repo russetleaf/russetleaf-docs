@@ -7,7 +7,7 @@
 
 > **Update ([ADR 1020](1020-three-node-ha-onprem-cluster.md)):** The on-premises cluster now has three nodes (`rl-onprem-cp03`: i5-8500T, 16 GB), so **Tempo runs always on in the on-premises cluster** (sampled, 3-day retention), not on demand.
 
-> **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Tempo 3.0 changed the deployment modes this decision chose from. The single binary (monolithic mode, `-target=all`) remains, and "In monolithic mode, Tempo runs all components in-process without Kafka"; but "the `scalable-single-binary` target is removed", so the step up from one binary is microservices mode, where "a Kafka-compatible system provides durable buffering between ingestion and downstream components" (Grafana, "Version 3.0 release notes"). Grafana's deployment page also says "While it's possible to deploy monolithic mode in a Kubernetes cluster, it is not recommended for production use" (Grafana, "Deploy Tempo"), while its deployment-modes page gives monolithic mode for evaluation, development, testing and small trace volumes (Grafana, "Deployment modes"). The decision is unchanged until the operator reviews it; the "scalable deployment mode" under **When to revisit** now means microservices mode with a Kafka-compatible queue.
+> **Update ([decision log](../plan.md#decision-log), 2026-12-27, the operator's decision):** Tempo 3.0 changed the deployment modes this decision chose from. The single binary (monolithic mode, `-target=all`) remains, and "In monolithic mode, Tempo runs all components in-process without Kafka" (Grafana, "Deployment modes"); but "the `scalable-single-binary` target is removed", so the step up from one binary is microservices mode, where "a Kafka-compatible system provides durable buffering between ingestion and downstream components" (Grafana, "Version 3.0 release notes"). Grafana's deployment page says "While it's possible to deploy monolithic mode in a Kubernetes cluster, it is not recommended for production use" (Grafana, "Deploy Tempo"). The operator reviewed these changes and **kept the single binary on premises, as an accepted departure from Grafana's guidance** (see **Decision**); the step up under **When to revisit** is now microservices mode with a Kafka-compatible broker, and step 7.4 checks that a supported single-binary Helm chart for Tempo 3.x still exists before installing it.
 
 ## Context
 
@@ -23,6 +23,7 @@ Constraints: `rl-onprem-cp01` of the on-premises environment has 8 GB of RAM and
     - The summarizer: the OpenTelemetry Python SDK, continuing the trace from the message.
     - The LiteLLM gateway: its built-in OpenTelemetry support.
 - **Grafana Alloy** (already deployed for logs) receives traces over OTLP and forwards them to **Grafana Tempo** (single-binary mode, S3 storage).
+- **Single-binary Tempo on Kubernetes on premises is an accepted departure from Grafana's guidance,** decided by the operator ([decision log](../plan.md#decision-log), 2026-12-27): Grafana says monolithic mode on Kubernetes "is not recommended for production use", and no Grafana page endorses it for production on Kubernetes, so keeping it is the project's own judgment. The reasons: traces are sampled (~10% of page requests) diagnostic data kept for 3 days; a restart loses only the traces not yet flushed to S3; nothing the site depends on reads Tempo; and microservices mode needs a Kafka-compatible broker (three replicas), which would add several GB of memory and a new stateful service to run, back up and upgrade, roughly 10–16 more hours in step 7.4, for the project's least important data.
 - **aws.russetleaf.dev:** tracing **on for every demo**, 100% sampling, 7-day retention in a bucket that survives teardown.
 - **russetleaf.dev:** tracing **always on** (since [ADR 1020](1020-three-node-ha-onprem-cluster.md)), ~10% sampling of page requests and 100% of summary jobs (Phase 2), 3-day retention.
 - **Spans hold metadata only**: no post content, prompts or summaries.
@@ -41,15 +42,18 @@ Constraints: `rl-onprem-cp01` of the on-premises environment has 8 GB of RAM and
 - Trace IDs in logs link traces and logs in Grafana; exemplars link latency metrics to example traces.
 - The summarizer and summary-queue plugin carry a little extra code for propagating trace context through SQS.
 - On-premises tracing is sampled, so a rare slow request may need the sampling rate raised for a while to capture it.
+- Traces Tempo has received but not yet flushed to S3 are lost when its pod or node restarts (an upgrade, a node reboot or failure), because monolithic mode has no durable buffer in front of it; a gap of recent traces is accepted (risk R25 in the [risk register](../../security/risk-register.md)).
 
 ## When to revisit
 
 - Tempo's memory on `rl-onprem-cp03` grows too large: lower the sampling rate or retention.
-- Trace volume growing beyond what single-binary Tempo handles: move to its scalable deployment mode.
+- Trace volume growing beyond what single-binary Tempo handles, or traces becoming data the site or its operations depend on: move to microservices mode with a Kafka-compatible broker, the only scalable mode since Tempo 3.0.
+- Grafana no longer publishing or supporting a single-binary Helm chart for Tempo 3.x (checked by step 7.4 before installing): the decision reopens.
 - A move fully into AWS: reconsider X-Ray or AWS's managed options.
 
 ## Open items
 
+- Phase 1 step 7.4: before installing, check that Grafana still publishes and supports a single-binary Helm chart for Tempo 3.x; if it does not, this decision reopens.
 - Phase 1 step 7.4: record Tempo's memory use and the sampling rates that work.
 - Phase 3 step 2.4: Tempo on EKS, on for every demo; confirm a page request's trace and add a screenshot to the docs.
 - Confirm the current OpenTelemetry PHP package names for WordPress, database and HTTP auto-instrumentation when building the image.

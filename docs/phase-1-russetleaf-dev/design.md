@@ -893,7 +893,7 @@ The instrumentation is **always built into the images**; it only sends traces wh
 ### Collection and storage
 
 - **Grafana Alloy** (already running on every node for logs) also receives traces over **OTLP** and forwards them to Tempo. No separate collector is needed.
-- **Grafana Tempo** in single-binary mode, storing traces in an **S3 bucket** per site, with a small local volume.
+- **Grafana Tempo** in single-binary (monolithic) mode, storing traces in an **S3 bucket** per site, with a small local volume. On premises this is an accepted departure from Grafana's guidance, which does not recommend monolithic mode on Kubernetes for production: the traces are sampled diagnostic data, and a restart loses only those not yet flushed to S3 ([ADR 1006](adr/1006-tempo-tracing.md)). The way up, if trace volume outgrows one binary, is microservices mode with a Kafka-compatible broker, the only scalable mode since Tempo 3.0.
 - **Grafana correlation:** trace IDs are included in the services' log lines, so Grafana links **traces ↔ logs** (Loki) and **metrics → traces** (exemplars on latency graphs).
 
 ### Privacy
