@@ -5,11 +5,13 @@
 - **Applies to:** aws.russetleaf.dev, `russetleaf-infra/envs/aws-edge` and `envs/aws`, the demo workflows
 - **Phase:** 3
 
+> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** the project's budget is a **ceiling of $50 a month across all suppliers** (AWS, GitHub, Cloudflare and the others), with Phase 3's demo hours as the variable that keeps the total under it. The AWS budget alarm ($50) covers AWS only, so the monthly cost review adds the other suppliers' bills.
+
 > **Update ([ADR 3010](3010-aws-site-on-a-subdomain.md)):** the site is `aws.russetleaf.dev`, a subdomain of russetleaf.dev, and `envs/aws-edge` holds the delegated Route 53 zone and its NS and DS records at Cloudflare.
 
 ## Context
 
-The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways, ALB, WAF) costs roughly $515–575 a month if left running: far too much for the project's budget of $30–50 a month. But aws.russetleaf.dev should still answer when the stack is down, and bringing it up should be one command, not an afternoon.
+The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways, ALB, WAF) costs roughly $515–575 a month if left running: far too much for the project's budget, a ceiling of $50 a month across all suppliers. But aws.russetleaf.dev should still answer when the stack is down, and bringing it up should be one command, not an afternoon.
 
 ## Decision
 
