@@ -161,7 +161,9 @@ The kit file is generated from Bitwarden rather than typed, so every password an
           (((.sshKey // {}), (.card // {}), (.identity // {})) | to_entries[]
              | select(.value != null and .value != "") | "\(.key): \(.value)"),
           ((.fields // [])[] | "\(.name): \(.value // "")"),
-          (if .notes then "Notes:", .notes else empty end),
+          (if (.name | ascii_downcase) == "google workspace russetleaf - super admin login"
+             then "Notes: backup codes kept in the vault only (1-day grace period)"
+           elif .notes then "Notes:", .notes else empty end),
           (if (.attachments // []) | length > 0 then "WARNING: this item has attachments, which are not in the kit" else empty end),
           ""' "${RL_KIT}/items.json"
       printf -- '---- end of the Bitwarden items ----\n'
@@ -175,7 +177,7 @@ The kit file is generated from Bitwarden rather than typed, so every password an
     rm "${RL_KIT}/items.json"
     ```
 
-    Every field of a login, an SSH key, a card or an identity item is written out, with its custom fields and notes. The block prints `All kit items found`, then `7` twice (seven items, each in the file once; an `8` means two items share a name, and only one should keep it) and `0` (no item has attachments). A **Missing** line names an item that was renamed or deleted: correct its name in Bitwarden, or this list if the kit's contents changed on purpose, and generate the file again. An item with attachments is reported by name in the file: move what the attachment holds into the item's notes, and generate the file again.
+    Every field of a login, an SSH key, a card or an identity item is written out, with its custom fields and notes, except the notes of `Google Workspace russetleaf - super admin login`: its backup codes stay in the vault only, since administrator-generated codes work only within the one-day grace period (decision log, 2026-12-27), and the kit shows a line saying so instead. The block prints `All kit items found`, then `7` twice (seven items, each in the file once; an `8` means two items share a name, and only one should keep it) and `0` (no item has attachments). A **Missing** line names an item that was renamed or deleted: correct its name in Bitwarden, or this list if the kit's contents changed on purpose, and generate the file again. An item with attachments is reported by name in the file: move what the attachment holds into the item's notes, and generate the file again.
 
 2. **Add Bitwarden's own recovery details,** which are kept out of the vault: with the recovery code, the account signs in without a YubiKey, and with the API key, the CLI does, so neither is left where anyone reading the unlocked vault would find it ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden); the API key since 2026-12-27, decision log).
 
