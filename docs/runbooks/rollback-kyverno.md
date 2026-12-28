@@ -1,7 +1,7 @@
 # Runbook: roll back Kyverno when it blocks deployments
 
 > [!WARNING]
-> **Drafted on 2026-12-28; the findings of two checks by the verifier on that day are applied, the second pass's changes still go through the verifier once more, and it is not yet rehearsed.** The commands come from Kyverno's, Argo CD's and Kubernetes' documentation, read on the dates in [References](#references), and from the Kyverno manifests on the `russetleaf-gitops` branch `prep-6.1-kyverno` (step 6.1), but none has been run against a cluster for this runbook. The [rehearsal](#rehearsal) runs every fix in a local cluster first; until then, the runbook stays **Planned** in the [runbook index](../runbooks.md). Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
+> **Drafted on 2026-12-28; the findings of three checks by the verifier on that day are applied, the third pass's changes still go through the verifier once more, it is not yet rehearsed, and Fix 2 waits on the [step 6.1 spec](../specs/phase-1/6.1-kyverno.md)'s decision 13.** The commands come from Kyverno's, Argo CD's and Kubernetes' documentation, read on the dates in [References](#references), and from the Kyverno manifests on the `russetleaf-gitops` branch `prep-6.1-kyverno` (step 6.1), but none has been run against a cluster for this runbook. The [rehearsal](#rehearsal) runs every fix in a local cluster first; until then, the runbook stays **Planned** in the [runbook index](../runbooks.md). Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
 
 ## Summary
 
@@ -33,14 +33,14 @@ nmcli connection show --active | grep rl-onprem-vpn
 
 **Expected:** the line for `rl-onprem-vpn`. If it is not listed, bring it up with `nmcli connection up rl-onprem-vpn` (Expected: `Connection successfully activated`) and run the block again.
 
-- **The operator's own sign-in (the normal path):** `kubectl` and `argocd --core` sign in through kubelogin and Dex, which opens a browser at Google sign-in: the account from the Bitwarden item `Google Workspace russetleaf - operator login`, its password, then a touch of the security key. The fixes change cluster objects, so the operator first joins the Workspace group `russetleaf-platform-admin@russetleaf.dev` (step 4.7's elevation, decision 3B). Membership is changed in the Admin console, signed in as the admin-only account `<name>-admin@russetleaf.dev` (its Bitwarden item `Google Workspace russetleaf - super admin login`, its password, then a touch of the security key), by the path the [Google Workspace guide](../phase-1-russetleaf-dev/setup/google-workspace.md) gives for group membership: at `https://admin.google.com`, **Menu → Directory → Groups**, the group `russetleaf-platform-admin`, then **Members**; select **Add members**, choose the operator's daily account, and **Add To Group**. **Expected:** the daily account listed under **Members** with the role **Member**. Then sign out of the admin-only account, and clear kubelogin's cache so the next command signs in again with the new group:
+- **The operator's own sign-in (the normal path):** `kubectl` and `argocd --core` sign in through kubelogin and Dex, which opens a browser at Google sign-in: the account from the Bitwarden item `Google Workspace russetleaf - operator login`, its password, then a touch of the security key. The [Checks](#checks) are read-only and run with this normal sign-in, so they come first; the fixes change cluster objects, so only before a fix does the operator join the Workspace group `russetleaf-platform-admin@russetleaf.dev` (step 4.7's elevation, decision 3B). Membership is changed in the Admin console, signed in as the admin-only account `<name>-admin@russetleaf.dev` (its Bitwarden item `Google Workspace russetleaf - super admin login`, its password, then a touch of the security key), by the path the [Google Workspace guide](../phase-1-russetleaf-dev/setup/google-workspace.md) gives for group membership: at `https://admin.google.com`, **Menu → Directory → Groups**, the group `russetleaf-platform-admin`, then **Members**; select **Add members**, choose the operator's daily account, and **Add To Group**. **Expected:** the daily account listed under **Members** with the role **Member**. Then sign out of the admin-only account, and clear kubelogin's cache so the next command signs in again with the new group:
 
     ```bash
     kubectl oidc-login clean
     kubectl auth whoami
     ```
 
-    **Expected:** the browser opens for the daily account's sign-in above; `kubectl auth whoami` then lists the operator's user with the group `oidc:russetleaf-platform-admin@russetleaf.dev` among its groups. Once the incident is over, leave the group the same way (signed in as `<name>-admin@russetleaf.dev`, the group's **Members**, the daily account's row, then the remove action; Google's label for it was not checked against Google's help in this pass, so the screen decides), and run `kubectl oidc-login clean` again. **Expected:** the daily account no longer under **Members**, and after the next sign-in `kubectl auth whoami` no longer lists the group.
+    **Expected:** `Deleted the token cache at <path>` (kubelogin: "You can delete the token cache by the clean command"); the browser opens for the daily account's sign-in above; `kubectl auth whoami` then lists the operator's user with the group `oidc:russetleaf-platform-admin@russetleaf.dev` among its groups. Once the incident is over, leave the group, signed in as `<name>-admin@russetleaf.dev` as above: the group's **Members**, then, as Google's help gives it, "Point to the member and click **Remove**", then "Click **Remove Members** to confirm" ([Google: Remove or ban users from a group](https://knowledge.workspace.google.com/admin/groups/remove-or-ban-users-from-a-group)); then run `kubectl oidc-login clean` again. **Expected:** the daily account no longer under **Members**, and after the next sign-in `kubectl auth whoami` no longer lists the group.
 
 - **The break-glass kubeconfig, only if Dex cannot sign in:** Dex runs as pods in a namespace Kyverno sees, so while Kyverno refuses pods, a Dex pod that restarts may not come back, and the sign-in above fails. Then use the admin kubeconfig from the Bitwarden item `rl-onprem - break-glass kubeconfig`; using it fires the alert `KubeBreakGlassAdminUsed` in `#rl-security` and `#rl-critical`, which is expected here and noted in the incident record. Check Bitwarden first:
 
@@ -77,7 +77,7 @@ nmcli connection show --active | grep rl-onprem-vpn
 
     **Expected:** `Your vault is locked.`
 
-The `argocd --core` commands read Argo CD's objects in the namespace of the current kubeconfig context, so they first set that namespace to `argocd`, as the [Cilium rollback runbook](rollback-cilium.md) does; this changes the kubeconfig's current context, and the last block of the fix sets it back.
+The `argocd --core` commands read Argo CD's objects in the namespace of the current kubeconfig context, so they first set that namespace to `argocd`, as the [Cilium rollback runbook](rollback-cilium.md) does; this changes the kubeconfig's current context. Each block that sets it first notes the context's namespace as it was, once, in `/dev/shm/rl-kube-ns` (`default` when none is set), and the last block of the fix sets that namespace back.
 
 ## Symptoms
 
@@ -91,7 +91,7 @@ The `argocd --core` commands read Argo CD's objects in the namespace of the curr
 
 While Kyverno's webhooks refuse or time out, no new pod starts in the namespaces they match: a node restart, a rollout or a CronJob run leaves its pods unscheduled, and WordPress cannot scale or replace a failed pod. Pods already running keep running. The webhooks' namespace exclusion keeps Argo CD's and Kyverno's own pods out of reach, but it applies only to namespaced objects. Kubernetes: "If the object itself is a namespace, the matching is performed on object.metadata.labels. If the object is a cluster scoped resource other than a Namespace, `namespaceSelector` has no effect." ([Kubernetes: Dynamic Admission Control](https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/#matching-requests-namespaceselector)). So Argo CD's cluster-scoped objects (ClusterRoles, CRDs, the Applications' namespaces) still go through Kyverno's webhooks, and a sync that changes them can be refused too.
 
-During Fix 2, Kyverno's policies are not enforced at all: the backstop still refuses images from unlisted registries, `cluster-admin` bindings outside its list and long-lived token Secrets once it is in `Deny`, but every other rule is off until Kyverno is back. Fix 2 changes the cluster outside GitOps, so under [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)'s emergency row each change it makes (the syncs stopped, the scale to zero, each object deleted by hand, and the syncs turned on again), with its time, is posted in the incident thread in `#rl-critical` as it is made, and the revert pull request (Fix 1) follows within 24 hours ([incident response](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)).
+During Fix 2, Kyverno's policies are not enforced at all: the backstop still refuses images from unlisted registries, `cluster-admin` bindings outside its list and long-lived token Secrets once it is in `Deny`, but every other rule is off until Kyverno is back. Fix 2 changes the cluster outside GitOps, which [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md) allows "only in a SEV1 when the Git path is unavailable (GitHub down, Argo CD broken) or too slow to contain an attack", while [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)'s emergency row speaks of "a SEV1 or SEV2 incident". Whether a Kyverno outage qualifies, and how the two ADRs are reconciled, is [step 6.1 spec](../specs/phase-1/6.1-kyverno.md)'s decision 13, pending the operator; until it is answered, Fix 2 is not followed in a real incident. When it is followed, it follows [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)'s rule: the change is made as `platform-admin` (the break-glass kubeconfig only when Dex cannot sign in, as in [Access](#access)), each command is posted in the incident thread in `#rl-critical` as it is run, the alerts it raises are expected and acknowledged in the thread (`KubeWorkloadCreatedOutsideArgoCD`, `KubeRBACChangedOutsideArgoCD`, `ArgoCDAppOutOfSync`, and `KubeBreakGlassAdminUsed` if the break-glass kubeconfig is used), and the revert pull request (Fix 1) follows within 24 hours.
 
 ## Checks
 
@@ -117,6 +117,7 @@ kubectl get nodes
 2. **What changed:** the last syncs of the two Applications and the commits they applied:
 
     ```bash
+    [ -s /dev/shm/rl-kube-ns ] || { ns="$(kubectl config view --minify -o jsonpath='{..namespace}')"; printf '%s\n' "${ns:-default}" > /dev/shm/rl-kube-ns; }
     kubectl config set-context --current --namespace=argocd
     argocd app history kyverno --core
     argocd app history kyverno-policies --core
@@ -168,7 +169,18 @@ kubectl get nodes
     [ -n "${bad}" ] && git switch -c "pm-revert-kyverno-${bad:0:7}" && git revert --no-edit "${bad}" && git push -u origin "pm-revert-kyverno-${bad:0:7}"
     ```
 
-    **Expected:** `Switched to a new branch 'pm-revert-kyverno-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-kyverno-<short-sha>'`. To undo it (a wrong commit noticed after the push), in a block of its own: `git switch main`, `git branch -D pm-revert-kyverno-<short-sha>` and `git push origin --delete pm-revert-kyverno-<short-sha>` (the push asks for a touch), with the short hash from the branch name the last block printed.
+    **Expected:** `Switched to a new branch 'pm-revert-kyverno-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-kyverno-<short-sha>'`. To undo it (a wrong commit noticed after the push), in a block of its own; the remote delete asks for a touch of the security key:
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    br="$(git branch --show-current)"
+    case "${br}" in
+      pm-revert-kyverno-*) git switch main && git branch -D "${br}" && git push origin --delete "${br}" ;;
+      *) echo "not on a pm-revert-kyverno- branch (${br}): nothing undone" ;;
+    esac
+    ```
+
+    **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-kyverno-<short-sha>`, and the push's `- [deleted]` line.
 
 3. **The pull request,** as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), which "links the incident thread". First the thread's link, typed in (copied from Slack's **Copy link** on the thread's first message), in a block of its own and not logged, since `read` waits for the answer:
 
@@ -216,11 +228,12 @@ kubectl get nodes
 
       Not run for an emergency revert; CI runs the same checks.
     EOF
-    [ -n "${link}" ] && sed -i "s|INCIDENT_LINK|${link}|" "${b}"
+    case "${link}" in https://*[[:space:]]* | "") link="" ;; https://*) ;; *) link="" ;; esac
+    [ -n "${link}" ] && L="${link}" python3 -I -c 'import os, sys; p = sys.argv[1]; s = open(p).read().replace("INCIDENT_LINK", os.environ["L"]); open(p, "w").write(s)' "${b}"
     [ -n "${bad}" ] && [ -n "${link}" ] && gh pr create --title "Revert ${bad}: Kyverno refusing requests (emergency change)" --body-file "${b}" && rm -f "${b}" /dev/shm/rl-incident-link
     ```
 
-    **Expected:** the pull request's address; nothing if the branch is not a `pm-revert-kyverno-` branch or the link was not saved (then stop, check `git branch --show-current`, and run the `read` block again). Then wait for its checks to register and pass, and merge it:
+    **Expected:** the pull request's address; nothing if the branch is not a `pm-revert-kyverno-` branch, or the link was not saved or is not a single `https://` address with no spaces (then stop, check `git branch --show-current`, and run the `read` block again). The link goes into the body as plain text (Python's `str.replace`, not `sed`, so a `&` or `|` in a Slack link cannot change it); `read -r` takes one line, so the link cannot hold a newline. Then wait for its checks to register and pass, and merge it:
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -233,20 +246,25 @@ kubectl get nodes
 4. **Check** the sync, within a few minutes of the merge:
 
     ```bash
+    [ -s /dev/shm/rl-kube-ns ] || { ns="$(kubectl config view --minify -o jsonpath='{..namespace}')"; printf '%s\n' "${ns:-default}" > /dev/shm/rl-kube-ns; }
     kubectl config set-context --current --namespace=argocd
     argocd app get kyverno-policies --core --refresh | grep -E '^(Sync Status|Health Status):'
     argocd app get kyverno --core | grep -E '^(Sync Status|Health Status):'
     ```
 
-    **Expected:** `Context "<context>" modified.`; for both Applications `Sync Status: Synced` and `Health Status: Healthy` (the reverted commit may have changed either one: `platform/kyverno-policies` or the chart, `platform/kyverno` and `bootstrap/onprem/kyverno.yaml`). Then [Checks after a fix](#checks-after-a-fix), which set the namespace back.
+    **Expected:** `Context "<context>" modified.`; for both Applications a line `Sync Status:` padded to a column, then `Synced to <target> (<short-sha>)` (the form Argo CD's [getting-started](https://argo-cd.readthedocs.io/en/stable/getting_started/) sample shows, there `OutOfSync from  (1ff8a67)`), and `Health Status:` then `Healthy` (the reverted commit may have changed either one: `platform/kyverno-policies` or the chart, `platform/kyverno` and `bootstrap/onprem/kyverno.yaml`). Then [Checks after a fix](#checks-after-a-fix), which set the namespace back.
 
 ### Fix 2: stop Kyverno's resource webhooks (emergency)
 
-Use this only while requests are refused or time out and Fix 1 cannot wait: Kyverno down, or a policy refusing what keeps the site up. The order matters: Argo CD's self-heal would put back any change to the `kyverno` Application while `root` syncs automatically, and Kyverno recreates its webhooks as soon as an admission controller answers.
+> [!IMPORTANT]
+> **Waiting on [step 6.1 spec](../specs/phase-1/6.1-kyverno.md) decision 13:** this fix changes the cluster outside GitOps, which [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md) allows only in a SEV1 (see [Impact](#impact)). Until the operator answers that decision, it is rehearsed but not followed in a real incident.
+
+Use this only in a declared incident whose severity is stated in its `#rl-critical` message, while requests are refused or time out and Fix 1 cannot wait: Kyverno down, or a policy refusing what keeps the site up. It is run as `platform-admin` (the break-glass kubeconfig only when Dex cannot sign in), and each command is posted in the incident thread as it is run. The order matters: Argo CD's self-heal would put back any change to the `kyverno` Application while `root` syncs automatically, and Kyverno recreates its webhooks as soon as an admission controller answers.
 
 1. **Stop the automated syncs,** `root` first, then `kyverno`:
 
     ```bash
+    [ -s /dev/shm/rl-kube-ns ] || { ns="$(kubectl config view --minify -o jsonpath='{..namespace}')"; printf '%s\n' "${ns:-default}" > /dev/shm/rl-kube-ns; }
     kubectl config set-context --current --namespace=argocd
     argocd app set root --core --sync-policy none
     argocd app set kyverno --core --sync-policy none
@@ -254,7 +272,7 @@ Use this only while requests are refused or time out and Fix 1 cannot wait: Kyve
     argocd app get kyverno --core | grep -i 'sync policy'
     ```
 
-    **Expected:** `Context "<context>" modified.`; the two `set` commands return silently; both Applications show `Sync Policy: Manual` (Argo CD's alias of `none`).
+    **Expected:** `Context "<context>" modified.`; the two `set` commands return silently; both Applications show `Sync Policy:` then either `<none>` (as Argo CD's [getting-started](https://argo-cd.readthedocs.io/en/stable/getting_started/) sample prints an Application with no automated sync) or `Manual` (the label Argo CD's source uses for it); the screen decides which.
 
 2. **Scale the admission controller to zero:**
 
@@ -298,11 +316,11 @@ Use this only while requests are refused or time out and Fix 1 cannot wait: Kyve
 
     ```bash
     kubectl config set-context --current --namespace=argocd
-    git -C ~/GitHub/russetleaf-gitops log -1 --format=%H origin/main
-    argocd app get kyverno-policies --core --refresh | grep -E '^(Sync Revision|Target):'
+    git -C ~/GitHub/russetleaf-gitops log -1 --format=%h origin/main
+    argocd app get kyverno-policies --core --refresh | grep -E '^Sync Status:'
     ```
 
-    **Expected:** `Context "<context>" modified.`, then the squashed revert's full hash (the merge in Fix 1, step 3, pulled it), and Argo CD's revision showing the same hash (Argo CD's command reference does not document the labels of this output; if neither label matches, read the revision from `argocd app get kyverno-policies --core` in full, and the screen decides). If the hashes differ, wait a minute and run the block again; do not go on until they match, or Kyverno would come back with the bad policy.
+    **Expected:** `Context "<context>" modified.`, then the squashed revert's short hash (the merge in Fix 1, step 3, pulled it), and Argo CD's `Sync Status:` line ending in the same short hash in parentheses: Argo CD's command reference shows no sample output, and its [getting-started](https://argo-cd.readthedocs.io/en/stable/getting_started/) sample prints the revision only there, as `Sync Status:        OutOfSync from  (1ff8a67)`. Git may print a longer short hash than Argo CD; the two match when one starts with the other. If they differ, wait a minute and run the block again; do not go on until they match, or Kyverno would come back with the bad policy.
 
     Then, what to remove by hand depends on where the cause was:
 
@@ -338,25 +356,20 @@ Use this only while requests are refused or time out and Fix 1 cannot wait: Kyve
     kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations | grep -i kyverno
     ```
 
-    **Expected:** `argocd app wait` ending with the Application `Synced` and `Healthy`; the rollout reported as successfully rolled out; `root`'s command returns silently; the two resource webhook configurations listed again. If `argocd app wait` times out, run it once more; if it still does, stop and record it in the incident thread. `kyverno-policies` then syncs the reverted `main` (`argocd app get kyverno-policies --core` shows `Synced`). Set the context's namespace back:
-
-    ```bash
-    kubectl config set-context --current --namespace=default
-    ```
-
-    **Expected:** `Context "<context>" modified.`
+    **Expected:** `argocd app wait` ending with the Application `Synced` and `Healthy`; the rollout reported as successfully rolled out; `root`'s command returns silently; the two resource webhook configurations listed again. If `argocd app wait` times out, run it once more; if it still does, stop and record it in the incident thread. `kyverno-policies` then syncs the reverted `main` (`argocd app get kyverno-policies --core` shows `Sync Status:` then `Synced to <target> (<short-sha>)`). The context's namespace is set back in [Checks after a fix](#checks-after-a-fix).
 
 ### Checks after a fix
 
 ```bash
+[ -s /dev/shm/rl-kube-ns ] || { ns="$(kubectl config view --minify -o jsonpath='{..namespace}')"; printf '%s\n' "${ns:-default}" > /dev/shm/rl-kube-ns; }
 kubectl config set-context --current --namespace=argocd
 kubectl -n kyverno get pods -o wide
 kubectl get pods --all-namespaces --field-selector=status.phase!=Running,status.phase!=Succeeded
 argocd app list --core
-kubectl config set-context --current --namespace=default
+kubectl config set-context --current --namespace="$(cat /dev/shm/rl-kube-ns)" && rm -f /dev/shm/rl-kube-ns
 ```
 
-**Expected:** Kyverno's pods `Running` and `Ready`, three admission controllers on three nodes; no pod left `Pending` or failing to create; every Application `Synced` and `Healthy`, with `root` and `kyverno` on automated sync. Policy Reporter posts nothing new to `#rl-security` for the workloads that were refused.
+**Expected:** `Context "<context>" modified.` twice, the second time back to the namespace noted before the fix; Kyverno's pods `Running` and `Ready`, three admission controllers on three nodes; no pod left `Pending` or failing to create; every Application `Synced` and `Healthy`, with `root` and `kyverno` on automated sync. Policy Reporter posts nothing new to `#rl-security` for the workloads that were refused.
 
 ## Escalation
 
@@ -381,6 +394,9 @@ Rehearsed quarterly, in a local cluster, with the rollback drills of the [exerci
 ## References
 
 - Argo CD: ["argocd app set Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_set/) (`--sync-policy` "one of: manual (aliases of manual: none), automated", `--auto-prune`, `--self-heal`, `--core`), checked 2026-12-28
+- Argo CD: ["argocd app wait Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_wait/) (`--sync` "Wait for sync", `--health` "Wait for health", `--timeout`) and ["Getting Started"](https://argo-cd.readthedocs.io/en/stable/getting_started/) (the sample `argocd app get` output: `Sync Policy:        <none>`, `Sync Status:        OutOfSync from  (1ff8a67)`), checked 2026-12-28
+- Google: ["Remove or ban users from a group"](https://knowledge.workspace.google.com/admin/groups/remove-or-ban-users-from-a-group) ("Point to the member and click **Remove**", "Click **Remove Members** to confirm"), checked 2026-12-28
+- kubelogin: ["Usage"](https://github.com/int128/kubelogin/blob/master/docs/usage.md) ("You can delete the token cache by the clean command"), checked 2026-12-28
 - Kubernetes: ["Dynamic Admission Control"](https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/#matching-requests-namespaceselector) ("If the object is a cluster scoped resource other than a Namespace, `namespaceSelector` has no effect."), checked 2026-12-28
 - Kyverno: `pkg/config/config.go`, `pkg/controllers/webhook/validating.go`, `pkg/controllers/admissionpolicygenerator/generate-vap.go`, `vap_autogen.go` and `cmd/kyverno/main.go` on the `release-1.20` branch of `kyverno/kyverno` (the webhook names, the generated policies' names, the exception webhook), read by the verifier, checked 2026-12-28
 - Kubernetes: ["Validating Admission Policy"](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/), as quoted in the [step 6.1 spec](../specs/phase-1/6.1-kyverno.md), checked 2026-12-27
