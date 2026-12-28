@@ -56,15 +56,23 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 
     Expected: `You are logged in!`. If it prints `You are already logged in as <email>.` instead, the folder is already signed in: run `bw logout` (it prints `You have logged out.`) and `unset BW_SESSION`, then `bw login --apikey` again, in a block of its own.
 
-3. **Unlock and sync:** the API key only signs in; reading items still needs the master password. Sync after each unlock, since the CLI works from its own copy of the vault:
+3. **Unlock and sync:** the API key only signs in; reading items still needs the master password. Unlock in a block of its own, not logged, since `bw unlock` asks for `Master password`, the project account's master password, typed from memory, and the next pasted line would become its answer:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then sync, since the CLI works from its own copy of the vault, check, and lock again:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
-    bw status | jq -r '.userEmail, .status'      # the Workspace address, then "unlocked"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", .status'
     bw lock
     ```
+
+    Expected: `Syncing complete.`, `project vault: yes` (the folder is signed in to the project's account at `russetleaf.dev`; only yes or no is printed, never the address), `unlocked`, then `Your vault is locked.`
 
 ## Checks
 

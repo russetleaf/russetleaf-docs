@@ -124,10 +124,11 @@ OpenTofu manages the Organization from step 2.0, but it needs a way to sign in f
 
 Once OpenTofu has created the member accounts and assigned the operator's permission sets in them, the workstation gets one profile per account and permission set, named by the [naming standard](../../standards/naming.md#aws): `rl-<account code>-admin` and `rl-<account code>-readonly`. Each profile is five lines in `~/.aws/config` that name the `russetleaf` session from Part 2, step 9, an account ID and a role, so they are generated from the Organization's list of accounts rather than typed into `aws configure sso` once per profile. The file holds no secrets.
 
-1. **Generate the profiles** into a file in a private temporary folder, skipping `rl-mgmt-admin`, which Part 2 created:
+1. **Generate the profiles** into a file in the private folder `/dev/shm/rl-aws-profiles` (in memory, readable only by the operator), skipping `rl-mgmt-admin`, which Part 2 created. The folder has a fixed name so that steps 2 and 3, which a hand-off logs in child shells of their own, find the file without a variable carried from this block:
 
     ```bash
-    out="$(mktemp -d)/aws-profiles.ini"
+    rm -rf /dev/shm/rl-aws-profiles && mkdir -m 700 /dev/shm/rl-aws-profiles
+    out=/dev/shm/rl-aws-profiles/aws-profiles.ini
     aws organizations list-accounts --profile rl-mgmt-admin --query 'Accounts[].[Name,Id]' --output text | sort |
       while read -r name id; do
         case "${name}" in
@@ -155,6 +156,7 @@ Once OpenTofu has created the member accounts and assigned the operator's permis
 2. **Check the file** before adding it:
 
     ```bash
+    out=/dev/shm/rl-aws-profiles/aws-profiles.ini
     wc -l <"${out}"
     grep -c '^\[profile rl-' "${out}"
     grep -cvE '^(\[profile rl-[a-z]+-(admin|readonly)\]|sso_session = russetleaf|sso_account_id = [0-9]{12}|sso_role_name = (admin|read-only)|region = us-east-1|output = json)$' "${out}"
@@ -167,13 +169,18 @@ Once OpenTofu has created the member accounts and assigned the operator's permis
 3. **Add the profiles,** keeping a copy of the file as it was:
 
     ```bash
-    cp -p ~/.aws/config ~/.aws/config.bak
-    cat "${out}" >>~/.aws/config
-    grep -c '^\[profile' ~/.aws/config
-    rm -r "$(dirname "${out}")"
+    out=/dev/shm/rl-aws-profiles/aws-profiles.ini
+    if [ -s "${out}" ]; then
+      cp -p ~/.aws/config ~/.aws/config.bak
+      cat "${out}" >>~/.aws/config
+      grep -c '^\[profile' ~/.aws/config
+      rm -r /dev/shm/rl-aws-profiles
+    else
+      echo "profiles file missing or empty: run step 1 again"
+    fi
     ```
 
-    Expected: `14`.
+    Expected: `14`. The folder is removed by its fixed name, never by a path worked out from a variable. `profiles file missing or empty` means step 1 did not write the file, and nothing is added.
 
 4. **Sign in with each profile:** after `aws sso login --sso-session russetleaf` if the session has expired, every profile returns its own account and role, without a further sign-in, since all of them share the session:
 

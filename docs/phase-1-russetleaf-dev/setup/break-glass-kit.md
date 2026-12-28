@@ -213,13 +213,13 @@ The kit file is generated from Bitwarden rather than typed, so every password an
       export BW_CLIENTID BW_CLIENTSECRET
       export BITWARDENCLI_APPDATA_DIR="$(mktemp -d -p /dev/shm bw-key-check.XXXXXX)"
       out="$(bw login --apikey --nointeraction 2>&1)" && echo "Kit key: login accepted" || printf 'Kit key: login refused: %s\n' "${out}"
-      bw status | jq -r '"Kit key: \(.userEmail) \(.status)"'
+      bw status | jq -r '"Kit key: project vault \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end), \(.status)"'
       bw logout >/dev/null 2>&1
       rm -rf "${BITWARDENCLI_APPDATA_DIR}"
     )
     ```
 
-    Expected: four lines beginning `1`, one per prefix; `Kit key: login accepted`; `Kit key: <the Workspace address> locked`. A `0` or `2`, or `login refused: client_id or client_secret is incorrect. Try again.`, means a missing, doubled or wrongly pasted line: correct it in vim and run the check again. Bitwarden may email the account about a log-in from a new device: expected. `--nointeraction` makes `bw` read the key from `BW_CLIENTID` and `BW_CLIENTSECRET` instead of prompting.
+    Expected: four lines beginning `1`, one per prefix; `Kit key: login accepted`; `Kit key: project vault yes, locked` (only yes or no is printed, never the address). A `0` or `2`, or `login refused: client_id or client_secret is incorrect. Try again.`, means a missing, doubled or wrongly pasted line: correct it in vim and run the check again. Bitwarden may email the account about a log-in from a new device: expected. `--nointeraction` makes `bw` read the key from `BW_CLIENTID` and `BW_CLIENTSECRET` instead of prompting.
 
     **The master password is not added.** The recovery code replaces only the second factor (the YubiKeys); the master password is needed with it, and Bitwarden cannot recover or reset it (its encryption is zero-knowledge). Keeping it only in memory, like the kit passphrase, means a stolen safe gives the thief the recovery code but not the vault. If it is forgotten, the vault is rebuilt in a new Bitwarden account from the latest encrypted vault export ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)), opened with the kit passphrase, so the two memorized secrets are kept **different**, and only forgetting both loses the vault. The 6-monthly check below confirms both.
 
@@ -286,13 +286,21 @@ The kit file is generated from Bitwarden rather than typed, so every password an
 
 This part adds a copy of the **whole vault** that can be read and imported **without Bitwarden**: a plain JSON export, encrypted with GPG and the memorized kit passphrase. The kit file holds only the root credentials, as text for a person to sign in with; the export is the whole vault, with Bitwarden's complete record of each item (its type, password history, saved passkeys and URI settings, and the `Shared accounts` collection), so if Bitwarden's service, apps or account are unavailable for good, GnuPG and the passphrase alone rebuild the vault in one import, into a new Bitwarden account or another password manager, instead of it being typed in again from the printed kit. Bitwarden's own encrypted exports are not used, because both kinds need Bitwarden to read them: an "account restricted" export imports only into the same account, and a "password protected" one into a Bitwarden account. A vault export does not include organization items, so the `Shared accounts` collection is exported separately, as a second file.
 
-1. **Unlock the CLI and sync,** so the export is current (skip this if the CLI is still unlocked from Part 2):
+1. **Unlock the CLI and sync,** so the export is current. Unlock (skip this if the CLI is still unlocked from Part 2) in a block of its own, not logged, since `bw unlock` asks for `Master password`, the project account's master password, typed from memory, and the next pasted line would become its answer:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then sync:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
     ```
+
+    Expected: `Syncing complete.`
 
 2. **Check for attachments:** a JSON export does not contain file attachments. The command prints how many items have them:
 

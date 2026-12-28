@@ -117,7 +117,7 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
     gh secret set GITLAB_URL --env gitlab-sync -R "russetleaf/${repo}" --body "https://gitlab.com/russetleaf/${repo}.git"
     ```
 
-    Then the username, in a block of its own, since `gh secret set` prompts `Paste your secret:` and hides what is typed: type the GitLab username, the **Username** of the Bitwarden item `GitLab personal - operator login`:
+    Then the username, in a block of its own, not logged, since `gh secret set` prompts `Paste your secret:` and hides what is typed (its source, `pkg/cmd/secret/set/set.go` in `cli/cli`, prompts with `Prompter.Password("Paste your secret:")` when it can prompt; in a logged block it cannot, and waits silently for input): type the GitLab username, the **Username** of the Bitwarden item `GitLab personal - operator login`:
 
     ```bash
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress

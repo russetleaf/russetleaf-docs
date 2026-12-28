@@ -163,22 +163,30 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    n="$(bw list items --search 'rl-onprem - internal root CA' | jq '[.[] | select(.name == "rl-onprem - internal root CA")] | length')"
+    echo "${n} item(s) named rl-onprem - internal root CA"
     item="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .notes')"
-    [ -n "${item}" ] && printf '%s\n' "${item}" | grep -q 'BEGIN EC PRIVATE KEY' && echo "Item found" || echo "Item not found: stop here"
+    [ "${n}" = 1 ] && [ -n "${item}" ] && printf '%s\n' "${item}" | grep -q 'BEGIN EC PRIVATE KEY' && echo "Item found" || echo "Item not found: stop here"
+    unset n item
     ```
 
-    Expected: `Item found`. If it prints `Item not found: stop here`, lock Bitwarden with the last block below and follow **A new root** once cert-manager has issued one. Then restore the Secret; the block reads the item again itself, since a logged block's variables do not reach the next one:
+    Expected: `Syncing complete.` (the CLI works from its own copy of the vault, which does not include items added since its last sync), `1 item(s) named rl-onprem - internal root CA`, then `Item found`. Two items with the name would put two keys into the Secret, so anything but `1` stops here too. If it prints `Item not found: stop here`, lock Bitwarden with the last block below and follow **A new root** once cert-manager has issued one. Then restore the Secret; the block reads the item again itself, since a logged block's variables do not reach the next one:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    item="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .notes')"
-    kubectl get namespace cert-manager >/dev/null 2>&1 || kubectl create namespace cert-manager
-    kubectl -n cert-manager create secret generic internal-ca-root --type=kubernetes.io/tls \
-      --from-file=tls.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
-      --from-file=ca.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
-      --from-file=tls.key=<(printf '%s\n' "${item}" | awk '/BEGIN EC PRIVATE KEY/,/END EC PRIVATE KEY/')
-    kubectl -n cert-manager annotate secret internal-ca-root cert-manager.io/issuer-name=internal-ca-selfsigned \
-      cert-manager.io/issuer-kind=ClusterIssuer cert-manager.io/issuer-group=cert-manager.io
+    item="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '[.[] | select(.name == "rl-onprem - internal root CA")] | if length == 1 then .[0].notes else empty end')"
+    if [ -n "${item}" ]; then
+      kubectl get namespace cert-manager >/dev/null 2>&1 || kubectl create namespace cert-manager
+      kubectl -n cert-manager create secret generic internal-ca-root --type=kubernetes.io/tls \
+        --from-file=tls.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
+        --from-file=ca.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
+        --from-file=tls.key=<(printf '%s\n' "${item}" | awk '/BEGIN EC PRIVATE KEY/,/END EC PRIVATE KEY/')
+      kubectl -n cert-manager annotate secret internal-ca-root cert-manager.io/issuer-name=internal-ca-selfsigned \
+        cert-manager.io/issuer-kind=ClusterIssuer cert-manager.io/issuer-group=cert-manager.io
+    else
+      echo "not exactly one item named rl-onprem - internal root CA: nothing restored"
+    fi
     unset item
     ```
 
@@ -205,13 +213,13 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
         '.type = 2 | .secureNote = {type: 0} | .name = "rl-onprem - internal root CA"
          | .notes = $notes | .fields = [{name: "SHA-256 fingerprint", value: $fp, type: 0}] | .login = null' \
       | bw encode | bw create item >/dev/null && echo "Item created" || echo "Item not created"
-    [ -n "${old_id}" ] && bw delete item "${old_id}" && echo "Old item deleted"
+    for id in ${old_id}; do bw delete item "${id}" && echo "Old item deleted"; done
     bw sync
     n='rl-onprem - internal root CA'
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
     [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .fields[]? | select(.name == "SHA-256 fingerprint") | .value')" = "${fp}" ] \
       && echo "Fingerprint matches the cluster's root" || echo "Fingerprint differs from the cluster's root"
-    unset old_id crt key fp n
+    unset old_id id crt key fp n
     bw lock
     unset BW_SESSION
     ```

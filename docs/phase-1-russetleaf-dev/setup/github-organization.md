@@ -114,7 +114,11 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
 
     ```bash
     repo=russetleaf-docs     # the same repo as step 1
-    checks='"bash / bash","docs / docs","security / checkov","security / gitleaks","security / zizmor"'
+    case "${repo}" in
+      russetleaf-docs) checks='"build","checks / bash","checks / docs","python-tools","security / checkov","security / gitleaks","security / zizmor"' ;;
+      russetleaf-wordpress) checks='"bash / bash","dependency-review","docs / docs","security / checkov","security / gitleaks","security / zizmor"' ;;
+      *) checks='"bash / bash","docs / docs","security / checkov","security / gitleaks","security / zizmor"' ;;
+    esac
     jq -n --argjson c "[${checks}]" '{
       name: "main", target: "branch", enforcement: "active", bypass_actors: [],
       conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
@@ -194,12 +198,12 @@ The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step,
 3. Fill the board. The script creates the fields **Estimate** (text), **Actual hours** (number), **Start date** and **Target date** (dates), adds every step's issue, and sets its estimate and its milestone's start and latest dates; run again, it changes only values that differ:
 
     ```bash
-    number="$(gh project list --owner russetleaf --format json --jq '.projects[] | select(.title == "RussetLeaf Phase 1 roadmap") | .number')"
-    echo "board: ${number:-NOT FOUND}"
+    number="$(gh project list --owner russetleaf --closed --format json --jq '[.projects[] | select(.title == "RussetLeaf Phase 1 roadmap")] | if length == 1 then .[0].number else empty end')"
+    echo "board: ${number:-NOT FOUND, or more than one board with the title}"
     [ -n "${number}" ] && tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project "${number}" --apply
     ```
 
-    The board's default workflows set the **Status** of closed issues to **Done**; set the step in progress to **In Progress** on the board.
+    The lookup includes closed boards (`--closed`, "Includes closed projects", from `gh project list`'s manual) and fills the board only when exactly one board has the title; otherwise it prints `NOT FOUND, or more than one board with the title`, and the boards are compared on `https://github.com/orgs/russetleaf/projects` before running it again. The board's default workflows set the **Status** of closed issues to **Done**; set the step in progress to **In Progress** on the board.
 
 4. Add the **Roadmap** view by hand, since GitHub's API cannot create views. Open `https://github.com/orgs/russetleaf/projects/<number>`. GitHub's documentation puts **Rename view** in the **View** menu; on screen it is in the view tab's arrow menu.
     1. To the right of the **View 1** tab, select **New view**. The new view, **View 2**, is saved by itself.

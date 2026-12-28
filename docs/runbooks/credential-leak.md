@@ -91,18 +91,20 @@ Commands that read from Bitwarden need the CLI unlocked in the project's data fo
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-[ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
 ```
 
-Unlock it only if it prints `Bitwarden LOCKED`, in a block of its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+Expected: `project vault: yes` (the CLI's data folder is signed in to the project's account, whose address is at `russetleaf.dev`; only yes or no is printed, never the address), then `Bitwarden unlocked`. A hand-off logs this block in a child shell, so its `export` does not last: each later block that reads Bitwarden sets the data folder itself. Unlock it only if it prints `Bitwarden LOCKED`, in a block of its own, not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so the unlock is the project's vault and both variables last in the terminal:
 
 ```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 export BW_SESSION="$(bw unlock --raw)"
 ```
 
-and once the fix is done:
+and once the fix is done, also in a block of its own, not logged, since `unset` must act on the terminal itself:
 
 ```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 bw lock
 unset BW_SESSION
 ```

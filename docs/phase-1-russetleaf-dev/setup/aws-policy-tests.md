@@ -2,7 +2,7 @@
 
 The procedure that tests the AWS Organization's policies in the policy test account, `russetleaf-policy-test`, in the Policy Staging OU (Phase 1 [step 2.0](../plan.md#step-20-aws-organization-and-accounts-security-reference-architecture)). Every policy is attached to Policy Staging first and tested here before it is attached to the other OUs, and the tests are run again whenever a policy changes. The policies, their reasons and the OU structure are in [ADR 1019](../adr/1019-aws-multi-account-sra.md); the policy documents are in `russetleaf-infra/envs/org/policies/`.
 
-Part 1 is a read-only script. Parts 2 to 5 change the account: each creates what it tests (a volume, a bucket, a CloudFront distribution, a move to the Suspended OU) and removes it in the same part; Part 6's calls are refused, or are dry runs, so they create nothing, so each part is run from start to end in **one terminal**, since its later blocks use the variables its earlier blocks set. Every resource is named by the [naming standard](../../standards/naming.md#aws)'s rule for test resources.
+Part 1 is a read-only script. Parts 2 to 5 change the account: each creates what it tests (a volume, a bucket, a CloudFront distribution, a move to the Suspended OU) and removes it in the same part; Part 6's calls are refused, or are dry runs, so they create nothing. Each part is run from start to end, so that whatever it creates is removed. A hand-off logs each block in a child shell of its own, so no block relies on a variable set by an earlier one: each block finds the resources it needs again by their names. Every resource is named by the [naming standard](../../standards/naming.md#aws)'s rule for test resources.
 
 > [!NOTE]
 > The commands in this guide are those the AWS CLI accepted when the procedure was last carried out, on 2026-12-20. AWS changes its services and their messages without notice, and its documentation can lag behind them. Before following a step, check AWS's current documentation, linked in [References](#references); where the output still differs, follow what AWS shows and fix this guide to match.
@@ -195,14 +195,35 @@ The test needs the account to have no account-level S3 Block Public Access, whic
       --query PolicyStatus.IsPublic --output text
     ```
 
-    Expected: the bucket's name, `/` and its name, an entity tag, then `True`: S3 rates the policy public, so S3 itself would let anyone read the object. If `put-bucket-policy` fails because `BlockPublicPolicy` prevents it, the bucket's setting has not taken effect yet: wait a minute and run the last five lines again, from `pol=`, after step 3's first three lines, which set `p` and `b` again (a logged block's variables do not reach the next one).
+    Expected: the bucket's name, `/` and its name, an entity tag, then `True`: S3 rates the policy public, so S3 itself would let anyone read the object. If `put-bucket-policy` fails because `BlockPublicPolicy` prevents it, the bucket's setting has not taken effect yet: wait a minute and run this block, which finds the bucket again by name (a logged block's variables do not reach the next one) and repeats the policy's last three commands:
+
+    ```bash
+    p=(--profile rl-policytest-admin --region us-east-1)
+    b="$(aws s3api list-buckets "${p[@]}" \
+      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --no-paginate --output text)"
+    if [[ "${b}" =~ ^rl-policytest-rcp-test-[a-z0-9]{8}$ ]]; then
+      pol="$(jq -nc --arg r "arn:aws:s3:::${b}/test.txt" '{
+        Version: "2012-10-17",
+        Statement: [{Sid: "PublicReadTest", Effect: "Allow", Principal: "*",
+          Action: "s3:GetObject", Resource: $r}]}')"
+      aws s3api put-bucket-policy "${p[@]}" --bucket "${b}" --policy "${pol}"
+      aws s3api get-bucket-policy-status "${p[@]}" --bucket "${b}" \
+        --query PolicyStatus.IsPublic --output text
+    else
+      echo "bucket: NONE (step 2's first part did not create it)"
+    fi
+    ```
+
+    Expected: `True`.
+
+    The `| [0]` queries in this part use `--no-paginate`: with `--output text`, the AWS CLI "runs the query once on *each page* of the output", so "the query includes the first matching element on each page which can result in unexpected extra output" ([AWS CLI output format](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-output-format.html)); with one request there is one page, so one value.
 
 3. **Request the object three ways:**
 
     ```bash
     p=(--profile rl-policytest-admin --region us-east-1)
     b="$(aws s3api list-buckets "${p[@]}" \
-      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --output text)"
+      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --no-paginate --output text)"
     curl -s -o /dev/null -w 'anonymous HTTPS: %{http_code}\n' \
       "https://${b}.s3.us-east-1.amazonaws.com/test.txt"
     aws s3api get-object "${p[@]}" --bucket "${b}" --key test.txt \
@@ -223,12 +244,17 @@ The test needs the account to have no account-level S3 Block Public Access, whic
     unset dist domain
     p=(--profile rl-policytest-admin --region us-east-1)
     b="$(aws s3api list-buckets "${p[@]}" \
-      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --output text)"
+      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --no-paginate --output text)"
     oc='Name=rl-policytest-rcp-test,SigningProtocol=sigv4,'
     oc+='SigningBehavior=always,OriginAccessControlOriginType=s3'
-    oac="$(aws cloudfront create-origin-access-control "${p[@]}" \
-      --origin-access-control-config "${oc}" \
-      --query OriginAccessControl.Id --output text)"
+    oac=
+    if [[ "${b}" =~ ^rl-policytest-rcp-test-[a-z0-9]{8}$ ]]; then
+      oac="$(aws cloudfront create-origin-access-control "${p[@]}" \
+        --origin-access-control-config "${oc}" \
+        --query OriginAccessControl.Id --output text)"
+    else
+      echo "bucket: NONE, nothing created"
+    fi
     echo "oac: ${oac}"
     cfg="$(jq -nc --arg b "${b}" --arg oac "${oac}" \
       --arg ref "rl-policytest-rcp-test-$(date +%s)" '{
@@ -255,9 +281,9 @@ The test needs the account to have no account-level S3 Block Public Access, whic
     ```bash
     p=(--profile rl-policytest-admin --region us-east-1)
     b="$(aws s3api list-buckets "${p[@]}" \
-      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --output text)"
+      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --no-paginate --output text)"
     read -r dist domain < <(aws cloudfront list-distributions "${p[@]}" \
-      --query "DistributionList.Items[?Comment=='rl-policytest-rcp-test'] | [0].[Id,DomainName]" --output text)
+      --query "DistributionList.Items[?Comment=='rl-policytest-rcp-test'] | [0].[Id,DomainName]" --no-paginate --output text)
     if [[ "${dist:-}" =~ ^E[A-Z0-9]+$ ]]; then
       acct="$(aws sts get-caller-identity "${p[@]}" \
         --query Account --output text)"
@@ -285,29 +311,41 @@ The test needs the account to have no account-level S3 Block Public Access, whic
     f=/dev/shm/rl-rcp-test.txt
     acct="$(aws sts get-caller-identity "${p[@]}" --query Account --output text)"
     b="$(aws s3api list-buckets "${p[@]}" \
-      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --output text)"
+      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --no-paginate --output text)"
     dist="$(aws cloudfront list-distributions "${p[@]}" \
-      --query "DistributionList.Items[?Comment=='rl-policytest-rcp-test'] | [0].Id" --output text)"
+      --query "DistributionList.Items[?Comment=='rl-policytest-rcp-test'] | [0].Id" --no-paginate --output text)"
     oac="$(aws cloudfront list-origin-access-controls "${p[@]}" \
-      --query "OriginAccessControlList.Items[?Name=='rl-policytest-rcp-test'] | [0].Id" --output text)"
+      --query "OriginAccessControlList.Items[?Name=='rl-policytest-rcp-test'] | [0].Id" --no-paginate --output text)"
     echo "bucket: ${b}  distribution: ${dist}  oac: ${oac}"
-    aws cloudfront get-distribution-config "${p[@]}" --id "${dist}" \
-      --output json >"${f}.json"
-    etag="$(jq -r .ETag "${f}.json")"
-    jq '.DistributionConfig | .Enabled = false' "${f}.json" >"${f}.off.json"
-    etag="$(aws cloudfront update-distribution "${p[@]}" --id "${dist}" \
-      --if-match "${etag}" --distribution-config "file://${f}.off.json" \
-      --query ETag --output text)"
-    aws cloudfront wait distribution-deployed "${p[@]}" --id "${dist}"
-    aws cloudfront delete-distribution "${p[@]}" --id "${dist}" \
-      --if-match "${etag}"
-    etag="$(aws cloudfront get-origin-access-control "${p[@]}" \
-      --id "${oac}" --query ETag --output text)"
-    aws cloudfront delete-origin-access-control "${p[@]}" --id "${oac}" \
-      --if-match "${etag}"
-    aws s3api delete-object "${p[@]}" --bucket "${b}" --key test.txt
-    aws s3api delete-bucket-policy "${p[@]}" --bucket "${b}"
-    aws s3api delete-bucket "${p[@]}" --bucket "${b}"
+    if [[ "${dist}" =~ ^E[A-Z0-9]+$ ]]; then
+      aws cloudfront get-distribution-config "${p[@]}" --id "${dist}" \
+        --output json >"${f}.json"
+      etag="$(jq -r .ETag "${f}.json")"
+      jq '.DistributionConfig | .Enabled = false' "${f}.json" >"${f}.off.json"
+      etag="$(aws cloudfront update-distribution "${p[@]}" --id "${dist}" \
+        --if-match "${etag}" --distribution-config "file://${f}.off.json" \
+        --query ETag --output text)"
+      aws cloudfront wait distribution-deployed "${p[@]}" --id "${dist}"
+      aws cloudfront delete-distribution "${p[@]}" --id "${dist}" \
+        --if-match "${etag}"
+    else
+      echo "no distribution to delete"
+    fi
+    if [[ "${oac}" =~ ^E[A-Z0-9]+$ ]]; then
+      etag="$(aws cloudfront get-origin-access-control "${p[@]}" \
+        --id "${oac}" --query ETag --output text)"
+      aws cloudfront delete-origin-access-control "${p[@]}" --id "${oac}" \
+        --if-match "${etag}"
+    else
+      echo "no origin access control to delete"
+    fi
+    if [[ "${b}" =~ ^rl-policytest-rcp-test-[a-z0-9]{8}$ ]]; then
+      aws s3api delete-object "${p[@]}" --bucket "${b}" --key test.txt
+      aws s3api delete-bucket-policy "${p[@]}" --bucket "${b}"
+      aws s3api delete-bucket "${p[@]}" --bucket "${b}"
+    else
+      echo "no bucket to delete"
+    fi
     rm -f -- "${f}" "${f}.json" "${f}.off.json"
     aws s3api list-buckets "${p[@]}" --query 'Buckets[].Name' --output text
     aws cloudfront list-distributions "${p[@]}" \
@@ -321,7 +359,7 @@ The test needs the account to have no account-level S3 Block Public Access, whic
     echo "cleanup done"
     ```
 
-    Expected: first the test's bucket, distribution and origin access control, found again by name since a logged block's variables do not reach the next one; then no buckets (no output), `None`, `None`, `True` four times (the account's Block Public Access on again, as `envs/security` sets it, so its next plan shows no change), `cleanup done`. If the origin access control is reported still in use, the distribution's deletion has not finished: wait a minute and run the block's lines up to and including the `echo` again, followed by the lines from `get-origin-access-control` on.
+    Expected: first the test's bucket, distribution and origin access control, found again by name since a logged block's variables do not reach the next one; then no buckets (no output), `None`, `None`, `True` four times (the account's Block Public Access on again, as `envs/security` sets it, so its next plan shows no change), `cleanup done`. Each deletion runs only when its resource was found, so after step 4 was refused the block prints `no distribution to delete` and still deletes the origin access control, the object, the policy and the bucket. If the origin access control is reported still in use, the distribution's deletion has not finished: wait a minute and run the whole block again; what is already gone prints `no … to delete`.
 
 ## Part 5: Test account suspension
 

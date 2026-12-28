@@ -156,18 +156,48 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
     git push -u origin "pm-revert-coredns-${bad:0:7}"
     ```
 
-    **Expected:** `Already up to date.` or a fast-forward; the broken commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop: switch back to `main`, delete the new branch, set the variable `bad` to the right commit's hash, and run the last three lines again. Then open the pull request from the repository's template, wait for its checks, and merge it; the block reads the short hash back from the branch's name, since a logged block's variables do not reach the next one:
+    **Expected:** `Already up to date.` or a fast-forward; the broken commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop, and undo the branch (the push asks for a touch of the YubiKey):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
     short="$(git branch --show-current | sed -n 's/^pm-revert-coredns-//p')"
-    gh pr create --title "Revert the CoreDNS change ${short} (emergency change)" --body-file .github/pull_request_template.md
-    gh pr checks --watch
-    gh pr merge --squash --delete-branch
+    if [ -n "${short}" ]; then
+      git switch main
+      git branch -D "pm-revert-coredns-${short}"
+      git push origin --delete "pm-revert-coredns-${short}"
+    fi
+    git log -5 --format='%h %s' -- platform/coredns bootstrap/onprem/coredns.yaml | cat -n
+    ```
+
+    **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-coredns-<short-sha>`, the remote branch deleted, then the five newest commits that touched CoreDNS, numbered from 1 (the one just tried). Then create the revert again from the right one: in the block below, change the `n=2` on its first line to that commit's number in the list (typed, not pasted), and run it:
+
+    ```bash
+    n=2
+    cd ~/GitHub/russetleaf-gitops
+    bad="$(git log -1 --skip=$((n - 1)) --format=%H -- platform/coredns bootstrap/onprem/coredns.yaml)"
+    git log -1 --oneline "${bad}"
+    git switch -c "pm-revert-coredns-${bad:0:7}"
+    git revert --no-edit "${bad}"
+    git push -u origin "pm-revert-coredns-${bad:0:7}"
+    ```
+
+    **Expected:** as in the first block, with the right commit's summary. Then open the pull request from the repository's template; the block reads the short hash back from the branch's name, since a logged block's variables do not reach the next one:
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    short="$(git branch --show-current | sed -n 's/^pm-revert-coredns-//p')"
+    [ -n "${short}" ] && gh pr create --title "Revert the CoreDNS change ${short} (emergency change)" --body-file .github/pull_request_template.md || echo "not on a pm-revert-coredns branch: stop"
+    ```
+
+    **Expected:** the pull request's address. Fill in the pull request's body on GitHub now (the Change section for an emergency change). Then wait for its checks and merge it:
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    gh pr checks --watch && gh pr merge --squash --delete-branch
     git switch main && git pull --ff-only
     ```
 
-    **Expected:** the pull request's address; every check `pass`; the merge; `main` fast-forwarded to the squashed revert. Fill in the pull request's body on GitHub (the Change section for an emergency change) before the merge.
+    **Expected:** every check `pass`; the merge; `main` fast-forwarded to the squashed revert. If a check fails, nothing is merged: fix the cause before running the block again.
 
 2. **Sync CoreDNS by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 

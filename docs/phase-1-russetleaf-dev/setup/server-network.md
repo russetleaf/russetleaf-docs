@@ -289,18 +289,18 @@ The workstation's private key is generated on the workstation and never leaves i
         ```bash
         dl="$(ls -1t ~/Downloads/* | head -n 1)"
         rl_tmp=/dev/shm/rl-router
-        mkdir -m 700 "${rl_tmp}"
+        mkdir -p -m 700 "${rl_tmp}"
         cfg="${rl_tmp}/rl-onprem-rt01-config-$(date +%F).bin"
         cp "${dl}" "${cfg}"
         shred -u "${dl}"
-        gpg --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
+        gpg --yes --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
           --output "${cfg}.gpg" "${cfg}"
         gpgconf --reload gpg-agent
         gpg --decrypt "${cfg}.gpg" | cmp - "${cfg}" && echo "Encrypted copy verified"
         rm "${cfg}"
         ```
 
-        On an SSD, `shred` cannot guarantee that the old blocks are overwritten; full-disk encryption on the workstation covers what remains.
+        A second run on the same day finds the folder already there (`mkdir -p`) and replaces that day's encrypted file (`gpg --yes`, "Assume 'yes' on most questions", from GnuPG's manual), so no question appears inside a logged block. On an SSD, `shred` cannot guarantee that the old blocks are overwritten; full-disk encryption on the workstation covers what remains.
     2. **Store it** like the exports, in the folder on **Google Drive** and the folder on **OneDrive** that hold `russetleaf-break-glass-kit.txt.gpg`. When an older `rl-onprem-rt01-config-<date>.bin.gpg` is there, delete it first, and then from the trash ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**). Upload the encrypted file from memory through each service's web page (in the browser's file dialog, Ctrl+L takes a typed path; `ls /dev/shm/rl-router` names the file), then download both copies to `~/Downloads` (the browser names the second one with a number) and compare them with the original; they are deleted only if both match:
 
         ```bash

@@ -305,18 +305,27 @@ To stop a webhook that has leaked, create a new one, replace the Bitwarden item,
 
 The test for step 0.1:
 
-- [ ] A test message from the bot appears in `#rl-onprem-alerts`. Run it without saving the token in the shell history:
+- [ ] A test message from the bot appears in `#rl-onprem-alerts`. Run it without saving the token in the shell history or putting it on a command line. First read the token, in a block of its own, not logged, since `read` prompts `Bot token:` for the **Bot token** from the Bitwarden item `Slack russetleaf - bot token` (the input is hidden), and the next pasted line would become its answer:
 
     ```bash
     read -rsp 'Bot token: ' SLACK_BOT_TOKEN && echo
-    curl -sS -X POST https://slack.com/api/chat.postMessage \
-      -H "Authorization: Bearer ${SLACK_BOT_TOKEN}" \
-      -H 'Content-type: application/json; charset=utf-8' \
-      --data '{"channel":"<the #rl-onprem-alerts channel ID>","text":"[dev] Test message from russetleaf-bot (Phase 1 step 0.1)"}'
-    unset SLACK_BOT_TOKEN
     ```
 
-    The response starts with `{"ok":true`; `not_in_channel` means the bot was not invited to that channel.
+    Then send the message; the header reaches `curl` on standard input (`-H @-`), so the token never appears in the process list:
+
+    ```bash
+    printf 'Authorization: Bearer %s\n' "${SLACK_BOT_TOKEN}" |
+      curl -sS -X POST https://slack.com/api/chat.postMessage \
+        -H @- \
+        -H 'Content-type: application/json; charset=utf-8' \
+        --data '{"channel":"<the #rl-onprem-alerts channel ID>","text":"[dev] Test message from russetleaf-bot (Phase 1 step 0.1)"}'
+    ```
+
+    The response starts with `{"ok":true`; `not_in_channel` means the bot was not invited to that channel. Last, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    unset SLACK_BOT_TOKEN
+    ```
 
 - [ ] A test message to `#rl-critical` raises a phone notification, also with the phone's do-not-disturb mode on and Slack open in the workstation's browser, and one to another channel does not.
 - [ ] In a private window, Slack signs in with the Workspace account through "Continue with Google", asking for a YubiKey and then the authenticator code; the heartbeat service asks for a YubiKey, and logs in with each of the two on its own; the uptime checker asks for its second factor (with each YubiKey on its own, if it takes security keys).
