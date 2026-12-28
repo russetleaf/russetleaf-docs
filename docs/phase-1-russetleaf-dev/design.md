@@ -135,7 +135,7 @@ The OUs follow the Security Reference Architecture (SRA): its Security OU holds 
 - **EKS API endpoint (Phase 3):** public but **restricted to the main network's address** from the start (private access also on, for the nodes); the AWS **demo workflows run on the on-premises ARC runners**, so they come from that address too ([ADR 1030](adr/1030-github-actions-ci.md)).
 - **EKS nodes (Phase 3):** **IMDSv2 required** with a **hop limit of 1** in Karpenter's node class, so pods cannot reach the node's instance credentials (they use Pod Identity instead).
 - **VPC (russetleaf-aws, Phase 3):** **VPC endpoints** for S3, STS, SQS (Karpenter's interruption queue) and Secrets Manager (private traffic, lower NAT costs); **VPC flow logs** to Log Archive during demos; **Route 53 Resolver DNS Firewall** with an allow-list of domains for the whole VPC (nodes included, which Cilium's pod policies do not cover), and **Resolver query logs** to Log Archive for forensics; default security groups with no rules; default VPCs removed.
-- **AWS Well-Architected review:** a review of the design with the free **Well-Architected Tool** (Security pillar first), with the report kept in `docs/` and revisited yearly.
+- **AWS Well-Architected review:** a review of the design with the free **Well-Architected Tool** (Security pillar first), in Phase 1 step 9.2 and then yearly, as the workload `rl-org-platform-review` in Security Tooling; a Markdown summary of each review is kept in `docs/reviews/`, and the PDF report outside the repository ([Well-Architected review setup guide](setup/well-architected-review.md)).
 
 ### Cost
 
