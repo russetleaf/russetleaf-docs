@@ -641,13 +641,14 @@ Then run the block that stopped again. `gh` is signed in as the operator.
       bw sync
       pem="$(ls -t ~/Downloads/russetleaf-promotion.*.private-key.pem 2>/dev/null | head -n 1)"
       [ -n "${pem}" ] || { echo "no new key file in ~/Downloads, nothing done"; break; }
+      openssl rsa -in "${pem}" -check -noout >/dev/null 2>&1 || { echo "key file not a readable RSA private key, nothing done"; break; }
       old="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n) | .id] | join(" ")')"
       fpr="SHA256:$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
       ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
       [ -n "${ids}" ] || ids="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | select(.app_id and .client_id) | [.app_id, .client_id] | @tsv')"
       inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
       echo "new key fingerprint: ${fpr}"
-      new="$([ -n "${ids}" ] && [ -n "${inst}" ] && [ "${fpr}" != "SHA256:" ] && bw get template item \
+      new="$([ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
         | jq --arg n "${n}" --rawfile notes "${pem}" \
              --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" --arg fpr "${fpr}" \
           '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
@@ -681,7 +682,7 @@ Then run the block that stopped again. `gh` is signed in as the operator.
     unset -f b64url; unset n pem old fpr ids inst new item cid iid now hp sig resp tok o
     ```
 
-    Expected: `Syncing complete.`; `new key fingerprint: SHA256:…`, equal to the new key's fingerprint under **Key pairs**; `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; `{"permissions":{"contents":"write","metadata":"read","pull_requests":"write"},"repository_selection":"selected","token":"minted"}`; `revoked: 204`; `old item moved to the trash` (once per old item); `key file shredded`; then `Syncing complete.` and `GitHub russetleaf-promotion - release environment private key: 1 item(s)`: the new item **found** by its exact name (the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`). If the new key does not work: `new key does not work: new item deleted, old item and key file kept` (deleted permanently, with `--permanent`, so it never reaches the trash that step 5 reads); fix the cause (the App's installation, a wrong file) and run the block again. `Bitwarden LOCKED`, `no new key file` or `new item NOT created` change nothing.
+    Expected: `Syncing complete.`; `new key fingerprint: SHA256:…`, equal to the new key's fingerprint under **Key pairs**; `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; `{"permissions":{"contents":"write","metadata":"read","pull_requests":"write"},"repository_selection":"selected","token":"minted"}`; `revoked: 204`; `old item moved to the trash` (once per old item); `key file shredded`; then `Syncing complete.` and `GitHub russetleaf-promotion - release environment private key: 1 item(s)`: the new item **found** by its exact name (the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`). If the new key does not work: `new key does not work: new item deleted, old item and key file kept` (deleted permanently, with `--permanent`, so it never reaches the trash that step 5 reads); fix the cause (the App's installation, a wrong file) and run the block again. `Bitwarden LOCKED`, `no new key file`, `key file not a readable RSA private key` or `new item NOT created` change nothing. The key file is tested with `openssl rsa -check` ("This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/)) before anything else, since a fingerprint alone proves nothing: `openssl sha256` of an empty input still prints a hash.
 4. **Replace the environment's secret:** the Client ID does not change, so only the key is set again, piped from the new item, never on a command line:
 
     ```bash
