@@ -400,7 +400,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     ```bash
     for app in russetleaf-opentofu-read russetleaf-opentofu; do
       pem="$(ls -t ~/Downloads/${app}.*.private-key.pem 2>/dev/null | head -n 1)"
-      ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv')"
+      ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
       inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
       [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
         | jq --arg n "GitHub ${app} - app private key" --arg notes "$(cat "${pem}")" \
@@ -494,7 +494,7 @@ The organization's members get **Read** on every repo by default ([ADR 1060](../
 ## Part 15: The paid GitHub plan for the private repository (step 5.5)
 
 > [!IMPORTANT]
-> Parts 15 to 18 were drafted on 2026-12-28 from the [step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md). The verifier checked them on 2026-12-28 and its findings are applied; they go through the verifier once more, as `AGENTS.md` requires, before they are handed to the operator or followed, since the fixes themselves have not been checked.
+> Parts 15 to 18 were drafted on 2026-12-28 from the [step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md). The verifier checked them twice on 2026-12-28 and the findings of both passes are applied; they go through the verifier once more, as `AGENTS.md` requires, before they are handed to the operator or followed, since the second pass's fixes have not been checked.
 
 The self-hosted runners serve one private repository, `russetleaf-onprem-jobs` ([step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md), decision 1D2). On the Free plan a private repository has no rulesets, no environments and no extra runner groups, so the organization moves to the **GitHub Team** plan, at $4 per user per month for its one user (the Phase 1 design's [on-premises component mapping and costs](../design.md#on-premises-component-mapping-and-costs)). GitHub's Secret Protection add-on is not bought: gitleaks is a required check in the private repository instead.
 
@@ -548,7 +548,7 @@ The jobs that need the on-premises network live in this private repository, the 
     ```
 
     Expected: the repository's address (`https://github.com/russetleaf/russetleaf-onprem-jobs`); `✓ Edited repository russetleaf/russetleaf-onprem-jobs` only when the output goes to a terminal (`gh` prints it only then, so it is missing from a logged block); then `"visibility":"PRIVATE"`, `"squashMergeAllowed":true`, `"mergeCommitAllowed":false`, `"rebaseMergeAllowed":false` and `"deleteBranchOnMerge":true`.
-3. **The first content** (its `README.md`, `LICENSE`, `AGENTS.md`, `.mise.toml`, the shared files every repository copies from `russetleaf-docs`, `.github/workflows/ci.yml` calling the shared checks, and the receiving workflow `runner-test.yml`) is prepared in a clone of the repository (improvement I1-73) and reviewed like any other change. Once reviewed, push it to `main` once, before the rulesets exist; from then on every change is a pull request. The push goes over SSH, so it asks for a YubiKey touch (no password):
+3. **The first content** (its `README.md`, `LICENSE`, `AGENTS.md`, `.mise.toml`, the shared files every repository copies from `russetleaf-docs`, `.github/workflows/ci.yml` calling the shared checks, the backup workflow `.github/workflows/gitlab-sync.yml` (name `Backup to GitLab`, run by `workflow_dispatch`; sub-step 5.5 runs it), and the receiving workflow `runner-test.yml`) is prepared in a clone of the repository (improvement I1-73) and reviewed like any other change. Once reviewed, push it to `main` once, before the rulesets exist; from then on every change is a pull request. The push goes over SSH, so it asks for a YubiKey touch (no password):
 
     ```bash
     git -C ~/GitHub/russetleaf-onprem-jobs branch --show-current
@@ -565,11 +565,11 @@ The jobs that need the on-premises network live in this private repository, the 
     ```
 
     Expected: `["main","branch","active"]`, `["branch-creation","branch","active"]` and `["workflow-files","push","active"]`; then `gitlab-sync`.
-5. **The GitLab mirror:** the same steps as the [GitLab group setup guide](gitlab-group.md)'s Parts 3, 4 and 6 for the other repositories, with the repository's environment already made by step 4:
-    1. **The project:** on `https://gitlab.com`, select **Create new** (**+**), then **New project/repository**, then **Create blank project**. Fill in **Project name** `russetleaf-onprem-jobs`; **Project URL**: the `russetleaf` group from the namespace list, the **Project slug** left the same as the name; **Project deployment target (optional)**: **No deployment planned**, or left empty; **Visibility Level**: **Private**; **Initialize repository with a README**, **Enable Static Application Security Testing (SAST)** and **Enable Secret Detection**: all cleared, so the project starts empty and holds no commit GitHub does not have. Select **Create project**. Expected: the empty project's page.
+5. **The GitLab mirror:** the same steps as the [GitLab group setup guide](gitlab-group.md)'s Parts 3, 4 and 6 for the other repositories, with the repository's environment already made by step 4. First sign in to `https://gitlab.com` as the operator, if not already signed in: the page asks for the username and then the password, both from the Bitwarden item `GitLab personal - operator login`, then the second factor the account asks for: a YubiKey touch, or the code from the authenticator app ([account sign-in guide](account-sign-in.md)). Expected: the GitLab home page, with the operator's avatar in the upper-right corner.
+    1. **The project:** on `https://gitlab.com`, select **Create new** (**+**), then **New project/repository**, then **Create blank project**. Fill in **Project name** `russetleaf-onprem-jobs`; **Project URL** (the label as the screen showed it when the GitLab group guide was carried out; GitLab's "Create a blank project" page does not list it, so follow the screen): the `russetleaf` group from the namespace list, the **Project slug** left the same as the name; **Project deployment target (optional)**: **No deployment planned**, or left empty; **Visibility Level**: **Private**; **Initialize repository with a README**, **Enable Static Application Security Testing (SAST)** and **Enable Secret Detection**: all cleared, so the project starts empty and holds no commit GitHub does not have. Select **Create project**. Expected: the empty project's page.
     <!-- vale off -->
     <!-- The option's label on GitLab's screen uses "I". -->
-    2. **The token:** select the avatar in the upper-right corner, then **Edit profile**; in the left sidebar, **Access → Personal access tokens**; from the **Generate token** list, **Fine-grained token**. Fill in **Name** `russetleaf-onprem-jobs`, **Description** `PAT for GitHub backups`, **Expiration date** one year from today. Under **Group and project access**, select **Only specific groups or projects I have access to** and add `russetleaf/russetleaf-onprem-jobs` only. Under **Add resource permissions**, on the **Group and project** tab, select the **Repository** checkbox and choose **Push** for **Code**, nothing else. Select **Generate token**, and copy the token at once into a new Bitwarden **Login** item named `GitLab russetleaf/russetleaf-onprem-jobs - personal access token`, the token as its password and its expiry date in its notes. Expected: GitLab shows the token once, and the item is saved.
+    2. **The token:** select the avatar in the upper-right corner, then **Edit profile**; in the left sidebar, **Access → Personal access tokens**; from the **Generate token** list, **Fine-grained token**. Fill in **Name** `russetleaf-onprem-jobs`, **Description** `PAT for GitHub backups`, **Expiration date** one year from today. Under **Group and project access**, select **Only specific groups or projects I have access to** (this option's label and the **Repository** checkbox below come from the screen, through the GitLab group guide's Part 4; GitLab's page says only "select an option" and "select one or more resources") and add `russetleaf/russetleaf-onprem-jobs` only. Under **Add resource permissions**, on the **Group and project** tab, select the **Repository** checkbox and choose **Push** for **Code**, nothing else. Select **Generate token**, and copy the token at once into a new Bitwarden **Login** item named `GitLab russetleaf/russetleaf-onprem-jobs - personal access token`, the token as its password and its expiry date in its notes. Expected: GitLab shows the token once, and the item is saved.
     <!-- vale on -->
     3. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). First set the CLI's data folder and check whether it is unlocked:
 
@@ -597,20 +597,31 @@ The jobs that need the on-premises network live in this private repository, the 
         ```
 
         Expected: `Syncing complete.`; `1 item(s) named GitLab russetleaf/russetleaf-onprem-jobs - personal access token`, then `password: set; notes: set`; then `Token: HTTP 403` (GitLab accepts the token but, since its only permission is pushing code, refuses to describe it); `HTTP 401` means the item holds a wrong value. The mirror run in sub-step 5 shows that it **works** for pushing.
-    4. **The secrets:** in the same terminal. `gh secret set GITLAB_USERNAME` prompts for the value (the operator's GitLab username, typed), so this block is pasted on its own:
+    4. **The secrets:** in the same terminal. `gh secret set GITLAB_USERNAME` prompts for the value, so it goes in a block of its own. First the address:
+
+        ```bash
+        gh secret set GITLAB_URL --env gitlab-sync -R russetleaf/russetleaf-onprem-jobs --body "https://gitlab.com/russetleaf/russetleaf-onprem-jobs.git"
+        ```
+
+        Expected: no output in a logged block (`gh` prints `✓ Set Actions secret GITLAB_URL …` only when the output goes to a terminal). Then the username, on its own, since it prompts `? Paste your secret:` for the operator's GitLab username, typed:
+
+        ```bash
+        gh secret set GITLAB_USERNAME --env gitlab-sync -R russetleaf/russetleaf-onprem-jobs
+        ```
+
+        Expected: the prompt `? Paste your secret:` once; after the username and Enter, `✓ Set Actions secret GITLAB_USERNAME for russetleaf/russetleaf-onprem-jobs`. Then the token and the check:
 
         ```bash
         repo=russetleaf-onprem-jobs
-        gh secret set GITLAB_URL --env gitlab-sync -R "russetleaf/${repo}" --body "https://gitlab.com/russetleaf/${repo}.git"
-        gh secret set GITLAB_USERNAME --env gitlab-sync -R "russetleaf/${repo}"
         pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
           && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
           && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
         unset pat
         gh secret list --env gitlab-sync -R "russetleaf/${repo}" | cut -f1
+        unset repo
         ```
 
-        Expected: the prompt `? Paste your secret:` once, for the username; `GITLAB_PAT set`; then `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME` listed (the `✓ Set Actions secret` lines appear only when the output goes to a terminal).
+        Expected: `GITLAB_PAT set` (the `✓ Set Actions secret` line also appears when the output goes to a terminal); then `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME` listed.
     5. **Test the mirror:** run the repository's backup workflow on `main`:
 
         ```bash
@@ -632,7 +643,7 @@ The runners register in a runner group of their own, `rl-onprem`, which only `ru
     ```
 
     Expected: `["Default","all",false]` (the default group, open to private repositories only; these values are not documented, so the screen is the check), and no `rl-onprem` line; then the organization's current policy. If `rl-onprem` is listed, skip to step 4.
-2. **Create the group:** go to `https://github.com`, click the profile picture, then **Organizations**, click **russetleaf**, then **Settings**; in the left sidebar, click **Actions**, then **Runner groups**; click **New runner group**. Enter the name `rl-onprem` in the group's name field (GitHub's page says only "Enter a name for your runner group", so the field's label is not documented: it is the first text field of the form). Under **Repository access**, use the dropdown to choose **Selected repositories**, click the gear icon, and in the popup use the checkboxes to select `russetleaf-onprem-jobs` only, then close the popup. Leave the checkbox that lets public repositories use the group cleared (its label is not documented; GitHub's page says only that by default only private repositories can use a group's runners, which can be overridden: it is the checkbox that names public repositories). Click **Create group**. Expected: `rl-onprem` in the list of runner groups.
+2. **Create the group:** go to `https://github.com`, click the profile picture, then **Organizations**, click **russetleaf**, then **Settings**; in the left sidebar, click **Actions**, then **Runner groups**; click **New runner group**. Enter the name `rl-onprem` in the group's name field (GitHub's page says only "Enter a name for your runner group", so the field's label is not documented: it is the first text field of the form). Under **Repository access**, use the dropdown to choose **Selected repositories**, click the gear icon, and in the popup use the checkboxes to select `russetleaf-onprem-jobs` only, then close the popup with its close button (the × in its corner) or by clicking outside it. GitHub's page documents these controls only in its section "Changing which repositories can access a runner group", whose final button is **Save group**; its section on creating a group says only "Assign a policy for repository access", so the screen is the check here. Leave the checkbox that lets public repositories use the group cleared (its label is not documented; GitHub's page says only that by default only private repositories can use a group's runners, which can be overridden: it is the checkbox that names public repositories). Click **Create group**. Expected: `rl-onprem` in the list of runner groups.
 3. **Set the fork-approval policy** for the organization and each public repository:
 
     ```bash
@@ -662,7 +673,7 @@ The runners register in a runner group of their own, `rl-onprem`, which only `ru
 
 ## Part 18: The runner and dispatch apps (step 5.5)
 
-Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md)), each with only the permissions its users need (`AGENTS.md`: a credential is created with the permissions of every step that uses it, and no other):
+Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md)), each with only the permissions its users need (`AGENTS.md`: a credential is created with the permissions of every step that uses it, and no other). The table writes the levels as the Actions Runner Controller's page does ("Read and write", "Read-only"); GitHub's "Registering a GitHub App" page names the choice in each permission's list **Read & write**. The screen is final: choose the entry that means read and write.
 
 | App | Permissions | Installed on | Used by |
 |---|---|---|---|
@@ -676,12 +687,13 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
     ```bash
     gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
     for app in russetleaf-runners russetleaf-dispatch; do
-      gh api "apps/${app}" --jq .slug 2>/dev/null || echo "${app}: does not exist"
+      slug="$(gh api "apps/${app}" --jq .slug 2>/dev/null | grep -x "${app}")" && echo "${slug}" || echo "${app}: does not exist"
     done
     gh api orgs/russetleaf/installations --jq '.installations[].app_slug'
+    unset slug
     ```
 
-    Expected: signed in as the operator, with `read:org` or `admin:org` among the scopes; `russetleaf-runners: does not exist` and `russetleaf-dispatch: does not exist`; the installed apps, without either name. If an app already exists, go on with its remaining steps instead of creating it again.
+    Expected: signed in as the operator, with `admin:org` among the scopes (GitHub's page for listing an organization's app installations names an "admin:read" scope, which is not one of the token scopes `gh` shows; Part 15's `admin:org` covers it); `russetleaf-runners: does not exist` and `russetleaf-dispatch: does not exist` (on a missing app `gh api` writes GitHub's `{"message":"Not Found",…}` body to standard output, which the `grep -x` keeps out of sight); the installed apps, without either name. If an app already exists, go on with its remaining steps instead of creating it again.
 2. **Create each app,** first `russetleaf-runners`, then `russetleaf-dispatch`: go to `https://github.com`, click the profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **New GitHub App** (the labels as the screen showed them on 2026-12-24, Part 13; GitHub's documentation says **Your organizations** and **GitHub Apps**; follow the screen). GitHub may ask to confirm access with a security key first: touch a YubiKey. Fill in: <!-- style: allow -->
     - **GitHub App name:** the app's name; **Description:** `Runner registration for the RussetLeaf organization's self-hosted runners (step 5.5)` or `Starts the RussetLeaf on-premises jobs in russetleaf-onprem-jobs (step 5.5)`
     - **Homepage URL:** `https://github.com/russetleaf/russetleaf-gitops`
@@ -689,7 +701,7 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
     - **Permissions:** as in the table above, every other one left at **No access**
     - **Where can this GitHub App be installed?:** **Only on this account**
 
-    Select **Create GitHub App**.
+    Select **Create GitHub App**. Expected: the new app's settings page (**General**), showing its **App ID** and **Client ID**; under **Permissions & events**, the permissions of the table above and no others.
 3. **Install each app:** go to `https://github.com`, click the profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to the app; in the left sidebar, click **Install App**; click **Install** next to `russetleaf`; select **Only select repositories**, choose `russetleaf-onprem-jobs` from the **Select repositories** dropdown, and click **Install**. Expected: the installation's page lists `russetleaf-onprem-jobs` as its only repository. (GitHub offers the repository choice only when the app has a repository permission, which is why both apps set **Metadata** in step 2.)
 4. **Make each app's key:** on its settings (profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to the app), select **Credentials** in the left sidebar, then **Key pairs**, then **New key**, as Part 13 found the screen on 2026-12-24. The browser downloads a `.pem` file, named `<app>.<date>.private-key.pem`.
 5. **The Bitwarden CLI:** set its data folder, then check whether it is unlocked (read-only):
@@ -710,7 +722,7 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
     ```bash
     for app in russetleaf-runners russetleaf-dispatch; do
       pem="$(ls -t ~/Downloads/${app}.*.private-key.pem 2>/dev/null | head -n 1)"
-      ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv')"
+      ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
       inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
       [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
         | jq --arg n "GitHub ${app} - app private key" --arg notes "$(cat "${pem}")" \
@@ -749,7 +761,28 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
 
     Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions: for `russetleaf-runners`, `"metadata":"read"` and `"organization_self_hosted_runners":"write"`; for `russetleaf-dispatch`, `"actions":"write"` and `"metadata":"read"`; then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
 8. **Delete the downloaded files** once both items check out: `shred -u ~/Downloads/russetleaf-runners.*.private-key.pem ~/Downloads/russetleaf-dispatch.*.private-key.pem`.
-9. **Put the runners app's key in Secrets Manager,** once `envs/onprem` has created the secret `rl/onprem/actions-runner-controller-runners/github-app` in russetleaf-onprem. In a new terminal, first repeat step 5's blocks (the data folder and the unlock check, and the unlock if it prints `LOCKED`). Then sign in to AWS, if `aws sts get-caller-identity --profile rl-onprem-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch, then approval on the screen that shows a client whose name begins with `botocore-client-` (AWS's documentation does not name that screen's button: it is the one that allows the client); the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set. Then put the value (the two IDs and the key, as JSON read from the item and passed on standard input) and check that the stored value matches the item, printing only `match` or `differ`:
+9. **Put the runners app's key in Secrets Manager,** once `envs/onprem` has created the secret `rl/onprem/actions-runner-controller-runners/github-app` in russetleaf-onprem.
+
+    In a new terminal, first set the Bitwarden CLI's data folder and check whether it is unlocked (read-only):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    If it prints `Bitwarden LOCKED`, unlock it with this command, on its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then sign in to AWS, if `aws sts get-caller-identity --profile rl-onprem-admin` fails. This command prompts in the browser, so it goes on its own:
+
+    ```bash
+    aws sso login --sso-session russetleaf
+    ```
+
+    It opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch, then approval on the screen that shows a client whose name begins with `botocore-client-` (AWS's documentation does not name that screen's button: it is the one that allows the client); the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set. Expected: `Successfully logged into Start URL: https://russetleaf.awsapps.com/start`. Then put the value (the two IDs and the key, as JSON read from the item and passed on standard input) and check that the stored value matches the item, printing only `match` or `differ`:
 
     ```bash
     sid=rl/onprem/actions-runner-controller-runners/github-app
@@ -767,21 +800,39 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
     ```
 
     Expected: the secret's name twice, then `match`. (AWS documents `file://` with an absolute path but not `/dev/stdin`, so the `match` line is what shows the value arrived.) External Secrets copies it into the Secret `actions-runner-controller-github-app` within the hour, or at once after the `actions-runner-controller-runners` Application's next sync.
-10. **Put the dispatch app's key and Client ID in the `dispatch` environment** of `russetleaf-gitops`, once `envs/github` has created the environment (`github_repository_environment.new["russetleaf-gitops/dispatch"]`). In a new terminal, first repeat step 5's blocks. The key goes to `gh secret set` on standard input, never on a command line; the Client ID, which is not secret, is a variable. The first command checks that the environment exists; if it prints an error instead of `dispatch`, stop:
+10. **Put the dispatch app's key and Client ID in the `dispatch` environment** of `russetleaf-gitops`, once `envs/github` has created the environment (`github_repository_environment.new["russetleaf-gitops/dispatch"]`).
+
+    In a new terminal, first set the Bitwarden CLI's data folder and check whether it is unlocked (read-only):
 
     ```bash
-    gh api repos/russetleaf/russetleaf-gitops/environments/dispatch --jq .name
-    n="GitHub russetleaf-dispatch - app private key"
-    item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)][0]')"
-    jq -j '.notes' <<<"${item}" | gh secret set DISPATCH_APP_PRIVATE_KEY --env dispatch --repo russetleaf/russetleaf-gitops
-    gh variable set DISPATCH_APP_CLIENT_ID --env dispatch --repo russetleaf/russetleaf-gitops \
-      --body "$(jq -r '.fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
-    gh secret list --env dispatch --repo russetleaf/russetleaf-gitops
-    gh variable list --env dispatch --repo russetleaf/russetleaf-gitops | cut -f1
-    unset n item
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
     ```
 
-    Expected: `dispatch`; then, only when the output goes to a terminal (`gh` prints these lines only then), `✓ Set Actions secret DISPATCH_APP_PRIVATE_KEY for russetleaf/russetleaf-gitops` and `✓ Created variable DISPATCH_APP_CLIENT_ID for russetleaf/russetleaf-gitops environment dispatch`; then the secret `DISPATCH_APP_PRIVATE_KEY` and the variable `DISPATCH_APP_CLIENT_ID` listed. The listing shows the values are stored, not that they are right: the key and Client ID are shown to **work** later, by the runner test in step 5.5's acceptance tests (`gh workflow run runner-test.yml -R russetleaf/russetleaf-gitops --ref main`), which signs in with it.
+    If it prints `Bitwarden LOCKED`, unlock it with this command, on its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    The key goes to `gh secret set` on standard input, never on a command line; the Client ID, which is not secret, is a variable. The first command checks that the environment exists, and the rest run only if it does:
+
+    ```bash
+    if gh api repos/russetleaf/russetleaf-gitops/environments/dispatch --jq .name; then
+      n="GitHub russetleaf-dispatch - app private key"
+      item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)][0]')"
+      jq -j '.notes' <<<"${item}" | gh secret set DISPATCH_APP_PRIVATE_KEY --env dispatch --repo russetleaf/russetleaf-gitops
+      gh variable set DISPATCH_APP_CLIENT_ID --env dispatch --repo russetleaf/russetleaf-gitops \
+        --body "$(jq -r '.fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+      gh secret list --env dispatch --repo russetleaf/russetleaf-gitops
+      gh variable list --env dispatch --repo russetleaf/russetleaf-gitops | cut -f1
+      unset n item
+    else
+      echo "dispatch environment missing: stop"
+    fi
+    ```
+
+    Expected: `dispatch`. If the environment is missing instead: GitHub's `{"message":"Not Found",…}` body, `gh: Not Found (HTTP 404)` and `dispatch environment missing: stop`, and nothing is set. Otherwise, only when the output goes to a terminal (`gh` prints these lines only then), `✓ Set Actions secret DISPATCH_APP_PRIVATE_KEY for russetleaf/russetleaf-gitops` and `✓ Created variable DISPATCH_APP_CLIENT_ID for russetleaf/russetleaf-gitops environment dispatch`; then the secret `DISPATCH_APP_PRIVATE_KEY` and the variable `DISPATCH_APP_CLIENT_ID` listed. The listing shows the values are stored, not that they are right: the key and Client ID are shown to **work** later, by the runner test in step 5.5's acceptance tests (`gh workflow run runner-test.yml -R russetleaf/russetleaf-gitops --ref main`), which signs in with it.
 
 ## Checks
 
@@ -821,7 +872,9 @@ The organization's part of the step 1.1 test:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
-- GitHub: ["Managing access to self-hosted runners using groups"](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/manage-access), ["Secure use reference"](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners), ["REST API endpoints for GitHub Actions permissions"](https://docs.github.com/en/rest/actions/permissions) (the fork-approval policy) and ["REST API endpoints for self-hosted runner groups"](https://docs.github.com/en/rest/actions/self-hosted-runner-groups), as the [step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md) quotes them (Parts 15 to 18 not yet checked against them as written), checked 2026-12-27
+- GitHub: ["Managing access to self-hosted runners using groups"](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/manage-access), ["Secure use reference"](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners), ["REST API endpoints for GitHub Actions permissions"](https://docs.github.com/en/rest/actions/permissions) (the fork-approval policy) and ["REST API endpoints for self-hosted runner groups"](https://docs.github.com/en/rest/actions/self-hosted-runner-groups), as the [step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md) quotes them, checked 2026-12-27; Parts 15 to 18 checked against them as written on 2026-12-28
+- GitHub: ["Upgrading your account's plan"](https://docs.github.com/en/billing/how-tos/manage-plan-and-licenses/upgrade-plan), ["Managing the forking policy for your organization"](https://docs.github.com/en/organizations/managing-organization-settings/managing-the-forking-policy-for-your-organization), ["Removing self-hosted runners"](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/remove-runners) (**Remove**, **Force remove this runner**) and the Actions Runner Controller's ["Authenticating to the GitHub API"](https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/authenticate-to-the-api) (the runners app's permissions), checked 2026-12-28
+- GitLab: ["Fine-grained personal access tokens"](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens/) and ["Protected branches"](https://docs.gitlab.com/user/project/repository/branches/protected/) (**Allowed to force push**), checked 2026-12-28
 - GitHub: ["Setting base permissions for an organization"](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization), checked 2026-12-27
 - GitHub: ["Get an organization"](https://docs.github.com/en/rest/orgs/orgs#get-an-organization) ("To see the full details about an organization, the authenticated user must be an organization owner"), checked 2026-12-27
 - GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), ["Deployments and environments"](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), ["REST API endpoints for deployment environments"](https://docs.github.com/en/rest/deployments/environments) and ["REST API endpoints for deployment branch policies"](https://docs.github.com/en/rest/deployments/branch-policies), checked 2026-12-20
