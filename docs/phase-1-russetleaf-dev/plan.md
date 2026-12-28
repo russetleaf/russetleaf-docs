@@ -1162,7 +1162,7 @@ Spec: [step 8.2 spec](../specs/phase-1/8.2-dora-metrics.md) (draft; decisions pe
 
 ### Step 8.6: Chaos experiments and postmortems
 
-**Do:** `platform/chaos-mesh/` with scheduled experiments, each with a written hypothesis, expected outcome, blast radius and abort condition (kill the MariaDB primary; kill a WordPress pod mid-canary; fill a node's disk; partition `rl-onprem-cp02`; Phase 2 adds latency injected into model calls), run in staging first, then in production at quiet times; results in `docs/chaos/`. A **blameless postmortem template** in `docs/postmortems/`, and postmortems for at least two real incidents or notable drills from the build. See [ADR 1023](adr/1023-reliability-practice.md).
+**Do:** `platform/chaos-mesh/` with scheduled experiments, each with a written hypothesis, expected outcome, blast radius and abort condition (kill the MariaDB primary; kill a WordPress pod mid-canary; fill a node's disk; partition `rl-onprem-cp02`; Phase 2 adds latency injected into model calls), run in staging first, then in production at quiet times; results in `docs/chaos/`. A **blameless postmortem template** in `docs/postmortems/`, and postmortems for at least two real incidents or notable drills from the build. See [ADR 1023](adr/1023-reliability-practice.md). The step's spec is the [step 8.6 spec](../specs/phase-1/8.6-chaos-and-postmortems.md) (a draft, with its decisions pending).
 
 **Test:** `rl-onprem-cp03`'s memory stays under about 85% with Chaos Mesh installed; each experiment's outcome is recorded against its hypothesis; any surprise produced an action item; two postmortems exist with completed or scheduled action items.
 
