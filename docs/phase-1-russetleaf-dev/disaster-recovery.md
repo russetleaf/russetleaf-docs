@@ -208,23 +208,28 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
     crt="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.crt}' | base64 -d)"
     key="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.key}' | base64 -d)"
     fp="$(printf '%s\n' "${crt}" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)"
+    notes="$(umask 077 && mktemp -p /dev/shm)"
+    printf '%s\n%s' "${crt}" "${key}" >"${notes}"
+    created=no
     [ -n "${crt}" ] && [ -n "${key}" ] && [ -n "${fp}" ] && bw get template item \
-      | jq --arg notes "${crt}"$'\n'"${key}" --arg fp "${fp}" \
+      | jq --rawfile notes "${notes}" --arg fp "${fp}" \
         '.type = 2 | .secureNote = {type: 0} | .name = "rl-onprem - internal root CA"
          | .notes = $notes | .fields = [{name: "SHA-256 fingerprint", value: $fp, type: 0}] | .login = null' \
-      | bw encode | bw create item >/dev/null && echo "Item created" || echo "Item not created"
-    for id in ${old_id}; do bw delete item "${id}" && echo "Old item deleted"; done
+      | bw encode | bw create item >/dev/null && created=yes
+    shred -u "${notes}"
+    echo "Item created: ${created}"
+    [ "${created}" = yes ] && for id in ${old_id}; do bw delete item "${id}" && echo "Old item deleted"; done
     bw sync
     n='rl-onprem - internal root CA'
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
     [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .fields[]? | select(.name == "SHA-256 fingerprint") | .value')" = "${fp}" ] \
       && echo "Fingerprint matches the cluster's root" || echo "Fingerprint differs from the cluster's root"
-    unset old_id id crt key fp n
+    unset old_id id crt key fp n notes created
     bw lock
     unset BW_SESSION
     ```
 
-    Expected: `Item created`, then `Old item deleted` (nothing, when there was no old item), then `Syncing complete.`; the check of the new item ([check of a new Bitwarden item](setup/account-sign-in.md#checking-a-new-bitwarden-item)): `1 item(s) named rl-onprem - internal root CA`, `notes: set` and `fields: SHA-256 fingerprint`, then `Fingerprint matches the cluster's root`, which shows the saved root **works** as the one in use; and `Your vault is locked.` The same commands, without the `old_id` lines, made the first copy after step 4.2's first sync. `bw create item` prints the item, key included, so its output goes to `/dev/null`.
+    Expected: `Item created: yes`, then `Old item deleted` (nothing, when there was no old item; `Item created: no` keeps the old item and its key, and the block is run again once the cause is fixed), then `Syncing complete.`; the key reaches `jq` from a file in `/dev/shm` (`--rawfile`), never on a command line, and the file is shredded at once; the check of the new item ([check of a new Bitwarden item](setup/account-sign-in.md#checking-a-new-bitwarden-item)): `1 item(s) named rl-onprem - internal root CA`, `notes: set` and `fields: SHA-256 fingerprint`, then `Fingerprint matches the cluster's root`, which shows the saved root **works** as the one in use; and `Your vault is locked.` The same commands, without the `old_id` lines, made the first copy after step 4.2's first sync. `bw create item` prints the item, key included, so its output goes to `/dev/null`.
 7. **GitOps:** Talos creates the inline manifests' objects but never changes existing ones, so a manifest changed on a running cluster is synced with `talosctl upgrade-k8s --to <the Kubernetes version>`. Argo CD is already running from the inline manifests and syncs `russetleaf-gitops/bootstrap/onprem`; let the platform come up in sync-wave order. Cilium starts with its Gateway API on before Argo CD has installed the Gateway API CRDs, so once the `gateway-api` Application is synced, restart Cilium's operator and agents (`kubectl -n kube-system rollout restart deployment/cilium-operator`, then `kubectl -n kube-system rollout restart ds/cilium`); until then the `ingress` Application stays `Progressing` and the later waves wait. Once Argo CD has adopted Cilium and itself, set `bootstrap_inline_manifests` back to `false` and apply again.
 8. **Data:** restore MariaDB from the latest backup (from russetleaf-onprem or the Backup account; after a compromise, the latest from **before** it), and in Phase 2 MLflow's database, artifacts and DVC data; then **re-apply the erasure log** so people who asked to be erased stay erased ([ADR 1036](adr/1036-compliance-frameworks-and-privacy.md)); **re-apply the current passwords** by running the rotation job, since the restore brought back old user accounts ([ADR 1047](adr/1047-in-cluster-credentials-and-rotation.md)); **flush the object cache**; confirm media is present (or copy it back).
 9. **Images:** if GHCR is unavailable, rebuild and re-sign the images from source, and update the version pins.
