@@ -322,7 +322,20 @@ The test needs the account to have no account-level S3 Block Public Access, whic
     fi
     ```
 
-    Expected: `rcp test`, a blank line, then `CloudFront: 200`. CloudFront reads the bucket as an AWS service, over HTTPS, so the identity perimeter and the secure transport policy let it through, and the confused deputy policy does not block it. AWS does not document whether CloudFront's requests carry `aws:SourceAccount` and `aws:SourceOrgID`, so this shows that the confused deputy policy does not block the Organization's own distribution, not that it compared the Organization. A `CloudFront: 000` means the new name does not resolve yet: run the `curl` line again after a minute.
+    Expected: `rcp test`, a blank line, then `CloudFront: 200`. CloudFront reads the bucket as an AWS service, over HTTPS, so the identity perimeter and the secure transport policy let it through, and the confused deputy policy does not block it. AWS does not document whether CloudFront's requests carry `aws:SourceAccount` and `aws:SourceOrgID`, so this shows that the confused deputy policy does not block the Organization's own distribution, not that it compared the Organization. A `CloudFront: 000` means the new name does not resolve yet: after a minute, run this block, which finds the distribution's name again itself:
+
+    ```bash
+    p=(--profile rl-policytest-admin --region us-east-1)
+    domain="$(aws cloudfront list-distributions "${p[@]}" \
+      --query "DistributionList.Items[?Comment=='rl-policytest-rcp-test'] | [0].DomainName" --no-paginate --output text)"
+    if [[ "${domain:-}" == *.cloudfront.net ]]; then
+      curl -s -w '\nCloudFront: %{http_code}\n' "https://${domain}/test.txt"
+    else
+      echo "no distribution from step 4: stop"
+    fi
+    ```
+
+    Expected: as above, `rcp test`, a blank line, then `CloudFront: 200`.
 
 6. **Delete everything:** a distribution must be disabled, and the change deployed, before it can be deleted, which is another wait of 5 to 15 minutes.
 

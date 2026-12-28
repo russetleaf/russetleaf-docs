@@ -392,16 +392,20 @@ Talos's manifest controller creates an object only when it is missing and not li
     ```
 
     **Expected:** the Deployment `coredns` with Talos's settings (`2/2`, a soft anti-affinity), the ConfigMap present, two pods `Running` and `Ready` (they may share a node), then, from the second block, `Your vault is locked.`. Until the hand-back, sync nothing in `coredns` and run no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
-6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), then apply `envs/onprem` again with the inline manifests off, so `bootstrap_inline_manifests` takes its default, `false`. First sign in and load the credentials again with step 3's blocks, in the same order, if this is a new terminal or the vault was locked in step 5. Then plan, check and apply, in the folder `~/GitHub/russetleaf-infra/envs/onprem`:
+6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), then apply `envs/onprem` again with the inline manifests off, so `bootstrap_inline_manifests` takes its default, `false`. First run step 3's blocks again, in the same order, every time: step 5's second block always locks the vault and clears the provider variables, so they are gone even in the same terminal. Then plan, check and apply; the block first confirms the terminal is in `~/GitHub/russetleaf-infra/envs/onprem`, where step 3's `cd` left it, and that the provider variables are set:
 
     ```bash
-    tofu init -no-color >/dev/null && echo "init ok"
-    tofu plan -no-color -out=coredns-handback.tfplan 2>&1 | grep -E '^Plan:|^No changes|Error'
-    tofu show -json coredns-handback.tfplan > /dev/shm/coredns-handback.json
-    AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/coredns-handback.json; rm -f /dev/shm/coredns-handback.json
+    if [ "$(pwd)" = "${HOME}/GitHub/russetleaf-infra/envs/onprem" ] && [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${TF_VAR_state_passphrase:-}" ]; then
+      tofu init -no-color >/dev/null && echo "init ok"
+      tofu plan -no-color -out=coredns-handback.tfplan 2>&1 | grep -E '^Plan:|^No changes|Error'
+      tofu show -json coredns-handback.tfplan > /dev/shm/coredns-handback.json
+      AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/coredns-handback.json; rm -f /dev/shm/coredns-handback.json
+    else
+      echo "not in envs/onprem, or the credentials are not loaded: run step 3's blocks again"
+    fi
     ```
 
-    **Expected:** `init ok`; a `Plan:` line that changes only the three nodes' machine configurations; `0 problem(s)`. Read the plan (`tofu show -no-color coredns-handback.tfplan`) and confirm that only the inline manifests and `KubeCoreDNSConfig` change back, then apply it:
+    **Expected:** `init ok`; a `Plan:` line that changes only the three nodes' machine configurations; `0 problem(s)`. The other line means step 3's blocks were not run again: run them, then this block. Read the plan (`tofu show -no-color coredns-handback.tfplan`) and confirm that only the inline manifests and `KubeCoreDNSConfig` change back, then apply it:
 
     ```bash
     tofu apply -no-color coredns-handback.tfplan 2>&1 | grep -E '^Apply complete|Error'; rm coredns-handback.tfplan

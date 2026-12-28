@@ -382,9 +382,10 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     unset BW_SESSION
     gpgconf --kill gpg-agent
     rm -rf "${RL_KIT}"
+    unset GNUPGHOME
     ```
 
-    **Expected:** `Your vault is locked.`, and nothing else. `GNUPGHOME` was already unset in Part 1, step 5, so `gpgconf --kill gpg-agent` here stops the workstation's own agent, which clears the kit passphrase it cached during Parts 3 and 4; the next `gpg` command starts a new agent.
+    **Expected:** `Your vault is locked.`, and nothing else. `gpgconf --kill gpg-agent` stops the agent of whichever keyring `GNUPGHOME` names at that moment, which clears the kit passphrase it cached during Parts 3 and 4. On a first build, Part 1, step 5 has already unset `GNUPGHOME`, so this is the workstation's own agent. The kit refresh and the 6-monthly check below start from the setup lines in "Before starting" and never run Part 1, so there `GNUPGHOME` still names `${RL_KIT}/gnupg`: the agent stopped is the kit's, and the `unset GNUPGHOME` after the folder is deleted keeps later `gpg` commands in this terminal off a folder that no longer exists. The next `gpg` command starts a new agent either way.
 
 **Reading the exports without Bitwarden:** on any computer with GnuPG, decrypt each into memory (`gpg --output /dev/shm/vault.json --decrypt russetleaf-vault-export.json.gpg`), read the entries with a text editor or `jq` (for example `jq '.items[] | {name, login}' /dev/shm/vault.json`), and delete the file when done. The same file imports into a new password manager that reads Bitwarden's JSON format, Bitwarden included.
 

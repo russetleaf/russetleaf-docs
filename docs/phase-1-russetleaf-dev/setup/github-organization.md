@@ -149,7 +149,7 @@ From then on, a change goes to a branch, is pushed, and is merged once its check
     ssh-add -l 2>/dev/null | grep -c 'russetleaf git signing'
     ```
 
-    **Expected:** `main`, then the paths of the change only (anything else belongs to other work: leave it out of the commit), then `1`. If the last line prints `0`, load the key in a block of its own, not logged, since `ssh-add` asks `Enter passphrase for <file>:`, the passphrase from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
+    **Expected:** `main`, then the changed files the repo already tracks, each a path of the change (anything else belongs to other work: leave it out of the commit), then `1`. `--untracked-files=no` lists tracked files only, so it shows nothing for files the change adds and nothing for the agents' worktrees under `.claude/worktrees/`; a change made only of new files prints no lines here, and its paths are seen with `git status --short -- <path>` for each new path. If the last line prints `0`, load the key in a block of its own, not logged, since `ssh-add` asks `Enter passphrase for <file>:`, the passphrase from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
 
     ```bash
     ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
