@@ -222,6 +222,7 @@ nav:
       - "Phase 1 step 4.4: Monitoring and Slack alerting": specs/phase-1/4.4-monitoring.md
       - "Phase 1 step 5.9: Performance testing and the regression gate": specs/phase-1/5.9-performance-gate.md
       - "Phase 1 step 5.8: Google sign-in for admins": specs/phase-1/5.8-google-sign-in.md
+      - "Phase 1 step 5.11: Front-end quality gates": specs/phase-1/5.11-front-end-quality-gates.md
       - "Phase 1 step 6.2: Argo Rollouts": specs/phase-1/6.2-argo-rollouts.md
       - "Phase 1 step 6.4: Service mesh decision": specs/phase-1/6.4-service-mesh.md
       - "Phase 1 step 7.5: AWS account posture (Prowler)": specs/phase-1/7.5-aws-account-posture.md
