@@ -1067,6 +1067,8 @@ Then run two **tabletop exercises** (talking a scenario through against the runb
 
 ### Step 7.15: Security detections as code (Sigma)
 
+**Spec:** [step 7.15 spec](../specs/phase-1/7.15-security-detections.md) (Draft).
+
 **Do:** turn the separate detection sources into one searchable, tested whole on the existing Loki and Grafana, without a SIEM product ([ADR 1058](adr/1058-security-detections-as-code.md)):
 
 - **Sigma rules** in `russetleaf-gitops/platform/detections/rules/`, one YAML file per rule, each with its MITRE ATT&CK tags. Rewrite the Kubernetes audit alerts from step 4.6 as Sigma rules with the same alert names, and add rules for the WordPress sign-in requests (a burst of failed sign-ins, a successful sign-in from an address that failed many times, a new admin user) and for the forwarded AWS events (root or break-glass sign-ins, a VPC Block Public Access exclusion created or changed, CloudTrail logging stopped, a GuardDuty finding of high severity).
