@@ -620,7 +620,7 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
 
 ### Promotion app private keys
 
-For the `release` environment's key of `russetleaf-promotion` (step 5.3), after a leak or on the yearly schedule. Step 5.7, when it is built, adds the same steps for its own key, in the `promotion` environment of `russetleaf-gitops`; each key is revoked on its own, so replacing one leaves the other working. Each block below sets the Bitwarden data folder itself and stops with `Bitwarden LOCKED` when the vault is locked: then unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so the unlock is the project's vault and both variables last in the terminal:
+For the `release` environment's key of `russetleaf-promotion` (step 5.3), after a leak or on the yearly schedule. Step 5.7, when it is built, adds the same steps for its own key, in the `promotion` environment of `russetleaf-gitops`; each key is revoked on its own, so replacing one leaves the other working. Each block below sets the Bitwarden data folder itself and stops with `Bitwarden LOCKED` when the vault is locked: then unlock it with this block, on its own and not logged, since `bw unlock` asks `Master password:` (the CLI's own text, [`apps/cli/src/utils.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so the unlock is the project's vault and both variables last in the terminal:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
