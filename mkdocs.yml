@@ -223,6 +223,7 @@ nav:
       - "Phase 1 step 6.2: Argo Rollouts": specs/phase-1/6.2-argo-rollouts.md
       - "Phase 1 step 6.4: Service mesh decision": specs/phase-1/6.4-service-mesh.md
       - "Phase 1 step 7.5: AWS account posture (Prowler)": specs/phase-1/7.5-aws-account-posture.md
+      - "Phase 1 step 7.2: Trivy Operator, Kubescape scan and Talos hardening notes": specs/phase-1/7.2-trivy-kubescape-hardening.md
       - "Phase 1 step 7.8: Rollback runbooks and drills": specs/phase-1/7.8-rollback-runbooks-and-drills.md
       - "Phase 1 step 7.10: First full disaster drill": specs/phase-1/7.10-disaster-drill.md
       - "Phase 1 step 7.15: Security detections as code (Sigma)": specs/phase-1/7.15-security-detections.md
