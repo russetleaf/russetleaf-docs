@@ -551,7 +551,7 @@ Each component's policies live in its `base/` (shared by both sites), with per-s
 
 | Workload | Allowed inbound | Allowed outbound |
 |---|---|---|
-| WordPress | From the ingress (the Cilium Gateway on premises; the ALB on AWS), Prometheus | Database (MariaDB in-cluster / RDS Proxy endpoint), Valkey / ElastiCache, and by DNS name only: `*.s3.<region>.amazonaws.com`, `sqs.<region>.amazonaws.com`, `email-smtp.<region>.amazonaws.com`, `sts.<region>.amazonaws.com`, and Google's login endpoints (`accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`) |
+| WordPress | From the ingress (the Cilium Gateway on premises; the ALB on AWS), Prometheus | Database (MariaDB in-cluster / RDS Proxy endpoint), Valkey / ElastiCache, and by DNS name only: `*.s3.<region>.amazonaws.com`, `sqs.<region>.amazonaws.com`, `email-smtp.<region>.amazonaws.com`, `sts.<region>.amazonaws.com`, and Google's login endpoints (`accounts.google.com`, `oauth2.googleapis.com`, `openidconnect.googleapis.com`, `www.googleapis.com`) |
 | MariaDB (on-premises) | WordPress, the backup Job, Prometheus | `*.s3.<region>.amazonaws.com` (backups) |
 | Argo CD | Ingress (UI and API, behind Cloudflare Access), Prometheus | GitHub and GHCR (by DNS name), the API servers it manages, Dex |
 | External Secrets | Prometheus | `secretsmanager.<region>.amazonaws.com`, `sts.<region>.amazonaws.com`, the API server |
@@ -751,7 +751,7 @@ An admin signs in once with Google at the edge, then once more (one click, no pa
 
 ### Supporting changes
 
-- **CiliumNetworkPolicy:** WordPress may reach Google's login endpoints by DNS name (`accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`).
+- **CiliumNetworkPolicy:** WordPress may reach Google's login endpoints by DNS name (`accounts.google.com`, `oauth2.googleapis.com`, `openidconnect.googleapis.com`, `www.googleapis.com`).
 - **ci tests:** a **mock OIDC provider** (for example, Dex or a mock OAuth2 server) in the kind cluster, so sign-in is tested without real Google Accounts.
 
 ### Cost
