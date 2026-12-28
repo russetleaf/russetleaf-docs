@@ -5,9 +5,11 @@ set -Eeuo pipefail
 # mise-install-repos.sh
 #
 # Runs `mise install` in every RussetLeaf repo cloned under ~/GitHub (each
-# russetleaf-* folder with a .mise.toml), so the workstation has the tool versions
-# the repos pin as soon as a Renovate update is pulled, as CI does. A rl-mise-install
-# systemd user timer runs it daily (setup-ubuntu.sh installs it). It never trusts a
+# russetleaf-* folder with a .mise.toml), so the workstation catches up with the tool
+# versions the repos pin, as CI does. A rl-mise-install systemd user timer runs it
+# daily at 08:00 (setup-ubuntu.sh installs it), so a Renovate update pulled later in
+# the day shows "mise WARN missing: <tool>@<version>" in that repo until the next run,
+# or until `mise install` is run there by hand. It never trusts a
 # configuration file: a repo whose .mise.toml is not yet trusted is reported, as is
 # any failed install, with a desktop notification when one is possible.
 #
