@@ -395,7 +395,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-6. **Save each key in Bitwarden,** as a **Note** item named `GitHub <app> - app private key`, the key in the note and custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API; the command stops for an app whose file or IDs are missing:
+6. **Save each key in Bitwarden,** as a **Note** item named `GitHub <app> - app private key`, the key in the note and custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API; the command stops for an app whose file or IDs are missing. jq reads the key from the file with `--rawfile` ("This option reads in the named file and binds its content to the given global variable", from the manual of `jq`), so the key never appears on a command line, where other processes of the same user could read it:
 
     ```bash
     for app in russetleaf-opentofu-read russetleaf-opentofu; do
@@ -403,7 +403,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
       ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
       inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
       [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
-        | jq --arg n "GitHub ${app} - app private key" --arg notes "$(cat "${pem}")" \
+        | jq --arg n "GitHub ${app} - app private key" --rawfile notes "${pem}" \
              --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
           '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
            | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
@@ -680,7 +680,7 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
 | **`russetleaf-runners`** | Organization permissions → **Self-hosted runners:** Read and write; Repository permissions → **Metadata:** Read-only, set explicitly (the Actions Runner Controller's documentation lists it, and without a repository permission the install offers no repository choice); no **Administration** | `russetleaf-onprem-jobs` only | The runner controller's scale sets, which register their runners in `rl-onprem` (`russetleaf-gitops/platform/actions-runner-controller`, step 5.5) |
 | **`russetleaf-dispatch`** | Repository permissions → **Actions:** Read and write; **Metadata:** Read-only (set by GitHub) | `russetleaf-onprem-jobs` only | `russetleaf-gitops`'s `runner-test.yml` (step 5.5) and staging workflow (step 5.6), which start and follow workflow runs in `russetleaf-onprem-jobs`; `russetleaf-infra`'s on-premises applies when they move to the runners |
 
-**Actions** write lets the dispatch App start the workflows already on `main` in that one repository, never change its code; `repository_dispatch`, which needs **Contents** write, is not used. Each key is the App's only credential: kept in Bitwarden and where it is used, renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)), and replaced at once if it may have leaked (the [credential leak runbook](../../runbooks/credential-leak.md#runner-and-dispatch-github-apps-private-keys)). Run the terminal steps in one terminal.
+**Actions** write lets the dispatch App start the workflows already on `main` in that one repository, never change its code; `repository_dispatch`, which needs **Contents** write, is not used. Each key is the App's only credential: kept in Bitwarden and where it is used, renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)), and replaced at once if it may have leaked (the [credential leak runbook](../../runbooks/credential-leak.md#runner-and-dispatch-github-apps-private-keys)). Run steps 1 to 8 in one terminal; steps 9 and 10 may each run in a new terminal, since each sets the Bitwarden CLI's data folder again and checks the unlock itself.
 
 1. **Check first** (read-only):
 
@@ -717,7 +717,7 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-6. **Save each key in Bitwarden,** as a **Note** item named `GitHub <app> - app private key`, the key in the note and the custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API; the command stops for an app whose file or IDs are missing:
+6. **Save each key in Bitwarden,** as a **Note** item named `GitHub <app> - app private key`, the key in the note and the custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API; the command stops for an app whose file or IDs are missing. As in Part 13, step 6, jq reads the key from the file with `--rawfile`, so it never appears on a command line:
 
     ```bash
     for app in russetleaf-runners russetleaf-dispatch; do
@@ -725,7 +725,7 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
       ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
       inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
       [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
-        | jq --arg n "GitHub ${app} - app private key" --arg notes "$(cat "${pem}")" \
+        | jq --arg n "GitHub ${app} - app private key" --rawfile notes "${pem}" \
              --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
           '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
            | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
@@ -843,7 +843,7 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
     fi
     ```
 
-    Expected: `dispatch`. If the environment is missing instead: GitHub's `{"message":"Not Found",…}` body, `gh: Not Found (HTTP 404)` and `dispatch environment missing: stop`, and nothing is set. If the Bitwarden item is missing or lacks its note or **Client ID** field: `dispatch key or Client ID not set: item missing or incomplete, stop`, and nothing is set (check the item with step 7). Otherwise, only when the output goes to a terminal (`gh` prints these lines only then), `✓ Set Actions secret DISPATCH_APP_PRIVATE_KEY for russetleaf/russetleaf-gitops` and `✓ Created variable DISPATCH_APP_CLIENT_ID for russetleaf/russetleaf-gitops environment dispatch`; then the secret `DISPATCH_APP_PRIVATE_KEY` and the variable `DISPATCH_APP_CLIENT_ID` listed. The listing shows the values are stored, not that they are right: the key and Client ID are shown to **work** later, by the runner test in step 5.5's acceptance tests (`gh workflow run runner-test.yml -R russetleaf/russetleaf-gitops --ref main`), which signs in with it.
+    Expected: `dispatch`. If the environment is missing instead: GitHub's `{"message":"Not Found",…}` body, `gh: Not Found (HTTP 404)` and `dispatch environment missing: stop`, and nothing is set. If the Bitwarden item is missing or lacks its note or **Client ID** field: `dispatch key or Client ID not set: item missing or incomplete, stop`, and nothing is set (check the item with step 7). Otherwise, only when the output goes to a terminal (`gh` prints these lines only then), `✓ Set Actions secret DISPATCH_APP_PRIVATE_KEY for russetleaf/russetleaf-gitops` and `✓ Created variable DISPATCH_APP_CLIENT_ID for russetleaf/russetleaf-gitops environment dispatch` on the first run (on a rerun, such as a key rotation, the variable exists and the line most likely reads `Updated` instead of `Created`: `gh` prints the operation GitHub reports, and its source does not show the literal word; in a logged block neither line prints); then the secret `DISPATCH_APP_PRIVATE_KEY` and the variable `DISPATCH_APP_CLIENT_ID` listed. The listing shows the values are stored, not that they are right: the key and Client ID are shown to **work** later, by the runner test in step 5.5's acceptance tests (`gh workflow run runner-test.yml -R russetleaf/russetleaf-gitops --ref main`), which signs in with it.
 
 ## Checks
 
@@ -885,6 +885,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 
 - GitHub: ["Managing access to self-hosted runners using groups"](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/manage-access), ["Secure use reference"](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners), ["REST API endpoints for GitHub Actions permissions"](https://docs.github.com/en/rest/actions/permissions) (the fork-approval policy) and ["REST API endpoints for self-hosted runner groups"](https://docs.github.com/en/rest/actions/self-hosted-runner-groups), as the [step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md) quotes them, checked 2026-12-27; Parts 15 to 18 checked against them as written on 2026-12-28
 - GitHub: ["Upgrading your account's plan"](https://docs.github.com/en/billing/how-tos/manage-plan-and-licenses/upgrade-plan), ["Managing the forking policy for your organization"](https://docs.github.com/en/organizations/managing-organization-settings/managing-the-forking-policy-for-your-organization), ["Removing self-hosted runners"](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/remove-runners) (**Remove**, **Force remove this runner**) and the Actions Runner Controller's ["Authenticating to the GitHub API"](https://docs.github.com/en/actions/how-tos/manage-runners/use-actions-runner-controller/authenticate-to-the-api) (the runners app's permissions), checked 2026-12-28
+- jq: ["jq manual"](https://jqlang.org/manual/) (`--rawfile`), checked 2026-12-28
 - GitHub CLI: ["gh secret set"](https://cli.github.com/manual/gh_secret_set) and ["gh variable set"](https://cli.github.com/manual/gh_variable_set) (`--env`, `--body`, and the prompt `Paste your secret:`, from the CLI's source), checked 2026-12-28
 - GitLab: ["Create a blank project"](https://docs.gitlab.com/user/project/), ["Personal access tokens API"](https://docs.gitlab.com/api/personal_access_tokens/) (only `401` and `404` documented for `personal_access_tokens/self`), checked 2026-12-28
 - AWS CLI: ["Configuring IAM Identity Center authentication with the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/sso-using-profile.html) (the `botocore-client-` screen, `Successfully logged into Start URL:`), checked 2026-12-28
