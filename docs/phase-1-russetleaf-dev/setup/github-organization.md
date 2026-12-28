@@ -356,7 +356,7 @@ OpenTofu's plan jobs on pull requests run in a second environment, `plan`: `rl-s
 
 `envs/github` manages the organization's settings through two GitHub Apps ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 3): **`russetleaf-opentofu-read`**, read-only, whose key the plan role reads on pull requests and in the weekly drift check, and **`russetleaf-opentofu`**, which can change the settings and whose key only the apply role reads, in the `apply` environment, so no pull request can obtain a token that writes. Settings the provider manages only through `github_repository`, which with an app needs **Contents: Read and write** (push access to every repo), stay as set by hand: each repo's merge settings (Part 8) and its secret scanning and push protection (Part 7). No later plan step uses these apps for anything else; a step that does adds its permissions here first (`AGENTS.md`).
 
-Each app's private key is its only credential, so it is kept in Bitwarden and in Secrets Manager in Shared Services (the secrets `bootstrap/` creates), renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)), and replaced at once if it may have leaked. Run the terminal steps in one terminal.
+Each app's private key is its only credential, so it is kept in Bitwarden and in Secrets Manager in Shared Services (the secrets `bootstrap/` creates), renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)), and replaced at once if it may have leaked. A hand-off logs each copied block in a child shell (`AGENTS.md`), so no variable or `export` set in one block reaches the next: each block that reads Bitwarden sets the CLI's data folder and checks that the project's vault is unlocked itself, and works out the IDs it needs again by name. A block that prints `Bitwarden <state>: unlock the project's vault …` has done nothing else. Run the blocks in the terminal where step 5 unlocked the vault (`BW_SESSION` lasts there).
 
 1. **Check first** (read-only):
 
@@ -388,7 +388,14 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     Select **Create GitHub App**.
 3. **Install each app** on the organization: on its settings, **Install App** → **Install** next to `russetleaf` → **All repositories** (every repo's rulesets and environments are managed, including repos created later) → **Install**.
 4. **Make each app's key:** on its settings (profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to the app), select **Credentials** in the left sidebar, then **Key pairs**, then **New key**. The browser downloads a `.pem` file, named `<app>.<date>.private-key.pem` as the screen gave it on 2026-12-24 (GitHub's documentation does not give the name; if `ls ~/Downloads/*.pem` shows another, rename the file to that pattern before step 6, which looks for it).
-5. **Unlock the Bitwarden CLI** if `bw status | jq -r .status` does not print `unlocked`, on its own, since it prompts:
+5. **The Bitwarden CLI:** set its data folder, then check that it is signed in to the project's account and whether it is unlocked (read-only):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (the data folder is signed in to the project's account, whose address is at `russetleaf.dev`; only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -398,43 +405,57 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 6. **Save each key in Bitwarden,** as a **Note** item named `GitHub <app> - app private key`, the key in the note and custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API; the command stops for an app whose file or IDs are missing. jq reads the key from the file with `--rawfile` ("This option reads in the named file and binds its content to the given global variable", from the manual of `jq`), so the key never appears on a command line, where other processes of the same user could read it:
 
     ```bash
-    for app in russetleaf-opentofu-read russetleaf-opentofu; do
-      pem="$(ls -t ~/Downloads/${app}.*.private-key.pem 2>/dev/null | head -n 1)"
-      ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
-      inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
-      [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
-        | jq --arg n "GitHub ${app} - app private key" --rawfile notes "${pem}" \
-             --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
-          '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
-           | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
-                        {name: "Installation ID", value: $iid, type: 0}]' \
-        | bw encode | bw create item >/dev/null && echo "${app}: item created" || echo "${app}: item NOT created"
-    done
-    bw sync
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as in step 5, then run this block again"
+    else
+      for app in russetleaf-opentofu-read russetleaf-opentofu; do
+        pem="$(ls -t ~/Downloads/${app}.*.private-key.pem 2>/dev/null | head -n 1)"
+        ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
+        inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
+        [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
+          | jq --arg n "GitHub ${app} - app private key" --rawfile notes "${pem}" \
+               --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
+            '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+             | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                          {name: "Installation ID", value: $iid, type: 0}]' \
+          | bw encode | bw create item >/dev/null && echo "${app}: item created" || echo "${app}: item NOT created"
+      done
+      bw sync
+    fi
+    unset st
     ```
 
     Expected: `russetleaf-opentofu-read: item created`, `russetleaf-opentofu: item created`, `Syncing complete.`
 7. **Check each item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: a short-lived installation token minted with the key from the item (signed in memory, never written to disk) has the app's permissions. Only the permissions are printed, never the token, which is revoked at once:
 
     ```bash
-    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
-    for app in russetleaf-opentofu-read russetleaf-opentofu; do
-      n="GitHub ${app} - app private key"
-      item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
-      jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
-      cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
-      iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
-      now="$(date +%s)"
-      hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
-      sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}") | b64url)"
-      resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
-        | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
-          "https://api.github.com/app/installations/${iid}/access_tokens")"
-      jq -S -c --arg app "${app}" '{app: $app, token: (if (.token // "") == "" then "NONE" else "minted" end), permissions}' <<<"${resp}"
-      jq -r '.token // empty' <<<"${resp}" | sed 's/^/Authorization: Bearer /' \
-        | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
-    done
-    unset -f b64url; unset app n item cid iid now hp sig resp
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as in step 5, then run this block again"
+    else
+      b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+      for app in russetleaf-opentofu-read russetleaf-opentofu; do
+        n="GitHub ${app} - app private key"
+        item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
+        jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
+        cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+        iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+        now="$(date +%s)"
+        hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+        sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}") | b64url)"
+        resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+          | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+            "https://api.github.com/app/installations/${iid}/access_tokens")"
+        jq -S -c --arg app "${app}" '{app: $app, token: (if (.token // "") == "" then "NONE" else "minted" end), permissions}' <<<"${resp}"
+        jq -r '.token // empty' <<<"${resp}" | sed 's/^/Authorization: Bearer /' \
+          | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+      done
+      unset -f b64url; unset app n item cid iid now hp sig resp
+    fi
+    unset st
     ```
 
     Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`); then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
@@ -442,31 +463,45 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 9. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button); the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
 
     ```bash
-    for app in russetleaf-opentofu-read russetleaf-opentofu; do
-      sid="rl/org/github/${app#russetleaf-}-app"
-      n="GitHub ${app} - app private key"
-      aws secretsmanager describe-secret --profile rl-shared-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
-        && bw list items --search "${n}" \
-        | jq -c --arg n "${n}" '.[] | select(.name == $n)
-            | {app_id: (.fields[] | select(.name == "App ID") | .value),
-               installation_id: (.fields[] | select(.name == "Installation ID") | .value),
-               private_key: .notes}' \
-        | aws secretsmanager put-secret-value --profile rl-shared-admin --region us-east-1 \
-            --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
-    done
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as in step 5, then run this block again"
+    else
+      for app in russetleaf-opentofu-read russetleaf-opentofu; do
+        sid="rl/org/github/${app#russetleaf-}-app"
+        n="GitHub ${app} - app private key"
+        aws secretsmanager describe-secret --profile rl-shared-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
+          && bw list items --search "${n}" \
+          | jq -c --arg n "${n}" '.[] | select(.name == $n)
+              | {app_id: (.fields[] | select(.name == "App ID") | .value),
+                 installation_id: (.fields[] | select(.name == "Installation ID") | .value),
+                 private_key: .notes}' \
+          | aws secretsmanager put-secret-value --profile rl-shared-admin --region us-east-1 \
+              --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
+      done
+    fi
+    unset st
     ```
 
     Expected: each secret's name twice (from `describe-secret`, then `put-secret-value`). An empty value is refused by Secrets Manager (its minimum length is 1). The stored values are readable only by the CI roles (`bootstrap/ci-secrets.tf`), so they are checked from CI in step 2.4's tests, when the first plan signs in with `russetleaf-opentofu-read`.
 10. **Put the `#rl-security` webhook in Secrets Manager,** in the secret `rl/org/slack/security-webhook` that `bootstrap/` also creates, for the weekly drift check (`opentofu-drift` posts to `#rl-security` when it finds drift or fails; [step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 6). The URL comes from the Bitwarden item `Slack russetleaf #rl-security - incoming webhook` ([Slack and monitoring setup guide](slack-and-monitoring.md#part-5-security-advisories-in-rl-security), Part 5), piped so it is never shown or on a command line; in the same terminal, signed in and unlocked as in step 9:
 
     ```bash
-    bw sync
-    aws secretsmanager describe-secret --profile rl-shared-admin --region us-east-1 \
-      --secret-id rl/org/slack/security-webhook --query Name --output text \
-      && url="$(bw get notes 'Slack russetleaf #rl-security - incoming webhook')" && [ -n "${url}" ] \
-      && printf '%s' "${url}" | aws secretsmanager put-secret-value --profile rl-shared-admin --region us-east-1 \
-        --secret-id rl/org/slack/security-webhook --secret-string file:///dev/stdin --query Name --output text
-    unset url
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as in step 5, then run this block again"
+    else
+      bw sync
+      aws secretsmanager describe-secret --profile rl-shared-admin --region us-east-1 \
+        --secret-id rl/org/slack/security-webhook --query Name --output text \
+        && url="$(bw get notes 'Slack russetleaf #rl-security - incoming webhook')" && [ -n "${url}" ] \
+        && printf '%s' "${url}" | aws secretsmanager put-secret-value --profile rl-shared-admin --region us-east-1 \
+          --secret-id rl/org/slack/security-webhook --secret-string file:///dev/stdin --query Name --output text
+      unset url
+    fi
+    unset st
     ```
 
     Expected: `rl/org/slack/security-webhook` twice. Only the plan role can read it back (`bootstrap/ci-secrets.tf`); the first `opentofu-drift` run in step 2.4's tests shows it read the value, and the URL itself was checked with a test message in that guide's Part 5.
@@ -494,7 +529,7 @@ The organization's members get **Read** on every repo by default ([ADR 1060](../
 ## Part 15: The paid GitHub plan for the private repository (step 5.5)
 
 > [!IMPORTANT]
-> Parts 15 to 18 were drafted on 2026-12-28 from the [step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md). The verifier checked them three times on 2026-12-28 and the findings of all three passes are applied; one final check of the third pass's fixes follows, as `AGENTS.md` requires, before they are handed to the operator or followed.
+> Parts 15 to 18 were drafted on 2026-12-28 from the [step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md). The verifier checked them five times on 2026-12-28, and the findings of every pass are applied, including blocks that would lose their variables in the hand-off's logged child shell; one check of those last fixes follows, as `AGENTS.md` requires, before they are handed to the operator or followed.
 
 The self-hosted runners serve one private repository, `russetleaf-onprem-jobs` ([step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md), decision 1D2). On the Free plan a private repository has no rulesets, no environments and no extra runner groups, so the organization moves to the **GitHub Team** plan, at $4 per user per month for its one user (the Phase 1 design's [on-premises component mapping and costs](../design.md#on-premises-component-mapping-and-costs)). GitHub's Secret Protection add-on is not bought: gitleaks is a required check in the private repository instead.
 
@@ -575,25 +610,33 @@ The jobs that need the on-premises network live in this private repository, the 
 
         ```bash
         export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-        [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+        bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
         ```
 
-        If it prints `Bitwarden LOCKED`, unlock it with this command, on its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+        Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal:
 
         ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
         export BW_SESSION="$(bw unlock --raw)"
         ```
 
         Then:
 
         ```bash
-        n='GitLab russetleaf/russetleaf-onprem-jobs - personal access token'
-        bw sync
-        bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end)")'
-        pat="$(bw get password "${n}")" && [ -n "${pat}" ] \
-          && printf 'PRIVATE-TOKEN: %s\n' "${pat}" \
-            | curl -s -o /dev/null -w 'Token: HTTP %{http_code}\n' https://gitlab.com/api/v4/personal_access_tokens/self --header @-
-        unset pat n
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+        if [ "${st}" != unlocked ]; then
+          echo "Bitwarden ${st}: unlock the project's vault as in sub-step 3, then run this block again"
+        else
+          n='GitLab russetleaf/russetleaf-onprem-jobs - personal access token'
+          bw sync
+          bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end)")'
+          pat="$(bw get password "${n}")" && [ -n "${pat}" ] \
+            && printf 'PRIVATE-TOKEN: %s\n' "${pat}" \
+              | curl -s -o /dev/null -w 'Token: HTTP %{http_code}\n' https://gitlab.com/api/v4/personal_access_tokens/self --header @-
+          unset pat n
+        fi
+        unset st
         ```
 
         Expected: `Syncing complete.`; `1 item(s) named GitLab russetleaf/russetleaf-onprem-jobs - personal access token`, then `password: set; notes: set`; then most likely `Token: HTTP 403` (GitLab knows the token but, since its only permission is pushing code, refuses to describe it). GitLab's documentation does not give this code: its personal access tokens API page lists only `401` and `404` for this request, and its fine-grained tokens page says only that a missing permission returns `403 Forbidden` with `insufficient_granular_scope`. So any code other than `HTTP 401` means GitLab knows the token; `HTTP 401` means the item holds a wrong value. The mirror run in sub-step 5 shows that it **works** for pushing.
@@ -612,13 +655,20 @@ The jobs that need the on-premises network live in this private repository, the 
         Expected: the prompt `? Paste your secret:` once; after the username and Enter, `✓ Set Actions secret GITLAB_USERNAME for russetleaf/russetleaf-onprem-jobs`. Then the token and the check:
 
         ```bash
-        repo=russetleaf-onprem-jobs
-        pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
-          && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
-          && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
-        unset pat
-        gh secret list --env gitlab-sync -R "russetleaf/${repo}" | cut -f1
-        unset repo
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+        if [ "${st}" != unlocked ]; then
+          echo "Bitwarden ${st}: unlock the project's vault as in sub-step 3, then run this block again"
+        else
+          repo=russetleaf-onprem-jobs
+          pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
+            && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
+            && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
+          unset pat
+          gh secret list --env gitlab-sync -R "russetleaf/${repo}" | cut -f1
+          unset repo
+        fi
+        unset st
         ```
 
         Expected: `GITLAB_PAT set` (the `✓ Set Actions secret` line also appears when the output goes to a terminal); then `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME` listed.
@@ -629,7 +679,15 @@ The jobs that need the on-premises network live in this private repository, the 
         ```
 
         Expected: the run succeeds (in the repository's **Actions** tab, the **Backup to GitLab** run is green), and the GitLab project's `main` shows the same latest commit as GitHub's. Then, in the GitLab project, **Settings → Repository** → **Branch rules** → **View details** next to `main`: **Allowed to force push** is off; leave it off.
-    6. **Lock the CLI:** `bw lock && unset BW_SESSION`.
+    6. **Lock the CLI,** in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw lock
+        unset BW_SESSION
+        ```
+
+        Expected: `Your vault is locked.`
 
 ## Part 17: The runner group and the fork-approval policy (step 5.5)
 
@@ -680,7 +738,7 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
 | **`russetleaf-runners`** | Organization permissions → **Self-hosted runners:** Read and write; Repository permissions → **Metadata:** Read-only, set explicitly (the Actions Runner Controller's documentation lists it, and without a repository permission the install offers no repository choice); no **Administration** | `russetleaf-onprem-jobs` only | The runner controller's scale sets, which register their runners in `rl-onprem` (`russetleaf-gitops/platform/actions-runner-controller`, step 5.5) |
 | **`russetleaf-dispatch`** | Repository permissions → **Actions:** Read and write; **Metadata:** Read-only (set by GitHub) | `russetleaf-onprem-jobs` only | `russetleaf-gitops`'s `runner-test.yml` (step 5.5) and staging workflow (step 5.6), which start and follow workflow runs in `russetleaf-onprem-jobs`; `russetleaf-infra`'s on-premises applies when they move to the runners |
 
-**Actions** write lets the dispatch App start the workflows already on `main` in that one repository, never change its code; `repository_dispatch`, which needs **Contents** write, is not used. Each key is the App's only credential: kept in Bitwarden and where it is used, renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)), and replaced at once if it may have leaked (the [credential leak runbook](../../runbooks/credential-leak.md#runner-and-dispatch-github-apps-private-keys)). Run steps 1 to 8 in one terminal; steps 9 and 10 may each run in a new terminal, since each sets the Bitwarden CLI's data folder again and checks the unlock itself.
+**Actions** write lets the dispatch App start the workflows already on `main` in that one repository, never change its code; `repository_dispatch`, which needs **Contents** write, is not used. Each key is the App's only credential: kept in Bitwarden and where it is used, renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)), and replaced at once if it may have leaked (the [credential leak runbook](../../runbooks/credential-leak.md#runner-and-dispatch-github-apps-private-keys)). A hand-off logs each copied block in a child shell (`AGENTS.md`), so no variable or `export` set in one block reaches the next: each block that reads Bitwarden sets the CLI's data folder and checks that the project's vault is unlocked itself, and works out the IDs it needs again by name. A block that prints `Bitwarden <state>: unlock the project's vault …` has done nothing else. Steps 6 to 8 run in the terminal where step 5 unlocked the vault (`BW_SESSION` lasts there); steps 9 and 10 may each run in a new terminal, since each starts with its own check and unlock.
 
 1. **Check first** (read-only):
 
@@ -708,55 +766,70 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
     ```
 
-    If it prints `Bitwarden LOCKED`, unlock it with this command, on its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
 6. **Save each key in Bitwarden,** as a **Note** item named `GitHub <app> - app private key`, the key in the note and the custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API; the command stops for an app whose file or IDs are missing. As in Part 13, step 6, jq reads the key from the file with `--rawfile`, so it never appears on a command line:
 
     ```bash
-    for app in russetleaf-runners russetleaf-dispatch; do
-      pem="$(ls -t ~/Downloads/${app}.*.private-key.pem 2>/dev/null | head -n 1)"
-      ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
-      inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
-      [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
-        | jq --arg n "GitHub ${app} - app private key" --rawfile notes "${pem}" \
-             --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
-          '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
-           | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
-                        {name: "Installation ID", value: $iid, type: 0}]' \
-        | bw encode | bw create item >/dev/null && echo "${app}: item created" || echo "${app}: item NOT created"
-    done
-    bw sync
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as in step 5, then run this block again"
+    else
+      for app in russetleaf-runners russetleaf-dispatch; do
+        pem="$(ls -t ~/Downloads/${app}.*.private-key.pem 2>/dev/null | head -n 1)"
+        ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
+        inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
+        [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
+          | jq --arg n "GitHub ${app} - app private key" --rawfile notes "${pem}" \
+               --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
+            '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+             | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                          {name: "Installation ID", value: $iid, type: 0}]' \
+          | bw encode | bw create item >/dev/null && echo "${app}: item created" || echo "${app}: item NOT created"
+      done
+      bw sync
+    fi
+    unset st
     ```
 
     Expected: `russetleaf-runners: item created`, `russetleaf-dispatch: item created`, `Syncing complete.`
 7. **Check each item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: an installation token minted with the key from the item (signed in memory, never written to disk) has the app's permissions. Only the permissions are printed, never the token, which is revoked at once:
 
     ```bash
-    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
-    for app in russetleaf-runners russetleaf-dispatch; do
-      n="GitHub ${app} - app private key"
-      item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
-      jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
-      cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
-      iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
-      now="$(date +%s)"
-      hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
-      sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}") | b64url)"
-      resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
-        | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
-          "https://api.github.com/app/installations/${iid}/access_tokens")"
-      jq -S -c --arg app "${app}" '{app: $app, token: (if (.token // "") == "" then "NONE" else "minted" end), permissions}' <<<"${resp}"
-      jq -r '.token // empty' <<<"${resp}" | sed 's/^/Authorization: Bearer /' \
-        | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
-    done
-    unset -f b64url; unset app n item cid iid now hp sig resp
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as in step 5, then run this block again"
+    else
+      b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+      for app in russetleaf-runners russetleaf-dispatch; do
+        n="GitHub ${app} - app private key"
+        item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
+        jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
+        cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+        iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+        now="$(date +%s)"
+        hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+        sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}") | b64url)"
+        resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+          | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+            "https://api.github.com/app/installations/${iid}/access_tokens")"
+        jq -S -c --arg app "${app}" '{app: $app, token: (if (.token // "") == "" then "NONE" else "minted" end), permissions}' <<<"${resp}"
+        jq -r '.token // empty' <<<"${resp}" | sed 's/^/Authorization: Bearer /' \
+          | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+      done
+      unset -f b64url; unset app n item cid iid now hp sig resp
+    fi
+    unset st
     ```
 
     Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions: for `russetleaf-runners`, `"metadata":"read"` and `"organization_self_hosted_runners":"write"`; for `russetleaf-dispatch`, `"actions":"write"` and `"metadata":"read"`; then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
@@ -767,12 +840,13 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
     ```
 
-    If it prints `Bitwarden LOCKED`, unlock it with this command, on its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
@@ -791,18 +865,25 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
     It opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch, then approval on the screen that shows a client whose name begins with `botocore-client-` (AWS's documentation does not name that screen's button: it is the one that allows the client); the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set. Expected: `Successfully logged into Start URL: https://russetleaf.awsapps.com/start`. Then put the value (the two IDs and the key, as JSON read from the item and passed on standard input) and check that the stored value matches the item, printing only `match` or `differ`:
 
     ```bash
-    sid=rl/onprem/actions-runner-controller-runners/github-app
-    n="GitHub russetleaf-runners - app private key"
-    json() { bw list items --search "${n}" | jq -c --arg n "${n}" '.[] | select(.name == $n)
-      | {app_id: (.fields[] | select(.name == "App ID") | .value),
-         installation_id: (.fields[] | select(.name == "Installation ID") | .value),
-         private_key: .notes}'; }
-    aws secretsmanager describe-secret --profile rl-onprem-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
-      && json | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
-        --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text \
-      && cmp -s <(json | jq -S .) <(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
-        --secret-id "${sid}" --query SecretString --output text | jq -S .) && echo match || echo differ
-    unset -f json; unset sid n
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as above, then run this block again"
+    else
+      sid=rl/onprem/actions-runner-controller-runners/github-app
+      n="GitHub russetleaf-runners - app private key"
+      json() { bw list items --search "${n}" | jq -c --arg n "${n}" '.[] | select(.name == $n)
+        | {app_id: (.fields[] | select(.name == "App ID") | .value),
+           installation_id: (.fields[] | select(.name == "Installation ID") | .value),
+           private_key: .notes}'; }
+      aws secretsmanager describe-secret --profile rl-onprem-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
+        && json | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text \
+        && cmp -s <(json | jq -S .) <(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id "${sid}" --query SecretString --output text | jq -S .) && echo match || echo differ
+      unset -f json; unset sid n
+    fi
+    unset st
     ```
 
     Expected: the secret's name twice, then `match`. (AWS documents `file://` with an absolute path but not `/dev/stdin`, so the `match` line is what shows the value arrived.) External Secrets copies it into the Secret `actions-runner-controller-github-app` within the hour, or at once after the `actions-runner-controller-runners` Application's next sync.
@@ -812,19 +893,24 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
     ```
 
-    If it prints `Bitwarden LOCKED`, unlock it with this command, on its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
     The key goes to `gh secret set` on standard input, never on a command line; the Client ID, which is not secret, is a variable. The first command checks that the environment exists, and the rest run only if it does:
 
     ```bash
-    if gh api repos/russetleaf/russetleaf-gitops/environments/dispatch --jq .name; then
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as above, then run this block again"
+    elif gh api repos/russetleaf/russetleaf-gitops/environments/dispatch --jq .name; then
       n="GitHub russetleaf-dispatch - app private key"
       item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)][0] // empty')"
       key="$(jq -r '.notes // empty' <<<"${item}" 2>/dev/null)"
@@ -841,6 +927,7 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
     else
       echo "dispatch environment missing: stop"
     fi
+    unset st
     ```
 
     Expected: `dispatch`. If the environment is missing instead: GitHub's `{"message":"Not Found",…}` body, `gh: Not Found (HTTP 404)` and `dispatch environment missing: stop`, and nothing is set. If the Bitwarden item is missing or lacks its note or **Client ID** field: `dispatch key or Client ID not set: item missing or incomplete, stop`, and nothing is set (check the item with step 7). Otherwise, only when the output goes to a terminal (`gh` prints these lines only then), `✓ Set Actions secret DISPATCH_APP_PRIVATE_KEY for russetleaf/russetleaf-gitops` and `✓ Created variable DISPATCH_APP_CLIENT_ID for russetleaf/russetleaf-gitops environment dispatch` on the first run (on a rerun, such as a key rotation, the variable exists and the line most likely reads `Updated` instead of `Created`: `gh` prints the operation GitHub reports, and its source does not show the literal word; in a logged block neither line prints); then the secret `DISPATCH_APP_PRIVATE_KEY` and the variable `DISPATCH_APP_CLIENT_ID` listed. The listing shows the values are stored, not that they are right: the key and Client ID are shown to **work** later, by the runner test in step 5.5's acceptance tests (`gh workflow run runner-test.yml -R russetleaf/russetleaf-gitops --ref main`), which signs in with it.
