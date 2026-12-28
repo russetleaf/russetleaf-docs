@@ -976,6 +976,8 @@ Then **kube-bench** on the Talos cluster, by Sidero Labs' documented method ([AD
 
 **Do:** before installing, check that Grafana still publishes and supports a single-binary Helm chart for Tempo 3.x (the chart's repository and its support statement); if it does not, stop and reopen [ADR 1006](adr/1006-tempo-tracing.md) with the operator. `platform/tracing/`: **Grafana Tempo** in single-binary mode (an accepted departure from Grafana's guidance, [ADR 1006](adr/1006-tempo-tracing.md)), storing traces in the Tempo bucket (scoped key from External Secrets), **3-day retention**; Tempo as a Grafana data source with links to Loki (trace ID in log lines) and exemplars on latency graphs. Point Alloy's OTLP receiver at Tempo, and turn tracing on in the WordPress values: parent-based sampling of ~10% for page requests (Phase 2 adds the summarizer and gateway, sampling 100% of summary jobs). Tempo runs **always on**, placed on `rl-onprem-cp03`. See the Phase 1 design ([Tracing](design.md#tracing-tempo--opentelemetry)). Record memory use and the sampling rates in [ADR 1006](adr/1006-tempo-tracing.md).
 
+**Spec:** [step 7.4 spec](../specs/phase-1/7.4-tracing-tempo.md) (draft; its decisions are pending, and decision 1 reopens [ADR 1006](adr/1006-tempo-tracing.md), since Grafana moved the single-binary chart to a community repository).
+
 **Test:** a page request produces **one trace** in Grafana covering WordPress and its database and cache calls; a slow page's trace shows its database queries; clicking a trace opens its logs in Loki; no span contains post text or personal data; with tracing off, nothing is sent and there is no measurable overhead.
 
 ### Step 7.5: AWS account posture (Prowler)
