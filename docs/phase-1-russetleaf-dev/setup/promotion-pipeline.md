@@ -59,7 +59,7 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
       ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
       inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
       fp=""
-      if [ -n "${pem}" ] && openssl rsa -in "${pem}" -check -noout >/dev/null 2>&1; then
+      if [ -n "${pem}" ] && openssl rsa -in "${pem}" -check -noout 2>/dev/null | grep -qx 'RSA key ok'; then
         fp="SHA256:$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
       fi
       f1="GitHub russetleaf-promotion - release environment private key"
@@ -84,7 +84,7 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
     unset st
     ```
 
-    Expected: `item created`, `Syncing complete.`, the file's name, and a fingerprint, `SHA256:` then base64, that matches the newer of the two keys in the **Key pairs** list. `item NOT created` means one of: the key file is missing or is not a readable RSA private key (tested with `openssl rsa -check`, "This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/); a fingerprint alone proves nothing, since `openssl sha256` of an empty input still prints a hash), an ID is empty (on a missing App, `gh api` prints GitHub's error body instead of applying `--jq`; the `grep` keeps only an ID pair), the newest file is the first key's from step 5.3 (printed as such; download this key again in step 1), or an item with this name already exists (printed as such; step 4 checks it, so a rerun never makes a second item).
+    Expected: `item created`, `Syncing complete.`, the file's name, and a fingerprint, `SHA256:` then base64, that matches the newer of the two keys in the **Key pairs** list. `item NOT created` means one of: the key file is missing or is not a readable RSA private key (tested with `openssl rsa -check`, "This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/), and the test reads its output line `RSA key ok`, since the command exits 0 on a failed check when `-noout` is given ([apps/rsa.c](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0/apps/rsa.c)); a fingerprint alone proves nothing, since `openssl sha256` of an empty input still prints a hash), an ID is empty (on a missing App, `gh api` prints GitHub's error body instead of applying `--jq`; the `grep` keeps only an ID pair), the newest file is the first key's from step 5.3 (printed as such; download this key again in step 1), or an item with this name already exists (printed as such; step 4 checks it, so a rerun never makes a second item).
 
 4. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: an installation token minted with the key from the item (signed in memory, never written to disk) has the App's permissions. Only the permissions are printed, never the token, which is revoked in the same block:
 
@@ -126,7 +126,7 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
       n="GitHub russetleaf-promotion - promotion environment private key"
       fps=""
       for f in ~/Downloads/russetleaf-promotion.*.private-key.pem; do
-        [ -e "${f}" ] && openssl rsa -in "${f}" -check -noout >/dev/null 2>&1 \
+        [ -e "${f}" ] && openssl rsa -in "${f}" -check -noout 2>/dev/null | grep -qx 'RSA key ok' \
           && fps="${fps} SHA256:$(openssl rsa -in "${f}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
       done
       items="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n) | {id, fp: ([.fields[]? | select(.name == "Key fingerprint") | .value][0] // "")}]')"
