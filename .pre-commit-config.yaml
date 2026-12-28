@@ -34,6 +34,11 @@ repos:
         entry: python3 tools/check_doc_links.py
         language: unsupported
         files: \.md$
+      - id: improvement-ids
+        name: improvement IDs are unique (docs/phase-*/improvements.md)
+        entry: python3 tools/check_improvement_ids.py
+        language: unsupported
+        files: ^docs/phase-[^/]+/improvements\.md$
       - id: doc-style
         name: writing style (no second person or contractions; sentence-case headings)
         entry: python3 tools/check_doc_style.py

@@ -29,3 +29,5 @@ jobs:
           python-version: "3.12"
       - name: Test the Python tools
         run: python3 -m unittest discover -s tools/tests
+      - name: Check that improvement IDs are unique
+        run: python3 tools/check_improvement_ids.py
