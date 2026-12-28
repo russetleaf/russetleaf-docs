@@ -87,18 +87,18 @@ ls -ld "${RL_KIT}" "${RL_KIT}/gnupg" | awk '{print $1, $NF}'
 
 2. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): with the app still showing the project's account, search for `age russetleaf - backups key`. **Expected:** exactly one item is found, with the custom field `Passphrase` filled. It **works** when `age` accepts it, copied from the item, in step 3, and step 4's test decryption succeeds with it; step 5 checks the item again through the CLI.
 
-3. **Generate the key pair** in memory. First the key, which `age-keygen` writes with mode 600 and never over an existing file ("If <OUTPUT> already exists, it is not overwritten"), and its recipient, which `-y` reads from the identity ("output the corresponding recipient(s), one per line, with no comments"; [`age-keygen(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-keygen.1.ronn)):
+3. **Generate the key pair** in memory. First the key, which `age-keygen` never writes over an existing file ("If <OUTPUT> already exists, it is not overwritten") and creates with mode 600 (`os.OpenFile(outFlag, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)` in [`cmd/age-keygen/keygen.go`](https://github.com/FiloSottile/age/blob/v1.4.0/cmd/age-keygen/keygen.go)), and its recipient, which `-y` reads from the identity ("output the corresponding recipient(s), one per line, with no comments"; [`age-keygen(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-keygen.1.ronn)):
 
     ```bash
     RL_KIT=/dev/shm/rl-kit
-    age-keygen -o "${RL_KIT}/age-identity.txt" 2>/dev/null
+    age-keygen -o "${RL_KIT}/age-identity.txt" 2>&1 | grep -v '^Public key: '
     age-keygen -y "${RL_KIT}/age-identity.txt" >"${RL_KIT}/age-recipient.txt"
     grep -c '^AGE-SECRET-KEY-PQ-1' "${RL_KIT}/age-identity.txt"
     grep -c '^age1pq1' "${RL_KIT}/age-recipient.txt"
     stat -c '%a %n' "${RL_KIT}/age-identity.txt"
     ```
 
-    **Expected:** `1`, `1`, then `600 /dev/shm/rl-kit/age-identity.txt`. `age-keygen` prints the recipient on standard error when its output is a file ("If the output is not going to a terminal, `age-keygen` prints the public key to standard error"); `2>/dev/null` keeps the 2,000 characters off the screen, since `-y` writes the same value to `age-recipient.txt`. `failed to open output file` means the file exists from an interrupted sitting: run [Part 4, step 6](#part-4-the-encrypted-export-of-the-bitwarden-vault), then start again from "Before starting".
+    **Expected:** `1`, `1`, then `600 /dev/shm/rl-kit/age-identity.txt`. `age-keygen` prints the recipient on standard error when its output is a file ("If the output is not going to a terminal, `age-keygen` prints the public key to standard error"); `grep -v` drops that line, keeping its 2,000 characters off the screen (`-y` writes the same value to `age-recipient.txt`), while any error still shows. `age-keygen: error: failed to open output file` means the file exists from an interrupted sitting: run [Part 4, step 6](#part-4-the-encrypted-export-of-the-bitwarden-vault), then start again from "Before starting".
 
     Then **encrypt the identity line with its passphrase,** in a block of its own, not logged, since `age` prompts for the passphrase on the terminal and the next pasted line would become its answer. `grep` passes on the identity line alone, without `age-keygen`'s comments:
 
@@ -339,7 +339,7 @@ The kit file is generated from Bitwarden rather than typed, so every password an
       --output "${RL_KIT}/russetleaf-break-glass-kit.txt.gpg" "${RL_KIT}/kit.txt"
     ```
 
-    GnuPG's passphrase window asks for the passphrase to encrypt with, then asks for it again to confirm it: both times the **kit passphrase**, typed from memory.
+    GnuPG's passphrase window has two fields, the passphrase and a second one to confirm it: the **kit passphrase**, typed from memory, in both, then **OK**. (Where the passphrase window has no confirmation field, a second window, **Please re-enter this passphrase**, asks again.)
 
 2. **Prove the passphrase,** after clearing the passphrase that `gpg-agent` has just cached (otherwise the test proves nothing):
 
@@ -350,7 +350,7 @@ The kit file is generated from Bitwarden rather than typed, so every password an
     gpg --decrypt "${RL_KIT}/russetleaf-break-glass-kit.txt.gpg" | head -n 1
     ```
 
-    The passphrase window asks once: the **kit passphrase**, typed from memory. It prints the kit's title line, and only that line, since the next lines hold Bitwarden's recovery code and API key.
+    The passphrase window asks once: the **kit passphrase**, typed from memory. It prints the kit's title line, and no other line of the kit, since the next lines hold Bitwarden's recovery code and API key; `gpg` also prints its own status lines about the encryption on standard error, which are expected.
 
 3. **Upload** `russetleaf-break-glass-kit.txt.gpg` to a folder in **Google Drive** and a folder in **OneDrive**, through their web pages. Neither needs sharing with anyone.
 4. **Check the uploaded copies:** download the file from Google Drive and from OneDrive (to `~/Downloads`, where the browser names the second one with a number), and compare each with the file decrypted in step 2. A copy with the same bytes decrypts the same way, so the kit's contents never need to be shown on screen:
@@ -418,7 +418,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
         --output "${RL_KIT}/russetleaf-shared-export.json.gpg"
     ```
 
-    The passphrase window asks for the passphrase to encrypt with, and to confirm it, for each export that it has not cached: the **kit passphrase**, typed from memory, each time.
+    The passphrase window opens once for each export, two in all, each with the passphrase and its confirmation: the **kit passphrase**, typed from memory, every time (each file gets a new random salt, so `gpg-agent`'s cache never answers for a new encryption).
 
 4. **Prove them,** after clearing the cached passphrase: each decrypted export is valid JSON, and the two item counts add up to the number `bw` lists.
 
@@ -432,7 +432,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     bw list items | jq 'length'
     ```
 
-    The passphrase window asks at the first decryption: the **kit passphrase**, typed from memory; `gpg-agent` then caches it for the second.
+    The passphrase window asks at each decryption, twice in all: the **kit passphrase**, typed from memory (each export has its own salt, so the cache entry of the first does not answer for the second).
 
 5. **Store them** next to the kit: upload `russetleaf-vault-export.json.gpg` and `russetleaf-shared-export.json.gpg` to the same Google Drive and OneDrive folders, and check the uploaded copies as in Part 3, step 4 (with `russetleaf-vault-export*.gpg` and `russetleaf-shared-export*.gpg` in place of the kit's name). Then plug in the USB stick, copy both to it, check the copies and unmount it as in Part 2, step 5, and put it in the safe:
 
@@ -460,7 +460,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 
     **Expected:** `Your vault is locked.`, then `kit folder in memory deleted`, and nothing else. The `unset GNUPGHOME` keeps later `gpg` commands in this terminal off a folder that no longer exists; the next `gpg` command starts a new agent.
 
-**Reading the exports without Bitwarden:** on any computer with GnuPG, decrypt each into memory (`gpg --output /dev/shm/vault.json --decrypt russetleaf-vault-export.json.gpg`), read the entries with a text editor or `jq` (for example `jq '.items[] | {name, login}' /dev/shm/vault.json`), and delete the file when done. The same file imports into a new password manager that reads Bitwarden's JSON format, Bitwarden included.
+**Reading the exports without Bitwarden:** on any computer with GnuPG, decrypt each into a folder in memory with its own GnuPG home, so the kit passphrase is not cached by the computer's own agent and no `~/.gnupg` is created on disk (`RL_KIT=/dev/shm/rl-kit; mkdir -m 700 "${RL_KIT}" "${RL_KIT}/gnupg"; GNUPGHOME="${RL_KIT}/gnupg" gpg --output "${RL_KIT}/vault.json" --decrypt russetleaf-vault-export.json.gpg`), read the entries with a text editor or `jq` (for example `jq '.items[] | {name, login}' /dev/shm/rl-kit/vault.json`), then stop that agent and delete the folder when done (`GNUPGHOME=/dev/shm/rl-kit/gnupg gpgconf --kill gpg-agent; rm -rf /dev/shm/rl-kit`). The same file imports into a new password manager that reads Bitwarden's JSON format, Bitwarden included.
 
 ## Checks
 
@@ -475,29 +475,33 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 
 ## Using the key
 
-For a restore from Cloudflare R2 or the quarterly drill, `age` decrypts with the identity file on the USB stick, asking for its passphrase; the decrypted identity never reaches a file. Download the encrypted copy to `/dev/shm` first (step 2.5's copy job sets the object names), then decrypt it in memory, in a block of its own, not logged, since `age` prompts:
+For a restore from Cloudflare R2 or the quarterly drill, `age` decrypts with the identity file on the USB stick, asking for its passphrase; the decrypted identity never reaches a file. Work in a folder in memory that only the operator can read, since `age` creates its output with the shell's default permissions. Download the encrypted copy into `/dev/shm/rl-kit` first (step 2.5's copy job sets the object names), then decrypt it there, in a block of its own, not logged, since `age` prompts:
 
 ```bash
+RL_KIT=/dev/shm/rl-kit
 kit_usb="/media/${USER}/RL-KIT"
-age --decrypt --identity "${kit_usb}/age-identity.age" --output /dev/shm/<file> /dev/shm/<file>.age
+age --decrypt --identity "${kit_usb}/age-identity.age" --output "${RL_KIT}/<file>" "${RL_KIT}/<file>.age"
 ```
 
-`age` asks once, on the terminal: `Enter passphrase for identity file "/media/<user>/RL-KIT/age-identity.age":`: the `Passphrase` field of `age russetleaf - backups key`, copied from the Bitwarden app, or typed from the printed kit when Bitwarden is out of reach. **Expected:** no output, and `/dev/shm/<file>` holds the decrypted copy; `age` exits 0 only when the whole file decrypted. Delete both files from `/dev/shm` once the restore is done, and put the USB stick back in the safe.
+Create the folder before the download with `mkdir -m 700 /dev/shm/rl-kit`. `age` asks once, on the terminal: `Enter passphrase for identity file "/media/<user>/RL-KIT/age-identity.age":`: the `Passphrase` field of `age russetleaf - backups key`, copied from the Bitwarden app, or typed from the printed kit when Bitwarden is out of reach. **Expected:** no output, and `/dev/shm/rl-kit/<file>` holds the decrypted copy; `age` exits 0 only when the whole file decrypted. Once the restore is done, delete the folder (`rm -rf /dev/shm/rl-kit`) and put the USB stick back in the safe.
 
-**Without the USB stick,** write the identity file again from the printed kit or the encrypted cloud copy, in memory:
+**Without the USB stick,** write the identity file again from the printed kit or the encrypted cloud copy, in the same folder in memory:
 
-- **From the encrypted cloud copy:** download `russetleaf-break-glass-kit.txt.gpg` from Google Drive or OneDrive to `~/Downloads`, and extract the identity file from it; the passphrase window asks for the **kit passphrase**, typed from memory:
+- **From the encrypted cloud copy:** download `russetleaf-break-glass-kit.txt.gpg` from Google Drive or OneDrive to `~/Downloads`, and extract the identity file from it, with a GnuPG home in memory so the computer's own agent does not keep the kit passphrase cached and no `~/.gnupg` is created on disk. In a block of its own, since `gpg` prompts; the passphrase window asks for the **kit passphrase**, typed from memory:
 
     ```bash
-    gpg --decrypt ~/Downloads/russetleaf-break-glass-kit.txt.gpg \
-      | sed -n '/^-----BEGIN AGE ENCRYPTED FILE-----$/,/^-----END AGE ENCRYPTED FILE-----$/p' >/dev/shm/age-identity.age
-    head -n 1 /dev/shm/age-identity.age
+    RL_KIT=/dev/shm/rl-kit
+    mkdir -p -m 700 "${RL_KIT}" "${RL_KIT}/gnupg"
+    GNUPGHOME="${RL_KIT}/gnupg" gpg --decrypt ~/Downloads/russetleaf-break-glass-kit.txt.gpg \
+      | sed -n '/^-----BEGIN AGE ENCRYPTED FILE-----$/,/^-----END AGE ENCRYPTED FILE-----$/p' >"${RL_KIT}/age-identity.age"
+    GNUPGHOME="${RL_KIT}/gnupg" gpgconf --kill gpg-agent
+    head -n 1 "${RL_KIT}/age-identity.age"
     ```
 
     **Expected:** `-----BEGIN AGE ENCRYPTED FILE-----`.
-- **From the printed kit:** type the lines from `-----BEGIN AGE ENCRYPTED FILE-----` to `-----END AGE ENCRYPTED FILE-----` on its last page into a file in memory, with `vim -n -i NONE /dev/shm/age-identity.age`. A mistyped character makes `age` refuse the file rather than decrypt wrongly, since `age` releases no "unauthenticated output" ([`age(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age.1.ronn)): compare the lines with the page again, and correct them.
+- **From the printed kit:** create the folder (`mkdir -p -m 700 /dev/shm/rl-kit`), then type the lines from `-----BEGIN AGE ENCRYPTED FILE-----` to `-----END AGE ENCRYPTED FILE-----` on its last page into a file in it, with `vim -n -i NONE /dev/shm/rl-kit/age-identity.age`. A mistyped character makes `age` refuse the file rather than decrypt wrongly, since `age` releases no "unauthenticated output" ([`age(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age.1.ronn)): compare the lines with the page again, and correct them.
 
-Then decrypt as above with `--identity /dev/shm/age-identity.age` (the prompt names that path), and delete `/dev/shm/age-identity.age` afterwards.
+Then decrypt as above with `--identity /dev/shm/rl-kit/age-identity.age` (the prompt names that path), and delete the folder afterwards (`rm -rf /dev/shm/rl-kit`).
 
 ## Keeping the kit current
 
