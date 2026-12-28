@@ -47,10 +47,10 @@ Every known risk to RussetLeaf's systems, information and delivery, with how it 
 
 | ID | Risk | L | I | Score | Treatment | Controls | Residual | Next review |
 |---|---|---|---|---|---|---|---|---|
-| P1 | **The schedule slips** past the roadmap's latest dates | 4 | 3 | 12 | Reduce | Time tracking and the weekly progress review, which re-baselines the roadmap when off track ([roadmap](../phase-1-russetleaf-dev/roadmap.md#tracking-and-reporting)) | 6 | 2026-12-14 |
-| P2 | **The scope grows** without the estimates following | 4 | 3 | 12 | Reduce | A decision that adds scope raises the step's estimate in the same change (decision log, 2026-12-01) | 6 | 2026-12-14 |
-| P3 | **The operator is unavailable** for weeks (one operator, no second approver) | 3 | 4 | 12 | Accept | Documents written for a build from scratch, the break-glass kit, a part-time pace; with one operator there is no stand-in | 12 | 2026-12-14 |
-| P4 | **The documents drift from what is built** | 3 | 3 | 9 | Reduce | Each step updates its documents and the statement of applicability in the same pull request; the yearly self-assessment | 6 | 2026-12-14 |
+| P1 | **The schedule slips** past the roadmap's latest dates | 4 | 3 | 12 | Reduce | Time tracking and the weekly progress review, which re-baselines the roadmap when off track ([roadmap](../phase-1-russetleaf-dev/roadmap.md#tracking-and-reporting)) | 6 | Overdue (was 2026-12-14): the next weekly review |
+| P2 | **The scope grows** without the estimates following | 4 | 3 | 12 | Reduce | A decision that adds scope raises the step's estimate in the same change (decision log, 2026-12-01) | 6 | Overdue (was 2026-12-14): the next weekly review |
+| P3 | **The operator is unavailable** for weeks (one operator, no second approver) | 3 | 4 | 12 | Accept | Documents written for a build from scratch, the break-glass kit, a part-time pace; with one operator there is no stand-in | 12 | Overdue (was 2026-12-14): the next weekly review |
+| P4 | **The documents drift from what is built** | 3 | 3 | 9 | Reduce | Each step updates its documents and the statement of applicability in the same pull request; the yearly self-assessment | 6 | Overdue (was 2026-12-14): the next weekly review |
 
 ## References
 
