@@ -1204,13 +1204,13 @@ These steps are most of the **Advanced** tier; see the Phase 1 design's [Enginee
 
 **Do:** right after the Core tier is published (step 9.2, milestone M5), and before the other Extended steps, go through the [improvements list](improvements.md): everything deliberately put off during the build. For each **Open** item, decide whether its trigger has come: do the small items now; turn the larger ones, or those that need a design decision, into their own plan step or ADR (status **Planned**, with the link); leave the rest **Open** with a new trigger; and mark those no longer worth doing **Dropped**, with the reason. Record the review in the decision log. After this step, the list is reviewed quarterly ([Ongoing operations](#ongoing-operations-after-the-build)).
 
-**Test:** every item in the list is **Done**, **Planned** (with a link), **Dropped** (with a reason) or **Open** with a trigger set at this review; the decision log has an entry for the review.
+**Test:** every item in the list is **Done**, **Planned** (with a link), **Dropped** (with a reason), **Superseded** (with the link to what replaced it) or **Open** with a trigger set at this review; the decision log has an entry for the review.
 
 ## Ongoing operations (after the build)
 
 The tables below are the **full cadence**. When time is short, use the **minimum cadence** from the overview's [Operations budget](../overview.md#operations-budget): one monthly 2–4 hour maintenance window (the first Saturday of each month, 09:00–13:00 New York time, [ADR 1063](adr/1063-change-management.md)), with automation and Slack doing the rest. Record operations time monthly in the decision log.
 
-These keep russetleaf.dev healthy once it is running. Add each as a calendar reminder or a scheduled job.
+These keep russetleaf.dev healthy once it is running. Add each as a reminder (a pair of systemd user units, `rl-reminder-<subject>.service` and `.timer`, in `scripts/workstation/reminders/`, as `AGENTS.md`'s "Reminders are desktop notifications" requires) or a scheduled job.
 
 | Task | How often | How |
 |---|---|---|
