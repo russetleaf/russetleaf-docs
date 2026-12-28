@@ -929,7 +929,7 @@ Review the policy reports, fix violations, then switch to **enforce**.
 
 ### Step 6.5: Sandboxed runtime (gVisor)
 
-**Do:** as described in the Phase 1 design ([Sandboxed runtimes](design.md#sandboxed-runtimes-gvisor)):
+**Do:** as described in the Phase 1 design ([Sandboxed runtimes](design.md#sandboxed-runtimes-gvisor)) and the [step 6.5 spec](../specs/phase-1/6.5-gvisor.md) (draft, decisions pending):
 
 - Confirm the gVisor extension is active on all three nodes (step 2.2), and add `platform/runtime-classes/` with a **`gvisor` RuntimeClass**.
 - **ARC runners:** set `runtimeClassName: gvisor` on the runner pods, and add a Kyverno rule requiring it in the runners' namespace. Run every workflow that uses the runners (evaluation gate, staging test) and fix anything that does not work under gVisor.
