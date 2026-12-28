@@ -113,6 +113,7 @@ Security is layered, so an attack that gets past one control meets another. The 
 | **B8:** the server network | Devices on the home network reaching the nodes, a modified boot, a stolen disk, changes to the router or a node's management | A separate server network with firewall rules, remote access over WireGuard only; UEFI Secure Boot with TPM-sealed disk encryption; firmware passwords; Talos managed only through its authenticated API | [Threats B8](security/threat-model.md#threats-and-mitigations), [server network and boot](phase-1-russetleaf-dev/design.md#server-network-and-boot) |
 | **B9:** the backups | Backups deleted, encrypted or read by an attacker | Object Lock; copies in a separate AWS account and at another provider; KMS encryption, and `age` with a post-quantum hybrid key (ML-KEM-768 with X25519) for the copies outside AWS | [Threats B9](security/threat-model.md#threats-and-mitigations), [backup and recovery](phase-1-russetleaf-dev/design.md#backup-and-recovery) |
 | **B10:** the cluster to the outside alerting services | Alerting silenced without anyone noticing, a faked heartbeat, alerts revealing internal details | A dead man's switch at healthchecks.io and Better Stack's outside check, at two providers; the heartbeat URL kept secret; alerts with summaries and runbook links, never secrets, in invite-only channels | [Threats B10](security/threat-model.md#threats-and-mitigations), [watching from outside](phase-1-russetleaf-dev/design.md#watching-from-outside-the-clusters) |
+| **B11:** pods to the Kubernetes API | A compromised pod using its service-account token, a token with more rights than its workload needs, untraceable API calls, a pod flooding the API server | Tokens off by default; least-privilege RBAC with Kyverno rules on roles and bindings; network policies to the API server; API server audit logs and alerts; API Priority and Fairness | [Threat model](security/threat-model.md#threats-and-mitigations), [ADR 1031](phase-1-russetleaf-dev/adr/1031-kubernetes-component-hardening.md) |
 
 The sections below look at the same controls from other angles: the Kubernetes threat model, platform security, and compliance frameworks.
 
@@ -145,18 +146,20 @@ flowchart LR
   C -->|write-only| LA["Log Archive + Backup accounts"]
 ```
 
-| # | Trust boundary | What crosses it | Main controls |
+The IDs are the [threat model](security/threat-model.md#trust-boundaries)'s; pod-to-pod traffic and container-to-node calls both sit in B4.
+
+| ID | Trust boundary | What crosses it | Main controls |
 |---|---|---|---|
-| 1 | Internet → edge | Visitor HTTP requests | WAF, rate limits, `/xmlrpc.php` blocked, TLS |
-| 2 | Edge → cluster | Requests to the site and admin tools | Outbound-only tunnel (on-premises), ALB accepting only CloudFront (AWS); Cloudflare Access or ALB OIDC for admin paths |
-| 3 | Pod → pod | Application traffic | Default-deny CiliumNetworkPolicies, layer-7 rules, WireGuard, internal TLS |
-| 4 | Pod → Kubernetes API | Service-account requests | No token by default, least-privilege RBAC, audit alerts |
-| 5 | Person → Kubernetes and Talos APIs | Admin actions | Dex OIDC, group roles, `os:reader`, break-glass alert, API restricted to the LAN (the site's public IP on EKS) |
-| 6 | CI and Git → cluster | Images, charts, manifests | Signed images with SBOM and provenance, registry allow-list, required reviews, Argo CD as the only deployer |
-| 7 | Container → node | System calls, files | Non-root, read-only, no capabilities, seccomp, user namespaces, gVisor for CI runners, Falco |
-| 8 | Cluster → AWS | API calls with credentials | Scoped keys (on-premises, until Phase 1 step 9.1) or Pod Identity, DNS-name egress rules, CloudTrail, GuardDuty |
-| 9 | Cluster → logs and backups | Audit logs, backups | Write-only roles into separate accounts, Object Lock |
-| 10 | Server network → main network | Any traffic | A separate server network behind its own router; nodes cannot reach devices on the main network; the workstation reaches the APIs over WireGuard |
+| B1 | Internet → edge | Visitor HTTP requests | WAF, rate limits, `/xmlrpc.php` blocked, TLS |
+| B2 | Edge → cluster | Requests to the site and admin tools | Outbound-only tunnel (on-premises), ALB accepting only CloudFront (AWS); Cloudflare Access or ALB OIDC for admin paths |
+| B4 | Pod → pod | Application traffic | Default-deny CiliumNetworkPolicies, layer-7 rules, WireGuard, internal TLS |
+| B11 | Pod → Kubernetes API | Service-account requests | No token by default, least-privilege RBAC, audit alerts |
+| B3 | Person → Kubernetes and Talos APIs | Admin actions | Dex OIDC, group roles, `os:reader`, break-glass alert, API restricted to the LAN (the site's public IP on EKS) |
+| B6 | CI and Git → cluster | Images, charts, manifests | Signed images with SBOM and provenance, registry allow-list, required reviews, Argo CD as the only deployer |
+| B4 | Container → node | System calls, files | Non-root, read-only, no capabilities, seccomp, user namespaces, gVisor for CI runners, Falco |
+| B5 | Cluster → AWS | API calls with credentials | Scoped keys (on-premises, until Phase 1 step 9.1) or Pod Identity, DNS-name egress rules, CloudTrail, GuardDuty |
+| B9 | Cluster → logs and backups | Audit logs, backups | Write-only roles into separate accounts, Object Lock |
+| B8 | Server network → main network | Any traffic | A separate server network behind its own router; nodes cannot reach devices on the main network; the workstation reaches the APIs over WireGuard |
 
 **The eight threat areas:**
 
