@@ -47,7 +47,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     bw config server             # shows https://bitwarden.com (the default)
     ```
 
-2. **Log in with the API key,** with the `client_id` and `client_secret` from the web app's **View API key** page or the break-glass kit:
+2. **Log in with the API key,** with the `client_id` and `client_secret` from the web app's **View API key** page or the break-glass kit, in a block of its own, not logged, since `bw login --apikey` prompts `client_id:`, then `client_secret:` (the CLI's own text, [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts)), and a logged block cannot show the prompts:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"

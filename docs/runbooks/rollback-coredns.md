@@ -156,9 +156,12 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
 
     ```bash
     read -r -p 'Number of the broken commit (1-5): ' n && printf '%s\n' "${n}" >/dev/shm/rl-coredns-revert-n
+    if [[ "${n}" =~ ^[1-5]$ ]]; then git -C ~/GitHub/russetleaf-gitops log -1 --skip=$((n - 1)) --format='%h %s' -- platform/coredns bootstrap/onprem/coredns.yaml; else echo "number: ${n:-NONE}, not 1 to 5"; fi
     ```
 
-    Then create the revert. The block reads the number back from `/dev/shm`, since a logged block's variables do not reach the next one, and creates nothing unless the number is 1 to 5 and names a commit. The push asks for a touch of the YubiKey (the SSH key), and the signed revert commit asks for a touch again (the signing key):
+    **Expected:** the chosen commit's one-line summary, read-only; nothing is created yet. If it is not the broken commit, or the line says `not 1 to 5`, run this block again with the right number.
+
+    Then create the revert. The block reads the number back from `/dev/shm`, since a logged block's variables do not reach the next one, and creates nothing unless the number is 1 to 5 and names a commit. The signed revert commit asks for a touch of the YubiKey first (the signing key), then the push asks for a touch again (the SSH key):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -322,7 +325,7 @@ Talos's manifest controller creates an object only when it is missing and not li
     bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
     ```
 
-    **Expected:** `TF_VAR_state_passphrase`, `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. Only if `LOCKED`, unlock it on its own; `bw unlock` asks for the Bitwarden master password of the project's account (from memory):
+    **Expected:** `TF_VAR_state_passphrase`, `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. On `project vault: NO`, stop: the data folder holds another account, and nothing below may run. Only if `LOCKED`, unlock it with the next block, on its own and not logged, since `bw unlock` prompts; the prompt is `Master password:` (the CLI's own text, [`apps/cli/src/utils.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/utils.ts)), and the answer is the project account's master password, typed from memory:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"

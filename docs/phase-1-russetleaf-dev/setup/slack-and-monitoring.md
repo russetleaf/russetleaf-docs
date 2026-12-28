@@ -94,10 +94,17 @@ The clusters and workflows post through one custom Slack app, with a single perm
       && printf 'Authorization: Bearer %s\n' "${token}" \
         | curl -s -X POST https://slack.com/api/auth.test --header @- | jq '{ok, team, user}'
     unset token
-    bw lock
     ```
 
-    Expected: `"ok": true`, `"team": "RussetLeaf"` and the bot's user name; `"ok": false` with `"error": "invalid_auth"` means the item holds a wrong value.
+    Expected: `Syncing complete.`, then `"ok": true`, `"team": "RussetLeaf"` and the bot's user name; `"ok": false` with `"error": "invalid_auth"` means the item holds a wrong value. Unless Part 5 follows at once in this terminal (its step 5 locks the CLI at its end), lock the CLI now, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 4. **Add the bot to every channel:** in each one, select the channel name in the header, open the **Agents & apps** tab, select **Add agents and apps**, and add `russetleaf-bot`. The bot can post only to channels it is a member of.
 5. **Note each channel's ID** in the bot token's Bitwarden item: it is at the bottom of the first tab of the same channel details, and starts with `C`. The API addresses channels most reliably by ID, and private channels only by ID.
 

@@ -87,7 +87,7 @@ GitHub's **Secret Protection** scans a repo's history for credentials it recogni
 
 ## Part 8: Protect `main` in each repo
 
-Every change reaches `main` through a pull request whose checks pass; nobody, the organization's owner included, can push to `main` directly, force-push to it or delete it. A pull request needs no approval, since the project has one operator, and is squash-merged on GitHub, which signs the merge commit, so every commit on `main` shows **Verified**. Each push to `main` is a merge, so the `gitlab-sync` workflow copies only checked commits to GitLab ([GitLab group setup guide](gitlab-group.md)). Rulesets were free for public repos on the organization's free plan, as of 2026-11-29. From step 2.4 the rulesets and merge settings are code in `russetleaf-infra/envs/github/`.
+Every change reaches `main` through a pull request whose checks pass; nobody, the organization's owner included, can push to `main` directly, force-push to it or delete it. A pull request needs no approval, since the project has one operator, and is squash-merged on GitHub, which signs the merge commit, so every commit on `main` shows **Verified**. Each push to `main` is a merge, so the `gitlab-sync` workflow copies only checked commits to GitLab ([GitLab group setup guide](gitlab-group.md)). Rulesets were free for public repos on the organization's free plan, as of 2026-11-29. From step 2.4 the rulesets are code in `russetleaf-infra/envs/github/`; the merge settings (step 1 below) are not, since `envs/github` has no `github_repository` resource, and stay set by hand with `gh repo edit`.
 
 Each repo gets one ruleset, named `main`, made with the GitHub CLI from the workstation; GitHub shows it under the repo's **Settings → Rules → Rulesets**.
 

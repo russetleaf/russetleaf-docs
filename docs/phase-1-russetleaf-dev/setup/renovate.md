@@ -97,14 +97,14 @@ Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked,
     pem="$(ls -t ~/Downloads/russetleaf-renovate.*.private-key.pem | head -n 1)"
     client_id="$(gh api apps/russetleaf-renovate --jq .client_id)"
     [ -n "${pem}" ] && [ -n "${client_id}" ] && bw get template item \
-      | jq --arg notes "$(cat "${pem}")" --arg cid "${client_id}" \
+      | jq --rawfile notes "${pem}" --arg cid "${client_id}" \
         '.type = 2 | .secureNote = {type: 0} | .name = "GitHub russetleaf-renovate - app private key"
          | .notes = $notes | .fields = [{name: "Client ID", value: $cid, type: 0}] | .login = null' \
       | bw encode | bw create item >/dev/null && echo "Item created" || echo "Item not created"
     bw sync
     ```
 
-    Then **check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), and that its note matches the file, before the file is deleted:
+    The key reaches `jq` from its file (`--rawfile`, which "reads in the named file and binds its content to the given global variable", [jq manual](https://jqlang.org/manual/)), never on a command line. Then **check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), and that its note matches the file, before the file is deleted:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -115,7 +115,7 @@ Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked,
       && echo "Note matches the key file" || echo "Note differs from the key file"
     ```
 
-    Expected: `Item created`, then `1 item(s) named GitHub russetleaf-renovate - app private key`, `notes: set` and `fields: Client ID`, then `Note matches the key file`, which shows the saved key **works** as the file does (Part 4's first workflow run uses it). Anything else: keep the file, and fix the item before step 6.
+    Expected: `Item created`, then `Syncing complete.`, then `1 item(s) named GitHub russetleaf-renovate - app private key`, `notes: set` and `fields: Client ID`, then `Note matches the key file`, which shows the saved key **works** as the file does (Part 4's first workflow run uses it). Anything else: keep the file, and fix the item before step 6.
 
 6. **Delete the downloaded file** once the item is saved: `shred -u ~/Downloads/russetleaf-renovate.*.private-key.pem`. The vault, and the environment secret in Part 4, are its only copies.
 

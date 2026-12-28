@@ -126,10 +126,9 @@ mkdir -m 700 "${GNUPGHOME}"
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
     [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .notes')" = "$(cat "${RL_KIT}/gpg-public-key.asc")" ] \
       && echo "Public key matches the export" || echo "Public key differs from the export"
-    bw lock
     ```
 
-    Expected: `1 item(s) named GnuPG russetleaf - backups key`, then `notes: set` and `fields: Passphrase, Fingerprint`, then `Public key matches the export`, which shows the saved public key **works** as the exported one.
+    Expected: `Syncing complete.`, then `1 item(s) named GnuPG russetleaf - backups key`, then `notes: set` and `fields: Passphrase, Fingerprint`, then `Public key matches the export`, which shows the saved public key **works** as the exported one. The CLI stays unlocked for Part 2, in the same terminal; Part 4, step 6 locks it.
 5. **Close the keyring in memory,** so the key exists only as the export, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
