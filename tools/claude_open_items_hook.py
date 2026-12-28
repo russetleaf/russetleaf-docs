@@ -19,6 +19,10 @@ AGENTS.md (hand-offs), checked on every reply:
   agent's launch and end: a count above the transcript's is refused, and the floor is judged
   on the lower of the two. Claude Code's Stop input has no list of running agents, so the
   transcript is the only source; if its message formats change, the count reads low.
+- **Open items in full:** the list is found by its last heading anywhere in the reply, so a
+  long list passes; only list lines may follow it; and a list that points elsewhere ("the
+  rest", "as in my earlier reply", "see the full list") instead of listing its items is
+  sent back (decision log, 2026-12-28).
 - **Decisions first:** that list has a **Decisions** section (which may say "None"):
   the operator's pending decisions, ranked by the agent work each unblocks (decision log,
   2026-12-28).
@@ -49,8 +53,21 @@ import sys
 
 # The heading may be Markdown (## Open items), bold (**Open items**) or plain, with a colon.
 HEADING = re.compile(r'^\s*(#{1,6}\s*)?(\*\*|__)?open items\b', re.IGNORECASE | re.MULTILINE)
-# The list, and the next reply, must be near the end: within this many characters.
+# The next reply must be near the end: within this many characters. The Open items list
+# itself may be any length (it is given in full, decision log, 2026-12-28), so it is found by
+# its last heading anywhere in the reply, never by a fixed tail.
 TAIL = 4000
+# After the last Open items heading, only the list may follow: list items, their indented
+# continuation lines, blank lines, labels and sub-headings, and the written next reply.
+LIST_LINE = re.compile(r'^(\s+\S|\s*([-*+]|\d+[.)])\s|\s*#{1,6}\s|\s*(\*\*|__)|\s*(none|reply:)|'
+                       r'\s*independent background work:|\s*no background work available:|'
+                       r'\s*next batch:)', re.IGNORECASE)
+# Pointers that stand in for items instead of listing them (decision log, 2026-12-28).
+POINTER = re.compile(
+    r'\bthe rest\b|\bas in my (earlier|last|previous|other)\b|\bsee the full list\b|'
+    r'\bin the order of the full list\b|\bas listed in (the|my)\b|\bfull list in (the|my)\b|'
+    r'\bsee (the|my) (earlier|last|previous) (reply|message|list)\b|\band so on\b|\betc\.',
+    re.IGNORECASE)
 
 SSH = 'ssh -T git@github.com'
 FENCE = re.compile(r'^\s*```([^\n]*)\n(.*?)^\s*```', re.MULTILINE | re.DOTALL)
@@ -94,7 +111,16 @@ OPTION_A, OPTION_B = option_label('A'), option_label('B')
 REASON = (
     'The reply does not end with its open items. AGENTS.md (hand-offs): end every reply '
     'with an "Open items" list of what you have said you are going to do and have not '
-    'finished, or "None". Add it now, as the end of the reply, without repeating the rest.'
+    'finished, or "None". Add it now, as the end of the reply, in full: every item, '
+    'never shortened or replaced by a pointer to another reply.'
+)
+POINTER_REASON = (
+    'The Open items list points elsewhere instead of listing its items ("the rest", "as in '
+    'my earlier reply", "see the full list" or similar). AGENTS.md (hand-offs, "Open items '
+    'are listed until they are done"): the list is given in full in every reply, never '
+    'shortened, summarized or replaced by a pointer to another reply or file; an item '
+    'leaves it only when it is done, and the reply that removes it says so. Give the whole '
+    'list now.'
 )
 BACKGROUND_REASON = (
     'The Open items list has no "Independent background work: <n running>" line. '
@@ -274,20 +300,42 @@ def reply_from_transcript(path):
     return read_turn(path)[0]
 
 
+def open_items(reply):
+    """The Open items list, from its last heading to the end, or None.
+
+    None when there is no heading, or when prose follows the list (the list does not end the
+    reply)."""
+    headings = list(HEADING.finditer(reply))
+    if not headings:
+        return None
+    # The pattern's leading \s* can start the match on an earlier blank line; the list
+    # starts on the line that holds the heading's words.
+    section = reply[reply.rfind('\n', 0, headings[-1].end()) + 1:]
+    for line in section.splitlines()[1:]:
+        if line.strip() and not LIST_LINE.match(line):
+            return None
+    return section
+
+
 def has_open_items(reply):
-    return bool(HEADING.search(reply[-TAIL:]))
+    return open_items(reply) is not None
 
 
 def has_background_line(reply):
-    tail = reply[-TAIL:]
-    heading = HEADING.search(tail)
-    return bool(heading and BACKGROUND.search(tail[heading.start():]))
+    section = open_items(reply)
+    return bool(section and BACKGROUND.search(section))
 
 
 def has_decisions_section(reply):
-    tail = reply[-TAIL:]
-    heading = HEADING.search(tail)
-    return bool(heading and DECISIONS.search(tail[heading.end():]))
+    section = open_items(reply)
+    if not section:
+        return False
+    return bool(DECISIONS.search(section[HEADING.search(section).end():]))
+
+
+def has_pointer(reply):
+    section = open_items(reply)
+    return bool(section and POINTER.search(section))
 
 
 def missing_queues(reply):
@@ -306,9 +354,7 @@ def floor_problems(reply, real=None):
 
     real is the set of agents the transcript shows running, or None when it is unknown; a
     written count above it is refused, and the floor is judged on the lower of the two."""
-    tail = reply[-TAIL:]
-    heading = HEADING.search(tail)
-    tail = tail[heading.start():] if heading else tail
+    tail = open_items(reply) or reply[-TAIL:]
     found = BACKGROUND_COUNT.search(tail)
     if not found:
         return [COUNT_REASON]
@@ -388,6 +434,8 @@ def decide(data):
         problems = [BACKGROUND_REASON]
     elif not has_decisions_section(reply):
         problems = [DECISIONS_REASON]
+    elif has_pointer(reply):
+        problems = [POINTER_REASON]
     else:
         problems = floor_problems(reply, running_agents(path) if path else None)
     problems += handoff_problems(reply, calls)
