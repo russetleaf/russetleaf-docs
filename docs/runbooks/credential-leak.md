@@ -620,7 +620,14 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
 
 ### Promotion app private keys
 
-For the `release` environment's key of `russetleaf-promotion` (step 5.3), after a leak or on the yearly schedule. Step 5.7, when it is built, adds the same steps for its own key, in the `promotion` environment of `russetleaf-gitops`; each key is revoked on its own, so replacing one leaves the other working. Each block below sets the Bitwarden data folder itself and stops with `Bitwarden LOCKED` when the vault is locked: then unlock it as at the start of [Fixes](#fixes) (the unlock block runs on its own, in the same terminal) and run the block again. `gh` is signed in as the operator.
+For the `release` environment's key of `russetleaf-promotion` (step 5.3), after a leak or on the yearly schedule. Step 5.7, when it is built, adds the same steps for its own key, in the `promotion` environment of `russetleaf-gitops`; each key is revoked on its own, so replacing one leaves the other working. Each block below sets the Bitwarden data folder itself and stops with `Bitwarden LOCKED` when the vault is locked: then unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so the unlock is the project's vault and both variables last in the terminal:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+export BW_SESSION="$(bw unlock --raw)"
+```
+
+Then run the block that stopped again. `gh` is signed in as the operator.
 
 1. **Add a new key first** (GitHub refuses to delete an app's only key): on `https://github.com`, profile picture → **Your organizations** → **Settings** next to `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-promotion`; in the left sidebar, **Credentials**, then **Key pairs**, then **New key** ([promotion app setup guide](../phase-1-russetleaf-dev/setup/github-promotion-app.md#part-4-the-private-key-in-bitwarden), Part 4, step 1). Expected: the browser downloads `russetleaf-promotion.<date>.private-key.pem` (the name as the screen showed it; GitHub's page says only that a PEM file downloads), and **Key pairs** lists the new key with its fingerprint. <!-- style: allow -->
 2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by the fingerprint in the field `Key fingerprint` of the old Bitwarden item, and when GitHub asks to confirm deleting the private key, select **Delete** again. Expected: the old fingerprint is no longer listed. Releases' promotions fail until step 4. On the yearly schedule, leave it until step 5. After a leak, also look at what the key did: the organization's audit log for `russetleaf-promotion[bot]`, and `russetleaf-gitops`' pull requests and branches by the app; close any pull request and delete any branch it did not open from a release.
