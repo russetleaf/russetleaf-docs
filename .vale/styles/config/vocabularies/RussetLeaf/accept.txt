@@ -274,3 +274,4 @@ PHPUnit
 kOps
 falcoctl
 sysfs
+[Rr]ehost
