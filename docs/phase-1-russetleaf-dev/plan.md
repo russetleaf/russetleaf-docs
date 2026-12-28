@@ -805,6 +805,8 @@ Check `kubectl top nodes` after each step.
 
 ### Step 5.8: Google sign-in for admins
 
+Spec: [step 5.8 spec](../specs/phase-1/5.8-google-sign-in.md) (draft; decisions pending).
+
 **Do:** as described in the Phase 1 design ([Admin sign-in with Google](design.md#admin-sign-in-with-google)):
 
 - **Google Cloud:** a project with an OAuth consent screen (basic scopes only: `openid`, `email`, `profile`), and OAuth clients for **russetleaf.dev** (with staging.russetleaf.dev as a second redirect URL) and **local testing**. Document them in `russetleaf-infra`'s README; store the client secrets in Secrets Manager.
