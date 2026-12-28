@@ -242,6 +242,7 @@ nav:
       - "Phase 1 step 7.1: Falco": specs/phase-1/7.1-falco.md
       - "Phase 1 step 6.5: Sandboxed runtime (gVisor)": specs/phase-1/6.5-gvisor.md
       - "Phase 1 step 7.14: Incident runbooks and tabletop drills": specs/phase-1/7.14-incident-runbooks.md
+      - "Phase 1 step 8.7: Strategy documents": specs/phase-1/8.7-strategy-documents.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md

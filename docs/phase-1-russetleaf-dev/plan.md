@@ -1170,6 +1170,8 @@ These steps are most of the **Advanced** tier; see the Phase 1 design's [Enginee
 
 **Test:** each document states its recommendations and the evidence behind them, and is linked from the hub README.
 
+**Spec:** [step 8.7 spec](../specs/phase-1/8.7-strategy-documents.md) (draft; its decisions are pending).
+
 ### Step 8.8: Fleet management (hub-and-spoke Argo CD)
 
 **Do:** make the on-premises Argo CD the **hub** for other clusters, with a **local Talos-in-Docker cluster** on the workstation (`talosctl cluster create`) as the first **spoke**: register it with an Argo CD cluster secret using a scoped service account, add an **ApplicationSet with a cluster generator** that deploys a small overlay (for example, a test namespace with a policy and a demo app) to every registered spoke, and document registering and removing a spoke. Keep the per-cluster Argo CD as a documented fallback. In Phase 3, `demo-up` registers EKS the same way as a second spoke (Phase 3 step 5.5).
