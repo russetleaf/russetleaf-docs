@@ -392,7 +392,7 @@ russetleaf-gitops/
                             #   Ingress hosts and HTTPRoute hostnames) + PolicyExceptions + the default-deny
                             #   Cilium generate rule + policy tests + Policy Reporter (violations to Slack)
                             #   + ValidatingAdmissionPolicy backstops; 3 admission replicas, fail-closed
-    falco/                  # Falco (modern eBPF) + custom rules + Falcosidekick; gVisor event source (on-premises)
+    falco/                  # Falco (modern eBPF) + custom rules + Falcosidekick
                             #   for sandboxed pods; per-workload process allow-list rules and their tests;
                             #   ServiceMonitors and health alerts (FalcoNotRunning, FalcosidekickOutputErrors,
                             #   FalcoEventsDropped)

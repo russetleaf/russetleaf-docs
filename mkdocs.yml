@@ -236,6 +236,7 @@ nav:
       - "Phase 1 step 7.6: Version-age report": specs/phase-1/7.6-version-age-report.md
       - "Phase 1 step 9.1: Keyless AWS access for pods": specs/phase-1/9.1-keyless-aws-access.md
       - "Phase 1 step 7.9: CrowdSec": specs/phase-1/7.9-crowdsec.md
+      - "Phase 1 step 7.1: Falco": specs/phase-1/7.1-falco.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md

@@ -244,7 +244,7 @@ Normally every container shares the node's Linux kernel, so a kernel exploit fro
 
 **Effects on other tools:**
 
-- **Falco** must have its **gVisor event source** turned on, or it sees much less inside gVisor pods.
+- **Falco** reads system calls from the host kernel, so it sees little inside gVisor pods; its gVisor engine was deprecated in v0.43.0 and removed in v0.44.0, and how the sandboxed pods are watched is settled in the [step 7.1 spec](../specs/phase-1/7.1-falco.md)'s decision 1.
 - **Cilium** network policies and Hubble keep working: gVisor pods still use the normal pod network interface.
 
 **Kata Containers** (a lightweight VM per pod) was considered and not used: each pod's VM needs its own memory, which 8 GB nodes cannot spare, and on AWS it needs hardware virtualization inside the instance (historically bare-metal instances only).
@@ -332,7 +332,7 @@ The goal of process allow-listing is "**only these programs may run in this cont
 
 | Workload | Expected processes | Anything else |
 |---|---|---|
-| WordPress | `apache2`, `php`, and **`bash` only as the container's first process, running the image's entrypoint scripts** (`docker-entrypoint.sh`, `apache2-foreground`); any other shell alerts | Alert (for example, a shell, `curl`, `wget`, a crypto miner) |
+| WordPress | `apache2`, `php`, and **`bash` only as the container's first process, running the image's entrypoint scripts** (`docker-entrypoint.sh`, `apache2-foreground`), with the programs those scripts start, only as their children; any other shell alerts | Alert (for example, a shell, `curl`, `wget`, a crypto miner) |
 
 The lists are kept in Git next to the rules, and **tested**: starting any unlisted process in each workload must raise an alert. When an image legitimately starts a new program (for example, after an update), the release pull request updates the list.
 
