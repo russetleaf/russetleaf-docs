@@ -279,3 +279,4 @@ sysfs
 [Rr]ehost
 Chaosd
 IOChaos
+[Ll]ockdown
