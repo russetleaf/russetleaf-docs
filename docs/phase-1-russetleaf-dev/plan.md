@@ -1148,6 +1148,8 @@ Spec: [step 8.2 spec](../specs/phase-1/8.2-dora-metrics.md) (draft; decisions pe
 
 **Test:** `rl-onprem-cp03`'s memory stays under about 85% (otherwise move Backstage and its database to `rl-onprem-cp01`, or upgrade `rl-onprem-cp03` to 32 GB); the catalog lists every component with its owner and links; the template produces a repo whose CI passes on the first run and whose manifests pass the Kyverno CLI tests.
 
+Spec: [step 8.3 spec](../specs/phase-1/8.3-developer-portal.md) (draft; decisions pending).
+
 ### Step 8.4: Second service and multi-tenancy
 
 **Do:** create a **second, different service** from the template (for example, a small Go API serving post statistics from WordPress's REST API, or a broken-link checker), and take it through ci, staging and promotion to production. Add **multi-tenancy** in `platform/tenants/`: a namespace and **Argo CD project** per tenant, **resource quotas and limit ranges**, scoped **RBAC**, per-tenant Kyverno policies, and **cost showback** per tenant in OpenCost. Measure and publish the **time from template to first production deploy**.
