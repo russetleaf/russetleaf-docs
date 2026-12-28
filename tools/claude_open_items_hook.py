@@ -9,6 +9,12 @@ AGENTS.md (hand-offs), checked on every reply:
 - **Idle capacity:** that list carries the line "Independent background work: <n
   running>", so whether a new batch of background work is due is visible on every reply
   (decision log, 2026-12-27 and 2026-12-28).
+- **Background capacity is kept full:** the count on that line is enforced. Under 3, the
+  reply is sent back unless it has a line starting "No background work available:" that
+  names each queue checked (the decision queue's agent-settleable rows, the improvements
+  list, the project review, the buildable-steps scan and draft PRs awaiting review); from 3
+  to 9, unless it has a "Next batch:" line or that same line (decision log, 2026-12-28:
+  agents were left idle for hours).
 - **Decisions first:** that list has a **Decisions** section (which may say "None"):
   the operator's pending decisions, ranked by the agent work each unblocks (decision log,
   2026-12-28).
@@ -48,6 +54,19 @@ SHELL_LANGS = {'bash', 'sh', 'shell', 'console'}
 STEP = re.compile(r'^\s*\*\*Step \d+[a-z]?\b', re.IGNORECASE | re.MULTILINE)
 NEXT_REPLY = re.compile(r'^\s*(\*\*)?Reply:', re.IGNORECASE | re.MULTILINE)
 BACKGROUND = re.compile(r'independent background work:', re.IGNORECASE)
+# The count on that line, and the two lines that excuse a count under the floor.
+BACKGROUND_COUNT = re.compile(r'independent background work:\s*(\*\*|__)?\s*(\d+)\b', re.IGNORECASE)
+NO_WORK = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?No background work available:', re.IGNORECASE | re.MULTILINE)
+NEXT_BATCH = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?Next batch:', re.IGNORECASE | re.MULTILINE)
+FLOOR, TARGET = 3, 10
+# The queues a "No background work available:" line must name, each with why it is empty.
+QUEUES = (
+    ('the decision queue\'s agent-settleable rows', re.compile(r'agent-settleable|decision queue', re.IGNORECASE)),
+    ('the improvements list\'s open and Deferred rows', re.compile(r'improvements', re.IGNORECASE)),
+    ('the project review\'s open findings', re.compile(r'project review', re.IGNORECASE)),
+    ('the buildable-steps scan', re.compile(r'buildable', re.IGNORECASE)),
+    ('draft PRs awaiting review', re.compile(r'draft (PR|pull request)', re.IGNORECASE)),
+)
 # The Open items list's Decisions section: "- **Decisions**", "Decisions:", "### Decisions".
 DECISIONS = re.compile(r'^\s*([-*]\s*|\d+\.\s*)?(#{1,6}\s*)?(\*\*|__)?Decisions\b',
                        re.IGNORECASE | re.MULTILINE)
@@ -79,6 +98,28 @@ BACKGROUND_REASON = (
     'substantive background agents running (watchers and timers do not count), write the '
     'line in the Open items list, and when fewer than 3 run, start a new batch inside the '
     'plan, or propose it when it is outside the plan, in this reply.'
+)
+RULE = (
+    'AGENTS.md (hand-offs, "Background capacity is kept full"): "while work that needs '
+    'neither the operator nor the cluster exists ... the coding agent keeps at least 10 '
+    'substantive background agents running, and whenever fewer than 3 run, it starts a new '
+    'batch (inside the plan) or proposes one (outside it) in the same reply."'
+)
+COUNT_REASON = (
+    'The "Independent background work:" line has no number of agents running. ' + RULE +
+    ' Write the count, as "Independent background work: <n> running".'
+)
+LOW_REASON = (
+    'Fewer than 3 substantive background agents are running. ' + RULE + ' Start a new batch '
+    'now, in this reply, and update the count; or, only if no such work exists, add a line '
+    'starting "No background work available:" that names each queue checked and why it is '
+    'empty: {queues}.{missing}'
+)
+TARGET_REASON = (
+    'Fewer than 10 substantive background agents are running. ' + RULE + ' Start more now, '
+    'or add a "Next batch:" line saying what starts as soon as an agent finishes, or a '
+    '"No background work available:" line naming each queue checked and why it is empty: '
+    '{queues}.{missing}'
 )
 DECISIONS_REASON = (
     'The Open items list has no "Decisions" section. AGENTS.md (hand-offs, "Decisions '
@@ -178,6 +219,41 @@ def has_decisions_section(reply):
     return bool(heading and DECISIONS.search(tail[heading.end():]))
 
 
+def missing_queues(reply):
+    """The queues a "No background work available:" line leaves out; None without the line."""
+    found = NO_WORK.search(reply)
+    if not found:
+        return None
+    text = reply[found.start():]
+    blank = text.find('\n\n')
+    text = text if blank < 0 else text[:blank]
+    return [name for name, pattern in QUEUES if not pattern.search(text)]
+
+
+def floor_problems(reply):
+    """The reason the background count breaks the floor or the target, if any."""
+    tail = reply[-TAIL:]
+    heading = HEADING.search(tail)
+    tail = tail[heading.start():] if heading else tail
+    found = BACKGROUND_COUNT.search(tail)
+    if not found:
+        return [COUNT_REASON]
+    count = int(found.group(2))
+    if count >= TARGET:
+        return []
+    missing = missing_queues(tail)
+    if missing == []:
+        return []
+    queues = '; '.join(name for name, _ in QUEUES)
+    note = (' The "No background work available:" line leaves out: ' + '; '.join(missing) + '.'
+            if missing else '')
+    if count < FLOOR:
+        return [LOW_REASON.format(queues=queues, missing=note)]
+    if NEXT_BATCH.search(tail):
+        return []
+    return [TARGET_REASON.format(queues=queues, missing=note)]
+
+
 def code_blocks(reply):
     """[(language, lines)] for each fenced code block in the reply."""
     return [(m.group(1).strip().lower(), m.group(2).strip().splitlines())
@@ -237,7 +313,7 @@ def decide(data):
     elif not has_decisions_section(reply):
         problems = [DECISIONS_REASON]
     else:
-        problems = []
+        problems = floor_problems(reply)
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
     if not problems:
