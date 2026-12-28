@@ -3,7 +3,7 @@
 The step-by-step procedure for the parts of on-demand staging (Phase 1 [step 5.6](../plan.md#step-56-on-demand-staging), [spec](../../specs/phase-1/5.6-on-demand-staging.md)) that are done by hand: the order in which its changes are merged and applied, the Argo CD account `staging-test`'s token and the Slack bot token's copy in Secrets Manager, the first run of the workflow `staging-test` with the step's acceptance tests, and the two tokens' renewals. Staging itself is code: the Applications `mariadb-staging`, `wordpress-staging` and `staging-test`, the scrub, the smoke tests and ZAP's plan in `russetleaf-gitops`, the keys, secrets, service token and Access policy in `russetleaf-infra/envs/onprem`, the chart's `cache.enabled` in `russetleaf-wordpress`, and the workflow in `russetleaf-onprem-jobs`.
 
 > [!IMPORTANT]
-> Checked by the verifier seven times on 2026-12-28 and by the reviewer twice, with every finding applied. Still pending the operator, and not handed over until answered: Part 3 steps 1–2 and Part 7 (how the Argo CD account's token is made, spec's decision 6), Part 5 step 1's `read:packages` scope (decision 21), and Part 2 item 4's rehearsal (decision 20). The blocks changed by the second review's fixes (Part 2 item 2 sub-step 1 and item 4 sub-step 6, the read-only checks of the clone) get one more check by the verifier before the hand-over.
+> Checked by the verifier seven times on 2026-12-28 and by the reviewer twice, with every finding applied. Still pending the operator, and not handed over until answered: Part 5 step 1's `read:packages` scope (decision 21), and Part 2 item 4's rehearsal (decision 20). Part 3 step 2 and Part 7 follow decision 6 (answered A on 2026-12-28) and still need a check of their commands by the verifier before the hand-over. The blocks changed by the second review's fixes (Part 2 item 2 sub-step 1 and item 4 sub-step 6, the read-only checks of the clone) get one more check by the verifier before the hand-over.
 
 ## What to have ready
 
@@ -334,8 +334,8 @@ Each change goes through its own pull request, merged when its checks pass, in t
 
 The account `staging-test` exists once Part 2's third change is synced. Its token lasts 90 days ([ADR 1061](../adr/1061-credential-rotation.md)) and goes straight from Argo CD into Secrets Manager, as JSON with the field `token`; it is never shown or written to a file. Argo CD: `argocd account generate-token` "Generate account token", with `-a, --account` "Account name. Defaults to the current account." and `-e, --expires-in` "Duration before the token will expire. (Default: No expiration)" ([`argocd account generate-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_generate-token/)).
 
-> [!IMPORTANT]
-> **How the token is generated is pending the operator** (the spec's decision 6). Argo CD's user management page, under its `--core` mode, says: "Some server-side operations — such as generating project tokens or managing accounts — are not available in `--core` mode" ([Argo CD, user management](https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/)), so `argocd account … --core` cannot be used. The other route signs in to `argocd-server` through a port-forward as an account allowed `accounts, update`; with this project's rules that is only the built-in `admin`, whose use, Bitwarden item and status (kept enabled or not) are the operator's to decide. Steps 1 and 2 and Part 7 are written once that is decided; the check of the secret below changes nothing and stands.
+> [!NOTE]
+> **Decision 6 (answered by the operator on 2026-12-28: A):** the token is made after step 4.7, by a member of `russetleaf-platform-admin@` signed in to `argocd-server` through Dex (step 4.7's public client `argocd-cli`), with a 90-day expiry. Argo CD's account commands do not work in `--core` mode ("Some server-side operations — such as generating project tokens or managing accounts — are not available in `--core` mode", [Argo CD, user management](https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/)), so the steps sign in through a port-forward. Argo CD lets an account's own token make further tokens for that account with any expiry, so a leaked token is handled by deleting it and checking the account's token list (Part 7), never by waiting for it to expire. Part 3 waits for step 4.7 to be built.
 
 1. **Check the secret,** changing nothing:
 
@@ -346,7 +346,27 @@ The account `staging-test` exists once Part 2's third change is synced. Its toke
     ```
 
     Expected: the secret's name, and `"Versions": null` (or `{}`) before its first value: OpenTofu creates this secret with no version, and AWS says "Secrets Manager only returns fields that have a value in the response". A version listed with `AWSCURRENT` does not by itself prove a value is stored; AWS's note reads in full: "The `VersionIdsToStages` field in the response includes every version ID that has a staging label attached, even if that version doesn’t contain a secret value. In contrast, `ListSecretVersionIds` only returns versions that contain a secret value. To check whether a secret version contains a value, call GetSecretValue." ([`describe-secret`](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/describe-secret.html)). Step 3's `get-secret-value` is that check.
-2. **Generate the token and store it:** pending, as above. Once written, it notes the token's expiry: the reminder `rl-reminder-argocd-staging-token` is set a week before it ([improvement I1-101](../improvements.md)).
+2. **Sign in to Argo CD through Dex, and put a new token straight into Secrets Manager.** The admin AWS session is needed for the write; the sign-in block in Before starting gives both profiles. First the sign-in, a block of its own since it waits for the browser:
+
+    ```bash
+    argocd login --port-forward --port-forward-namespace argocd --sso
+    ```
+
+    With `--port-forward`, no server address is given: Argo CD's source accepts no argument then and names the context `port-forward` (`if len(args) != 1 && !clientOpts.PortForward && !clientOpts.Core {` and `server = "port-forward"`, [`login.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/login.go)), although the reference's usage line reads `argocd login SERVER [flags]` ([`argocd login`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_login/)). It opens the browser at Dex's sign-in page; sign in with Google as the operator's Workspace account (`<name>@russetleaf.dev`), which asks for its password from the Bitwarden item `Google Workspace russetleaf - operator login`, then a touch of a YubiKey. Expected: `'<name>@russetleaf.dev' logged in successfully` and `Context 'port-forward' updated` (the source's messages). The account must be a member of `russetleaf-platform-admin@`; otherwise the next block is refused with `permission denied`.
+
+    Then the token, written straight into Secrets Manager and never shown:
+
+    ```bash
+    { argocd account generate-token --port-forward --port-forward-namespace argocd \
+        --account staging-test --expires-in 2160h \
+      | jq -Rc '{token: .}' \
+      | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id rl/onprem/actions-runner-controller-runners/argocd-staging-test-token \
+          --secret-string file:///dev/stdin --query VersionId --output text
+      argocd account get --port-forward --port-forward-namespace argocd --account staging-test; } 2>&1
+    ```
+
+    Expected: a version ID, then the account's details and, under `Tokens:`, one row with the columns `ID`, `ISSUED AT` and `EXPIRING AT`, its `EXPIRING AT` about 90 days from now (the source prints `never` for a token without an expiry). If `generate-token` answers `permission denied`, the signed-in account is not in `russetleaf-platform-admin@`. The reminder `rl-reminder-argocd-staging-token` is set a week before that date ([improvement I1-101](../improvements.md)).
 3. **Check that it works, and only for staging:** External Secrets syncs it into the runners' namespace within an hour (`refreshInterval: 1h`), or at once with a force-sync annotation; the block then reads it from Secrets Manager, calls Argo CD through a port-forward, and prints only the HTTP codes and the Application names:
 
     ```bash
@@ -523,7 +543,29 @@ Expected: `Syncing complete.`, then `"success": true` and an `expires_at` a year
 
 ## Part 7: Every 90 days: the Argo CD token
 
-A week before the token expires, the reminder `rl-reminder-argocd-staging-token` asks for this part: a new token by Part 3's steps 2 and 3, then the old one deleted by its ID (`argocd account delete-token --account <account-name> ID`, [`argocd account delete-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_delete-token/)). Like Part 3's step 2, its commands are pending the operator's decision on how account tokens are managed (the spec's decision 6), since `argocd account … --core` is not available; they are written, with a read-only check of the tokens first and the old token tried after it is deleted, once that is decided.
+A week before the token expires, the reminder `rl-reminder-argocd-staging-token` asks for this part. It also runs at once, outside the schedule, whenever the token may have leaked.
+
+1. **List the account's tokens,** changing nothing, after signing in with Part 3 step 2's first block:
+
+    ```bash
+    argocd account get --port-forward --port-forward-namespace argocd --account staging-test
+    ```
+
+    Expected: the rows under `Tokens:`, each with its `ID`, `ISSUED AT` and `EXPIRING AT`. Note the ID of every token listed now. Any token this procedure did not make (an unexpected `ISSUED AT`, or `EXPIRING AT` shown as `never`) means the account's token was used to make another, and the [credential leak runbook](../../runbooks/credential-leak.md) applies.
+
+2. **Make the new token** with Part 3 step 2's second block. Expected: one more row under `Tokens:`.
+
+3. **Delete each old token by its ID** (`argocd account delete-token --account <account-name> ID`, [`argocd account delete-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_delete-token/)), one command per ID noted in step 1, each a block of its own since it asks for confirmation:
+
+    ```bash
+    argocd account delete-token --port-forward --port-forward-namespace argocd --account staging-test <ID>
+    ```
+
+    It asks `Are you sure you want to delete '<ID>' token? [y/n]` (the source's prompt); answer `y`. Expected: no error. Then step 1's block again lists only the new token.
+
+4. **Check that the runner still reaches Argo CD** with Part 3 step 3's block (the ExternalSecret re-synced, the staging Applications listed, the production one refused).
+
+The `<ID>` is the only value the operator types; it comes from step 1's output on the screen.
 
 ## Checks
 
