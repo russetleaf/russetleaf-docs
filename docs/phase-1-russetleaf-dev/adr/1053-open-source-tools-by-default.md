@@ -68,7 +68,7 @@ There was no rule for choosing between an open-source tool and one that is not, 
 
 - Phase 1 step 0.2: confirm the S3 offload plugin works against Moto's S3 endpoint (it replaces the LocalStack-or-MinIO choice).
 - Phase 1 step 5.1: Opengrep in CI, with the project's rules and any outside rule set whose license allows it.
-- Phase 1 step 5.4: the ci tests against Moto.
+- Phase 1 step 5.4: the ci tests against Moto; built on 2026-12-28 (`russetleaf-wordpress`'s `ci-kind` and the Compose smoke test use Moto for S3), closed once that build's pull request is merged and `ci-kind` passes on it ([step 5.4 spec](../../specs/phase-1/5.4-ci-test-clusters.md)).
 
 ## References
 
