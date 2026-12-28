@@ -615,7 +615,7 @@ For one app after a leak, or both on the yearly schedule. A hand-off logs each c
     gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
     ```
 
-    Expected: `Logged in to github.com account …` and a `Token scopes:` line that lists `admin:org`. If `admin:org` is missing, add it with this command, on its own, since it prompts:
+    Expected: `Logged in to github.com account …` and a `Token scopes:` line that lists `admin:org`. If `admin:org` is missing, add it with this command, on its own and not logged, since it prompts:
 
     ```bash
     gh auth refresh -h github.com -s admin:org
@@ -628,7 +628,7 @@ For one app after a leak, or both on the yearly schedule. A hand-off logs each c
     aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text
     ```
 
-    Expected: an ARN containing `AWSReservedSSO_admin_`. If it fails instead (an expired or missing session), sign in with this command, on its own, since it prompts in the browser:
+    Expected: an ARN containing `AWSReservedSSO_admin_`. If it fails instead (an expired or missing session), sign in with this command, on its own and not logged, since it prompts in the browser:
 
     ```bash
     aws sso login --sso-session russetleaf
@@ -696,7 +696,57 @@ For one app after a leak, or both on the yearly schedule. A hand-off logs each c
     ```
 
     Expected: `Syncing complete.` first (the block syncs at its start and again at its end); then, for each app rotated: `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions (as the guide's Part 13, step 7 lists them); `revoked: 204`; `<app>: old item moved to the trash` (once per old item); `<app>: key file shredded`; then `Syncing complete.` and, for each app, `GitHub <app> - app private key: 1 item(s)`: the item **found** by its exact name (the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`). If the new key does not work: `<app>: new key does not work: new item deleted, old item and key file kept` (the failed item is deleted permanently, with `--permanent`, so it never reaches the trash that step 5 reads); fix the cause and run the block again. Any other result leaves the old item in place.
-4. **Replace the Secrets Manager secret:** the guide's Part 13, step 9, for that app. Expected: the secret's name, then `match`.
+4. **Replace the Secrets Manager secret,** with the block of the guide's Part 13, step 9, for each app rotated alone (the line `apps=` names the one app, so the other app's secret is not written). For `russetleaf-opentofu-read`:
+
+    ```bash
+    apps="russetleaf-opentofu-read"
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as at the top of Fixes, then run this block again"
+    else
+      for app in ${apps}; do
+        sid="rl/org/github/${app#russetleaf-}-app"
+        n="GitHub ${app} - app private key"
+        aws secretsmanager describe-secret --profile rl-shared-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
+          && bw list items --search "${n}" \
+          | jq -c --arg n "${n}" '.[] | select(.name == $n)
+              | {app_id: (.fields[] | select(.name == "App ID") | .value),
+                 installation_id: (.fields[] | select(.name == "Installation ID") | .value),
+                 private_key: .notes}' \
+          | aws secretsmanager put-secret-value --profile rl-shared-admin --region us-east-1 \
+              --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
+      done
+    fi
+    unset st apps app sid n
+    ```
+
+    For `russetleaf-opentofu`:
+
+    ```bash
+    apps="russetleaf-opentofu"
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as at the top of Fixes, then run this block again"
+    else
+      for app in ${apps}; do
+        sid="rl/org/github/${app#russetleaf-}-app"
+        n="GitHub ${app} - app private key"
+        aws secretsmanager describe-secret --profile rl-shared-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
+          && bw list items --search "${n}" \
+          | jq -c --arg n "${n}" '.[] | select(.name == $n)
+              | {app_id: (.fields[] | select(.name == "App ID") | .value),
+                 installation_id: (.fields[] | select(.name == "Installation ID") | .value),
+                 private_key: .notes}' \
+          | aws secretsmanager put-secret-value --profile rl-shared-admin --region us-east-1 \
+              --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
+      done
+    fi
+    unset st apps app sid n
+    ```
+
+    Expected: the secret's name twice (`rl/org/github/opentofu-read-app` or `rl/org/github/opentofu-app`, from `describe-secret`, then `put-secret-value`). The operator cannot read the value back (`bootstrap/ci-secrets.tf` lets only each secret's one reader read it), so step 5's CI runs are the check that the stored key works.
 5. **Check the new keys work, then remove the old ones:** start `opentofu-drift` by hand (`gh workflow run opentofu-drift.yml -R russetleaf/russetleaf-infra`), which plans with the read app, and, for the write app, `opentofu-apply` by hand (`gh workflow run opentofu-apply.yml -R russetleaf/russetleaf-infra`), approved in `apply`, its refresh-only apply ending `Apply complete! Resources: 0 added, 0 changed, 0 destroyed.` Both succeed, which shows the new keys **work**; then delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, each app then lists one key, the new fingerprint.
 
     Then try each old key, read from the old item in the Bitwarden trash (kept there for 30 days), so GitHub's refusal is seen rather than assumed:
@@ -743,7 +793,7 @@ For one app after a leak, or both on the yearly schedule. A hand-off logs each c
     unset st
     ```
 
-    Expected: `Syncing complete.`, then `<app>: old key refused: HTTP 401` for each old item. GitHub lists these responses for the request: "201: Created", "401: Requires authentication", "403: Forbidden", "404: Resource not found" and "422: Validation failed, or the endpoint has been spammed."; no page names the one for a JWT signed with a deleted key, and only `401` shows that GitHub rejected the signature, so only `401` counts as refused. `<app>: not checked: HTTP <code>` (any other code, `000` when no answer arrived) proves nothing: check the network and the item's **Client ID** and **Installation ID**, and run the block again. `<app>: not checked: key unreadable` means the trashed item's note is not a key `openssl` can sign with (its error is shown above the line), so the old key cannot be tried from it; record that in the incident, and rely on GitHub's **Key pairs** list, which shows only the new fingerprint. An app not rotated shows `<app>: no old item in the trash or no current item, skipped`. `OLD KEY STILL WORKS` means the old key is still listed on GitHub: the token it minted has just been revoked (`revoked: 204`); delete the key (step 2) and run the block again. The old item stays in the trash, where Bitwarden empties it after 30 days.
+    Expected: `Syncing complete.`, then `<app>: old key refused: HTTP 401` for each old item. GitHub's page for the request lists five responses in its table of status codes: 201 (Created), 401 (Requires authentication), 403 (Forbidden), 404 (Resource not found) and 422 (Validation failed, or the endpoint has been spammed); no page names the one for a JWT signed with a deleted key, and only `401` shows that GitHub rejected the signature, so only `401` counts as refused. `<app>: not checked: HTTP <code>` (any other code, `000` when no answer arrived) proves nothing: check the network and the item's **Client ID** and **Installation ID**, and run the block again. `<app>: not checked: key unreadable` means the trashed item's note is not a key `openssl` can sign with (its error is shown above the line), so the old key cannot be tried from it; record that in the incident, and rely on GitHub's **Key pairs** list, which shows only the new fingerprint. An app not rotated shows `<app>: no old item in the trash or no current item, skipped`. `OLD KEY STILL WORKS` means the old key is still listed on GitHub: the token it minted has just been revoked (`revoked: 204`); delete the key (step 2) and run the block again. The old item stays in the trash, where Bitwarden empties it after 30 days.
 
 ### Runner and dispatch GitHub apps' private keys
 
@@ -756,7 +806,7 @@ For one app after a leak, or both on the yearly schedule (step 5.5). A hand-off 
     gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
     ```
 
-    Expected: `Logged in to github.com account …` and a `Token scopes:` line that lists `admin:org`. If `admin:org` is missing, add it with this command, on its own, since it prompts:
+    Expected: `Logged in to github.com account …` and a `Token scopes:` line that lists `admin:org`. If `admin:org` is missing, add it with this command, on its own and not logged, since it prompts:
 
     ```bash
     gh auth refresh -h github.com -s admin:org
@@ -771,7 +821,7 @@ For one app after a leak, or both on the yearly schedule (step 5.5). A hand-off 
         aws sts get-caller-identity --profile rl-onprem-admin --query Arn --output text
         ```
 
-        Expected: an ARN containing `AWSReservedSSO_admin_`. If it fails instead (an expired or missing session), sign in with this command, on its own, since it prompts in the browser:
+        Expected: an ARN containing `AWSReservedSSO_admin_`. If it fails instead (an expired or missing session), sign in with this command, on its own and not logged, since it prompts in the browser:
 
         ```bash
         aws sso login --sso-session russetleaf
@@ -785,7 +835,7 @@ For one app after a leak, or both on the yearly schedule (step 5.5). A hand-off 
         kubectl config current-context
         ```
 
-        Expected: `Connection successfully activated` (or an error that the connection is already active), then `admin@rl-onprem`. If the context differs, run `kubectl config use-context admin@rl-onprem` and check again.
+        Expected: `Connection successfully activated (D-Bus active path: …)`, as in the server network guide, then `admin@rl-onprem`. When the tunnel is already up, what `nmcli` prints is not documented: follow the screen, and go on if the context line follows. If the context differs, run `kubectl config use-context admin@rl-onprem` and check again.
 
 1. **Add a new key:** in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md#part-18-the-runner-and-dispatch-apps-step-55), Part 18, step 4 (**Credentials** → **Key pairs** → **New key**); the browser downloads it.
 2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by its fingerprint, and when GitHub asks to confirm deleting the private key, select **Delete** again. The runners stop taking jobs (the runners app) or the dispatch fails (the dispatch app) until step 4. On the yearly schedule, leave it until step 6.
@@ -847,7 +897,25 @@ For one app after a leak, or both on the yearly schedule (step 5.5). A hand-off 
     ```
 
     Expected: `Syncing complete.` first (the block syncs at its start and again at its end); then, for each app rotated: `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions (for `russetleaf-runners`, `"metadata":"read"` and `"organization_self_hosted_runners":"write"`; for `russetleaf-dispatch`, `"actions":"write"` and `"metadata":"read"`); `revoked: 204`; `<app>: old item moved to the trash` (once per old item); `<app>: key file shredded`; then `Syncing complete.` and, for each app, `GitHub <app> - app private key: 1 item(s)`: the item **found** by its exact name (the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`). If the new key does not work: `<app>: new key does not work: new item deleted, old item and key file kept` (the failed item is deleted permanently, with `--permanent`, so it never reaches the trash that step 6 reads); fix the cause and run the block again. Any other result leaves the old item in place.
-4. **Replace the key where it is used:** for the runners app, the guide's Part 18, step 9 (Secrets Manager), then `kubectl -n actions-runner-controller-runners annotate externalsecret actions-runner-controller-github-app force-sync="$(date +%s)" --overwrite`, so External Secrets copies it at once; for the dispatch app, the guide's Part 18, step 10 (the `dispatch` environment's secret).
+4. **Replace the key where it is used:** for the runners app, the guide's Part 18, step 9 (Secrets Manager), then have External Secrets copy it into the cluster at once and check that it did (read-only apart from the annotation, with the tunnel and context of the prerequisites):
+
+    ```bash
+    es=actions-runner-controller-github-app
+    ns=actions-runner-controller-runners
+    before="$(kubectl -n "${ns}" get externalsecret "${es}" -o jsonpath='{.status.refreshTime}')"
+    kubectl -n "${ns}" annotate externalsecret "${es}" force-sync="$(date +%s)" --overwrite
+    after="${before}"
+    for _ in $(seq 1 30); do
+      after="$(kubectl -n "${ns}" get externalsecret "${es}" -o jsonpath='{.status.refreshTime}')"
+      [ "${after}" != "${before}" ] && break
+      sleep 2
+    done
+    [ "${after}" != "${before}" ] && echo "refreshed: yes" || echo "refreshed: NO"
+    kubectl -n "${ns}" get externalsecret "${es}" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    unset es ns before after
+    ```
+
+    Expected: `externalsecret.external-secrets.io/actions-runner-controller-github-app annotated`, then `refreshed: yes` (the ExternalSecret's `status.refreshTime`, the time External Secrets last fetched the value and updated the Secret, has changed), then `True`. `refreshed: NO` after the minute of waiting: look at the ExternalSecret's events with `kubectl -n actions-runner-controller-runners describe externalsecret actions-runner-controller-github-app`. For the dispatch app, the guide's Part 18, step 10 (the `dispatch` environment's secret), whose blocks set what they need themselves.
 5. **After a leak of the runners app's key, check what it may have changed:** read the runner group back and list its runners (both read-only):
 
     ```bash
@@ -902,7 +970,7 @@ For one app after a leak, or both on the yearly schedule (step 5.5). A hand-off 
     unset st
     ```
 
-    Expected: `Syncing complete.`, then `<app>: old key refused: HTTP 401` for each old item. GitHub lists these responses for the request: "201: Created", "401: Requires authentication", "403: Forbidden", "404: Resource not found" and "422: Validation failed, or the endpoint has been spammed."; no page names the one for a JWT signed with a deleted key, and only `401` shows that GitHub rejected the signature, so only `401` counts as refused. `<app>: not checked: HTTP <code>` (any other code, `000` when no answer arrived) proves nothing: check the network and the item's **Client ID** and **Installation ID**, and run the block again. `<app>: not checked: key unreadable` means the trashed item's note is not a key `openssl` can sign with (its error is shown above the line), so the old key cannot be tried from it; record that in the incident, and rely on GitHub's **Key pairs** list, which shows only the new fingerprint. An app not rotated shows `<app>: no old item in the trash or no current item, skipped`. `OLD KEY STILL WORKS` means the old key is still listed on GitHub: the token it minted has just been revoked (`revoked: 204`); delete the key (step 2) and run the block again. The old item stays in the trash, where Bitwarden empties it after 30 days.
+    Expected: `Syncing complete.`, then `<app>: old key refused: HTTP 401` for each old item. GitHub's page for the request lists five responses in its table of status codes: 201 (Created), 401 (Requires authentication), 403 (Forbidden), 404 (Resource not found) and 422 (Validation failed, or the endpoint has been spammed); no page names the one for a JWT signed with a deleted key, and only `401` shows that GitHub rejected the signature, so only `401` counts as refused. `<app>: not checked: HTTP <code>` (any other code, `000` when no answer arrived) proves nothing: check the network and the item's **Client ID** and **Installation ID**, and run the block again. `<app>: not checked: key unreadable` means the trashed item's note is not a key `openssl` can sign with (its error is shown above the line), so the old key cannot be tried from it; record that in the incident, and rely on GitHub's **Key pairs** list, which shows only the new fingerprint. An app not rotated shows `<app>: no old item in the trash or no current item, skipped`. `OLD KEY STILL WORKS` means the old key is still listed on GitHub: the token it minted has just been revoked (`revoked: 204`); delete the key (step 2) and run the block again. The old item stays in the trash, where Bitwarden empties it after 30 days.
 
 ### OpenTofu state passphrase
 

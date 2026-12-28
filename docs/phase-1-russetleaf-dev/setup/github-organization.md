@@ -369,7 +369,13 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     unset app slug
     ```
 
-    (On a missing app, `gh api` prints GitHub's `Not Found` body instead of applying `--jq`; capturing it keeps that body off the screen.) Expected: signed in as the operator, with `read:org` (or `admin:org`) among the token's scopes (if not, `gh auth refresh -s read:org`); `russetleaf-opentofu-read: does not exist` and `russetleaf-opentofu: does not exist`; and the installed apps, without either name. If an app already exists, go on with its remaining steps instead of creating it again.
+    (On a missing app, `gh api` prints GitHub's `Not Found` body instead of applying `--jq`; capturing it keeps that body off the screen.) Expected: signed in as the operator, with `read:org` (or `admin:org`) among the token's scopes; `russetleaf-opentofu-read: does not exist` and `russetleaf-opentofu: does not exist`; and the installed apps, without either name. If an app already exists, go on with its remaining steps instead of creating it again. If neither scope is listed, add `read:org` with this command, on its own and not logged, since it prompts:
+
+    ```bash
+    gh auth refresh -h github.com -s read:org
+    ```
+
+    It prints a one-time code and asks to press **Enter** to open `https://github.com/login/device` in the browser; press **Enter** and enter the code on that page. If the browser is not signed in to GitHub, the page asks for the username and then the password, both from the Bitwarden item `GitHub personal - operator login`, then a YubiKey touch; then authorize GitHub CLI (the device page's buttons are not checked by the verifier; follow the screen). Expected: `✓ Authentication complete.` Then run the check above again.
 2. **Create each app,** first `russetleaf-opentofu-read`, then `russetleaf-opentofu`: profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** (as the screen showed it on 2026-12-24) → **New GitHub App**, with:
     - **GitHub App name:** the app's name; in the description box, on the **Write** tab: `OpenTofu's read access to the RussetLeaf organization's settings (plans)` or `OpenTofu's write access to the RussetLeaf organization's settings (applies)`
     - **Homepage URL:** `https://github.com/russetleaf/russetleaf-infra`
@@ -460,15 +466,30 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 
     Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`); then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
 8. **Delete the downloaded files** once both items check out: `shred -u ~/Downloads/russetleaf-opentofu*.private-key.pem`.
-9. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button); the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
+9. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First check the AWS sign-in (read-only):
 
     ```bash
+    aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text
+    ```
+
+    Expected: an ARN containing `AWSReservedSSO_admin_`; the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. If it fails instead (an expired or missing session), sign in with this command, on its own and not logged, since it prompts in the browser:
+
+    ```bash
+    aws sso login --sso-session russetleaf
+    ```
+
+    It opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on the screen that shows a client whose name begins with `botocore-client-` (AWS's documentation does not name that screen's button: it is the one that allows the client). Expected: `Successfully logged into Start URL: https://russetleaf.awsapps.com/start`.
+
+    Then, in one block, check each secret exists and put its value (the two IDs and the key, as JSON read from the item and passed on standard input). The line `apps=` at the top names the apps whose keys are written; the credential-leak runbook gives a copy of this block for each app alone. Secrets Manager does not let the operator read the values back (`bootstrap/ci-secrets.tf` denies `GetSecretValue` to every principal but each secret's one reader), so the block cannot compare them:
+
+    ```bash
+    apps="russetleaf-opentofu-read russetleaf-opentofu"
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
     if [ "${st}" != unlocked ]; then
       echo "Bitwarden ${st}: unlock the project's vault as in step 5, then run this block again"
     else
-      for app in russetleaf-opentofu-read russetleaf-opentofu; do
+      for app in ${apps}; do
         sid="rl/org/github/${app#russetleaf-}-app"
         n="GitHub ${app} - app private key"
         aws secretsmanager describe-secret --profile rl-shared-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
@@ -481,10 +502,10 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
               --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
       done
     fi
-    unset st
+    unset st apps app sid n
     ```
 
-    Expected: each secret's name twice (from `describe-secret`, then `put-secret-value`). An empty value is refused by Secrets Manager (its minimum length is 1). The stored values are readable only by the CI roles (`bootstrap/ci-secrets.tf`), so they are checked from CI in step 2.4's tests, when the first plan signs in with `russetleaf-opentofu-read`.
+    Expected: each secret's name twice (from `describe-secret`, then `put-secret-value`). An empty value is refused by Secrets Manager (its minimum length is 1). The stored values are proven by the CI jobs that read them, in `russetleaf-infra`: `rl/org/github/opentofu-read-app` by the `plan-github` job of `opentofu-pr` and the `drift-github` job of `opentofu-drift` (which can be started by hand at once, read-only, with `gh workflow run opentofu-drift.yml -R russetleaf/russetleaf-infra --ref main`), and `rl/org/github/opentofu-app` by the `apply-github` job of `opentofu-apply` after the next merge to `main` (its by-hand `refresh-github` job reads it too, but writes the state, so it is not started only to check the key). On first setup, step 2.4's tests are that proof.
 10. **Put the `#rl-security` webhook in Secrets Manager,** in the secret `rl/org/slack/security-webhook` that `bootstrap/` also creates, for the weekly drift check (`opentofu-drift` posts to `#rl-security` when it finds drift or fails; [step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 6). The URL comes from the Bitwarden item `Slack russetleaf #rl-security - incoming webhook` ([Slack and monitoring setup guide](slack-and-monitoring.md#part-5-security-advisories-in-rl-security), Part 5), piped so it is never shown or on a command line; in the same terminal, signed in and unlocked as in step 9:
 
     ```bash
@@ -540,13 +561,13 @@ The self-hosted runners serve one private repository, `russetleaf-onprem-jobs` (
     gh api orgs/russetleaf --jq '[.plan.name, .members_can_fork_private_repositories]'
     ```
 
-    Expected: signed in as the operator with `admin:org` among the scopes; then `["free",false]`. If the first value is already `"team"`, skip to step 5. If `admin:org` is missing, add it with this command, on its own, since it prompts:
+    Expected: signed in as the operator with `admin:org` among the scopes; then `["free",false]`. If the first value is already `"team"`, skip to step 5. If `admin:org` is missing, add it with this command, on its own and not logged, since it prompts:
 
     ```bash
     gh auth refresh -h github.com -s admin:org
     ```
 
-    It prints a one-time code and asks to press **Enter** to open `https://github.com/login/device` in the browser; press **Enter**, enter the code on that page, authorize GitHub CLI, and touch a YubiKey if GitHub asks to confirm access with a security key (the device page's buttons are not checked by the verifier; follow the screen). Expected: `✓ Authentication complete.` Then run the check above again.
+    It prints a one-time code and asks to press **Enter** to open `https://github.com/login/device` in the browser; press **Enter** and enter the code on that page. If the browser is not signed in to GitHub, the page asks for the username and then the password, both from the Bitwarden item `GitHub personal - operator login`, then a YubiKey touch; then authorize GitHub CLI, and touch a YubiKey again if GitHub asks to confirm access with a security key (the device page's buttons are not checked by the verifier; follow the screen). Expected: `✓ Authentication complete.` Then run the check above again.
     <!-- vale off -->
     <!-- The confirming button on GitHub's screen uses "my". -->
 2. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Organizations**, and click **russetleaf**. Under the organization name, click **Settings**. (This is the path earlier Parts found on the screen; GitHub's upgrade page gives profile picture → **Settings** → **Organizations** instead. Follow the screen.)
@@ -646,7 +667,7 @@ The jobs that need the on-premises network live in this private repository, the 
         gh secret set GITLAB_URL --env gitlab-sync -R russetleaf/russetleaf-onprem-jobs --body "https://gitlab.com/russetleaf/russetleaf-onprem-jobs.git"
         ```
 
-        Expected: no output in a logged block (`gh` prints `✓ Set Actions secret GITLAB_URL …` only when the output goes to a terminal). Then the username, on its own, since it prompts `? Paste your secret:` for the operator's GitLab username, typed from the **Username** field of the Bitwarden item `GitLab personal - operator login`. The prompt hides what is typed (`gh` reads it as a password), so nothing appears on the screen until Enter:
+        Expected: no output in a logged block (`gh` prints `✓ Set Actions secret GITLAB_URL …` only when the output goes to a terminal). Then the username, on its own and not logged, since it prompts (in a logged block its output is not a terminal, so `gh` would not prompt but wait silently for the value on standard input) `? Paste your secret:` for the operator's GitLab username, typed from the **Username** field of the Bitwarden item `GitLab personal - operator login`. The prompt hides what is typed (`gh` reads it as a password), so nothing appears on the screen until Enter:
 
         ```bash
         gh secret set GITLAB_USERNAME --env gitlab-sync -R russetleaf/russetleaf-onprem-jobs
@@ -700,7 +721,7 @@ The runners register in a runner group of their own, `rl-onprem`, which only `ru
     gh api orgs/russetleaf/actions/permissions/fork-pr-contributor-approval --jq .approval_policy
     ```
 
-    Expected: `["Default","all",false]` (the default group, open to private repositories only; these values are not documented, so the screen is the check), and no `rl-onprem` line; then the organization's current policy. If `rl-onprem` is listed, skip to step 4.
+    Expected: `["Default","all",false]` (the default group, open to private repositories only; GitHub's runner groups REST page documents `all` as the default `visibility`, while the default group's name and public-repository setting are not documented, so the screen is the check for those), and no `rl-onprem` line; then the organization's current policy. If `rl-onprem` is listed, skip to step 4.
 2. **Create the group:** go to `https://github.com`, click the profile picture, then **Organizations**, click **russetleaf**, then **Settings**; in the left sidebar, click **Actions**, then **Runner groups**; click **New runner group**. Enter the name `rl-onprem` in the group's name field (GitHub's page says only "Enter a name for your runner group", so the field's label is not documented: it is the first text field of the form). Under **Repository access**, use the dropdown to choose **Selected repositories**, click the gear icon, and in the popup use the checkboxes to select `russetleaf-onprem-jobs` only, then close the popup with its close button (the × in its corner) or by clicking outside it. GitHub's page documents these controls only in its section "Changing which repositories can access a runner group", whose final button is **Save group**; its section on creating a group says only "Assign a policy for repository access", so the screen is the check here. Leave the checkbox that lets public repositories use the group cleared (its label is not documented; GitHub's page says only that by default only private repositories can use a group's runners, which can be overridden: it is the checkbox that names public repositories). Click **Create group**. Expected: `rl-onprem` in the list of runner groups.
 3. **Set the fork-approval policy** for the organization and each public repository:
 
@@ -856,7 +877,7 @@ Two GitHub Apps serve the runners ([step 5.5 spec](../../specs/phase-1/5.5-self-
     aws sts get-caller-identity --profile rl-onprem-admin --query Arn --output text
     ```
 
-    Expected: an ARN containing `AWSReservedSSO_admin_`. If it fails instead (an expired or missing session), sign in with this command, on its own, since it prompts in the browser:
+    Expected: an ARN containing `AWSReservedSSO_admin_`. If it fails instead (an expired or missing session), sign in with this command, on its own and not logged, since it prompts in the browser:
 
     ```bash
     aws sso login --sso-session russetleaf
