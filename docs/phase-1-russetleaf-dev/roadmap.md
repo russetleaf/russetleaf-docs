@@ -4,7 +4,7 @@ The milestones for building [Phase 1](plan.md), with target dates, and the actua
 
 ## Assumptions (re-baselined 2026-12-28, at about 58 hours a week)
 
-This schedule replaces the one set at the baseline of 2026-12-01 at 20 hours a week, which is kept in Git history (decision log, 2026-12-28); that baseline still starts the performance factor's measurement. The earlier baseline of 2026-12-01 at 60 hours a week is in Git history too (decision log, 2026-12-01).
+This schedule replaces the one set at the baseline of 2026-12-01 at 20 hours a week, kept frozen as [baseline 2026-12-01](baselines/2026-12-01.md) (decision log, 2026-12-28); that baseline still starts the performance factor's measurement. This schedule is frozen as [baseline 2026-12-28](baselines/2026-12-28.md), and the [baseline comparison](#baseline-comparison) shows both beside the current forecast. The earlier baseline of 2026-12-01 at 60 hours a week is in Git history (decision log, 2026-12-01).
 
 - **Start:** **Monday, December 28, 2026**, for the remaining work.
 - **Pace:** about **58 hours a week**, about 9⅔ hours a day over **six days**, with **Saturdays off**: the hours tracked in the week to 2026-12-28 (58.1). The weekly progress review measures the real pace.
@@ -50,6 +50,20 @@ What each milestone shows when it is done:
 - **M6:** the post go-live review of the improvements list, progressive delivery, sandboxing, runtime security, security detections as code, mail and identity monitoring, cost and tracing, keyless AWS access, and the rollback, node-failure and disaster drills.
 - **M7:** SLOs and error budgets, DORA metrics, Backstage and a second service, the threat model and control matrix, chaos and postmortems, strategy documents, fleet management, and knowledge sharing (engineering write-ups).
 
+## Baseline comparison
+
+Each re-baseline is kept as a frozen file in `baselines/`, with its assumptions, milestone dates and a Gantt chart: [baseline 2026-12-01](baselines/2026-12-01.md) (20 hours a week) and [baseline 2026-12-28](baselines/2026-12-28.md) (about 58 hours a week, factor 0.64). The weekly progress review updates only the **current forecast** and **variance** columns; the baseline columns never change. **Variance** is the current forecast's target date against the target of the baseline in force (2026-12-28), in calendar days, negative when early.
+
+| Milestone | Baseline 2026-12-01 (target / latest) | Baseline 2026-12-28 (target / latest) | Current forecast (target / latest) | Variance |
+|---|---|---|---|---|
+| **M1 Foundations** | Dec 29, 2026 / Jan 6, 2027 | Dec 21, 2026 (actual) | Dec 21, 2026 (actual) | 0 days |
+| **M2 Cluster up** | Jan 13 / Jan 21, 2027 | Dec 15, 2026 (actual) | Dec 15, 2026 (actual) | 0 days |
+| **M3 AWS, GitOps and platform services** | Mar 19 / Apr 12, 2027 | Jan 3 / Jan 4, 2027 | Jan 3 / Jan 4, 2027 | 0 days |
+| **M4 WordPress live with staging and promotion** | May 14 / Jun 21, 2027 | Jan 15 / Jan 19, 2027 | Jan 15 / Jan 19, 2027 | 0 days |
+| **M5 Core tier complete and published** | Jun 15 / Jul 28, 2027 | Jan 22 / Jan 28, 2027 | Jan 22 / Jan 28, 2027 | 0 days |
+| **M6 Production hardening and operations** | Sep 30 / Dec 10, 2027 | Feb 16 / Feb 28, 2027 | Feb 16 / Feb 28, 2027 | 0 days |
+| **M7 Advanced practices; Phase 1 complete** | Dec 7, 2027 / Mar 3, 2028 | Mar 3 / Mar 18, 2027 | Mar 3 / Mar 18, 2027 | 0 days |
+
 ## Lead times
 
 Anything that takes time outside the project's hours, such as an approval, a review by a provider, a delivery or data that has to build up, is started by the step that first makes it possible, not by the step that needs it, as materials are ordered to arrive when the work reaches them. Each one is listed here with the step that starts it and the step that needs it, and a spec's "Check first" list adds a row for any new one it finds.
@@ -78,4 +92,5 @@ The dates are not fixed: a faster pace, a re-estimate or a re-baseline can leave
 - **Actuals:** the weekly review sets each step's **Actual hours** on the Projects board from Timewarrior; when a step closes, record its total in the plan's checklist, and fill in this table's **Actual** columns when a milestone closes.
 - **Weekly progress review,** every Monday at 09:00 New York time: `tools/progress_report.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project 1` (a dry run), checked, then again with `--apply`, which sets the board's Actual hours and posts the board's status update. The report also shows the share of hours tagged `rework`, and compares the performance factor of finished steps that used the prep agent with those that did not, stating how many steps each figure rests on. The **performance factor** is every hour tracked under a step or `pm` since the baseline date, over the estimate midpoints of the finished steps whose first tracked hour is on or after that date, so each estimate was set before work on it began (decision log, 2026-12-28); it stays 1.0 until three such steps are finished (decision log, 2026-12-07). It also recalculates the open [lead times](#lead-times) from that week's forecast and reports any that no longer fit; the status of each request (a support case, a review) is still checked by hand. The status is **on track** when every milestone's forecast is by its target date, **at risk** when one is after its target date or a lead time no longer fits, and **off track** when one is after its latest date. The review also checks the [improvements list](improvements.md)'s **Deferred** rows against their **Due** steps and dates.
 - **Milestone retro:** when a milestone closes, add a short note to the plan's decision log: estimated vs actual hours, what took longer and why, and what changes for the next milestone.
-- **Re-baselining:** when the weekly review is off track, re-plan the remaining dates here the same week (keep the original baseline in Git history and say so in the decision log), rather than waiting for a milestone to finish late.
+- **Re-baselining:** when the weekly review is off track, re-plan the remaining dates here the same week, rather than waiting for a milestone to finish late, and say so in the decision log.
+- **Frozen baselines:** each re-baseline adds a new file `baselines/<date>.md` with its assumptions, milestone dates and a Mermaid Gantt chart, adds a column to the [baseline comparison](#baseline-comparison) and a `nav` entry in `mkdocs.yml`; an existing baseline file is never edited, so any two baselines can be compared (decision log, 2026-12-28).

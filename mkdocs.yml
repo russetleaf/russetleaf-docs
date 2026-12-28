@@ -95,6 +95,8 @@ nav:
       - Design: phase-1-russetleaf-dev/design.md
       - Plan: phase-1-russetleaf-dev/plan.md
       - Roadmap: phase-1-russetleaf-dev/roadmap.md
+      - Baseline 2026-12-01: phase-1-russetleaf-dev/baselines/2026-12-01.md
+      - Baseline 2026-12-28: phase-1-russetleaf-dev/baselines/2026-12-28.md
       - Disaster recovery: phase-1-russetleaf-dev/disaster-recovery.md
       - Improvements after go-live: phase-1-russetleaf-dev/improvements.md
       - Setup guides:
