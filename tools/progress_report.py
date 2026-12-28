@@ -81,6 +81,15 @@ def hours_by_tag(intervals, since=None):
     return totals
 
 
+def all_in_factor(hours_since, earned, measured, min_measured=3):
+    """The performance factor (decision log, 2026-12-28): every hour tracked under a step or `pm`
+    since the baseline, over the estimate midpoints of the measured steps (the hours earned), so
+    `pm`, rework and work on unfinished steps count; 1.0 until `min_measured` steps are measured."""
+    if measured < min_measured or not earned or not hours_since:
+        return 1.0
+    return hours_since / earned
+
+
 def add_workdays(day, hours, pace):
     """The date on which `hours` more work is done, at `pace` hours a week, Saturdays off."""
     per_day = pace / WORKDAYS_PER_WEEK
@@ -261,9 +270,9 @@ def main():
         pace, pace_note = planned_pace, f"the roadmap's {planned_pace:.0f} hours a week (under four weeks tracked)"
 
     done_mid = sum(midpoint(s['estimate']) for s in steps if s['num'] in measured)
-    done_actual = sum(actual.get(s['num'], 0.0) for s in steps if s['num'] in measured)
+    hours_since = sum(h for t, h in hours_by_tag(intervals, since).items() if t in step_nums or t == 'pm')
     min_measured = 3
-    factor = done_actual / done_mid if len(measured) >= min_measured and done_mid and done_actual else 1.0
+    factor = all_in_factor(hours_since, done_mid, len(measured), min_measured)
 
     # Agent use (decision log, 2026-12-01): the performance factor of the finished steps that
     # used the prep agent against those that did not, and the share of hours spent on rework
@@ -325,8 +334,9 @@ def main():
         f'**Weekly progress review, {today:%a, %b %-d, %Y}: {label}**', '',
         (f"Hours tracked in the last seven days: **{sum(h for t, h in week.items() if t in step_nums or t == 'pm'):.1f}**"
          f' (planned pace {planned_pace:.0f}). Forecasts use {pace_note} and a performance factor of'
-         f' **{factor:.1f}** (actual hours over the estimate midpoints of the steps both started and finished'
-         f' since the baseline of {baseline}: {len(measured)} so far; 1.0 until {min_measured}).'),
+         f' **{factor:.2f}** (every hour tracked under a step or `pm` since the baseline of {baseline}, over the'
+         f' estimate midpoints of the steps both started and finished since then: {len(measured)} so far;'
+         f' 1.0 until {min_measured}).'),
         '', '| Step | Hours this week |', '|---|---|', *(week_rows or ['| (none) | 0 |']), '',
         '| Milestone | Hours left (forecast) | Forecast finish | Target | Latest | |', '|---|---|---|---|---|---|', *lines,
         '', agent_line,

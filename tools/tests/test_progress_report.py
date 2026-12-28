@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""Tests for progress_report.py's lead times: the roadmap table and the weekly date check.
+"""Tests for progress_report.py: the lead times (the roadmap table and the weekly date check) and the performance factor.
 
 Nothing is run or posted."""
 import datetime as dt
@@ -149,6 +149,18 @@ class DeadlineSection(unittest.TestCase):
         lines, met = pr.deadline_section([], TODAY)
         self.assertIn('| (none) | | | |', lines)
         self.assertFalse(met)
+
+
+class AllInFactor(unittest.TestCase):
+    def test_every_hour_since_the_baseline_over_the_hours_earned(self):
+        self.assertAlmostEqual(pr.all_in_factor(146.4, 230.5, 12), 146.4 / 230.5)
+
+    def test_one_until_three_steps_are_measured(self):
+        self.assertEqual(pr.all_in_factor(40.0, 50.0, 2), 1.0)
+
+    def test_one_with_nothing_earned_or_tracked(self):
+        self.assertEqual(pr.all_in_factor(40.0, 0.0, 5), 1.0)
+        self.assertEqual(pr.all_in_factor(0.0, 50.0, 5), 1.0)
 
 
 if __name__ == '__main__':
