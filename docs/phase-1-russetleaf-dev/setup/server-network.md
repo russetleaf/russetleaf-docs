@@ -278,7 +278,7 @@ The workstation's private key is generated on the workstation and never leaves i
 ## Part 5: Backups and BIOS passwords
 
 1. **Back up the ER605's configuration:** sign in to the router as in [Part 4, step 7](#part-4-wireguard-for-the-workstation), go to **System Tools → Management → Backup & Restore**, choose **Export unencrypted configuration file** in the **Backup** section, and download it. The router's own encryption is not used: it adds a password that would be stored beside the file anyway, and a backup that cannot be decrypted at restore time is worthless; the file is encrypted with the kit passphrase instead. The file (about 250 KB with firmware 2.4.10) is too large for a Bitwarden note, so it is kept **next to the vault exports**, in the same places and with the same encryption ([break-glass kit setup guide](break-glass-kit.md#part-4-the-encrypted-export-of-the-bitwarden-vault)):
-    1. **Encrypt it in memory** and prove the encrypted copy, removing the download from the disk. Use one terminal for steps 1 to 3, since they share its variables. First find the download, the newest file in `~/Downloads`:
+    1. **Encrypt it in memory** and prove the encrypted copy, removing the download from the disk. The encrypted file is kept in the memory folder `/dev/shm/rl-router` until sub-step 3 deletes it, and each block finds it there itself, since a logged block's variables do not reach the next one. First find the download, the newest file in `~/Downloads`:
 
         ```bash
         dl="$(ls -1t ~/Downloads/* | head -n 1)" && ls -l "${dl}"
@@ -287,7 +287,9 @@ The workstation's private key is generated on the workstation and never leaves i
         It shows the router's file, about 250 KB, with the time it was downloaded; if it shows another file, stop and move the router's file to be the newest. Then encrypt it; `gpg` asks for the kit passphrase twice, and once more for the check:
 
         ```bash
-        rl_tmp="$(mktemp -d -p /dev/shm rl-router.XXXX)"
+        dl="$(ls -1t ~/Downloads/* | head -n 1)"
+        rl_tmp=/dev/shm/rl-router
+        mkdir -m 700 "${rl_tmp}"
         cfg="${rl_tmp}/rl-onprem-rt01-config-$(date +%F).bin"
         cp "${dl}" "${cfg}"
         shred -u "${dl}"
@@ -299,9 +301,10 @@ The workstation's private key is generated on the workstation and never leaves i
         ```
 
         On an SSD, `shred` cannot guarantee that the old blocks are overwritten; full-disk encryption on the workstation covers what remains.
-    2. **Store it** like the exports, in the folder on **Google Drive** and the folder on **OneDrive** that hold `russetleaf-break-glass-kit.txt.gpg`. When an older `rl-onprem-rt01-config-<date>.bin.gpg` is there, delete it first, and then from the trash ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**). Upload `${cfg}.gpg` from memory through each service's web page (in the browser's file dialog, Ctrl+L takes a typed path; `echo "${cfg}.gpg"` prints it), then download both copies to `~/Downloads` (the browser names the second one with a number) and compare them with the original; they are deleted only if both match:
+    2. **Store it** like the exports, in the folder on **Google Drive** and the folder on **OneDrive** that hold `russetleaf-break-glass-kit.txt.gpg`. When an older `rl-onprem-rt01-config-<date>.bin.gpg` is there, delete it first, and then from the trash ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**). Upload the encrypted file from memory through each service's web page (in the browser's file dialog, Ctrl+L takes a typed path; `ls /dev/shm/rl-router` names the file), then download both copies to `~/Downloads` (the browser names the second one with a number) and compare them with the original; they are deleted only if both match:
 
         ```bash
+        cfg="$(ls -1t /dev/shm/rl-router/rl-onprem-rt01-config-*.bin.gpg | head -n 1)"; cfg="${cfg%.gpg}"
         n=0
         for f in ~/Downloads/rl-onprem-rt01-config-*.gpg; do
           [ -e "${f}" ] && cmp "${cfg}.gpg" "${f}" && echo "${f}: identical" && n=$((n + 1))
@@ -313,6 +316,7 @@ The workstation's private key is generated on the workstation and never leaves i
         It ends with `2 identical` and `Downloads removed`; with fewer, find where the browser saved the copies before going on. Then plug in the USB stick (`RL-KIT`), replace the older backup on it with the new one, check the copy and unmount the stick, and return it to the safe:
 
         ```bash
+        cfg="$(ls -1t /dev/shm/rl-router/rl-onprem-rt01-config-*.bin.gpg | head -n 1)"; cfg="${cfg%.gpg}"
         kit_usb="/media/${USER}/RL-KIT"
         rm -f "${kit_usb}"/rl-onprem-rt01-config-*.bin.gpg
         cp "${cfg}.gpg" "${kit_usb}/"
@@ -330,6 +334,8 @@ The workstation's private key is generated on the workstation and never leaves i
         Then replace the note's backup line, check it ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), lock the CLI and delete the folder in memory:
 
         ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        cfg="$(ls -1t /dev/shm/rl-router/rl-onprem-rt01-config-*.bin.gpg | head -n 1)"; cfg="${cfg%.gpg}"
         bw sync      # the CLI's copy of the vault does not include items added since its last sync
         item_id="$(bw get item 'rl-onprem-rt01 - admin login' | jq -r .id)"
         bw get item "${item_id}" \
@@ -339,7 +345,7 @@ The workstation's private key is generated on the workstation and never leaves i
         bw sync
         bw get item "${item_id}" | jq -r '[.notes | split("\n")[] | select(startswith("Configuration backup: "))] | "\(length) backup line(s)"'
         bw lock && unset BW_SESSION
-        rm -rf "${rl_tmp}"
+        rm -rf /dev/shm/rl-router
         ```
 
     Expected: `Note updated`, then `1 backup line(s)`.

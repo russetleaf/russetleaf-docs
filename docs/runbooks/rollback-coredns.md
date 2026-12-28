@@ -156,10 +156,12 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
     git push -u origin "pm-revert-coredns-${bad:0:7}"
     ```
 
-    **Expected:** `Already up to date.` or a fast-forward; the broken commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop: switch back to `main`, delete the new branch, set the variable `bad` to the right commit's hash, and run the last three lines again. Then open the pull request from the repository's template, wait for its checks, and merge it:
+    **Expected:** `Already up to date.` or a fast-forward; the broken commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop: switch back to `main`, delete the new branch, set the variable `bad` to the right commit's hash, and run the last three lines again. Then open the pull request from the repository's template, wait for its checks, and merge it; the block reads the short hash back from the branch's name, since a logged block's variables do not reach the next one:
 
     ```bash
-    gh pr create --title "Revert the CoreDNS change ${bad:0:7} (emergency change)" --body-file .github/pull_request_template.md
+    cd ~/GitHub/russetleaf-gitops
+    short="$(git branch --show-current | sed -n 's/^pm-revert-coredns-//p')"
+    gh pr create --title "Revert the CoreDNS change ${short} (emergency change)" --body-file .github/pull_request_template.md
     gh pr checks --watch
     gh pr merge --squash --delete-branch
     git switch main && git pull --ff-only
@@ -273,18 +275,20 @@ Talos's manifest controller creates an object only when it is missing and not li
     ```bash
     env | grep -E '^TF_VAR_state_passphrase=' | cut -d= -f1
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
     ```
 
-    **Expected:** `TF_VAR_state_passphrase`, then `Bitwarden unlocked` or `Bitwarden LOCKED`. Only if `LOCKED`, unlock it on its own; `bw unlock` asks for the Bitwarden master password of the project's account (from memory):
+    **Expected:** `TF_VAR_state_passphrase`, `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. Only if `LOCKED`, unlock it on its own; `bw unlock` asks for the Bitwarden master password of the project's account (from memory):
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-    **Expected:** no output. Then the provider credentials, as the folder's README reads them:
+    **Expected:** no output. Then the provider credentials, as the folder's README reads them. Its exports must last in the terminal for the plan and the apply, so this block is copied on its own and not logged (a logged block runs in a child shell); it sets the data folder itself:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
     export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
     export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
@@ -318,10 +322,16 @@ Talos's manifest controller creates an object only when it is missing and not li
     ```bash
     kubectl -n kube-system get deployment,configmap coredns
     kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
+    ```
+
+    Then lock Bitwarden and clear the variables, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw lock; unset BW_SESSION CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
     ```
 
-    **Expected:** the Deployment `coredns` with Talos's settings (`2/2`, a soft anti-affinity), the ConfigMap present, two pods `Running` and `Ready` (they may share a node), then `Your vault is locked.`. Until the hand-back, sync nothing in `coredns` and run no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
+    **Expected:** the Deployment `coredns` with Talos's settings (`2/2`, a soft anti-affinity), the ConfigMap present, two pods `Running` and `Ready` (they may share a node), then, from the second block, `Your vault is locked.`. Until the hand-back, sync nothing in `coredns` and run no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
 6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), apply `envs/onprem` again without the `-var` (steps 3 and 4 above, so `bootstrap_inline_manifests` takes its default, `false`), then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed:
 
     ```bash

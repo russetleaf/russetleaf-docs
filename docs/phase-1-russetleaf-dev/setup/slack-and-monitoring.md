@@ -81,6 +81,7 @@ The clusters and workflows post through one custom Slack app, with a single perm
     Then:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
     token="$(bw get password 'Slack russetleaf - bot token')" && [ -n "${token}" ] \
       && printf 'Authorization: Bearer %s\n' "${token}" \
@@ -176,6 +177,7 @@ Two free services watch the platform from outside, so a dead cluster or a broken
     Check the item from step 4 first ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)):
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     n='Slack russetleaf #rl-security - incoming webhook'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
@@ -184,6 +186,7 @@ Two free services watch the platform from outside, so a dead cluster or a broken
     Expected: `1 item(s) named Slack russetleaf #rl-security - incoming webhook`, then `notes: set`. Anything else: fix the item before going on. Then check that it **works**: one test message posted with the URL from the item, which is passed to `curl` on its standard input, so it is never on a command line:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     url="$(bw get notes 'Slack russetleaf #rl-security - incoming webhook')" && [ -n "${url}" ] \
       && printf 'url = "%s"\n' "${url}" \
         | curl -s -K - -X POST -H 'Content-type: application/json' --data '{"text":"[test] Webhook check (Slack setup guide, Part 5)"}'
@@ -194,6 +197,7 @@ Two free services watch the platform from outside, so a dead cluster or a broken
     Expected: `ok`, and the test message in `#rl-security`. Then:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     gh api -X PUT repos/russetleaf/russetleaf-docs/environments/slack-security --input - \
       <<<'{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
     gh api -X POST repos/russetleaf/russetleaf-docs/environments/slack-security/deployment-branch-policies \
@@ -280,6 +284,7 @@ Cloudflare posts tunnel health, tunnel changes and HTTP DDoS attacks to `#rl-onp
     Then:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     n='Slack russetleaf #rl-onprem-alerts - incoming webhook'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)")'

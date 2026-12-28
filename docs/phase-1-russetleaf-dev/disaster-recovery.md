@@ -162,13 +162,16 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
     ```
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     item="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .notes')"
     [ -n "${item}" ] && printf '%s\n' "${item}" | grep -q 'BEGIN EC PRIVATE KEY' && echo "Item found" || echo "Item not found: stop here"
     ```
 
-    Expected: `Item found`. If it prints `Item not found: stop here`, run `unset item`, `bw lock` and `unset BW_SESSION`, and follow **A new root** once cert-manager has issued one. Then restore the Secret:
+    Expected: `Item found`. If it prints `Item not found: stop here`, lock Bitwarden with the last block below and follow **A new root** once cert-manager has issued one. Then restore the Secret; the block reads the item again itself, since a logged block's variables do not reach the next one:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    item="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .notes')"
     kubectl get namespace cert-manager >/dev/null 2>&1 || kubectl create namespace cert-manager
     kubectl -n cert-manager create secret generic internal-ca-root --type=kubernetes.io/tls \
       --from-file=tls.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
@@ -177,6 +180,12 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
     kubectl -n cert-manager annotate secret internal-ca-root cert-manager.io/issuer-name=internal-ca-selfsigned \
       cert-manager.io/issuer-kind=ClusterIssuer cert-manager.io/issuer-group=cert-manager.io
     unset item
+    ```
+
+    Then lock Bitwarden, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw lock
     unset BW_SESSION
     ```
@@ -186,6 +195,7 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
     **A new root** (after a compromise, or when the restore came too late) replaces the item. Unlock Bitwarden as above, then save the cluster's root as a new item and only then move the old one to the trash, where Bitwarden keeps it for 30 days; nothing prints the key:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     old_id="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .id')"
     crt="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.crt}' | base64 -d)"
     key="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.key}' | base64 -d)"

@@ -81,10 +81,13 @@ Run every command in this part, and in Part 4, in one terminal, since each uses 
     client_id="$(gh api apps/russetleaf-renovate --jq .client_id)" && echo "${client_id}"
     ```
 
-5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub russetleaf-renovate - app private key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The command stops if the Client ID is empty:
+5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub russetleaf-renovate - app private key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The block finds the file and reads the Client ID again itself, since a logged block's variables do not reach the next one, and stops if either is empty:
 
     ```bash
-    [ -n "${client_id}" ] && bw get template item \
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    pem="$(ls -t ~/Downloads/russetleaf-renovate.*.private-key.pem | head -n 1)"
+    client_id="$(gh api apps/russetleaf-renovate --jq .client_id)"
+    [ -n "${pem}" ] && [ -n "${client_id}" ] && bw get template item \
       | jq --arg notes "$(cat "${pem}")" --arg cid "${client_id}" \
         '.type = 2 | .secureNote = {type: 0} | .name = "GitHub russetleaf-renovate - app private key"
          | .notes = $notes | .fields = [{name: "Client ID", value: $cid, type: 0}] | .login = null' \
@@ -95,6 +98,8 @@ Run every command in this part, and in Part 4, in one terminal, since each uses 
     Then **check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), and that its note matches the file, before the file is deleted:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    pem="$(ls -t ~/Downloads/russetleaf-renovate.*.private-key.pem | head -n 1)"
     n='GitHub russetleaf-renovate - app private key'
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
     [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .notes')" = "$(cat "${pem}")" ] \
@@ -103,7 +108,7 @@ Run every command in this part, and in Part 4, in one terminal, since each uses 
 
     Expected: `Item created`, then `1 item(s) named GitHub russetleaf-renovate - app private key`, `notes: set` and `fields: Client ID`, then `Note matches the key file`, which shows the saved key **works** as the file does (Part 4's first workflow run uses it). Anything else: keep the file, and fix the item before step 6.
 
-6. **Delete the downloaded file** once the item is saved: `shred -u "${pem}"`. The vault, and the environment secret in Part 4, are its only copies.
+6. **Delete the downloaded file** once the item is saved: `shred -u ~/Downloads/russetleaf-renovate.*.private-key.pem`. The vault, and the environment secret in Part 4, are its only copies.
 
 ## Part 3: Install the app on the four repos (once)
 
@@ -127,6 +132,7 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 2. **Add the two secrets** from the Bitwarden item, in the terminal from Part 2, with the CLI still unlocked; each value is checked before it is sent, since `bw` prints nothing when it is locked or in the wrong data folder:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     item="GitHub russetleaf-renovate - app private key"
     cid="$(bw get item "${item}" | jq -r '.fields[] | select(.name == "Client ID") | .value')" && [ -n "${cid}" ] \
       && gh secret set RENOVATE_APP_CLIENT_ID --env renovate -R russetleaf/russetleaf-docs --body "${cid}" \

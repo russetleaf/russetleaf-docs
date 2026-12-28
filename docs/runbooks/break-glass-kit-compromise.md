@@ -173,6 +173,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     ```
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync      # without it, the CLI returns the old token from its last sync
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
     pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
@@ -185,6 +186,8 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     The run succeeds, which shows the new token works. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token works with GitLab's API, and the old one, from the item's password history, is refused:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    repo=russetleaf-docs     # the same repo as the block above
     n="GitLab russetleaf/${repo} - personal access token"
     item="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
     jq -r --arg n "${n}" 'length | "\(.) item(s) named \($n)"' <<<"${item}"
@@ -202,12 +205,14 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 3. **The Slack bot token** (item `Slack russetleaf - bot token`): revoke it, which also deactivates the bot and removes it from its channels, then install the app again for a new one:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     curl -sS -H "Authorization: Bearer $(bw get password 'Slack russetleaf - bot token')" https://slack.com/api/auth.revoke
     ```
 
     The response shows `"revoked": true`. In the app's settings (`https://api.slack.com/apps`, `russetleaf-bot`), open **Install App** and install it to the workspace again; the new **Bot token** is under **OAuth Tokens** on **OAuth & Permissions**. Update the item, add the bot to every channel again ([Slack setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), Part 2, step 3), and post a test message as in that guide's checks. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token works with Slack's `auth.test`, and the old one, from the item's password history, is refused:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
     n='Slack russetleaf - bot token'
     item="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"

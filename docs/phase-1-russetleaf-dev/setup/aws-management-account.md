@@ -227,6 +227,8 @@ The `RestrictRegions` SCP denies every request outside `us-east-1` and `us-west-
 4. **Delete them in `russetleaf-policy-test`,** with the SCP detached from Policy Staging only while the script runs. First the policy and OU IDs, read-only:
 
     ```bash
+    p=rl-mgmt-admin
+    root="$(aws organizations list-roots --profile "${p}" --query 'Roots[0].Id' --output text)"
     ou="$(aws organizations list-organizational-units-for-parent --profile "${p}" --parent-id "${root}" \
       --query "OrganizationalUnits[?Name=='Policy Staging'].Id" --output text)"
     scp="$(aws organizations list-policies --profile "${p}" --filter SERVICE_CONTROL_POLICY \
@@ -237,6 +239,13 @@ The `RestrictRegions` SCP denies every request outside `us-east-1` and `us-west-
     Expected: one `ou-` ID and one `p-` ID. Then detach, wait until the account reaches `eu-west-1`, delete, and attach again; the attach runs even if a command before it fails:
 
     ```bash
+    p=rl-mgmt-admin
+    root="$(aws organizations list-roots --profile "${p}" --query 'Roots[0].Id' --output text)"
+    ou="$(aws organizations list-organizational-units-for-parent --profile "${p}" --parent-id "${root}" \
+      --query "OrganizationalUnits[?Name=='Policy Staging'].Id" --output text)"
+    scp="$(aws organizations list-policies --profile "${p}" --filter SERVICE_CONTROL_POLICY \
+      --query "Policies[?Name=='RestrictRegions'].Id" --output text)"
+    [[ "${ou}" =~ ^ou- ]] && [[ "${scp}" =~ ^p- ]] &&
     aws organizations detach-policy --profile "${p}" --policy-id "${scp}" --target-id "${ou}" &&
       timeout 300 bash -c 'until aws ec2 describe-vpcs --profile rl-policytest-admin --region eu-west-1 >/dev/null 2>&1; do sleep 5; done' &&
       scripts/aws/delete-default-vpcs.sh --apply --profile rl-policytest-admin

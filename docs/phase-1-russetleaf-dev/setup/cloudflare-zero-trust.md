@@ -75,6 +75,7 @@ export BW_SESSION="$(bw unlock --raw)"
 First check the item Part 3 saved ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)):
 
 ```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 n='Cloudflare russetleaf - rl-onprem-opentofu API token'
 bw sync
 bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
@@ -85,6 +86,7 @@ Expected: `Syncing complete.`, `1 item(s) named Cloudflare russetleaf - rl-onpre
 Then check that it **works**: ask Cloudflare whether the token is valid; the token goes only into the request's header, read from standard input so it is not on a command line, and is never printed:
 
 ```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 item="Cloudflare russetleaf - rl-onprem-opentofu API token"
 token="$(bw get password "${item}")"
 account_id="$(bw get item "${item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
@@ -132,6 +134,7 @@ Cloudflare Access signs the operator in with the Workspace account, through an O
     Then:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     n='Google Workspace russetleaf - rl-onprem-access OAuth client'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end)")'

@@ -103,6 +103,10 @@ The tag policy enforces the values of `Project`, `Site` and `Env` on EC2 resourc
 2. **Create a volume with a wrong-case key, and read its compliance:**
 
     ```bash
+    p=(--profile rl-policytest-admin --region us-east-1)
+    az="$(aws ec2 describe-availability-zones "${p[@]}" \
+      --filters Name=zone-type,Values=availability-zone \
+      --query 'AvailabilityZones[0].ZoneName' --output text)"
     tags='ResourceType=volume,Tags=[{Key=Name,Value=rl-use1-tag-policy-test},'
     tags+='{Key=managedby,Value=opentofu}]'
     [[ "${az}" =~ ^us-east-1[a-z]$ ]] &&
@@ -119,11 +123,15 @@ The tag policy enforces the values of `Project`, `Site` and `Env` on EC2 resourc
       --query 'ResourceTagMappingList[].ComplianceDetails' --output json
     ```
 
-    Expected: `volume: vol-` followed by 17 characters, then one entry with `"NoncompliantKeys": ["managedby"]`, `"KeysWithNoncompliantValues": []`, the four keys under `MissingTagKeys` (`Site`, `Project`, `ManagedBy`, `Env`) and `"ComplianceStatus": false`. If the list is empty, the report has not caught up: wait five minutes and run the last command again.
+    Expected: `volume: vol-` followed by 17 characters, then one entry with `"NoncompliantKeys": ["managedby"]`, `"KeysWithNoncompliantValues": []`, the four keys under `MissingTagKeys` (`Site`, `Project`, `ManagedBy`, `Env`) and `"ComplianceStatus": false`. If the list is empty, the report has not caught up: wait five minutes and run the last command again, with the block's first line (`p=`) before it.
 
 3. **Delete the volume:**
 
     ```bash
+    p=(--profile rl-policytest-admin --region us-east-1)
+    vol="$(aws ec2 describe-volumes "${p[@]}" \
+      --filters Name=tag:Name,Values=rl-use1-tag-policy-test \
+      --query 'Volumes[0].VolumeId' --output text)"
     echo "deleting: ${vol:-none}"
     [[ "${vol:-}" =~ ^vol-[0-9a-f]{17}$ ]] &&
       aws ec2 delete-volume "${p[@]}" --volume-id "${vol}" &&
@@ -165,9 +173,10 @@ The test needs the account to have no account-level S3 Block Public Access, whic
 2. **Create the bucket with a public-read policy:**
 
     ```bash
+    p=(--profile rl-policytest-admin --region us-east-1)
     b="rl-policytest-rcp-test-$(tr -dc 'a-z0-9' </dev/urandom | head -c 8)"
     echo "bucket: ${b}"
-    f="$(mktemp)"
+    f=/dev/shm/rl-rcp-test.txt
     printf 'rcp test\n' >"${f}"
     aws s3api create-bucket "${p[@]}" --bucket "${b}" \
       --query Location --output text
@@ -186,11 +195,14 @@ The test needs the account to have no account-level S3 Block Public Access, whic
       --query PolicyStatus.IsPublic --output text
     ```
 
-    Expected: the bucket's name, `/` and its name, an entity tag, then `True`: S3 rates the policy public, so S3 itself would let anyone read the object. If `put-bucket-policy` fails because `BlockPublicPolicy` prevents it, the bucket's setting has not taken effect yet: wait a minute and run the last five lines again, from `pol=`.
+    Expected: the bucket's name, `/` and its name, an entity tag, then `True`: S3 rates the policy public, so S3 itself would let anyone read the object. If `put-bucket-policy` fails because `BlockPublicPolicy` prevents it, the bucket's setting has not taken effect yet: wait a minute and run the last five lines again, from `pol=`, after step 3's first three lines, which set `p` and `b` again (a logged block's variables do not reach the next one).
 
 3. **Request the object three ways:**
 
     ```bash
+    p=(--profile rl-policytest-admin --region us-east-1)
+    b="$(aws s3api list-buckets "${p[@]}" \
+      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --output text)"
     curl -s -o /dev/null -w 'anonymous HTTPS: %{http_code}\n' \
       "https://${b}.s3.us-east-1.amazonaws.com/test.txt"
     aws s3api get-object "${p[@]}" --bucket "${b}" --key test.txt \
@@ -209,6 +221,9 @@ The test needs the account to have no account-level S3 Block Public Access, whic
 
     ```bash
     unset dist domain
+    p=(--profile rl-policytest-admin --region us-east-1)
+    b="$(aws s3api list-buckets "${p[@]}" \
+      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --output text)"
     oc='Name=rl-policytest-rcp-test,SigningProtocol=sigv4,'
     oc+='SigningBehavior=always,OriginAccessControlOriginType=s3'
     oac="$(aws cloudfront create-origin-access-control "${p[@]}" \
@@ -238,7 +253,12 @@ The test needs the account to have no account-level S3 Block Public Access, whic
 5. **Read the object through CloudFront:** the bucket policy is replaced by one that allows only this distribution, as AWS's origin access control guide gives it; the wait for the distribution to deploy takes 5 to 15 minutes, 35 at most.
 
     ```bash
-    if [[ -n "${dist:-}" ]]; then
+    p=(--profile rl-policytest-admin --region us-east-1)
+    b="$(aws s3api list-buckets "${p[@]}" \
+      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --output text)"
+    read -r dist domain < <(aws cloudfront list-distributions "${p[@]}" \
+      --query "DistributionList.Items[?Comment=='rl-policytest-rcp-test'] | [0].[Id,DomainName]" --output text)
+    if [[ "${dist:-}" =~ ^E[A-Z0-9]+$ ]]; then
       acct="$(aws sts get-caller-identity "${p[@]}" \
         --query Account --output text)"
       pol="$(jq -nc --arg r "arn:aws:s3:::${b}/test.txt" \
@@ -261,6 +281,16 @@ The test needs the account to have no account-level S3 Block Public Access, whic
 6. **Delete everything:** a distribution must be disabled, and the change deployed, before it can be deleted, which is another wait of 5 to 15 minutes.
 
     ```bash
+    p=(--profile rl-policytest-admin --region us-east-1)
+    f=/dev/shm/rl-rcp-test.txt
+    acct="$(aws sts get-caller-identity "${p[@]}" --query Account --output text)"
+    b="$(aws s3api list-buckets "${p[@]}" \
+      --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --output text)"
+    dist="$(aws cloudfront list-distributions "${p[@]}" \
+      --query "DistributionList.Items[?Comment=='rl-policytest-rcp-test'] | [0].Id" --output text)"
+    oac="$(aws cloudfront list-origin-access-controls "${p[@]}" \
+      --query "OriginAccessControlList.Items[?Name=='rl-policytest-rcp-test'] | [0].Id" --output text)"
+    echo "bucket: ${b}  distribution: ${dist}  oac: ${oac}"
     aws cloudfront get-distribution-config "${p[@]}" --id "${dist}" \
       --output json >"${f}.json"
     etag="$(jq -r .ETag "${f}.json")"
@@ -291,7 +321,7 @@ The test needs the account to have no account-level S3 Block Public Access, whic
     echo "cleanup done"
     ```
 
-    Expected: no buckets (no output), `None`, `None`, `True` four times (the account's Block Public Access on again, as `envs/security` sets it, so its next plan shows no change), `cleanup done`. If the origin access control is reported still in use, the distribution's deletion has not finished: wait a minute and run the block again from the `get-origin-access-control` line.
+    Expected: first the test's bucket, distribution and origin access control, found again by name since a logged block's variables do not reach the next one; then no buckets (no output), `None`, `None`, `True` four times (the account's Block Public Access on again, as `envs/security` sets it, so its next plan shows no change), `cleanup done`. If the origin access control is reported still in use, the distribution's deletion has not finished: wait a minute and run the block's lines up to and including the `echo` again, followed by the lines from `get-origin-access-control` on.
 
 ## Part 5: Test account suspension
 
@@ -328,6 +358,18 @@ The Suspended OU has the `DenyAll` SCP: moving a compromised account there is th
 2. **Move the account to Suspended and check it is denied:**
 
     ```bash
+    r=(--profile rl-mgmt-admin)
+    root="$(aws organizations list-roots "${r[@]}" \
+      --query 'Roots[0].Id' --output text)"
+    susp="$(aws organizations list-organizational-units-for-parent \
+      "${r[@]}" --parent-id "${root}" \
+      --query "OrganizationalUnits[?Name=='Suspended'].Id" --output text)"
+    stage="$(aws organizations list-organizational-units-for-parent \
+      "${r[@]}" --parent-id "${root}" \
+      --query "OrganizationalUnits[?Name=='Policy Staging'].Id" \
+      --output text)"
+    pt="$(aws organizations list-accounts "${r[@]}" \
+      --query "Accounts[?Name=='russetleaf-policy-test'].Id" --output text)"
     aws organizations move-account "${r[@]}" --account-id "${pt}" \
       --source-parent-id "${stage}" --destination-parent-id "${susp}"
     denied=no
@@ -352,6 +394,18 @@ The Suspended OU has the `DenyAll` SCP: moving a compromised account there is th
 3. **Move the account back and check its policies:**
 
     ```bash
+    r=(--profile rl-mgmt-admin)
+    root="$(aws organizations list-roots "${r[@]}" \
+      --query 'Roots[0].Id' --output text)"
+    susp="$(aws organizations list-organizational-units-for-parent \
+      "${r[@]}" --parent-id "${root}" \
+      --query "OrganizationalUnits[?Name=='Suspended'].Id" --output text)"
+    stage="$(aws organizations list-organizational-units-for-parent \
+      "${r[@]}" --parent-id "${root}" \
+      --query "OrganizationalUnits[?Name=='Policy Staging'].Id" \
+      --output text)"
+    pt="$(aws organizations list-accounts "${r[@]}" \
+      --query "Accounts[?Name=='russetleaf-policy-test'].Id" --output text)"
     aws organizations move-account "${r[@]}" --account-id "${pt}" \
       --source-parent-id "${susp}" --destination-parent-id "${stage}"
     allowed=no
@@ -391,7 +445,7 @@ The Suspended OU has the `DenyAll` SCP: moving a compromised account there is th
     done
     ```
 
-    Expected: `allowed after check <n>`, `allowed again: yes`, `in Policy Staging: yes`, `0`; for each Region `block-bidirectional` with `declarative-policy`, then `False` with `declarative-policy`; then the three policy types. If a Region still shows `account` or `off`, wait 2 minutes and run the block again from `for reg`.
+    Expected: `allowed after check <n>`, `allowed again: yes`, `in Policy Staging: yes`, `0`; for each Region `block-bidirectional` with `declarative-policy`, then `False` with `declarative-policy`; then the three policy types. If a Region still shows `account` or `off`, wait 2 minutes and run the block's lines from `r=` to `pt=` again, followed by the lines from `for reg` on.
 
 ## Part 6: Live tests of the identity-provider and log-key denies
 

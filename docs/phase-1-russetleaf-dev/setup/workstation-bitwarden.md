@@ -50,6 +50,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 2. **Log in with the API key,** with the `client_id` and `client_secret` from the web app's **View API key** page or the break-glass kit:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw login --apikey            # asks for client_id, then client_secret
     ```
 
@@ -58,6 +59,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 3. **Unlock and sync:** the API key only signs in; reading items still needs the master password. Sync after each unlock, since the CLI works from its own copy of the vault:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     bw sync
     bw status | jq -r '.userEmail, .status'      # the Workspace address, then "unlocked"

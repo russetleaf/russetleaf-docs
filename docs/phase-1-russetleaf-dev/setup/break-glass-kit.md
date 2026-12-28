@@ -57,7 +57,7 @@ Have these ready:
 - **Sign-ins to Google Drive and OneDrive:** the personal Google Account's Drive and the personal Microsoft account, in the Firefox profile `personal` ([workstation install guide, Part 7](workstation-install.md#part-7-two-firefox-profiles)), never in the project's profile. The Workspace account's Drive is not used: that account depends on russetleaf.dev and on credentials the kit itself holds, so it can be out of reach in exactly the cases the kit is for, and as the project's sign-in everywhere it is the account most exposed to attack; a third copy would also be one more to replace at every refresh.
 - **The kit passphrase:** generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with Bitwarden's generator (six words, separated by `-`, capitalized, with a number) **without saving it**, and memorize it. It is written down nowhere except, optionally, a sealed copy with a trusted person. Everything in the encrypted copy depends on remembering it, so the 6-monthly check below tests it.
 
-The first line points `bw` at the project's account rather than any personal one. All secret files, and the keyring the key is created in, are made in memory (`/dev/shm`), so they never reach the disk, and they are deleted at the end:
+The first line points `bw` at the project's account rather than any personal one. All secret files, and the keyring the key is created in, are made in memory (`/dev/shm`), so they never reach the disk, and they are deleted at the end. Every later block uses what this block sets, so it is copied on its own and not logged (a logged block runs in a child shell, whose variables do not last); each later block that runs `bw` also sets the data folder itself:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -78,9 +78,10 @@ mkdir -m 700 "${GNUPGHOME}"
     echo "${FPR}"    # add to the item as a Text custom field named Fingerprint
     ```
 
-2. **Export it:**
+2. **Export it;** this block and the next find the key's fingerprint again themselves, since a logged block's variables do not reach the next one:
 
     ```bash
+    FPR="$(gpg --list-keys --with-colons "RussetLeaf backups" | awk -F: '/^fpr/ {print $10; exit}')"
     gpg --armor --export "${FPR}" >"${RL_KIT}/gpg-public-key.asc"
     gpg --armor --export-secret-keys "${FPR}" >"${RL_KIT}/gpg-secret-key.asc"
     gpg --export-secret-keys "${FPR}" | paperkey --output "${RL_KIT}/gpg-paperkey.txt"
@@ -91,6 +92,7 @@ mkdir -m 700 "${GNUPGHOME}"
 3. **Test the export** in a second scratch keyring, so a bad backup is found now rather than in a disaster:
 
     ```bash
+    FPR="$(gpg --list-keys --with-colons "RussetLeaf backups" | awk -F: '/^fpr/ {print $10; exit}')"
     test_home="$(mktemp -d -p /dev/shm)"
     gpg --homedir "${test_home}" --import "${RL_KIT}/gpg-secret-key.asc"
     echo "backup test" | gpg --homedir "${test_home}" --trust-model always --encrypt --recipient "${FPR}" |
@@ -111,6 +113,7 @@ mkdir -m 700 "${GNUPGHOME}"
     Then:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     n='GnuPG russetleaf - backups key'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
@@ -120,7 +123,7 @@ mkdir -m 700 "${GNUPGHOME}"
     ```
 
     Expected: `1 item(s) named GnuPG russetleaf - backups key`, then `notes: set` and `fields: Passphrase, Fingerprint`, then `Public key matches the export`, which shows the saved public key **works** as the exported one.
-5. **Close the keyring in memory,** so the key exists only as the export:
+5. **Close the keyring in memory,** so the key exists only as the export, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     gpgconf --kill gpg-agent
@@ -135,12 +138,14 @@ The kit file is generated from Bitwarden rather than typed, so every password an
 1. **Generate the kit file** from the whole vault, as text in memory. First unlock Bitwarden on its own, since a prompt in the middle of a pasted block takes the lines pasted after it as its input and garbles them; `bw unlock` asks for the master password:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
     Then run the whole block:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
     kit_items='["AWS russetleaf-management - root login", "Google personal - operator login", "Google Workspace russetleaf - operator login",
       "Google Workspace russetleaf - super admin login", "Microsoft personal - operator login", "GnuPG russetleaf - backups key", "YubiKeys - PINs"]'
@@ -284,6 +289,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 1. **Unlock the CLI and sync,** so the export is current (skip this if the CLI is still unlocked from Part 2):
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     bw sync
     ```
@@ -291,6 +297,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 2. **Check for attachments:** a JSON export does not contain file attachments. The command prints how many items have them:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw list items | jq '[.[] | select((.attachments // []) | length > 0)] | length'
     ```
 
@@ -299,6 +306,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 3. **Export and encrypt in one step,** so the plain export is never written to a file: with `--raw` and no output file, `bw` writes the export to standard output, which `gpg` encrypts with the same settings as the kit.
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw --raw export --format json \
       | gpg --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
         --output "${RL_KIT}/russetleaf-vault-export.json.gpg"
@@ -311,6 +319,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 4. **Prove them,** after clearing the cached passphrase: each decrypted export is valid JSON, and the two item counts add up to the number `bw` lists.
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     gpgconf --reload gpg-agent
     gpg --decrypt "${RL_KIT}/russetleaf-vault-export.json.gpg" | jq '.items | length'
     gpg --decrypt "${RL_KIT}/russetleaf-shared-export.json.gpg" | jq '.items | length'
@@ -328,9 +337,10 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     udisksctl unmount --block-device "$(findmnt -no SOURCE "${kit_usb}")"
     ```
 
-6. **Lock the CLI and clean up:** delete the folder in memory.
+6. **Lock the CLI and clean up:** delete the folder in memory, in a block of its own, not logged, since `unset` must act on the terminal itself.
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw lock
     unset BW_SESSION
     gpgconf --kill gpg-agent

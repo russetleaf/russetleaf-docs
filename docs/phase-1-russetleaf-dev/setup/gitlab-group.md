@@ -70,6 +70,7 @@ The workflow pushes with a **fine-grained personal access token** of the operato
     Then, with the repo's name in place of `<repo>` in the first line:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     n='GitLab russetleaf/<repo> - personal access token'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
@@ -109,12 +110,26 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-3. **Add the three secrets to the environment.** The token is read from its Bitwarden item and checked before it is sent: without the data folder or an unlocked vault, `bw` prints nothing, and `gh` would save an empty token.
+3. **Add the three secrets to the environment.** Each block sets `repo` and the data folder itself, since a logged block's variables do not reach the next one. First the URL:
 
     ```bash
-    bw sync      # the CLI's copy of the vault does not include items added since its last sync
+    repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
     gh secret set GITLAB_URL --env gitlab-sync -R "russetleaf/${repo}" --body "https://gitlab.com/russetleaf/${repo}.git"
-    gh secret set GITLAB_USERNAME --env gitlab-sync -R "russetleaf/${repo}"     # type the GitLab username
+    ```
+
+    Then the username, in a block of its own, since `gh secret set` prompts `Paste your secret:` and hides what is typed: type the GitLab username, the **Username** of the Bitwarden item `GitLab personal - operator login`:
+
+    ```bash
+    repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
+    gh secret set GITLAB_USERNAME --env gitlab-sync -R "russetleaf/${repo}"
+    ```
+
+    Then the token, read from its Bitwarden item and checked before it is sent: without the data folder or an unlocked vault, `bw` prints nothing, and `gh` would save an empty token.
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
+    bw sync      # the CLI's copy of the vault does not include items added since its last sync
     pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
       && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
       && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"

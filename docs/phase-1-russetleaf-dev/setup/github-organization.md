@@ -113,6 +113,7 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
 3. Create the ruleset, with the repo's checks in `checks` (`15368` is the GitHub Actions app, so only a check from the repo's own workflows counts):
 
     ```bash
+    repo=russetleaf-docs     # the same repo as step 1
     checks='"bash / bash","docs / docs","security / checkov","security / gitleaks","security / zizmor"'
     jq -n --argjson c "[${checks}]" '{
       name: "main", target: "branch", enforcement: "active", bypass_actors: [],
@@ -169,7 +170,7 @@ A new outside action is added to the list in step 4 in the same change that firs
 
 ## Part 10: The project board
 
-The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step, with each step's estimate, its actual hours once it is done, and its milestone's start and latest dates from the [roadmap](../roadmap.md), and a **Roadmap** view grouped by milestone. The issues and milestones come first, from `tools/plan_to_issues.py` ([plan step 1.1](../plan.md#step-11-create-the-repos), "Track the plan on GitHub"). Steps 1–3 run in one terminal, in the `russetleaf-docs` clone.
+The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step, with each step's estimate, its actual hours once it is done, and its milestone's start and latest dates from the [roadmap](../roadmap.md), and a **Roadmap** view grouped by milestone. The issues and milestones come first, from `tools/plan_to_issues.py` ([plan step 1.1](../plan.md#step-11-create-the-repos), "Track the plan on GitHub"). Steps 1–3 run in the `russetleaf-docs` clone; step 3 reads the board's number again itself, since a logged block's variables do not reach the next one.
 
 1. Give the GitHub CLI the `project` scope, which it needs to manage boards:
 
@@ -193,7 +194,9 @@ The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step,
 3. Fill the board. The script creates the fields **Estimate** (text), **Actual hours** (number), **Start date** and **Target date** (dates), adds every step's issue, and sets its estimate and its milestone's start and latest dates; run again, it changes only values that differ:
 
     ```bash
-    tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project "${number}" --apply
+    number="$(gh project list --owner russetleaf --format json --jq '.projects[] | select(.title == "RussetLeaf Phase 1 roadmap") | .number')"
+    echo "board: ${number:-NOT FOUND}"
+    [ -n "${number}" ] && tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project "${number}" --apply
     ```
 
     The board's default workflows set the **Status** of closed issues to **Done**; set the step in progress to **In Progress** on the board.
@@ -256,9 +259,10 @@ The environment is made with the GitHub CLI from the workstation; GitHub shows i
 
     Expected: `apply`, then `main`. The `jq` that builds the request is installed by the setup script. If the environment already had the rule, the second command reports that it exists (GitHub answers HTTP 303, "Response if the same branch name pattern already exists"): go on to step 3, which shows it.
 
-3. **Check it,** in the same terminal:
+3. **Check it:**
 
     ```bash
+    env=repos/russetleaf/russetleaf-infra/environments/apply
     gh api "${env}" --jq '.protection_rules[] | [.type,
       (if has("prevent_self_review")
         then (.prevent_self_review | tostring) else "-" end),
@@ -277,10 +281,11 @@ The environment is made with the GitHub CLI from the workstation; GitHub shows i
 
 OpenTofu's plan jobs on pull requests run in a second environment, `plan`: `rl-shared-github-plan` trusts its OIDC subject `environment:plan`, and no other pull-request job, since a plan runs the pull request's code with a role that reads the state passphrase, and any party able to open a pull request in the repository, the Renovate app included, could otherwise run code with it (decision log, 2026-12-27; [step 2.1 spec](../../specs/phase-1/2.1-opentofu-bootstrap.md#decisions), decision 4). Its protection is a required reviewer, the operator, with **Prevent self-review** off, since the operator approves the plans of their own pull requests; it has **no deployment branch rule**, since a pull request's branch must deploy to it, a departure from AWS's advice to "Use deployment branches and tags to restrict which branches and tags can deploy to the environment", accepted by the operator because the reviewer's approval of each run is the protection. **Allow administrators to bypass configured protection rules** stays selected, as in `apply`. It is created, like `apply`, before the role trusts it, and is code in `russetleaf-infra/envs/github/` (`environments.tf`) from step 2.4.
 
-1. **Create the environment with its protection,** in the same terminal as the `apply` steps above (`uid` set); `deployment_branch_policy: null` lets every branch deploy ("To allow all branches to deploy, set to `null`"):
+1. **Create the environment with its protection;** `deployment_branch_policy: null` lets every branch deploy ("To allow all branches to deploy, set to `null`"):
 
     ```bash
     env_plan=repos/russetleaf/russetleaf-infra/environments/plan
+    uid="$(gh api user --jq .id)"
     jq -n --argjson id "${uid}" '{
       reviewers: [{type: "User", id: $id}],
       prevent_self_review: false,
@@ -293,6 +298,7 @@ OpenTofu's plan jobs on pull requests run in a second environment, `plan`: `rl-s
 2. **Check it:**
 
     ```bash
+    env_plan=repos/russetleaf/russetleaf-infra/environments/plan
     gh api "${env_plan}" --jq '.protection_rules[] | [.type,
       (if has("prevent_self_review")
         then (.prevent_self_review | tostring) else "-" end),
