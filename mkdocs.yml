@@ -238,6 +238,7 @@ nav:
       - "Phase 1 step 7.11: Node-failure, replacement and cold-start drills": specs/phase-1/7.11-node-failure-drills.md
       - "Phase 1 step 7.6: Version-age report": specs/phase-1/7.6-version-age-report.md
       - "Phase 1 step 9.1: Keyless AWS access for pods": specs/phase-1/9.1-keyless-aws-access.md
+      - "Phase 1 step 9.3: Post go-live improvements": specs/phase-1/9.3-post-go-live-improvements.md
       - "Phase 1 step 7.9: CrowdSec": specs/phase-1/7.9-crowdsec.md
       - "Phase 1 step 7.1: Falco": specs/phase-1/7.1-falco.md
       - "Phase 1 step 6.5: Sandboxed runtime (gVisor)": specs/phase-1/6.5-gvisor.md

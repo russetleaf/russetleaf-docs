@@ -1200,6 +1200,8 @@ These steps are most of the **Advanced** tier; see the Phase 1 design's [Enginee
 
 ### Step 9.3: Post go-live improvements
 
+**Spec:** [step 9.3 spec](../specs/phase-1/9.3-post-go-live-improvements.md) (Draft).
+
 **Do:** right after the Core tier is published (step 9.2, milestone M5), and before the other Extended steps, go through the [improvements list](improvements.md): everything deliberately put off during the build. For each **Open** item, decide whether its trigger has come: do the small items now; turn the larger ones, or those that need a design decision, into their own plan step or ADR (status **Planned**, with the link); leave the rest **Open** with a new trigger; and mark those no longer worth doing **Dropped**, with the reason. Record the review in the decision log. After this step, the list is reviewed quarterly ([Ongoing operations](#ongoing-operations-after-the-build)).
 
 **Test:** every item in the list is **Done**, **Planned** (with a link), **Dropped** (with a reason) or **Open** with a trigger set at this review; the decision log has an entry for the review.
