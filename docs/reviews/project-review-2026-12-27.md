@@ -89,7 +89,7 @@ Most severe first.
 
 | ID | Severity | Finding | Where | Status |
 |---|---|---|---|---|
-| `5c` | error | Step 5.5 decision 5A makes the operator the only bypass actor, but rulesets accept roles, teams and apps as bypass actors, not users | [step 5.5 spec](../specs/phase-1/5.5-self-hosted-runners.md) | Open |
+| `5c` | error | Step 5.5 decision 5A makes the operator the only bypass actor, but rulesets accept roles, teams and apps as bypass actors, not users | [step 5.5 spec](../specs/phase-1/5.5-self-hosted-runners.md) | Brief pending: decision 7 in the [step 5.5 spec](../specs/phase-1/5.5-self-hosted-runners.md) (2026-12-28) |
 | `6a` | risk | The build, the scan and the repository's code run in the same job as the signing and push credentials; SLSA Build L3 requires signing to be isolated; split the jobs or claim L2 | [step 5.1 spec](../specs/phase-1/5.1-wordpress-image.md) | Open: decision |
 | `6b` | error | The weekly rebuild does not pick up OS patches, since the base image is pinned by digest, and Renovate's digest pull requests are not auto-merged | [step 5.1 spec](../specs/phase-1/5.1-wordpress-image.md) | Open |
 | `6c` | error | Renovate's security updates cover only direct Composer and PyPI dependencies (from OSV), not Docker, Helm, Actions or Terraform; turn on the dependency graph and Dependabot alerts, or record the gap | [step 5.1 spec](../specs/phase-1/5.1-wordpress-image.md), [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md) | Open: decision |
