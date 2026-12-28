@@ -624,10 +624,22 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
 
 ### Promotion app's second private key
 
-For the key of `russetleaf-promotion` in the `promotion` environment of `russetleaf-gitops` (step 5.7), after a leak or on the yearly schedule. The first key, in `russetleaf-wordpress`' `release` environment (step 5.3), has its own item and environment, so replacing one leaves the other working. A hand-off logs each block in a child shell, so no variable or `export` lasts from one block to the next: each block below sets the Bitwarden data folder itself and stops unless the project's vault is unlocked. The vault is unlocked as at the top of **Fixes**, or as in Part 2, step 2 of the [promotion pipeline setup guide](../phase-1-russetleaf-dev/setup/promotion-pipeline.md#part-2-the-second-key), whose read-only check prints `project vault: yes` and `Bitwarden unlocked`. `gh` is signed in as the operator with the `admin:org` scope (the guide's "What to have ready").
+For the key of `russetleaf-promotion` in the `promotion` environment of `russetleaf-gitops` (step 5.7), after a leak or on the yearly schedule. The first key, in `russetleaf-wordpress`' `release` environment (step 5.3), has its own item and environment, so replacing one leaves the other working. A hand-off logs each block in a child shell, so no variable or `export` lasts from one block to the next: each block below sets the Bitwarden data folder itself and stops unless the project's vault is unlocked. `gh` is signed in as the operator with the `admin:org` scope (the [promotion pipeline setup guide](../phase-1-russetleaf-dev/setup/promotion-pipeline.md)'s "What to have ready"). First, the read-only check of the vault, the same as at the top of **Fixes**:
 
-1. **Add a new key first** (GitHub refuses to delete an app's only key, and the first key must stay): the guide's Part 2, step 1 (**Credentials** → **Key pairs** → **New key**); the browser downloads it.
-2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by the fingerprint in the field `Key fingerprint` of the old Bitwarden item. `promote-to-prod` fails until step 4. On the yearly schedule, leave it until step 5. After a leak, also look at what the key did: the organization's audit log for `russetleaf-promotion[bot]`, and `russetleaf-gitops`' pull requests and branches by the app; close any pull request and delete any branch that `staging-promotion` did not open.
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+```
+
+Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. `project vault: NO` means the data folder is not signed in to the project's account: stop until the Bitwarden CLI sign-in of the [account sign-in guide](../phase-1-russetleaf-dev/setup/account-sign-in.md) is done in it. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+export BW_SESSION="$(bw unlock --raw)"
+```
+
+1. **Add a new key first** (GitHub refuses to delete an app's only key, and the first key must stay): go to `https://github.com`, click the profile picture → **Your organizations** → **Settings** next to `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-promotion`; in the left sidebar, select **Credentials**, then **Key pairs**, then **New key** (the screen may label the menu item **Organizations** and the list **Registered GitHub Apps**: follow the screen). GitHub may ask to confirm access with a security key first: touch a YubiKey. Expected: the browser downloads `russetleaf-promotion.<date>.private-key.pem`, and **Key pairs** lists one more key, with its SHA-256 fingerprint. <!-- style: allow -->
+2. **After a leak, revoke the old key at once:** on the same **Key pairs** list (step 1's path), find the old key by the fingerprint in the field `Key fingerprint` of the old Bitwarden item, select **Delete** to its right, and in the confirmation select **Delete** again. GitHub's [managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps): "Under "Key pairs", to the right of the private key you want to delete, click **Delete**", and "When prompted, confirm you want to delete the private key by clicking **Delete**"; the confirmation's other wording is not documented. Expected: the key is gone from the list, and the other keys (the first key's from step 5.3, and the new one) remain. `promote-to-prod` fails until step 4. On the yearly schedule, leave it until step 5. After a leak, also look at what the key did: the organization's audit log for `russetleaf-promotion[bot]`, and `russetleaf-gitops`' pull requests and branches by the app; close any pull request and delete any branch that `staging-promotion` did not open.
 3. **Replace the Bitwarden item:** in one block, which keeps the old item's ID in a variable, creates the new item from the newest downloaded key file (the same fields as the guide's Part 2, step 3, `Key fingerprint` last), checks the new item by its own ID (each field filled, and a token minted with its key), and only then moves the old item to the trash and shreds the file. jq reads the key with `--rawfile`, so it never reaches a command line. A file whose fingerprint is the old item's (the old key, not a new one), or the first key's item's (the `release` environment's key from step 5.3, whose file has the same name pattern), is refused, so the first key is never saved in this item:
 
     ```bash
@@ -655,6 +667,8 @@ For the key of `russetleaf-promotion` in the `promotion` environment of `russetl
         echo "no new key file in ~/Downloads, nothing changed"
       elif [ -z "${fp}" ]; then
         echo "the newest key file is not a readable RSA private key, nothing changed: download the new key again (step 1)"
+      elif [ -z "${firstfp}" ]; then
+        echo "the first key's item has no Key fingerprint, so its key file cannot be told apart, nothing changed: add the field to ${f1} (step 5.3's guide)"
       elif [[ " ${oldfp} " == *" ${fp} "* ]]; then
         echo "the newest key file is the old key, nothing changed: download the new key (step 1)"
       elif [[ " ${firstfp} " == *" ${fp} "* ]]; then
@@ -701,9 +715,36 @@ For the key of `russetleaf-promotion` in the `promotion` environment of `russetl
     unset st
     ```
 
-    **Expected:** `Syncing complete.` first (the block syncs at its start and again at its end); `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; `revoked: 204`; `old item moved to the trash` (once per old item); `key file shredded: russetleaf-promotion.<date>.private-key.pem`; then `Syncing complete.`, `GitHub russetleaf-promotion - promotion environment private key: 1 item(s)` (the item **found** by its exact name; the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`), and the new fingerprint, which matches the newest key under **Key pairs**. If the new key does not work: `new key does not work: new item deleted, old item and key file kept` (deleted with `--permanent`, so it never reaches the trash that step 5 reads); fix the cause and run the block again. A refusal line (no new key file, a file that is not a readable RSA private key, the old key, or the first key's file from the `release` environment, told apart by the `Key fingerprint` of `GitHub russetleaf-promotion - release environment private key`) changes nothing. The readability test is `openssl rsa -check` ("This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/), and the test reads its output line `RSA key ok`, since the command exits 0 on a failed check when `-noout` is given ([apps/rsa.c](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0/apps/rsa.c))), since `openssl sha256` of an empty input still prints a hash, so a fingerprint alone cannot show the file was read. Any other result leaves the old item in place.
-4. **Replace the environment's secret:** the guide's Part 3 (the Client ID does not change, so setting the variable again changes nothing).
-5. **Check the new key works, then remove the old one:** the check in step 3 shows the new key **works**, and the next `promote-to-prod` run opening its pull request shows the environment's copy does; then delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, the app then lists two keys, the first key's (step 5.3) and the new one, the old fingerprint gone.
+    **Expected:** `Syncing complete.` first (the block syncs at its start and again at its end); `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; `revoked: 204`; `old item moved to the trash` (once per old item); `key file shredded: russetleaf-promotion.<date>.private-key.pem`; then `Syncing complete.`, `GitHub russetleaf-promotion - promotion environment private key: 1 item(s)` (the item **found** by its exact name; the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`), and the new fingerprint, which matches the newest key under **Key pairs**. If the new key does not work: `new key does not work: new item deleted, old item and key file kept` (deleted with `--permanent`, so it never reaches the trash that step 5 reads); fix the cause and run the block again. A refusal line (no new key file, a file that is not a readable RSA private key, a first key's item with no `Key fingerprint` field, the old key, or the first key's file from the `release` environment, told apart by the `Key fingerprint` of `GitHub russetleaf-promotion - release environment private key`) changes nothing. The readability test is `openssl rsa -check` ("This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/), and the test reads its output line `RSA key ok`, since the command exits 0 on a failed check when `-noout` is given ([apps/rsa.c](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0/apps/rsa.c))), since `openssl sha256` of an empty input still prints a hash, so a fingerprint alone cannot show the file was read. Any other result leaves the old item in place.
+4. **Replace the environment's secret** in the `promotion` environment of `russetleaf-gitops` (the Client ID does not change, so setting the variable again changes nothing). The key goes to `gh secret set` on standard input, never on a command line, and nothing is set if the environment, the key or the Client ID is missing:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as at the top of this section, then run this block again"
+    elif ! gh api repos/russetleaf/russetleaf-gitops/environments/promotion --jq '.name'; then
+      echo "environment promotion missing, stop"
+    else
+      n="GitHub russetleaf-promotion - promotion environment private key"
+      item="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)][0] // empty')"
+      key="$(jq -r '.notes // empty' <<<"${item}")"
+      cid="$(jq -r '.fields[]? | select(.name == "Client ID") | .value' <<<"${item}")"
+      if [ -n "${key}" ] && [ -n "${cid}" ]; then
+        printf '%s' "${key}" | gh secret set PROMOTION_APP_PRIVATE_KEY --env promotion --repo russetleaf/russetleaf-gitops
+        gh variable set PROMOTION_APP_CLIENT_ID --env promotion --repo russetleaf/russetleaf-gitops --body "${cid}"
+        gh secret list --env promotion --repo russetleaf/russetleaf-gitops
+      else
+        echo "promotion key or Client ID not set: item missing or incomplete, stop"
+      fi
+      unset n item key cid
+    fi
+    unset st
+    ```
+
+    **Expected:** `promotion`, then the secret `PROMOTION_APP_PRIVATE_KEY` listed with today's update time. In a logged block `gh` prints no `✓` lines, since it prints them only to a terminal.
+
+5. **Check the new key works, then remove the old one:** the check in step 3 shows the new key **works**. The environment's copy is not checked now: no workflow in `russetleaf-gitops` runs in the `promotion` environment on demand, so the next `promote-to-prod` run, which opens its pull request with that key, is the first to show it works, and a failure there fails the run (improvement I1-98 in the [improvements list](../phase-1-russetleaf-dev/improvements.md) tracks an on-demand check). Delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, the app then lists two keys, the first key's (step 5.3) and the new one, the old fingerprint gone.
 
     Then try the old key, read from the old item in the Bitwarden trash (kept there for 30 days), so GitHub's refusal is seen rather than assumed. Only HTTP 401 counts as refused: GitHub lists `201`, `401`, `403`, `404` and `422` for the endpoint, and no page names the status for a token request signed with a deleted key, so any code other than 401 (`000` means no answer arrived) proves nothing and is printed as not checked:
 

@@ -3,14 +3,14 @@
 The step-by-step procedure for the parts of the promotion pipeline (Phase 1 [step 5.7](../plan.md#step-57-promotion-pipeline-staging--prod), [spec](../../specs/phase-1/5.7-promotion-pipeline.md)) that are done by hand: the second private key of the App `russetleaf-promotion`, held by `russetleaf-gitops`'s `promotion` environment for the job `promote-to-prod` (decision 3A), the label `schema-change`, and the order in which the pipeline's changes are merged and applied. The pipeline itself is code: the workflows `staging-promotion` and `verify-references` and the PreSync backup in `russetleaf-gitops`, the PostSync Job `wordpress-update-db` in `russetleaf-wordpress`'s chart, and the environment and required check in `russetleaf-infra/envs/github`.
 
 > [!WARNING]
-> Draft from the step 5.7 prep build, not yet checked by the verifier. Every command, label and click path here is checked against the vendors' documentation before the procedure is handed over.
+> Draft from the step 5.7 prep build. The first pass of the verifier (2026-12-28) is applied; the parts it changed (Part 1's Expected, Part 2 step 3's guard on the first key's item, and Part 4's auto-merge step) need one more check by the verifier before the procedure is handed over.
 
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
 ## What to have ready
 
-- The App `russetleaf-promotion`, created and installed on `russetleaf-gitops` with its first key in Bitwarden, by the [step 5.3](../plan.md#step-53-image-promotion) setup guide.
+- The App `russetleaf-promotion`, created and installed on `russetleaf-gitops` with its first key in Bitwarden, by the [step 5.3](../plan.md#step-53-image-promotion) setup guide: the item `GitHub russetleaf-promotion - release environment private key` with its field `Key fingerprint`, which Part 2 step 3 reads to refuse the first key's file (it stops if the field is missing).
 - The workstation's `gh` signed in as the operator with the `admin:org` scope, and the Bitwarden CLI signed in to the project's account in its own data folder (Part 2, step 2 checks both).
 - `russetleaf-infra`'s change that adds the `promotion` environment applied (`github_repository_environment.new["russetleaf-gitops/promotion"]`), for Part 3.
 
@@ -26,7 +26,9 @@ gh api repos/russetleaf/russetleaf-gitops/environments --jq '.environments[].nam
 gh label list --repo russetleaf/russetleaf-gitops --search schema-change --json name --jq '.[].name'
 ```
 
-Expected: signed in as the operator with `admin:org` among the scopes; `allow_auto_merge: true` (the Renovate guide's Part 6 turned it on; staging's bump pull requests merge by it); `russetleaf-promotion selected`; the environments listed include `promotion`; no `schema-change` line when the label does not exist yet. If `allow_auto_merge` is `false`, turn it on with `gh repo edit russetleaf/russetleaf-gitops --enable-auto-merge` and run the check again. If `promotion` is missing, apply `russetleaf-infra`'s change first.
+Expected: signed in as the operator with `admin:org` among the scopes (the `Token scopes` line appears only for a classic or OAuth token); `allow_auto_merge: true` (the Renovate guide's Part 6 turned it on; staging's bump pull requests merge by it); `russetleaf-promotion selected`; the environments listed include `promotion`; no `schema-change` line when the label does not exist yet. If `allow_auto_merge` is `false`, Part 4 step 1 turns it on. If `promotion` is missing, apply `russetleaf-infra`'s change first.
+
+GitHub's page for the installations list says that classic tokens "need the admin:read scope to use this endpoint" and that "The authenticated user must be an organization owner" ([list app installations for an organization](https://docs.github.com/en/rest/orgs/orgs#list-app-installations-for-an-organization)); `admin:read` is not one of the classic scopes GitHub lists, so the guide relies on `admin:org`, and the screen decides: if the installations line is empty or refused while the App is installed, refresh the token's scopes before going on.
 
 ## Part 2: The second key
 
@@ -66,7 +68,9 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
       firstfp="$(bw list items --search "${f1}" | jq -r --arg n "${f1}" '[.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value] | join(" ")')"
       have="$(bw list items --search "GitHub russetleaf-promotion - promotion environment private key" \
         | jq '[.[] | select(.name == "GitHub russetleaf-promotion - promotion environment private key")] | length')"
-      if [ -n "${fp}" ] && [[ " ${firstfp} " == *" ${fp} "* ]]; then
+      if [ -z "${firstfp}" ]; then
+        echo "the first key's item has no Key fingerprint (or is missing), so its file cannot be told apart: not saved"; fp=""
+      elif [ -n "${fp}" ] && [[ " ${firstfp} " == *" ${fp} "* ]]; then
         echo "the newest key file is the first key's (release environment): not saved"; fp=""
       fi
       [ "${have}" = 0 ] || { echo "an item with this name already exists: not saved, run step 4"; fp=""; }
@@ -84,7 +88,7 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
     unset st
     ```
 
-    Expected: `item created`, `Syncing complete.`, the file's name, and a fingerprint, `SHA256:` then base64, that matches the newer of the two keys in the **Key pairs** list. `item NOT created` means one of: the key file is missing or is not a readable RSA private key (tested with `openssl rsa -check`, "This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/), and the test reads its output line `RSA key ok`, since the command exits 0 on a failed check when `-noout` is given ([apps/rsa.c](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0/apps/rsa.c)); a fingerprint alone proves nothing, since `openssl sha256` of an empty input still prints a hash), an ID is empty (on a missing App, `gh api` prints GitHub's error body instead of applying `--jq`; the `grep` keeps only an ID pair), the newest file is the first key's from step 5.3 (printed as such; download this key again in step 1), or an item with this name already exists (printed as such; step 4 checks it, so a rerun never makes a second item).
+    Expected: `item created`, `Syncing complete.`, the file's name, and a fingerprint, `SHA256:` then base64, that matches the newer of the two keys in the **Key pairs** list. `item NOT created` means one of: the key file is missing or is not a readable RSA private key (tested with `openssl rsa -check`, "This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/), and the test reads its output line `RSA key ok`, since the command exits 0 on a failed check when `-noout` is given ([apps/rsa.c](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0/apps/rsa.c)); a fingerprint alone proves nothing, since `openssl sha256` of an empty input still prints a hash), an ID is empty (on a missing App, `gh api` prints GitHub's error body instead of applying `--jq`; the `grep` keeps only an ID pair), the newest file is the first key's from step 5.3 (printed as such; download this key again in step 1), the first key's item `GitHub russetleaf-promotion - release environment private key` is missing or has no `Key fingerprint` field (printed as such; step 5.3's guide gives the field, and it is added there first), or an item with this name already exists (printed as such; step 4 checks it, so a rerun never makes a second item).
 
 4. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: an installation token minted with the key from the item (signed in memory, never written to disk) has the App's permissions. Only the permissions are printed, never the token, which is revoked in the same block:
 
@@ -204,17 +208,26 @@ unset st
 
 Expected: `promotion` and `{"custom_branch_policies":true,"protected_branches":false}`; the secret `PROMOTION_APP_PRIVATE_KEY` and the variable `PROMOTION_APP_CLIENT_ID` listed; and `main` as the only branch policy. In a logged block `gh` prints no `✓` lines, since it prints them only to a terminal; on a 404, `gh api` prints GitHub's error body and `gh: Not Found (HTTP 404)`, then the block's `environment promotion missing` line. The listing shows the values are stored, not that they are right: the first run of `promote-to-prod` (the acceptance tests) shows they work.
 
-## Part 4: The label `schema-change`
+## Part 4: Auto-merge and the label `schema-change`
 
-`promote-to-prod` labels a production pull request `schema-change` when the release changes `$wp_db_version`; the label is created once, here, so the job adds an existing label:
+1. **Auto-merge, only if Part 1 printed `allow_auto_merge: false`:** staging's bump pull requests merge by it. `gh repo edit`'s `--enable-auto-merge` is "Enable auto-merge functionality" ([`gh repo edit`](https://cli.github.com/manual/gh_repo_edit)):
 
-```bash
-gh label create schema-change --repo russetleaf/russetleaf-gitops --color B60205 \
-  --description "The release changes WordPress's database schema: high risk, merged by the operator in a window"
-gh label list --repo russetleaf/russetleaf-gitops --search schema-change --json name,description --jq '.[] | "\(.name): \(.description)"'
-```
+    ```bash
+    gh repo edit russetleaf/russetleaf-gitops --enable-auto-merge
+    gh api repos/russetleaf/russetleaf-gitops --jq '"allow_auto_merge: \(.allow_auto_merge)"'
+    ```
 
-Expected: `✓ Label "schema-change" created in russetleaf/russetleaf-gitops` (only on a terminal), then the label with its description.
+    Expected: `allow_auto_merge: true` (and `✓ Edited repository russetleaf/russetleaf-gitops` before it, only on a terminal). Skip this step when Part 1 already printed `true`.
+
+2. **The label:** `promote-to-prod` labels a production pull request `schema-change` when the release changes `$wp_db_version`; the label is created once, here, so the job adds an existing label:
+
+    ```bash
+    gh label create schema-change --repo russetleaf/russetleaf-gitops --color B60205 \
+      --description "The release changes WordPress's database schema: high risk, merged by the operator in a window"
+    gh label list --repo russetleaf/russetleaf-gitops --search schema-change --json name,description --jq '.[] | "\(.name): \(.description)"'
+    ```
+
+    Expected: `✓ Label "schema-change" created in russetleaf/russetleaf-gitops` (only on a terminal), then the label with its description. `gh label list --search` also searches descriptions, so a line for another label whose description names `schema-change` is not this one.
 
 ## Part 5: The order of the changes
 
@@ -237,7 +250,7 @@ The promotion pipeline rests on four other steps' changes, built in parallel: st
 
 - [ ] The App `russetleaf-promotion` has two keys, the newer one's fingerprint in the Bitwarden item `GitHub russetleaf-promotion - promotion environment private key`, which is found and mints a token with `contents: write`, `pull_requests: write` and `metadata: read` (Part 2).
 - [ ] The `promotion` environment deploys only from `main`, with `PROMOTION_APP_PRIVATE_KEY` and `PROMOTION_APP_CLIENT_ID` (Part 3).
-- [ ] The label `schema-change` exists on `russetleaf-gitops` (Part 4).
+- [ ] `russetleaf-gitops` allows auto-merge, and the label `schema-change` exists on it (Part 4).
 - [ ] The plan step's acceptance tests, in the [spec](../../specs/phase-1/5.7-promotion-pipeline.md#acceptance-criteria).
 
 ## If something goes wrong
@@ -249,5 +262,6 @@ The promotion pipeline rests on four other steps' changes, built in parallel: st
 
 - GitHub: [managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) ("Click **New key**", the fingerprint command, "up to 25 private keys"), checked 2026-12-28
 - jq: [manual](https://jqlang.org/manual/) (`--rawfile`), checked 2026-12-28
-- GitHub CLI: [`gh secret set`](https://cli.github.com/manual/gh_secret_set), [`gh variable set`](https://cli.github.com/manual/gh_variable_set), [`gh label create`](https://cli.github.com/manual/gh_label_create), checked 2026-12-28
+- GitHub CLI: [`gh secret set`](https://cli.github.com/manual/gh_secret_set), [`gh variable set`](https://cli.github.com/manual/gh_variable_set), [`gh label create`](https://cli.github.com/manual/gh_label_create), [`gh repo edit`](https://cli.github.com/manual/gh_repo_edit) (`--enable-auto-merge`), checked 2026-12-28
+- GitHub: [list app installations for an organization](https://docs.github.com/en/rest/orgs/orgs#list-app-installations-for-an-organization) (the scope and owner requirements), checked 2026-12-28
 - [Step 5.7 spec](../../specs/phase-1/5.7-promotion-pipeline.md), checked 2026-12-28
