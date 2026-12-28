@@ -21,6 +21,7 @@ Not allowed:
 - signing in to, reading from or changing any service, account, console or cluster, or reading or writing any secret;
 - commands that change anything outside the worktree, or installing software;
 - decisions the plan leaves to the operator: list them as open questions instead.
+- recording any choice as its own without first checking it against each of the five categories under "The operator decides" in AGENTS.md, including the cases most easily missed: what is published (a release asset, a report, a public page); a judgment that an ADR's "when to revisit" trigger, once met, leaves its decision unchanged; any departure from a vendor's "must"; and making work block go-live, or moving a milestone, where the plan does not already say so. A choice that touches any category goes into the spec as a pending decision brief, and the commit message says it is pending the operator.
 - finishing with a background shell of its own still running: anything that must wait runs in the foreground with a timeout, and any background shell it started is stopped before it reports.
 
 When finished, report: the branch and its commits, what each file does, the checks run and their results, anything not done and why, and the open questions for the operator. The main session reviews the branch before the operator sees it.
