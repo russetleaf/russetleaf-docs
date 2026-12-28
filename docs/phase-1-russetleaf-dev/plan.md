@@ -1026,7 +1026,7 @@ Then write and rehearse **`docs/runbooks/etcd-recovery.md`** ([ADR 1046](adr/104
 
 ### Step 7.11: Node-failure drills
 
-**Do:** with the site under light load (for example, a `k6` script), take each node offline in turn: first a clean shutdown, then **pulling its power cable**. Watch the API (virtual IP), the site (uptime check and Grafana), the database (MariaDB failover) and the alerts in Slack; bring the node back and confirm it rejoins cleanly. Record the impact and timings in [ADR 1014](adr/1014-availability-levels.md) and the decision log.
+**Do:** with the site under light load (for example, a `k6` script), take each node offline in turn: first a clean shutdown, then **pulling its power cable**. Watch the API (virtual IP), the site (uptime check and Grafana), the database (MariaDB failover) and the alerts in Slack; bring the node back and confirm it rejoins cleanly. Record the impact and timings in [ADR 1014](adr/1014-availability-levels.md) and the decision log. The step's spec is the [step 7.11 spec](../specs/phase-1/7.11-node-failure-drills.md) (a draft, with its decisions pending).
 
 Then write and rehearse two runbooks ([ADR 1046](adr/1046-incident-response-and-runbook-index.md)), and add both to the [runbook index](../runbooks.md):
 
