@@ -106,6 +106,7 @@ RCPs?
 Rekor
 Reloader
 Renovate
+[Rr]eplatform(?:ing)?
 Rootly
 schedulable
 scriptable
