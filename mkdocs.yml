@@ -231,6 +231,7 @@ nav:
       - "Phase 1 step 7.3: OpenCost": specs/phase-1/7.3-opencost.md
       - "Phase 1 step 7.16: Mail and identity monitoring": specs/phase-1/7.16-mail-and-identity-monitoring.md
       - "Phase 1 step 7.11: Node-failure, replacement and cold-start drills": specs/phase-1/7.11-node-failure-drills.md
+      - "Phase 1 step 7.6: Version-age report": specs/phase-1/7.6-version-age-report.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md
