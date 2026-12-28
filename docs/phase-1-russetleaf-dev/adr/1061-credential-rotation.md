@@ -35,6 +35,7 @@ Current guidance has moved away from scheduled password changes. NIST SP 800-63B
     | GitLab personal access tokens (`GITLAB_PAT`) | Yearly (12-month expiry) | [GitLab group setup guide](../setup/gitlab-group.md), plan recurring tasks |
     | The Renovate GitHub App's private key (`RENOVATE_APP_PRIVATE_KEY`) | Yearly (the key does not expire by itself) | [Renovate setup guide](../setup/renovate.md), plan recurring tasks |
     | The OpenTofu GitHub apps' private keys (`russetleaf-opentofu`, `russetleaf-opentofu-read`) | Yearly (the keys do not expire by themselves) | [GitHub organization setup guide](../setup/github-organization.md#part-13-the-opentofu-apps-step-24), plan recurring tasks |
+    | The promotion GitHub app's private keys (`russetleaf-promotion`: `PROMOTION_APP_PRIVATE_KEY` in `russetleaf-wordpress`' `release` environment, step 5.3; a second key in step 5.7) | Yearly (the keys do not expire by themselves) | [Promotion app setup guide](../setup/github-promotion-app.md), plan recurring tasks |
     | The Cloudflare API token `rl-onprem-opentofu` | Yearly (it expires after a year) | [Cloudflare Zero Trust setup guide](../setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once), plan recurring tasks |
     | Workstation SSH keys on GitHub and GitLab | Yearly (GitLab's 12-month expiry) | [Workstation YubiKey setup guide](../setup/workstation-yubikey.md#renewing-the-keys-every-year) |
     | OpenTofu state passphrase | Yearly, and at once after a suspected leak | [ADR 1054](1054-opentofu-state-and-plan-encryption.md) |

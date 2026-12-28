@@ -1,0 +1,401 @@
+# Setup guide: the promotion GitHub app
+
+The step-by-step procedure for **`russetleaf-promotion`**, the GitHub App with which the `russetleaf-wordpress` release workflow opens a pull request on `russetleaf-gitops` for each release, moving russetleaf.dev to the new image and chart (Phase 1 [step 5.3](../plan.md#step-53-image-promotion), [spec](../../specs/phase-1/5.3-image-promotion.md)). The App is installed on `russetleaf-gitops` only, with **Contents** and **Pull requests** write; its private key is the secret `PROMOTION_APP_PRIVATE_KEY` of the environment `release` in `russetleaf-wordpress`, which only `main` can use (spec decision 2A), and a required check in `russetleaf-gitops`, `promotion-paths`, fails any pull request of the App that changes more than the WordPress image's and chart's digests (decision 1A). Step 5.7 adds a second key of the same App, for its `promote-to-prod` job.
+
+> [!IMPORTANT]
+> This guide was written on 2026-12-28 by the prep agent and has **not yet been checked by the verifier**. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed: in particular the App form's labels, the auto-merge test's GraphQL mutation, and whether the environment's branch rule holds for a job with `deployment: false`.
+
+> [!NOTE]
+> The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in [References](#references); where the screen still differs, follow what it shows and fix this guide to match.
+
+## Before starting
+
+Have these ready:
+
+- **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), with a YubiKey, and `gh` signed in to it on the workstation with the `read:org` scope.
+- **Bitwarden,** with the `bw` CLI signed in to the project's data folder ([workstation Bitwarden setup guide](workstation-bitwarden.md)).
+- **Auto-merge allowed in `russetleaf-gitops`** ([Renovate setup guide, Part 6](renovate.md#part-6-allow-auto-merge-for-each-repo)), for the test in Part 7.
+- **The three pull requests of step 5.3, merged in this order,** since each needs the one before:
+    1. `russetleaf-gitops`: the check `promotion-paths` (`.github/workflows/promotion-paths.yml` and `tools/promotion_paths.py`) and the Renovate rule that leaves the WordPress image and chart to the promotion. The check runs the tool from the pull request's base, so on this first pull request it fails, the tool not yet being on `main`; it is not yet required, so the pull request still merges.
+    2. `russetleaf-infra`: `envs/github` with the environment `release` in `russetleaf-wordpress` (limited to `main`) and `promotion-paths` among `russetleaf-gitops`' required checks, applied by `opentofu-apply`.
+    3. `russetleaf-wordpress`: the `promote` job in `.github/workflows/release.yml`. It is merged only after Part 5 of this guide, since every merge to `main` publishes a release and runs the job, which fails without the App's key.
+- **For Part 8, access to `rl-onprem`** from the workstation: the WireGuard tunnel `rl-onprem-vpn` ([server network setup guide](server-network.md)) and `kubectl`.
+
+## Part 1: Check first
+
+Read-only. Run it in the terminal used for the rest of this guide:
+
+```bash
+gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+gh api apps/russetleaf-promotion --jq .slug 2>/dev/null || echo "russetleaf-promotion: does not exist"
+gh api orgs/russetleaf/installations --jq '.installations[].app_slug'
+gh api repos/russetleaf/russetleaf-wordpress/environments/release --jq '.name' 2>/dev/null || echo "release: no environment"
+gh api repos/russetleaf/russetleaf-wordpress/environments/release/deployment-branch-policies --jq '.branch_policies[].name' 2>/dev/null
+gh api repos/russetleaf/russetleaf-gitops/rules/branches/main \
+  --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("promotion-paths") != null'
+```
+
+Expected: signed in as the operator, with `read:org` (or `admin:org`) among the scopes (if not, `gh auth refresh -s read:org`); `russetleaf-promotion: does not exist`; the installed apps, without `russetleaf-promotion`; `release`, then `main` alone; then `true`.
+
+- If the App already exists, go on with the first part not yet done instead of creating it again.
+- If `release: no environment` or `false` is printed, the `russetleaf-infra` pull request has not been applied: stop until its `opentofu-apply` run has finished.
+
+## Part 2: Create the app
+
+1. Select the profile picture, then **Organizations**, then **Settings** next to `russetleaf`.
+2. In the left sidebar, select **Developer settings**, then **Registered GitHub Apps**, then **New GitHub App**.
+3. Fill in the form:
+    - **GitHub App name:** `russetleaf-promotion`
+    - In the box with the **Write** and **Preview** tabs, below the name, on the **Write** tab: `Opens the pull requests that promote russetleaf-wordpress releases on russetleaf-gitops`
+    - **Homepage URL:** `https://github.com/russetleaf/russetleaf-wordpress`
+    - **Redirect URL** (GitHub's pages call it **Callback URL**) and **Setup URL:** empty. **Expire user authorization tokens:** left selected. **Request user authorization (OAuth) during installation**, **Enable Device Flow** and **Redirect on update:** cleared. The App acts only as itself, never for a user.
+    - **Webhook:** clear **Active**. The App receives no events.
+    - **Permissions,** under **Repository permissions**; leave every other permission, and all organization and account permissions, at **No access**:
+
+        | Permission | Access | Used by |
+        |---|---|---|
+        | Contents | Read and write | Step 5.3: the promotion branch and its commit; step 5.7: the bump of `overlays/onprem-staging` |
+        | Metadata | Read-only (set by GitHub) | Every API call on the repository |
+        | Pull requests | Read and write | Step 5.3: opening the promotion pull request; step 5.7: its labels (`schema-change`), the `promote-to-prod` pull request and auto-merge to staging |
+
+        No **Workflows** permission: the App can never change `.github/workflows/`, and so never the `promotion-paths` check.
+    - **Where can this GitHub App be installed?:** **Only on this account**.
+4. Select **Create GitHub App**. Expected: the App's settings page, titled `russetleaf-promotion`, with its **App ID** and **Client ID** near the top. Nothing needs copying: Part 4 reads both from GitHub's API.
+
+## Part 3: Install the app on `russetleaf-gitops` only
+
+1. On the App's settings, select **Install App** in the left sidebar, then **Install** next to `russetleaf`.
+2. Select **Only select repositories**, and under **Select repositories** choose `russetleaf-gitops` alone.
+3. Select **Install**. Expected: the installation's page, listing `russetleaf-gitops` under **Repository access**.
+
+## Part 4: The private key, in Bitwarden
+
+The private key is the App's only credential: whoever holds it can act as the App. GitHub keeps only its public half, and the key does not expire, so it is renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)) and replaced at once if it may have leaked ([credential leak runbook](../../runbooks/credential-leak.md#promotion-app-private-keys)). Run every command in this part, and in Part 5, in one terminal.
+
+1. **Make the key:** on the App's settings (profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to `russetleaf-promotion`), select **Credentials** in the left sidebar, then **Key pairs**, then **New key**. The browser downloads a `.pem` file, named `russetleaf-promotion.<date>.private-key.pem`, and the page lists the new key with its fingerprint (`SHA256:…`).
+2. **Check whether the Bitwarden CLI is unlocked:**
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    Only if it prints `Bitwarden LOCKED`, unlock it, in a block of its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+3. **Read the key's fingerprint and the App's IDs,** and compare the fingerprint with the one GitHub lists under **Key pairs**; the two must match:
+
+    ```bash
+    pem="$(ls -t ~/Downloads/russetleaf-promotion.*.private-key.pem 2>/dev/null | head -n 1)"
+    fpr="SHA256:$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
+    ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv')"
+    inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
+    echo "file: ${pem:-MISSING}"; echo "fingerprint: ${fpr}"
+    echo "App ID: $(cut -f1 <<<"${ids}"), Client ID: $(cut -f2 <<<"${ids}"), Installation ID: ${inst:-MISSING}"
+    ```
+
+    Expected: the file's path; a fingerprint equal to GitHub's; and the three IDs, none `MISSING` or empty. The IDs are public and not secret; the key is.
+4. **Save the key in Bitwarden,** as a **Note** item named `GitHub russetleaf-promotion - release environment private key` (named by the environment that holds it; decision log, 2026-12-27), the key in the note and custom text fields `App ID`, `Client ID`, `Installation ID` and `Key fingerprint`. The command stops if any value is missing:
+
+    ```bash
+    [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && [ "${fpr}" != "SHA256:" ] && bw get template item \
+      | jq --arg n "GitHub russetleaf-promotion - release environment private key" --arg notes "$(cat "${pem}")" \
+           --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" --arg fpr "${fpr}" \
+        '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+         | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                      {name: "Installation ID", value: $iid, type: 0}, {name: "Key fingerprint", value: $fpr, type: 0}]' \
+      | bw encode | bw create item >/dev/null && echo "item created" || echo "item NOT created"
+    bw sync
+    ```
+
+    Expected: `item created`, then `Syncing complete.`
+5. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, its note is the key file, and it **works**: a short-lived installation token minted with the key from the item (signed in memory, never written to disk) has exactly the App's permissions on `russetleaf-gitops` alone. Only the permissions and the repositories are printed, never the token, which is revoked at once:
+
+    ```bash
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    n="GitHub russetleaf-promotion - release environment private key"
+    item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
+    jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
+    [ "$(jq -r '.[0].notes' <<<"${item}")" = "$(cat "${pem}")" ] && echo "note matches the key file" || echo "note DIFFERS from the key file"
+    cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+    iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+    now="$(date +%s)"
+    hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+    sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}") | b64url)"
+    resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+      | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+        "https://api.github.com/app/installations/${iid}/access_tokens")"
+    jq -S -c '{token: (if (.token // "") == "" then "NONE" else "minted" end), permissions, repository_selection}' <<<"${resp}"
+    jq -r '.token // empty' <<<"${resp}" | sed 's/^/Authorization: Bearer /' \
+      | curl -s -H 'Accept: application/vnd.github+json' --header @- https://api.github.com/installation/repositories \
+      | jq -c '[.repositories[].full_name]'
+    jq -r '.token // empty' <<<"${resp}" | sed 's/^/Authorization: Bearer /' \
+      | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+    unset -f b64url; unset n item cid iid now hp sig resp
+    ```
+
+    Expected: `1 item(s) named GitHub russetleaf-promotion - release environment private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; `note matches the key file`; `{"permissions":{"contents":"write","metadata":"read","pull_requests":"write"},"repository_selection":"selected","token":"minted"}`; `["russetleaf/russetleaf-gitops"]`; then `revoked: 204`. Anything else: keep the `.pem` file, and fix the item, the App's permissions (Part 2) or its installation (Part 3) before going on.
+6. **Delete the downloaded file** once the item checks out: `shred -u "${pem}"`. The vault, and the environment's secret in Part 5, are its only copies.
+
+## Part 5: The key and the client ID, in the `release` environment
+
+The environment `release` of `russetleaf-wordpress` is created by `russetleaf-infra/envs/github` and limited to `main`; its secret and variable are set here, by hand. In the terminal of Part 4, with the CLI still unlocked; each value is checked before it is sent, since `bw` prints nothing when it is locked or in the wrong data folder:
+
+```bash
+item="GitHub russetleaf-promotion - release environment private key"
+cid="$(bw get item "${item}" | jq -r '.fields[] | select(.name == "Client ID") | .value')" && [ -n "${cid}" ] \
+  && gh variable set PROMOTION_APP_CLIENT_ID --env release -R russetleaf/russetleaf-wordpress --body "${cid}" \
+  && echo "PROMOTION_APP_CLIENT_ID set" || echo "PROMOTION_APP_CLIENT_ID NOT set"
+key="$(bw get notes "${item}")" && [ -n "${key}" ] \
+  && printf '%s\n' "${key}" | gh secret set PROMOTION_APP_PRIVATE_KEY --env release -R russetleaf/russetleaf-wordpress \
+  && echo "PROMOTION_APP_PRIVATE_KEY set" || echo "PROMOTION_APP_PRIVATE_KEY NOT set"
+unset item cid key
+bw lock && unset BW_SESSION
+gh variable list --env release -R russetleaf/russetleaf-wordpress
+gh secret list --env release -R russetleaf/russetleaf-wordpress
+```
+
+Expected: `PROMOTION_APP_CLIENT_ID set`, `PROMOTION_APP_PRIVATE_KEY set`, `Your vault is locked.`; then the variable `PROMOTION_APP_CLIENT_ID` with the Client ID, and the secret `PROMOTION_APP_PRIVATE_KEY` with today's date (GitHub never shows a secret's value). The secret is checked in use by Part 7, step 1, and by the first release in Part 8.
+
+Now merge the `russetleaf-wordpress` pull request with the `promote` job; its merge publishes a release and opens the first promotion pull request, which Part 8 follows.
+
+## Part 6: Check the Slack subscriptions
+
+The GitHub app for Slack already subscribes `#rl-deploys` to each repo's `pulls`, `releases` and `deployments` ([Slack and monitoring setup guide](slack-and-monitoring.md)), so the release and the merged promotion pull request reach the channel without a change; Argo CD's `on-sync-succeeded` notification reports the sync there too. In Slack, in `#rl-deploys`, send:
+
+```text
+/github subscribe list features
+```
+
+Expected: the GitHub app replies under **Subscribed to the following repositories**, listing `russetleaf/russetleaf-docs`, `russetleaf/russetleaf-gitops`, `russetleaf/russetleaf-infra` and `russetleaf/russetleaf-wordpress` (select **Show more** to see all four), each with exactly `pulls`, `releases` and `deployments`. A repo missing, or with a feature missing, is subscribed again as that guide's Part 3 sets out.
+
+## Part 7: Test the limits
+
+### Step 1: The app's pull request outside the WordPress digests fails, and auto-merge works
+
+A throwaway pull request, opened with an App token minted from the Bitwarden item, changes a file outside the two digests: `promotion-paths` must fail it, so it cannot merge. The same token enables auto-merge on it while its checks run, which shows the App's permissions cover step 5.7's auto-merge; with the check failed, auto-merge never merges it. The branch follows the naming standard's branch rule, `5.3-promotion-paths-test`.
+
+1. **Check whether the Bitwarden CLI is unlocked,** and unlock it only if it prints `Bitwarden LOCKED`, as in Part 4, step 2.
+2. **Mint a token and open the pull request:**
+
+    ```bash
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    item="$(bw get item 'GitHub russetleaf-promotion - release environment private key')"
+    cid="$(jq -r '.fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+    iid="$(jq -r '.fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+    now="$(date +%s)"
+    hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+    sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.notes' <<<"${item}") | b64url)"
+    tok="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+      | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+        "https://api.github.com/app/installations/${iid}/access_tokens" | jq -r '.token // empty')"
+    unset -f b64url; unset item cid iid now hp sig
+    [ -n "${tok}" ] && echo "token: minted" || echo "token: NONE"
+    r=repos/russetleaf/russetleaf-gitops
+    base="$(GH_TOKEN="${tok}" gh api "${r}/git/ref/heads/main" --jq .object.sha)"
+    GH_TOKEN="${tok}" gh api "${r}/git/refs" -f ref=refs/heads/5.3-promotion-paths-test -f sha="${base}" --jq .ref
+    GH_TOKEN="${tok}" gh api -X PUT "${r}/contents/docs/promotion-paths-test.md" -f branch=5.3-promotion-paths-test \
+      -f message='promotion-paths test: a file outside the WordPress digests' \
+      -f content="$(printf '# Test\n\nA throwaway file for the promotion-paths test.\n' | base64 -w0)" --jq .commit.verification.verified
+    pr="$(GH_TOKEN="${tok}" gh api "${r}/pulls" -f title='promotion-paths test (close without merging)' \
+      -f head=5.3-promotion-paths-test -f base=main -f body='Step 5.3 test: promotion-paths must fail this pull request.' --jq .number)"
+    echo "pull request: ${pr}"
+    GH_TOKEN="${tok}" gh api graphql -f id="$(gh api "${r}/pulls/${pr}" --jq .node_id)" \
+      -f query='mutation($id: ID!) { enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) { pullRequest { autoMergeRequest { enabledAt } } } }' \
+      --jq '.data.enablePullRequestAutoMerge.pullRequest.autoMergeRequest.enabledAt // "auto-merge NOT enabled"'
+    ```
+
+    Expected: `token: minted`; `refs/heads/5.3-promotion-paths-test`; `true` (GitHub signed the App's commit); `pull request: <number>`; then a timestamp, the time auto-merge was enabled, which shows the App can enable auto-merge. If the last line is an error or `auto-merge NOT enabled`, record GitHub's message: step 5.7's auto-merge then needs a permission the App lacks, which is added in Part 2 (**Permissions & events**, then **Save changes**, and the owner approves it from GitHub's email) before step 5.7.
+3. **Wait for the checks:**
+
+    ```bash
+    gh pr checks "${pr}" -R russetleaf/russetleaf-gitops --watch --required 2>&1 | grep -E 'promotion-paths'
+    gh pr view "${pr}" -R russetleaf/russetleaf-gitops --json state,autoMergeRequest --jq '"\(.state), auto-merge: \(if .autoMergeRequest then "on" else "off" end)"'
+    gh run view -R russetleaf/russetleaf-gitops --log-failed \
+      "$(gh run list -R russetleaf/russetleaf-gitops --workflow promotion-paths.yml --branch 5.3-promotion-paths-test --limit 1 --json databaseId --jq '.[0].databaseId')" \
+      2>&1 | grep -E 'promotion-paths:|may change only'
+    ```
+
+    Expected: `promotion-paths` with `fail`; `OPEN, auto-merge: on`; and the check's log naming `docs/promotion-paths-test.md`, which the App may not change, and `1 problem(s)`. If the pull request is `MERGED`, the check failed open: revert the merge through a pull request, and stop until `promotion-paths` is fixed.
+4. **Clean up,** with the operator's own `gh`, then revoke the token:
+
+    ```bash
+    gh pr merge "${pr}" -R russetleaf/russetleaf-gitops --disable-auto
+    gh pr close "${pr}" -R russetleaf/russetleaf-gitops --delete-branch
+    printf 'Authorization: Bearer %s\n' "${tok}" \
+      | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+    unset tok r base pr
+    bw lock && unset BW_SESSION
+    ```
+
+    Expected: GitHub reports auto-merge disabled, then the pull request closed and the branch deleted; `revoked: 204`; `Your vault is locked.`
+
+### Step 2: A run from another branch cannot read the environment's secret
+
+The environment allows only `main`. A job on any other branch that names it must be stopped before it starts, also with `deployment: false`, which GitHub's pages do not cover for branch rules. The test pushes a branch with a throwaway workflow that names the environment, and deletes it afterwards; the workflow is never merged.
+
+1. **Check the clone:**
+
+    ```bash
+    cd ~/GitHub/russetleaf-wordpress
+    git status --short | wc -l
+    git branch --show-current
+    ```
+
+    Expected: `0` and `main`. With local changes or another branch, stop and commit or switch first.
+2. **Make the test branch,** in the clone; the pull goes over SSH and asks for a YubiKey touch (no PIN):
+
+    ```bash
+    git pull --ff-only
+    git switch -c 5.3-release-environment-test
+    cat > .github/workflows/release-environment-test.yml <<'EOF'
+    # Step 5.3's throwaway test: a job on a branch other than main must not start in the
+    # release environment. Never merged; the branch is deleted after the test.
+    name: release-environment-test
+    on:
+      push:
+        branches: [5.3-release-environment-test]
+    permissions:
+      contents: read
+    jobs:
+      read-secret:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        environment:
+          name: release
+          deployment: false
+        steps:
+          - name: Is the key readable?
+            env:
+              KEY: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
+            run: if [ -n "${KEY}" ]; then echo "secret READABLE"; else echo "secret empty"; fi
+    EOF
+    git add .github/workflows/release-environment-test.yml
+    git diff --cached --name-only
+    ```
+
+    Expected: `Switched to a new branch '5.3-release-environment-test'`, then `.github/workflows/release-environment-test.yml` alone.
+
+    Then commit, in a block of its own, since the commit is signed and asks for the signing key's passphrase, from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key` (the pre-commit hooks run first):
+
+    ```bash
+    git commit -m "Step 5.3 test: the release environment refuses other branches (never merged)"
+    ```
+
+    Then push, which asks for a YubiKey touch (no PIN):
+
+    ```bash
+    git push -u origin 5.3-release-environment-test
+    ```
+
+    Expected: the commit's summary line, then the push's `* [new branch]      5.3-release-environment-test -> 5.3-release-environment-test`.
+
+3. **Read the run's result:**
+
+    ```bash
+    sleep 30
+    id="$(gh run list -R russetleaf/russetleaf-wordpress --branch 5.3-release-environment-test --limit 1 --json databaseId --jq '.[0].databaseId')"
+    gh run watch "${id}" -R russetleaf/russetleaf-wordpress --exit-status >/dev/null 2>&1; echo "run exit: $?"
+    gh run view "${id}" -R russetleaf/russetleaf-wordpress 2>&1 | grep -iE 'not allowed to deploy|protection rules|secret'
+    gh run view "${id}" -R russetleaf/russetleaf-wordpress --log 2>/dev/null | grep -E 'secret (READABLE|empty)' || echo "no step ran"
+    ```
+
+    Expected: a non-zero `run exit`; an annotation saying the branch is not allowed to deploy to `release` because of the environment's protection rules; then `no step ran`. If `secret READABLE` or `secret empty` is printed, the job started on another branch: the branch rule does not hold with `deployment: false`, which is a finding for the operator before any release runs.
+4. **Delete the test branch;** the push asks for a YubiKey touch (no PIN):
+
+    ```bash
+    git switch main
+    git push origin --delete 5.3-release-environment-test
+    git branch -D 5.3-release-environment-test
+    git status --short | wc -l
+    ```
+
+    Expected: the remote branch deleted, `Deleted branch 5.3-release-environment-test`, and `0`.
+
+## Part 8: The first promotion
+
+The step's test, on a trivial change ([step 5.3](../plan.md#step-53-image-promotion)).
+
+1. **Merge a trivial change** in `russetleaf-wordpress`, through a pull request as usual (for example a corrected sentence in `README.md`), once its checks pass.
+2. **Follow the release:**
+
+    ```bash
+    id="$(gh run list -R russetleaf/russetleaf-wordpress --workflow release.yml --branch main --limit 1 --json databaseId --jq '.[0].databaseId')"
+    gh run watch "${id}" -R russetleaf/russetleaf-wordpress --exit-status >/dev/null 2>&1; echo "release run exit: $?"
+    tag="$(gh release view -R russetleaf/russetleaf-wordpress --json tagName --jq .tagName)"
+    digest="$(gh release view "${tag}" -R russetleaf/russetleaf-wordpress --json body --jq .body | grep -oE 'russetleaf-wordpress@sha256:[0-9a-f]{64}' | head -n 1 | cut -d@ -f2)"
+    echo "release ${tag}, image ${digest}"
+    # cosign at the version russetleaf-wordpress pins, through mise in that clone
+    (cd ~/GitHub/russetleaf-wordpress && mise exec -- cosign verify \
+      --certificate-identity https://github.com/russetleaf/russetleaf-wordpress/.github/workflows/build.yml@refs/heads/main \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-github-workflow-repository russetleaf/russetleaf-wordpress \
+      "ghcr.io/russetleaf/russetleaf-wordpress@${digest}") >/dev/null && echo "image signature: verified"
+    ```
+
+    Expected: `release run exit: 0`; the release's tag and image digest; `image signature: verified`.
+3. **Check the promotion pull request:**
+
+    ```bash
+    pr="$(gh pr list -R russetleaf/russetleaf-gitops --head "promote/wordpress-${tag}" --json number --jq '.[0].number')"
+    gh pr view "${pr}" -R russetleaf/russetleaf-gitops --json title,author,files --jq '.title, .author.login, (.files[].path)'
+    sha="$(gh pr view "${pr}" -R russetleaf/russetleaf-gitops --json commits --jq '.commits[-1].oid')"
+    gh api "repos/russetleaf/russetleaf-gitops/commits/${sha}" --jq '"verified: \(.commit.verification.verified)"'
+    gh pr diff "${pr}" -R russetleaf/russetleaf-gitops | grep -E '^[-+] ' | grep -c sha256
+    gh pr checks "${pr}" -R russetleaf/russetleaf-gitops --watch --required >/dev/null 2>&1; echo "required checks exit: $?"
+    ```
+
+    Expected: `Promote russetleaf-wordpress <tag>`; the author `app/russetleaf-promotion`; the files `apps/wordpress/overlays/onprem/values.yaml` and `bootstrap/onprem/wordpress.yaml`; `verified: true`; `4` (each digest's old and new line); `required checks exit: 0`. On GitHub, the pull request's body has the **Change** section filled in, with links to the release notes and the transparency-log entries.
+4. **Merge it** after reading its body: `gh pr merge "${pr}" -R russetleaf/russetleaf-gitops --squash`. Expected: the pull request merged.
+5. **Check the rollout,** with the tunnel up:
+
+    ```bash
+    nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
+    kubectl -n wordpress rollout status deploy/wordpress --timeout=15m
+    kubectl -n wordpress get deploy wordpress -o jsonpath='{.spec.template.spec.containers[?(@.name=="wordpress")].image}{"\n"}' \
+      | grep -q "${digest}" && echo "deployment runs ${digest}" || echo "deployment does NOT run ${digest}"
+    ```
+
+    Expected: `tunnel: up`; the rollout status ending `successfully rolled out` (Argo CD syncs within about three minutes of the merge); `deployment runs sha256:…`.
+6. **Check `#rl-deploys`** in Slack. Expected: the GitHub app's posts for the release `<tag>` of `russetleaf/russetleaf-wordpress` and for the merged pull request `Promote russetleaf-wordpress <tag>`, and Argo CD's notification that the Application `wordpress` synced.
+7. **Record the verification** on the merged pull request, as its **Verified** line asks:
+
+    ```bash
+    gh pr comment "${pr}" -R russetleaf/russetleaf-gitops \
+      --body "Verified: the Deployment wordpress runs ${digest}, and #rl-deploys shows the sync."
+    ```
+
+    Expected: the comment's address on GitHub.
+
+## Checks
+
+- [ ] The organization's **Settings → GitHub Apps** lists `russetleaf-promotion`, installed on `russetleaf-gitops` only, with only the permissions in Part 2 (Part 4's token check printed them).
+- [ ] The Bitwarden item `GitHub russetleaf-promotion - release environment private key` is found and works (Part 4), and no `.pem` file for the App is left in `~/Downloads`.
+- [ ] `gh secret list --env release -R russetleaf/russetleaf-wordpress` lists `PROMOTION_APP_PRIVATE_KEY`, `gh variable list --env release -R russetleaf/russetleaf-wordpress` lists `PROMOTION_APP_CLIENT_ID`, and the environment's deployment branch policies are `main` alone (Part 1).
+- [ ] A pull request of the App that changes a file outside the WordPress digests fails `promotion-paths` and does not merge, and auto-merge enabled with an App token succeeded (Part 7, step 1).
+- [ ] A run from another branch cannot read the environment's secret (Part 7, step 2).
+- [ ] A trivial change merged in `russetleaf-wordpress` produced a release whose image `cosign verify` accepts, and a promotion pull request that changes only the two digests, with a commit GitHub shows as **Verified**; merging it rolled out the new image, and `#rl-deploys` shows the release, the merged pull request and the sync (Part 8).
+
+## If something goes wrong
+
+- **The `promote` job's token step fails** ("A JSON web token could not be decoded" or "Not Found"): the key or the Client ID in the environment is wrong, or the App is not installed on `russetleaf-gitops`. Check the key's fingerprint against GitHub's list (Part 4, step 3), set the secret and the variable again (Part 5), and check the installation (Part 3).
+- **The `promote` job says the branch already exists:** a promotion of the same version was opened before (a run started again). Close the old pull request with `--delete-branch` if it is not wanted, then run the failed job again.
+- **The promotion pull request waits for `promotion-paths`, which never runs:** the workflow is not on `russetleaf-gitops`' `main`, or was renamed. Check `.github/workflows/promotion-paths.yml` on `main`, and the check's name in `russetleaf-infra/envs/github/rulesets.tf`.
+- **`promotion-paths` fails a promotion pull request:** read the check's log. A change to `apps/wordpress/overlays/onprem/values.yaml` or `bootstrap/onprem/wordpress.yaml` that moved the digest's line (a new key before it, another `digest` in the `image` block) means the `promote` job and the check must be updated together; never merge such a pull request by hand.
+- **The key may have leaked:** replace it at once, as in the [credential leak runbook](../../runbooks/credential-leak.md#promotion-app-private-keys).
+
+## References
+
+The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
+
+- GitHub: ["Registering a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), checked 2026-12-27 (by the verifier, for the spec)
+- GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) (the PEM file, the fingerprint, up to 25 keys), checked 2026-12-27 (by the verifier, for the spec)
+- GitHub: ["Installing your own GitHub App"](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), checked 2026-12-27 (by the verifier, for the spec)
+- GitHub: ["actions/create-github-app-token"](https://github.com/actions/create-github-app-token) v3.5.0 (`client-id`, `owner`, `repositories`, `permission-*`), checked 2026-12-27 (by the verifier, for the spec)
+- GitHub: ["Control deployments"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments) (`deployment: false`: "The job has full access to environment secrets and variables"; required reviewers and wait timers still apply), checked 2026-12-28
+- GitHub: ["Permissions required for GitHub Apps"](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps) (the **Environments** permission for environment variables, which the OpenTofu Apps do not hold, so the variable is set by hand), checked 2026-12-28
+- GitHub: ["Automatically merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request) ("People with write permissions to a repository can enable auto-merge"; the page names no GitHub App permission, hence the test in Part 7), checked 2026-12-28
+- GitHub: ["Using GitHub in Slack"](https://docs.github.com/en/integrations/how-tos/slack/use-github-in-slack) (`/github subscribe list`, "Lists all repositories the channel is subscribed to"; the `features` form, which shows each repository's features, is described from the screen in the [Slack and monitoring setup guide](slack-and-monitoring.md)), checked 2026-12-28
