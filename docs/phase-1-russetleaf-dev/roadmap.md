@@ -2,18 +2,19 @@
 
 The milestones for building [Phase 1](plan.md), with target dates, and the actual dates once each is reached. The steps, tiers and estimates come from the plan's [progress checklist](plan.md#progress-checklist); day-to-day work is tracked as GitHub Issues (one per step) grouped into these milestones, on a public GitHub Projects board.
 
-## Assumptions (baseline of 2026-12-01, part-time)
+## Assumptions (re-baselined 2026-12-28, at about 58 hours a week)
 
-This baseline replaces the earlier one of 2026-12-01, at 60 hours a week, which is kept in Git history (decision log, 2026-12-01). The remaining steps were re-estimated one by one after the first steps took several times their estimates, a new Core step 1.2 was added, and the project became part-time.
+This schedule replaces the one set at the baseline of 2026-12-01 at 20 hours a week, kept frozen as [baseline 2026-12-01](baselines/2026-12-01.md) (decision log, 2026-12-28); that baseline still starts the performance factor's measurement. This schedule is frozen as [baseline 2026-12-28](baselines/2026-12-28.md), and the [baseline comparison](#baseline-comparison) shows both beside the current forecast. The earlier baseline of 2026-12-01 at 60 hours a week is in Git history (decision log, 2026-12-01).
 
-- **Start:** **Wednesday, December 2, 2026**.
-- **Pace:** about **20 hours a week**, about 3⅓ hours a day over **six days**, with **Saturdays off**; the weekly progress review measures the real pace.
+- **Start:** **Monday, December 28, 2026**, for the remaining work.
+- **Pace:** about **58 hours a week**, about 9⅔ hours a day over **six days**, with **Saturdays off**: the hours tracked in the week to 2026-12-28 (58.1). The weekly progress review measures the real pace.
 - **Holidays:** no work on Thanksgiving (Thursday, November 25, 2027), **December 24–25** and **December 31–January 1**, each year.
-- **Hardware:** all three servers and the ER605 router are on hand, so the cluster starts as soon as the plan reaches it.
-- **Remaining work:** every unfinished step counts at its estimate, less the hours already tracked for a step under way (step 1.1: 29–33 estimated, 25 tracked, so 4–8 remain); steps 0.1, 0.2 and 0.3 are done and not counted.
+- **Hardware:** all three servers and the ER605 router are on hand and running the cluster.
+- **Remaining work:** every unfinished step at its estimate midpoint (the **target**) or its high end (the **latest**), times the performance factor, less the hours already tracked for a step under way.
+- **Performance factor: 0.64** on 2026-12-28: every hour tracked under a step or `pm` since the baseline of 2026-12-01 (146.4), over the estimate midpoints of the 12 steps started and finished since then (230.5). It counts `pm`, rework, hand-off preparation, specs written ahead for later steps and the hours on unfinished steps, so it does not depend on each hour carrying the right step's tag. Counting only the hours tagged to the finished steps would give 0.45, leaving out the 17% of the hours spent on `pm`. The GAO calls a factor measured this way "a best-case EAC" ([Project Future Performance](https://gaoinnovations.gov/cost-guide/project-future-performance.html)), which is why the latest dates use the high ends; the weekly review recomputes it.
 - **Order:** the Core tier first (in plan order), then step 9.3 (the post go-live review of the [improvements list](improvements.md)), then the other Extended steps, then the Advanced steps, as the plan recommends.
-- **Estimates:** the plan's focused-hour ranges, as re-estimated on 2026-12-01 (step 2.0 raised by 4 hours on 2026-12-07, step 6.1 by 2–3 hours on 2026-12-27 for containerd's default AppArmor profile, step 7.2 by 3–4 hours the same day for kube-bench on Talos, and step 8.2 by 1–2 hours the same day for DORA's five metrics). **Target** is the date at the midpoint of the estimates; **latest** is the date at the high end. **Start** is the first working day after the previous milestone's target date (M1: the baseline's start); the Projects board's Roadmap view draws each milestone's issues from its start to its latest date.
-- **Waiting:** work that waits on someone else (an AWS review, a delivery) is started early enough to be ready when the step that needs it begins; the [lead times](#lead-times) table lists each one. The estimates count no waiting, so a lead time started late costs calendar days the dates above do not show.
+- **Estimates:** the plan's focused-hour ranges, as re-estimated on 2026-12-01 (step 2.0 raised by 4 hours on 2026-12-07, step 6.1 by 2–3 hours on 2026-12-27 for containerd's default AppArmor profile, step 7.2 by 3–4 hours the same day for kube-bench on Talos, step 8.2 by 1–2 hours the same day for DORA's five metrics, and step 4.5 by 8–12 hours on 2026-12-28 for the scope its failover test added). Each step's estimate is checked against its spec when the spec is written. **Start** is the first working day after the previous milestone's target date (M3: its first session); the Projects board's Roadmap view draws each milestone's issues from its start to its latest date.
+- **Waiting:** work that waits on someone else (an AWS review, a delivery, data that has to build up) is started early enough to be ready when the step that needs it begins; the [lead times](#lead-times) table lists each one. The estimates count no waiting, so a lead time started late costs calendar days the dates above do not show; at this pace, two rows no longer fit (the table says which).
 
 ## Milestones
 
@@ -21,24 +22,23 @@ This baseline replaces the earlier one of 2026-12-01, at 60 hours a week, which 
 |---|---|---|---|---|---|---|---|
 | **M1 Foundations** | 0.1–0.3, 1.1, 1.2, 2.0, 2.1 | 56–88 (0.1–0.3 done) | Wed, Dec 2, 2026 | Tue, Dec 29, 2026 | Wed, Jan 6, 2027 | Mon, Dec 21, 2026 | 143.5 (61.5 for the steps estimated) |
 | **M2 Cluster up** | 2.2 | 30–45 | Wed, Dec 30, 2026 | Wed, Jan 13, 2027 | Thu, Jan 21, 2027 | Tue, Dec 15, 2026 | 13.9 |
-| **M3 AWS, GitOps and platform services** | 2.1b, 2.3, 2.4, 3.1, 4.1–4.7 | 144–230 | Thu, Jan 14, 2027 | Fri, Mar 19, 2027 | Mon, Apr 12, 2027 | | |
-| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 122–198 | Sat, Mar 20, 2027 | Fri, May 14, 2027 | Mon, Jun 21, 2027 | | |
-| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 68–108 | Sat, May 15, 2027 | Tue, Jun 15, 2027 | Wed, Jul 28, 2027 | | |
-| **M6 Production hardening and operations** | 6.5, 7.1, 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 7.2–7.6, 7.8–7.16, 9.1 | 231–384 | Wed, Jun 16, 2027 | Thu, Sep 30, 2027 | Fri, Dec 10, 2027 | | |
-| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 147–233 | Fri, Oct 1, 2027 | Tue, Dec 7, 2027 | Fri, Mar 3, 2028 | | |
-| **Total remaining** | | **798–1,286** | | | | | |
+| **M3 AWS, GitOps and platform services** | 2.1b, 2.3, 2.4, 3.1, 4.1–4.7 | 152–242 (36–46 left, forecast) | Mon, Dec 21, 2026 | Sun, Jan 3, 2027 | Mon, Jan 4, 2027 | | |
+| **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 122–198 (100–124 forecast) | Mon, Jan 4, 2027 | Fri, Jan 15, 2027 | Tue, Jan 19, 2027 | | |
+| **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 68–108 (56–68 forecast) | Sun, Jan 17, 2027 | Fri, Jan 22, 2027 | Thu, Jan 28, 2027 | | |
+| **M6 Production hardening and operations** | 6.5, 7.1, 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 7.2–7.6, 7.8–7.16, 9.1 | 231–384 (195–244 forecast) | Sun, Jan 24, 2027 | Tue, Feb 16, 2027 | Sun, Feb 28, 2027 | | |
+| **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 147–233 (121–148 forecast) | Wed, Feb 17, 2027 | Wed, Mar 3, 2027 | Thu, Mar 18, 2027 | | |
+| **Total remaining** | | **622–1,009 (508–631 forecast)** | | | | | |
 
-The whole of Phase 1 is ~833–1,330 hours, steps 0.1–0.3 and the hours already spent on 1.1 included ([plan](plan.md#priorities-and-time-estimates)).
+The whole of Phase 1 is ~841–1,342 hours ([plan](plan.md#priorities-and-time-estimates)). **Est. hours** are the plan's raw ranges for the milestone's steps; the forecast hours are what is left of them, times the performance factor, at the midpoints and the high ends.
 
-**The first weeks** (at the midpoint of the estimates):
+**The next weeks** (at the targets):
 
 | Dates | Work |
 |---|---|
-| **Wed, Dec 2 to Thu, Dec 3** | Step 1.1 finished: the step's test, and its issue closed |
-| **Thu, Dec 3 to Tue, Dec 15** | Step 1.2: the security policy, risk register, statement of applicability, threat model and supplier register, and the advisory feed |
-| **Tue, Dec 15 to Wed, Dec 23** | Step 2.0: the AWS Organization and its accounts ([setup guide](setup/aws-management-account.md)), and IAM Identity Center |
-| **Wed, Dec 23 to Tue, Dec 29** | Step 2.1: the OpenTofu state bucket and CI roles |
-| **Tue, Dec 29 to Wed, Jan 13** | Step 2.2: Talos on all three nodes, etcd, the virtual IP, Cilium and Argo CD, then hardening and tests |
+| **Mon, Dec 28 to Sun, Jan 3** | Steps 4.5 (the replica recovery, the secret rotation, the CoreDNS changeover and the second failover run), 4.6 and 4.7: milestone M3 |
+| **Sun, Jan 3 to Fri, Jan 8** | Steps 5.1 and 5.2: the WordPress image and its deployment |
+| **Fri, Jan 8 to Fri, Jan 15** | Steps 5.3 to 5.7, 5.10 and 5.12: promotion, the ci clusters, the runners, staging, the site design and the privacy basics: milestone M4 |
+| **Fri, Jan 15 to Fri, Jan 22** | Steps 6.1, 6.3 and 9.2: Kyverno, the network policies and the published docs: milestone M5, the first complete release |
 
 What each milestone shows when it is done:
 
@@ -49,6 +49,20 @@ What each milestone shows when it is done:
 - **M5:** Kyverno and network policies enforced, containerd's default AppArmor profile on the nodes, the docs polished, and the project published as a finished Core tier. **First complete release.**
 - **M6:** the post go-live review of the improvements list, progressive delivery, sandboxing, runtime security, security detections as code, mail and identity monitoring, cost and tracing, keyless AWS access, and the rollback, node-failure and disaster drills.
 - **M7:** SLOs and error budgets, DORA metrics, Backstage and a second service, the threat model and control matrix, chaos and postmortems, strategy documents, fleet management, and knowledge sharing (engineering write-ups).
+
+## Baseline comparison
+
+Each re-baseline is kept as a frozen file in `baselines/`, with its assumptions, milestone dates and a Gantt chart: [baseline 2026-12-01](baselines/2026-12-01.md) (20 hours a week) and [baseline 2026-12-28](baselines/2026-12-28.md) (about 58 hours a week, factor 0.64). The weekly progress review updates only the **current forecast** and **variance** columns; the baseline columns never change. **Variance** is the current forecast's target date against the target of the baseline in force (2026-12-28), in calendar days, negative when early.
+
+| Milestone | Baseline 2026-12-01 (target / latest) | Baseline 2026-12-28 (target / latest) | Current forecast (target / latest) | Variance |
+|---|---|---|---|---|
+| **M1 Foundations** | Dec 29, 2026 / Jan 6, 2027 | Dec 21, 2026 (actual) | Dec 21, 2026 (actual) | 0 days |
+| **M2 Cluster up** | Jan 13 / Jan 21, 2027 | Dec 15, 2026 (actual) | Dec 15, 2026 (actual) | 0 days |
+| **M3 AWS, GitOps and platform services** | Mar 19 / Apr 12, 2027 | Jan 3 / Jan 4, 2027 | Jan 3 / Jan 4, 2027 | 0 days |
+| **M4 WordPress live with staging and promotion** | May 14 / Jun 21, 2027 | Jan 15 / Jan 19, 2027 | Jan 15 / Jan 19, 2027 | 0 days |
+| **M5 Core tier complete and published** | Jun 15 / Jul 28, 2027 | Jan 22 / Jan 28, 2027 | Jan 22 / Jan 28, 2027 | 0 days |
+| **M6 Production hardening and operations** | Sep 30 / Dec 10, 2027 | Feb 16 / Feb 28, 2027 | Feb 16 / Feb 28, 2027 | 0 days |
+| **M7 Advanced practices; Phase 1 complete** | Dec 7, 2027 / Mar 3, 2028 | Mar 3 / Mar 18, 2027 | Mar 3 / Mar 18, 2027 | 0 days |
 
 ## Lead times
 
@@ -64,11 +78,11 @@ The dates are not fixed: a faster pace, a re-estimate or a re-baseline can leave
 | The first Security Hub CSPM scores, for step 2.1b's test | Step 2.1b, its first session: the standards enabled first, after AWS Config recording, by the AWS CLI until the provider accepts the policy type ([improvement I1-27](improvements.md)) | Step 2.1b's test, the next day | 1 day: checks start "within two hours"; findings can take "up to 24 hours" | Started 2026-12-21 at 22:25 New York time: the policy `SecurityHubCspmStandards` attached to the root; all six other accounts members of Security Tooling in both Regions within minutes, their standards `PENDING`; read on 2026-12-22 (decision log): done |
 | Loki's memory and daily log volume, a week after step 4.6 | Step 4.6, when Loki runs | A follow-up a week later, recorded in [ADR 1005](adr/1005-loki-alloy-for-logs.md); step 4.6 closes without it | 7 days of logs | Not started |
 | Google Workspace's domain-wide delegation for Dex's service account `rl-onprem-dex`, which Google says "can take up to 24 hours" ([step 4.7 spec](../specs/phase-1/4.7-cluster-access.md), decision 2A) | Step 4.7, its first hand-off, if decision 2 is A | Step 4.7, the first sign-in with groups | 24 hours (Google's maximum) | Not started |
-| 30 days of events in Loki's `security` tenant, for step 7.15's test ("a security event from 30 days earlier is still searchable") | Step 7.1, which sets the tenant's 90-day retention and sends Falco's events to it | Step 7.15's test | 30 days | Not started |
+| 30 days of events in Loki's `security` tenant, for step 7.15's test ("a security event from 30 days earlier is still searchable") | Step 7.1, which sets the tenant's 90-day retention and sends Falco's events to it | Step 7.15's test | 30 days | Not started. **Does not fit at 58 hours a week:** step 7.1's forecast finish (about Sun, Jan 24, 2027) plus 30 days is about Tue, Feb 23, and step 7.15 starts about Wed, Feb 10, about 13 days short. Starting the 90-day retention in step 4.6, which creates the `security` tenant, is proposed to the operator (decision pending, 2026-12-28) |
 | The `security` tenant's daily volume and Loki's memory, a week after step 7.15 | Step 7.15 | A follow-up a week later, recorded in [ADR 1058](adr/1058-security-detections-as-code.md); step 7.15 closes without it | 7 days of events | Not started |
 | DMARC reports showing only Google and SES as senders, before tightening the policy ([improvement I1-5](improvements.md)) | Step 5.2, when WordPress starts sending through SES | Step 9.3, the post go-live review | 14 days of daily reports | Not started |
 | The cost allocation tags activated in the management account (a tag must exist on a resource first) | Step 2.0, where the OUs, policies and permission sets already carry `Env`, `ManagedBy`, `Project` and `Site` | Step 7.3, costs by tag | 1 day: activation can take up to a day to show ([design](design.md)) | Done 2026-12-08 for those four (russetleaf-infra #17); `Stack`, first used in Phase 3, is in that plan's lead times |
-| A reader unfamiliar with the project, lined up for the README's five-minute read-through ([step 9.2 spec](../specs/phase-1/9.2-documentation.md#decisions), decision 4A) | Step 9.1 | Step 9.2, the README test | 7 days, assumed: the reader is asked a week ahead, as their availability allows | Not started |
+| A reader unfamiliar with the project, lined up for the README's five-minute read-through ([step 9.2 spec](../specs/phase-1/9.2-documentation.md#decisions), decision 4A) | Step 4.5, at once: step 9.1 comes after step 9.2 in the plan order, so the first row named the wrong step (weekly review, 2026-12-28) | Step 9.2, the README test | 7 days, assumed: the reader is asked a week ahead, as their availability allows | Not started; to be lined up before step 9.2, forecast to start about Tue, Jan 19, 2027 |
 
 ## Tracking and reporting
 
@@ -76,6 +90,7 @@ The dates are not fixed: a faster pace, a re-estimate or a re-baseline can leave
 - **Step specs:** before starting a step, write its spec with Claude from [`../specs/TEMPLATE.md`](../specs/TEMPLATE.md); the pull request links the issue and the spec.
 - **Time tracking:** Timewarrior records every hour of project work, tagged with the plan step (`timew start 2.0`), or `pm` for work that belongs to no step; time spent waiting is not tracked, as the estimates are focused hours. Two extra tags mark how the hours were spent: `agents` for work done with the prep agent (`timew start 6.1 agents`), and `rework` for redoing something handed over wrong (`timew start 2.0 rework`). The shell prompt shows the step being tracked, or `[no timew]`. Time Claude spends working is project work whether or not the operator is at the keyboard, and time spent waiting for the operator is not: after **15 minutes without keyboard or mouse input and without Claude working**, `scripts/workstation/timew-idle.sh` (run every minute by the systemd user timer `rl-timew-idle.timer`) stops the timer at the later of the last input and the moment Claude finished, and saves its tags. Claude Code's hook `tools/claude_activity_hook.py` records each session as busy (on each message from the operator and each tool call) or done (when Claude ends its reply); a busy session heard from in the last 30 minutes keeps the timer running, and one silent for longer counts as finished at its last activity, so a crashed session cannot keep it running. After a stop, the Claude Code hook starts the saved tags again with the operator's next message; a timer stopped by hand is not resumed with its old tags. When nothing is being tracked and the operator sends Claude project work, the hook has Claude start the timer for the step the work is on and say which tags it started; the operator starts it by hand (`timew start <step>`) only for work that does not involve Claude. For work away from the keyboard, such as building a server, a **hold** keeps the timer running: `scripts/workstation/timew-idle.sh --hold 3h` (at most 12 hours), ended early by `--release` or by the operator's next message.
 - **Actuals:** the weekly review sets each step's **Actual hours** on the Projects board from Timewarrior; when a step closes, record its total in the plan's checklist, and fill in this table's **Actual** columns when a milestone closes.
-- **Weekly progress review,** every Monday at 09:00 New York time: `tools/progress_report.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project 1` (a dry run), checked, then again with `--apply`, which sets the board's Actual hours and posts the board's status update. The report also shows the share of hours tagged `rework`, and compares the performance factor of finished steps that used the prep agent with those that did not, stating how many steps each figure rests on. The **performance factor** counts only the finished steps whose first tracked hour is on or after the baseline date, so each estimate was set before work on it began, and stays 1.0 until three such steps are finished (decision log, 2026-12-07). It also recalculates the open [lead times](#lead-times) from that week's forecast and reports any that no longer fit; the status of each request (a support case, a review) is still checked by hand. The status is **on track** when every milestone's forecast is by its target date, **at risk** when one is after its target date or a lead time no longer fits, and **off track** when one is after its latest date. The review also checks the [improvements list](improvements.md)'s **Deferred** rows against their **Due** steps and dates.
+- **Weekly progress review,** every Monday at 09:00 New York time: `tools/progress_report.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project 1` (a dry run), checked, then again with `--apply`, which sets the board's Actual hours and posts the board's status update. The report also shows the share of hours tagged `rework`, and compares the performance factor of finished steps that used the prep agent with those that did not, stating how many steps each figure rests on. The **performance factor** is every hour tracked under a step or `pm` since the baseline date, over the estimate midpoints of the finished steps whose first tracked hour is on or after that date, so each estimate was set before work on it began (decision log, 2026-12-28); it stays 1.0 until three such steps are finished (decision log, 2026-12-07). It also recalculates the open [lead times](#lead-times) from that week's forecast and reports any that no longer fit; the status of each request (a support case, a review) is still checked by hand. The status is **on track** when every milestone's forecast is by its target date, **at risk** when one is after its target date or a lead time no longer fits, and **off track** when one is after its latest date. The review also checks the [improvements list](improvements.md)'s **Deferred** rows against their **Due** steps and dates.
 - **Milestone retro:** when a milestone closes, add a short note to the plan's decision log: estimated vs actual hours, what took longer and why, and what changes for the next milestone.
-- **Re-baselining:** when the weekly review is off track, re-plan the remaining dates here the same week (keep the original baseline in Git history and say so in the decision log), rather than waiting for a milestone to finish late.
+- **Re-baselining:** when the weekly review is off track, re-plan the remaining dates here the same week, rather than waiting for a milestone to finish late, and say so in the decision log.
+- **Frozen baselines:** each re-baseline adds a new file `baselines/<date>.md` with its assumptions, milestone dates and a Mermaid Gantt chart, adds a column to the [baseline comparison](#baseline-comparison) and a `nav` entry in `mkdocs.yml`; an existing baseline file is never edited, so any two baselines can be compared (decision log, 2026-12-28).

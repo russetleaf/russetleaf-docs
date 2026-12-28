@@ -276,19 +276,21 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 
 | Plan | Core | Extended | Advanced | Total |
 |---|---|---|---|---|
-| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~455–713 | ~231–384 | ~147–233 | **~833–1,330** |
+| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~463–725 | ~231–384 | ~147–233 | **~841–1,342** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
 | [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~74–123 | ~14–22 | ~16–25 | **~104–170** |
-| **Whole project** | ~579–922 | ~278–460 | ~227–362 | **~1,084–1,744** |
+| **Whole project** | ~587–934 | ~278–460 | ~227–362 | **~1,092–1,756** |
 
-**Calendar time at about 20 hours a week:**
+**Calendar time at about 58 hours a week** (the operator's pace since 2026-12-28; raw estimates):
 
 | Scope | Hours | Calendar |
 |---|---|---|
-| Phase 1, Core tier | ~455–713 | 22–35 weeks (5–8 months) |
-| Phase 1, everything | ~833–1,330 | 42–67 weeks (10–15 months) |
-| Phases 1 and 2 | ~980–1,574 | 49–79 weeks (11–18 months) |
-| All three phases | ~1,084–1,744 | 54–87 weeks (12–20 months; 25–40 months at 10 hours a week) |
+| Phase 1, Core tier | ~463–725 | 7–12 weeks (2–3 months) |
+| Phase 1, everything | ~841–1,342 | 14–23 weeks (3–5 months) |
+| Phases 1 and 2 | ~988–1,586 | 17–27 weeks (4–6 months) |
+| All three phases | ~1,092–1,756 | 18–30 weeks (4–7 months; 25–41 months at 10 hours a week) |
+
+Phase 1's [roadmap](phase-1-russetleaf-dev/roadmap.md) applies the performance factor measured since its 2026-12-01 baseline (0.64 on 2026-12-28) to the remaining steps: the Core tier is forecast for late January 2027 and all of Phase 1 for March 2027 ([decision log](phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-28).
 
 Phase 1's estimates were re-estimated step by step on 2026-12-01, after its first steps took several times their estimates ([decision log](phase-1-russetleaf-dev/plan.md#decision-log)); Phases 2 and 3 are re-estimated the same way before they start, so their figures here are likely low.
 
