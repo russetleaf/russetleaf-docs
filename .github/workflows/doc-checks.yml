@@ -1,4 +1,4 @@
-name: doc checks
+name: doc-checks
 
 # Reusable workflow: the documentation style guide's checks (docs/standards/documentation.md),
 # for every RussetLeaf repo. A repo calls it with:
