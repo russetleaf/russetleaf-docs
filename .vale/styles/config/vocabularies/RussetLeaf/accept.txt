@@ -275,3 +275,5 @@ kOps
 falcoctl
 sysfs
 [Rr]ehost
+Chaosd
+IOChaos
