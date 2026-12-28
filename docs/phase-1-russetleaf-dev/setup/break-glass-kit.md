@@ -127,15 +127,16 @@ ls -ld "${RL_KIT}" "${RL_KIT}/gnupg" | awk '{print $1, $NF}'
 
     **Expected:** `-----BEGIN AGE ENCRYPTED FILE-----`, then `-----END AGE ENCRYPTED FILE-----`, then `0` (the identity is not in the file in clear), then `age-identity.age`, `age-recipient.txt` and `gnupg`. If the first two lines differ, the encryption failed: do not delete anything, and run the previous block again.
 
-4. **Test the identity file,** so a bad copy is found now rather than in a disaster. First a test file encrypted to the recipient, checked without decrypting it by `age-inspect`, which shows "whether it uses post-quantum encryption" ([`age-inspect(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-inspect.1.ronn)):
+4. **Test the identity file,** so a bad copy is found now rather than in a disaster. First a test file encrypted to the recipient, checked without decrypting it by reading its header: an `age` file's header starts with the version line `age-encryption.org/v1`, and each recipient stanza with `->` and its type ([age format specification](https://github.com/C2SP/C2SP/blob/main/age.md)); the hybrid post-quantum recipient's stanza type is `mlkem768x25519` (`Type: "mlkem768x25519"` in [`pq.go`](https://github.com/FiloSottile/age/blob/v1.4.0/pq.go)). (`age-inspect` reports the same, but mise's `aqua:FiloSottile/age` backend installs only `age` and `age-keygen`: the [aqua registry entry](https://github.com/aquaproj/aqua-registry/blob/main/pkgs/FiloSottile/age/registry.yaml) lists those two files.)
 
     ```bash
     RL_KIT=/dev/shm/rl-kit
     printf 'backup test\n' | age --encrypt --recipients-file "${RL_KIT}/age-recipient.txt" --output "${RL_KIT}/age-test.age"
-    age-inspect --json "${RL_KIT}/age-test.age" | jq -r '"post-quantum: \(.postquantum)", "recipient types: \(.stanza_types | join(", "))"'
+    head -n 1 "${RL_KIT}/age-test.age"
+    head -c 4096 "${RL_KIT}/age-test.age" | grep -a -c -E '^-> mlkem768x25519( |$)'
     ```
 
-    **Expected:** `post-quantum: yes`, then `recipient types: mlkem768x25519`, the hybrid key's stanza type in `age-inspect`'s own example.
+    **Expected:** `age-encryption.org/v1`, then `1` (one post-quantum recipient stanza). A `0` means the recipient is not a post-quantum one: check that `age-recipient.txt` begins with `age1pq1`.
 
     Then decrypt it with the identity file, in a block of its own, not logged, since `age` prompts:
 
@@ -295,13 +296,13 @@ The kit file is generated from Bitwarden rather than typed, so every password an
     ```bash
     RL_KIT=/dev/shm/rl-kit
     {
-      printf '\n==== age russetleaf - backups key: identity file (age-identity.age) ====\n'
+      printf '\n++++ age russetleaf - backups key: identity file (age-identity.age) ++++\n'
       cat "${RL_KIT}/age-identity.age"
     } >>"${RL_KIT}/kit.txt"
     grep -c -- '-----BEGIN AGE ENCRYPTED FILE-----' "${RL_KIT}/kit.txt"
     ```
 
-    **Expected:** `1`. The identity file goes after the line `---- end of the Bitwarden items ----`, so the 6-monthly drift check, which compares only the Bitwarden items, is not affected by it.
+    **Expected:** `1`. The identity file goes after the line `---- end of the Bitwarden items ----`, under a heading that starts with `++++`, not `====`: the 6-monthly drift check copies the lines from each `====` heading to that end line, so a `====` heading below it would start a second range running to the end of the file and pull the identity file into the comparison.
 
 4. **Print** the kit file on a printer connected by USB or on the main network, straight from memory: `lpstat -p` lists the printers, then
 
@@ -464,7 +465,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 
 ## Checks
 
-- [ ] The identity file decrypted a test file encrypted to the recipient, with the passphrase from `age russetleaf - backups key`, and `age-inspect` reported the test file as post-quantum (Part 1, step 4).
+- [ ] The identity file decrypted a test file encrypted to the recipient, with the passphrase from `age russetleaf - backups key`, and the test file's header showed the post-quantum stanza `mlkem768x25519` (Part 1, step 4).
 - [ ] No plain identity is left on the workstation: `grep -rlsE 'AGE-SECRET-KEY-PQ-1[0-9A-Z]{50}' ~ /dev/shm` prints nothing (the pattern needs a whole identity, so this guide's mentions of the prefix in the repo clones do not match).
 - [ ] The encrypted kit decrypts with the memorized passphrase after `gpgconf --reload gpg-agent` (Part 3, step 2), and the copies **downloaded from Google Drive** and **from OneDrive** are identical to it (Part 3, step 4).
 - [ ] The kit file holds the seven items, Bitwarden's four lines (the account email, the recovery code and the API key's `client_id` and `client_secret`; no master password) and the backup key's identity file, and nothing else from the vault (Part 2, steps 1 to 3); the kit's copy of the API key signs in (Part 2, step 2); the vault has no item holding the API key, and none in its trash: `bw list items --search Bitwarden | jq '[.[] | select(.name | test("api key"; "i"))] | length'`, and the same with `--trash` after `items`, both print `0`.
@@ -475,7 +476,14 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 
 ## Using the key
 
-For a restore from Cloudflare R2 or the quarterly drill, `age` decrypts with the identity file on the USB stick, asking for its passphrase; the decrypted identity never reaches a file. Work in a folder in memory that only the operator can read, since `age` creates its output with the shell's default permissions. Download the encrypted copy into `/dev/shm/rl-kit` first (step 2.5's copy job sets the object names), then decrypt it there, in a block of its own, not logged, since `age` prompts:
+For a restore from Cloudflare R2 or the quarterly drill, `age` decrypts with the identity file on the USB stick, asking for its passphrase; the decrypted identity never reaches a file. Work in a folder in memory that only the operator can read, since `age` creates its output with the shell's default permissions. First create the folder:
+
+```bash
+mkdir -m 700 /dev/shm/rl-kit
+ls -ld /dev/shm/rl-kit
+```
+
+**Expected:** a line beginning `drwx------`. Then download the encrypted copy into `/dev/shm/rl-kit` (step 2.5's copy job sets the object names), and decrypt it there, in a block of its own, not logged, since `age` prompts:
 
 ```bash
 RL_KIT=/dev/shm/rl-kit
@@ -483,7 +491,7 @@ kit_usb="/media/${USER}/RL-KIT"
 age --decrypt --identity "${kit_usb}/age-identity.age" --output "${RL_KIT}/<file>" "${RL_KIT}/<file>.age"
 ```
 
-Create the folder before the download with `mkdir -m 700 /dev/shm/rl-kit`. `age` asks once, on the terminal: `Enter passphrase for identity file "/media/<user>/RL-KIT/age-identity.age":`: the `Passphrase` field of `age russetleaf - backups key`, copied from the Bitwarden app, or typed from the printed kit when Bitwarden is out of reach. **Expected:** no output, and `/dev/shm/rl-kit/<file>` holds the decrypted copy; `age` exits 0 only when the whole file decrypted. Once the restore is done, delete the folder (`rm -rf /dev/shm/rl-kit`) and put the USB stick back in the safe.
+`age` asks once, on the terminal: `Enter passphrase for identity file "/media/<user>/RL-KIT/age-identity.age":`: the `Passphrase` field of `age russetleaf - backups key`, copied from the Bitwarden app, or typed from the printed kit when Bitwarden is out of reach. **Expected:** no output, and `/dev/shm/rl-kit/<file>` holds the decrypted copy; `age` exits 0 only when the whole file decrypted. Once the restore is done, delete the folder (`rm -rf /dev/shm/rl-kit`) and put the USB stick back in the safe.
 
 **Without the USB stick,** write the identity file again from the printed kit or the encrypted cloud copy, in the same folder in memory:
 
@@ -525,7 +533,7 @@ Then decrypt as above with `--identity /dev/shm/rl-kit/age-identity.age` (the pr
 - **Replacing a cloud copy** (a refreshed kit, new vault exports, a new router configuration backup): **delete the old file first**, then upload the new one, since uploading over a file can keep the old one as an earlier version; then delete the old file from the trash too, where both services otherwise keep it for 30 days, so a superseded copy does not linger:
     - **Google Drive** (`drive.google.com`): in the folder, select the file and delete it; then **Trash** in the left panel, select the file, and **Delete forever** (**Empty trash** deletes everything in the trash).
     - **OneDrive** (`onedrive.live.com`): in the folder, select the file and delete it; then **Recycle bin** in the left navigation, select the file, and **Delete** at the top (**Empty recycle bin** deletes everything in it).
-- **Every 6 months** (in May and November, by the [exercise program](../../exercises.md#calendar)'s calendar): confirm both memorized secrets, signing in to the Bitwarden web app with the master password typed (not filled in) and decrypting the cloud copies with the kit passphrase; download both cloud copies and decrypt them after `gpgconf --reload gpg-agent`, test the identity file on the USB stick as in Part 1, step 4 (with the stick's `age-recipient.txt` and `age-identity.age`), and check the kit for **drift** from Bitwarden: generate a fresh kit file (Part 2, step 1, after the setup block in [Before starting](#before-starting)), and compare its Bitwarden items with the cloud copy's, without printing either; the passphrase window asks for the **kit passphrase**, typed from memory:
+- **Every 6 months** (in May and November, by the [exercise program](../../exercises.md#calendar)'s calendar): confirm both memorized secrets, signing in to the Bitwarden web app with the master password typed (not filled in) and decrypting the cloud copies with the kit passphrase; download both cloud copies and decrypt them after `gpgconf --reload gpg-agent`, test the identity file on the USB stick (the two blocks below), and check the kit for **drift** from Bitwarden: generate a fresh kit file (Part 2, step 1, after the setup block in [Before starting](#before-starting)), and compare its Bitwarden items with the cloud copy's, without printing either; the passphrase window asks for the **kit passphrase**, typed from memory:
 
     ```bash
     RL_KIT=/dev/shm/rl-kit
@@ -536,7 +544,26 @@ Then decrypt as above with `--identity /dev/shm/rl-kit/age-identity.age` (the pr
     cmp -s "${RL_KIT}/kit-cloud.txt" "${RL_KIT}/kit-now.txt" && echo "The kit is current" || echo "The kit is stale: refresh it"
     ```
 
-    A stale kit means a refresh was missed: refresh it as above. Then clean up with Part 4, step 6, and delete the downloaded copies from `~/Downloads`.
+    A stale kit means a refresh was missed: refresh it as above.
+
+    Then test the identity file on the USB stick: plug in the stick, and encrypt a test file to its recipient, checking the post-quantum stanza as in Part 1, step 4:
+
+    ```bash
+    RL_KIT=/dev/shm/rl-kit
+    kit_usb="/media/${USER}/RL-KIT"
+    printf 'backup test\n' | age --encrypt --recipients-file "${kit_usb}/age-recipient.txt" --output "${RL_KIT}/age-test.age"
+    head -c 4096 "${RL_KIT}/age-test.age" | grep -a -c -E '^-> mlkem768x25519( |$)'
+    ```
+
+    **Expected:** `1`. Then decrypt it with the stick's identity file, in a block of its own, not logged, since `age` prompts:
+
+    ```bash
+    RL_KIT=/dev/shm/rl-kit
+    kit_usb="/media/${USER}/RL-KIT"
+    age --decrypt --identity "${kit_usb}/age-identity.age" "${RL_KIT}/age-test.age"
+    ```
+
+    `age` asks `Enter passphrase for identity file "/media/<user>/RL-KIT/age-identity.age":`: the `Passphrase` field of `age russetleaf - backups key`, copied from the Bitwarden app. **Expected:** `backup test`. Then clean up with Part 4, step 6, and delete the downloaded copies from `~/Downloads`.
 
 ## Replacing the backup key
 
@@ -545,8 +572,8 @@ An `age` key has no expiry date, so the key stays in use until it is replaced. I
 > [!IMPORTANT]
 > **PENDING THE OPERATOR:** whether the key is also replaced on a schedule, and how often, is decision 7 in [step 2.5's spec](../../specs/phase-1/2.5-disaster-recovery-copies.md#decisions) (recommended: every two years, NIST SP 800-57 Part 1's cryptoperiod for a private key-transport key). Once it is answered, this section gives the schedule and the reminder that keeps it.
 
-1. **Rename the old item** in the Bitwarden desktop app: open `age russetleaf - backups key`, select **Edit**, add ` (retired <YYYY-MM-DD>)` to its **Name**, with the date of the replacement, and select **Save**. The kit generator no longer finds it, so the new key's item can take the name.
-2. **Keep the old identity file** on the USB stick until the last copy encrypted to the old key has expired from Cloudflare R2 (35 days after the cluster switches to the new recipient): plug in the stick and rename it, with the same date in `YYYYMMDD` form:
+1. **Rename the old item** in the Bitwarden desktop app, by the [naming standard](../../standards/naming.md)'s form for retired keys: open `age russetleaf - backups key`, select **Edit**, change its **Name** to `age russetleaf (retired v1) - backups key` (or the next free `v<n>`, if an earlier retired key's item still exists), add to its **Notes** the date it was retired (today) and the date to delete it (35 days after step 4 below), and select **Save**. The kit generator no longer finds it, so the new key's item can take the name.
+2. **Keep the old identity file** on the USB stick until the last copy encrypted to the old key has expired from Cloudflare R2 (35 days after the cluster switches to the new recipient): plug in the stick and rename it. (The naming standard has no rule for files on the stick; the names below are pending the rule proposed as decision 8 in [step 2.5's spec](../../specs/phase-1/2.5-disaster-recovery-copies.md#decisions).)
 
     ```bash
     kit_usb="/media/${USER}/RL-KIT"
@@ -557,7 +584,7 @@ An `age` key has no expiry date, so the key stays in use until it is replaced. I
 
     **Expected:** the two renamed files, with the vault exports and the router's configuration backup.
 3. **Create the new key:** run the setup block in [Before starting](#before-starting), then [Part 1](#part-1-create-the-backup-key) in full, with a new item named `age russetleaf - backups key` and a new passphrase.
-4. **Give the cluster the new recipient:** the recipient in the R2 copy job (step 2.5) is replaced with the new item's notes, and a manual run of the job encrypts a fresh copy to it; `age-inspect --json` on the new copy reports `"postquantum": "yes"`.
+4. **Give the cluster the new recipient:** the recipient in the R2 copy job (step 2.5) is replaced with the new item's notes, and a manual run of the job encrypts a fresh copy to it, whose header holds the stanza `mlkem768x25519` (the header check in Part 1, step 4, run on a downloaded copy).
 5. **Refresh the kit** with the new identity file: Part 2, steps 1 to 5, Part 3 and Part 4, so the printed and encrypted copies hold the new key, then replace the printed pages in the safe and shred the old ones.
 6. **Retire the old key** once 35 days have passed since step 4: delete the `-retired-` files from the USB stick, and delete the old item from Bitwarden and then from its trash.
 
@@ -573,10 +600,12 @@ An `age` key has no expiry date, so the key stays in use until it is replaced. I
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
-- `age`: ["README"](https://github.com/FiloSottile/age/blob/v1.4.0/README.md) (usage, post-quantum keys, passphrase-protected key files, `age-inspect`), v1.4.0, checked 2026-12-28
+- `age`: ["README"](https://github.com/FiloSottile/age/blob/v1.4.0/README.md) (usage, post-quantum keys, passphrase-protected key files), v1.4.0, checked 2026-12-28
 - `age`: ["age(1)"](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age.1.ronn) (`--passphrase`, `--armor`, `--identity`, recipients and identities, exit status), v1.4.0, checked 2026-12-28
 - `age`: ["age-keygen(1)"](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-keygen.1.ronn) (`-o`, `-y`, the post-quantum default), v1.4.0, checked 2026-12-28
-- `age`: ["age-inspect(1)"](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-inspect.1.ronn) (`--json`, `postquantum`, `stanza_types`), v1.4.0, checked 2026-12-28
+- `age`: ["pq.go"](https://github.com/FiloSottile/age/blob/v1.4.0/pq.go) (the hybrid recipient's stanza type `mlkem768x25519`), v1.4.0, checked 2026-12-28
+- C2SP: ["age"](https://github.com/C2SP/C2SP/blob/main/age.md) (the header's version line and recipient stanzas), checked 2026-12-28
+- aqua: ["FiloSottile/age registry entry"](https://github.com/aquaproj/aqua-registry/blob/main/pkgs/FiloSottile/age/registry.yaml) (the files installed: `age` and `age-keygen`), checked 2026-12-28
 - `age`: the prompts in its source code, [`cmd/age/age.go`](https://github.com/FiloSottile/age/blob/v1.4.0/cmd/age/age.go) (`Enter passphrase (leave empty to autogenerate a secure one):`, `Confirm passphrase:`) and [`cmd/age/parse.go`](https://github.com/FiloSottile/age/blob/v1.4.0/cmd/age/parse.go) (`Enter passphrase for identity file`), v1.4.0, checked 2026-12-28
 - mise: ["registry/age.toml"](https://github.com/jdx/mise/blob/main/registry/age.toml) (the `aqua:FiloSottile/age` backend; `age --version` prints `v<version>`), checked 2026-12-28
 - GnuPG: ["Operational GPG Commands (symmetric encryption)"](https://gnupg.org/documentation/manuals/gnupg/Operational-GPG-Commands.html), checked 2026-11-12
