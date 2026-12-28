@@ -251,6 +251,7 @@ nav:
       - "Phase 1 step 7.14: Incident runbooks and tabletop drills": specs/phase-1/7.14-incident-runbooks.md
       - "Phase 1 step 8.7: Strategy documents": specs/phase-1/8.7-strategy-documents.md
       - "Phase 1 step 8.6: Chaos experiments and postmortems": specs/phase-1/8.6-chaos-and-postmortems.md
+      - "Phase 1 step 8.1: SLOs and error budgets": specs/phase-1/8.1-slos-and-error-budgets.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md

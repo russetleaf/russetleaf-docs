@@ -1126,6 +1126,8 @@ These steps are most of the **Advanced** tier; see the Phase 1 design's [Enginee
 
 **Test:** the SLO dashboards show real budgets; injecting errors in staging (or lowering a target temporarily) burns the budget, fires the burn-rate alert, and blocks a normal promotion while a `fix` promotion still goes through.
 
+**Spec:** [step 8.1 spec](../specs/phase-1/8.1-slos-and-error-budgets.md) (draft, its decisions pending).
+
 ### Step 8.2: DORA metrics
 
 Spec: [step 8.2 spec](../specs/phase-1/8.2-dora-metrics.md) (draft; decisions pending).
