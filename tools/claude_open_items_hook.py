@@ -7,8 +7,11 @@ AGENTS.md (hand-offs), checked on every reply:
 - **Open items:** the reply ends with an **Open items** list of the things the agent has
   said it is going to do and has not finished, or "None" (decision log, 2026-12-18).
 - **Idle capacity:** that list carries the line "Independent background work: <n
-  running>", so whether a proposal of background work is due is visible on every reply
-  (decision log, 2026-12-27).
+  running>", so whether a new batch of background work is due is visible on every reply
+  (decision log, 2026-12-27 and 2026-12-28).
+- **Decisions first:** that list has a **Decisions** section (which may say "None"):
+  the operator's pending decisions, ranked by the agent work each unblocks (decision log,
+  2026-12-28).
 - **The SSH connection:** a reply that asks for `ssh -T git@github.com` gives it as the
   last line of a code block, never only in prose (decision log, 2026-12-21).
 - **Copied one step at a time:** a reply that gives a step (a bold **Step N** label) with
@@ -45,6 +48,9 @@ SHELL_LANGS = {'bash', 'sh', 'shell', 'console'}
 STEP = re.compile(r'^\s*\*\*Step \d+[a-z]?\b', re.IGNORECASE | re.MULTILINE)
 NEXT_REPLY = re.compile(r'^\s*(\*\*)?Reply:', re.IGNORECASE | re.MULTILINE)
 BACKGROUND = re.compile(r'independent background work:', re.IGNORECASE)
+# The Open items list's Decisions section: "- **Decisions**", "Decisions:", "### Decisions".
+DECISIONS = re.compile(r'^\s*([-*]\s*|\d+\.\s*)?(#{1,6}\s*)?(\*\*|__)?Decisions\b',
+                       re.IGNORECASE | re.MULTILINE)
 # A decision put to the operator: "**Decision ...", "## Decision ...", "Decision 2 of 4" (never
 # "Decisions", as in the Open items list's "Decisions waiting").
 DECISION = re.compile(r'^\s*(#{1,6}\s*)?(\*\*|__)?Decision(?!s)\b', re.MULTILINE)
@@ -69,10 +75,17 @@ REASON = (
 )
 BACKGROUND_REASON = (
     'The Open items list has no "Independent background work: <n running>" line. '
-    'AGENTS.md (hand-offs, "Idle capacity is proposed as background work"): count the '
-    'background tasks running that do not serve the step being handed over (its verifier '
-    'runs, its research, its prep build do not count), write the line in the Open items '
-    'list, and when the count is 0, propose background work in this reply, decisions first.'
+    'AGENTS.md (hand-offs, "Agents are limited by decisions, not by number"): count the '
+    'substantive background agents running (watchers and timers do not count), write the '
+    'line in the Open items list, and when fewer than 3 run, start a new batch inside the '
+    'plan, or propose it when it is outside the plan, in this reply.'
+)
+DECISIONS_REASON = (
+    'The Open items list has no "Decisions" section. AGENTS.md (hand-offs, "Decisions '
+    'are ranked by what they unblock"): start the Open items list with a Decisions '
+    'section listing each pending operator decision with the agent work (hours) and the '
+    'hand-off steps it unblocks, most work unblocked first; write "Decisions: None" when '
+    'there are none.'
 )
 SSH_REASON = (
     'The reply mentions `ssh -T git@github.com` but no code block ends with it. AGENTS.md '
@@ -159,6 +172,12 @@ def has_background_line(reply):
     return bool(heading and BACKGROUND.search(tail[heading.start():]))
 
 
+def has_decisions_section(reply):
+    tail = reply[-TAIL:]
+    heading = HEADING.search(tail)
+    return bool(heading and DECISIONS.search(tail[heading.end():]))
+
+
 def code_blocks(reply):
     """[(language, lines)] for each fenced code block in the reply."""
     return [(m.group(1).strip().lower(), m.group(2).strip().splitlines())
@@ -215,6 +234,8 @@ def decide(data):
         problems = [REASON]
     elif not has_background_line(reply):
         problems = [BACKGROUND_REASON]
+    elif not has_decisions_section(reply):
+        problems = [DECISIONS_REASON]
     else:
         problems = []
     problems += handoff_problems(reply, calls)

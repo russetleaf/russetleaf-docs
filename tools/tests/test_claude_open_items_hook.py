@@ -42,7 +42,7 @@ class BackgroundLineTest(unittest.TestCase):
         self.assertEqual(hook.decide({'last_assistant_message': reply})['reason'],
                          hook.BACKGROUND_REASON)
         self.assertIsNone(hook.decide(
-            {'last_assistant_message': reply + '\n- Independent background work: 2 running'}))
+            {'last_assistant_message': reply + '\n- Decisions: None\n- Independent background work: 2 running'}))
 
     def test_line_before_open_items_does_not_count(self):
         reply = 'Independent background work: 1 running\n\n## Open items\n\nNone'
@@ -52,10 +52,30 @@ class BackgroundLineTest(unittest.TestCase):
         self.assertEqual(hook.decide({'last_assistant_message': 'Done.'})['reason'], hook.REASON)
 
 
+class DecisionsSectionTest(unittest.TestCase):
+    def test_section_required_in_open_items(self):
+        reply = 'Done.\n\n## Open items\n\n- Independent background work: 1 running'
+        self.assertEqual(hook.decide({'last_assistant_message': reply})['reason'],
+                         hook.DECISIONS_REASON)
+        for section in ['- **Decisions,** ranked:\n    1. rule', '- Decisions: None', '### Decisions\n\nNone']:
+            self.assertIsNone(hook.decide(
+                {'last_assistant_message': 'Done.\n\n## Open items\n\n' + section +
+                 '\n- Independent background work: 1 running'}), section)
+
+    def test_section_before_open_items_does_not_count(self):
+        reply = '**Decisions** are below.\n\n## Open items\n\n- Independent background work: 0 running'
+        self.assertFalse(hook.has_decisions_section(reply))
+
+    def test_decisions_heading_is_not_a_brief(self):
+        reply = 'x\n\n## Open items\n\n- **Decisions:** None\n- Independent background work: 0 running'
+        self.assertEqual(hook.decision_problems(reply), [])
+
+
+
 class DecideTest(unittest.TestCase):
     def test_last_assistant_message_used(self):
         self.assertEqual(hook.decide({'last_assistant_message': 'Reply: next'})['decision'], 'block')
-        self.assertIsNone(hook.decide({'last_assistant_message': 'x\n\n## Open items\n\nNone\n- Independent background work: 0 running'}))
+        self.assertIsNone(hook.decide({'last_assistant_message': 'x\n\n## Open items\n\nNone\n- Decisions: None\n- Independent background work: 0 running'}))
 
     def test_never_blocks_twice(self):
         self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': 'x'}))
@@ -73,7 +93,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(hook.decide({'transcript_path': path})['decision'], 'block')
         path = transcript([
             entry('user', 'prompt'),
-            entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Independent background work: 0 running'}]),
+            entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Decisions: None\n- Independent background work: 0 running'}]),
         ])
         self.assertIsNone(hook.decide({'transcript_path': path}))
 
@@ -82,7 +102,7 @@ class DecideTest(unittest.TestCase):
         self.assertIsNone(hook.decide({}))
 
 
-END = '\n\n## Open items\n\nNone\n- Independent background work: 0 running\n\nReply: **next**'
+END = '\n\n## Open items\n\nNone\n- Decisions: None\n- Independent background work: 0 running\n\nReply: **next**'
 SSH_BLOCK = '```bash\ngit log --oneline -1\nssh -T git@github.com\n```'
 STEP_BLOCK = '**Step 2. Plan.**\n\n```bash\ntofu plan\n```\n\nExpected: no changes.'
 COPY = json.dumps({'command': 'printf x | timeout 10 wl-copy'})
@@ -157,6 +177,7 @@ GOOD_BRIEF = """**Decision 1 of 2: CoreDNS sync mode**
 
 ## Open items
 
+- Decisions: None
 - Independent background work: 0 running
 """
 
@@ -218,7 +239,7 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['decision'], 'block')
 
     def test_silent_when_listed_or_bad_input(self):
-        for stdin in [json.dumps({'last_assistant_message': 'a\n\n**Open items:** none\n- Independent background work: 0 running'}), 'not json']:
+        for stdin in [json.dumps({'last_assistant_message': 'a\n\n**Open items:** none\n- Decisions: None\n- Independent background work: 0 running'}), 'not json']:
             result = self.run_hook(stdin)
             self.assertEqual((result.returncode, result.stdout), (0, ''))
 

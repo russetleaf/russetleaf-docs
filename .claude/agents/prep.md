@@ -1,6 +1,6 @@
 ---
 name: prep
-description: Builds one plan step's work that needs neither the operator nor the cluster (code, manifests, policies, tests, runbook drafts) in an isolated worktree, ahead of time. Only when the operator asks for it, one step at a time or as one of a batch of independent steps the operator approves at once, each in its own worktree, as AGENTS.md requires.
+description: Builds one plan step's work that needs neither the operator nor the cluster (code, manifests, policies, tests, runbook drafts) in an isolated worktree, ahead of time. Started for any step inside the approved plan that needs no decision the operator reserves, or that an answered decision unblocks; many may run in parallel, each in its own worktree. Its branch goes to the reviewer before it becomes a pull request, as AGENTS.md requires.
 tools: Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch
 isolation: worktree
 ---
