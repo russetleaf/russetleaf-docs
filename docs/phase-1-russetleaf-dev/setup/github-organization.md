@@ -97,7 +97,10 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
     gh repo edit "russetleaf/${repo}" --enable-squash-merge --enable-merge-commit=false \
       --enable-rebase-merge=false --delete-branch-on-merge
+    gh repo view "russetleaf/${repo}" --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed,deleteBranchOnMerge
     ```
+
+    **Expected:** `{"deleteBranchOnMerge":true,"mergeCommitAllowed":false,"rebaseMergeAllowed":false,"squashMergeAllowed":true}`, read back from GitHub. (`gh repo edit` prints its `✓ Edited repository …` line only when its output is a terminal, never in a logged block.)
 
 2. List the repo's required checks, the jobs of its `ci` workflow (and, in `russetleaf-docs`, its `bash` and `docs` workflows) as GitHub names them. Every required check must run on every pull request, so none of these workflows has a `paths` filter:
 
@@ -131,24 +134,43 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
         {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false,
           do_not_enforce_on_create: false,
           required_status_checks: [$c[] | {context: ., integration_id: 15368}]}}
-      ]}' | gh api -X POST "repos/russetleaf/${repo}/rulesets" --input -
+      ]}' | gh api -X POST "repos/russetleaf/${repo}/rulesets" --input - --jq '{id, name, enforcement}'
     ```
 
-From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). `gh pr create --fill` ignores the template, so the body is written from a copy of it instead:
+    **Expected:** `{"enforcement":"active","id":<number>,"name":"main"}`; an error such as `Name must be unique` means the repo already has the ruleset (step 2.4 manages it from then on).
 
-```bash
-git switch -c <branch>
-git add <paths> && git commit
-git push -u origin <branch>
-body="$(mktemp)"
-cp .github/pull_request_template.md "${body}"
-vim "${body}"
-gh pr create --title "$(git log -1 --format=%s)" --body-file "${body}"
-rm -f "${body}"
-gh pr checks --watch
-gh pr merge --squash
-git switch main && git pull --ff-only
-```
+From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). `gh pr create --fill` ignores the template, so the body is written from a copy of it instead, in a fixed file in memory so each block finds it. The pattern, run in the repo's clone with the branch name, paths and message filled in:
+
+1. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    git switch -c <branch>
+    git add <paths> && git commit -S -m "<message>"
+    git push -u origin <branch>
+    cp .github/pull_request_template.md /dev/shm/rl-pr-body.md
+    ```
+
+    **Expected:** `Switched to a new branch '<branch>'`, the commit's summary line, and the push ending `set up to track 'origin/<branch>'`.
+
+2. **Write the body** in its own step, not logged, since `vim` takes over the terminal:
+
+    ```bash
+    vim /dev/shm/rl-pr-body.md
+    ```
+
+3. **Open the pull request, wait for its checks and merge it;** the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    gh pr create --title "$(git log -1 --format=%s)" --body-file /dev/shm/rl-pr-body.md && rm -f /dev/shm/rl-pr-body.md
+    for _ in $(seq 1 30); do
+      [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
+      sleep 10
+    done
+    gh pr checks --watch && gh pr merge --squash
+    git switch main && git pull --ff-only
+    ```
+
+    **Expected:** the pull request's address; the checks registering within five minutes, then every check `pass`; the merge; `main` fast-forwarded to the squashed commit. If a check fails, nothing is merged: fix the cause and push again.
 
 ## Part 9: Limit the actions workflows can use
 

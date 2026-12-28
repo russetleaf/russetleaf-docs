@@ -87,7 +87,7 @@ The workflow pushes with a **fine-grained personal access token** of the operato
     unset pat n
     ```
 
-    Expected: `Syncing complete.`, then `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `password: set` and `notes: set`; then `Token: HTTP 403`: GitLab accepts the token but, since its only permission is pushing code, refuses to describe it (`insufficient_granular_scope`); `HTTP 401` means the item holds a wrong value. The first mirror run in Part 5 shows that it **works** for pushing. The CLI stays unlocked for Part 5, in the same terminal; Part 5, step 4 locks it.
+    Expected: `Syncing complete.`, then `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `password: set` and `notes: set`; then `Token: HTTP 403`: GitLab accepts the token but, since its only permission is pushing code, refuses to describe it (`insufficient_granular_scope`); `HTTP 401` means the item holds a wrong value. The first mirror run, in Part 6, step 1, shows that it **works** for pushing. The CLI stays unlocked for Part 5, in the same terminal; Part 5, step 4 locks it.
 
 ## Part 5: Give the workflow its secrets (for each repo)
 
@@ -127,8 +127,10 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
 
     ```bash
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
-    gh secret set GITLAB_URL --env gitlab-sync -R "russetleaf/${repo}" --body "https://gitlab.com/russetleaf/${repo}.git"
+    gh secret set GITLAB_URL --env gitlab-sync -R "russetleaf/${repo}" --body "https://gitlab.com/russetleaf/${repo}.git" && echo "GITLAB_URL set"
     ```
+
+    Expected: `GITLAB_URL set`. (`gh secret set` prints its own `✓ Set Actions secret …` line only when its output is a terminal, never in a logged block; the `echo` stands in for it.)
 
     Then the username, in a block of its own, not logged, since `gh secret set` prompts `Paste your secret:` and hides what is typed (its source, `pkg/cmd/secret/set/set.go` in `cli/cli`, prompts with `Prompter.Password("Paste your secret:")` when it can prompt; in a logged block it cannot, and waits silently for input): type the GitLab username, the **Username** of the Bitwarden item `GitLab personal - operator login`:
 
@@ -136,6 +138,8 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
     gh secret set GITLAB_USERNAME --env gitlab-sync -R "russetleaf/${repo}"
     ```
+
+    Expected: the prompt `? Paste your secret:`, nothing shown while typing, then, since this block is not logged and its output is a terminal, a line starting `✓ Set Actions secret GITLAB_USERNAME for russetleaf/<repo>`.
 
     Then the token, read from its Bitwarden item and checked before it is sent: without the data folder or an unlocked vault, `bw` prints nothing, and `gh` would save an empty token.
 
@@ -149,6 +153,8 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
     unset pat
     gh secret list --env gitlab-sync -R "russetleaf/${repo}"      # GITLAB_PAT, GITLAB_URL, GITLAB_USERNAME
     ```
+
+    Expected: `Syncing complete.`, `GITLAB_PAT set`, then the list with three lines, `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME`, each with today's date. `GITLAB_PAT not set` means the vault is locked or the item is missing: nothing was saved.
 
 4. **Lock the CLI** once every repo is done, in a block of its own, not logged, since `unset` must act on the terminal itself:
 

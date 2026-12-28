@@ -142,9 +142,16 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
     ```bash
     git -C ~/GitHub/russetleaf-gitops branch --show-current
     git -C ~/GitHub/russetleaf-gitops status --short
+    ssh-add -l | grep -c 'russetleaf git signing'
     ```
 
-    **Expected:** a branch name and no `status` output. If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. Then bring `main` up to date and list the newest commits that touched CoreDNS; this changes nothing in the cluster or on GitHub. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+    **Expected:** a branch name, no `status` output, and `1`: the commit-signing key is loaded in the SSH agent (commits are signed with the key file `~/.ssh/id_ed25519_russetleaf_git_signing` through `ssh-agent`, not with a YubiKey; [workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md), Part 1, step 5, which gives the key's comment, `<hostname> russetleaf git signing`). If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. If the count is `0`, load the key with the next block, on its own and not logged, since `ssh-add` prompts; the prompt is `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`, and the answer is the passphrase in the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
+
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. Then bring `main` up to date and list the newest commits that touched CoreDNS; this changes nothing in the cluster or on GitHub. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -156,12 +163,18 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
 
     ```bash
     read -r -p 'Number of the broken commit (1-5): ' n && printf '%s\n' "${n}" >/dev/shm/rl-coredns-revert-n
+    ```
+
+    **Expected:** no output. Then show the chosen commit, read-only, reading the number back from `/dev/shm`:
+
+    ```bash
+    n="$(cat /dev/shm/rl-coredns-revert-n 2>/dev/null)"
     if [[ "${n}" =~ ^[1-5]$ ]]; then git -C ~/GitHub/russetleaf-gitops log -1 --skip=$((n - 1)) --format='%h %s' -- platform/coredns bootstrap/onprem/coredns.yaml; else echo "number: ${n:-NONE}, not 1 to 5"; fi
     ```
 
-    **Expected:** the chosen commit's one-line summary, read-only; nothing is created yet. If it is not the broken commit, or the line says `not 1 to 5`, run this block again with the right number.
+    **Expected:** the chosen commit's one-line summary; nothing is created yet. If it is not the broken commit, or the line says `not 1 to 5`, enter the number again (the `read` block) and show it again.
 
-    Then create the revert. The block reads the number back from `/dev/shm`, since a logged block's variables do not reach the next one, and creates nothing unless the number is 1 to 5 and names a commit. The signed revert commit asks for a touch of the YubiKey first (the signing key), then the push asks for a touch again (the SSH key):
+    Then create the revert. The block reads the number back from `/dev/shm`, since a logged block's variables do not reach the next one, and creates nothing unless the number is 1 to 5 and names a commit. The revert commit is signed through the SSH agent with no prompt (the signing key loaded above); only the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -202,7 +215,7 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
     [ -n "${short}" ] && gh pr create --title "Revert the CoreDNS change ${short} (emergency change)" --body-file .github/pull_request_template.md || echo "not on a pm-revert-coredns branch: stop"
     ```
 
-    **Expected:** the pull request's address. Fill in the pull request's body on GitHub now (the Change section for an emergency change). Then wait for its checks and merge it:
+    **Expected:** the pull request's address. Fill in the pull request's body on GitHub now (the Change section for an emergency change). Then wait for its checks and merge it; the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -379,7 +392,22 @@ Talos's manifest controller creates an object only when it is missing and not li
     ```
 
     **Expected:** the Deployment `coredns` with Talos's settings (`2/2`, a soft anti-affinity), the ConfigMap present, two pods `Running` and `Ready` (they may share a node), then, from the second block, `Your vault is locked.`. Until the hand-back, sync nothing in `coredns` and run no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
-6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), apply `envs/onprem` again without the `-var` (steps 3 and 4 above, so `bootstrap_inline_manifests` takes its default, `false`), then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed:
+6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), then apply `envs/onprem` again with the inline manifests off, so `bootstrap_inline_manifests` takes its default, `false`. First sign in and load the credentials again with step 3's blocks, in the same order, if this is a new terminal or the vault was locked in step 5. Then plan, check and apply, in the folder `~/GitHub/russetleaf-infra/envs/onprem`:
+
+    ```bash
+    tofu init -no-color >/dev/null && echo "init ok"
+    tofu plan -no-color -out=coredns-handback.tfplan 2>&1 | grep -E '^Plan:|^No changes|Error'
+    tofu show -json coredns-handback.tfplan > /dev/shm/coredns-handback.json
+    AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/coredns-handback.json; rm -f /dev/shm/coredns-handback.json
+    ```
+
+    **Expected:** `init ok`; a `Plan:` line that changes only the three nodes' machine configurations; `0 problem(s)`. Read the plan (`tofu show -no-color coredns-handback.tfplan`) and confirm that only the inline manifests and `KubeCoreDNSConfig` change back, then apply it:
+
+    ```bash
+    tofu apply -no-color coredns-handback.tfplan 2>&1 | grep -E '^Apply complete|Error'; rm coredns-handback.tfplan
+    ```
+
+    **Expected:** an `Apply complete!` line with the same counts as the plan. Lock Bitwarden and clear the variables with step 5's second block. Then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed:
 
     ```bash
     talosctl -n 10.10.0.13 -e 10.10.0.13 upgrade-k8s --to 1.36.8 --dry-run > /dev/shm/upgrade-k8s-dry-run.txt 2>&1

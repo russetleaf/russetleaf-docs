@@ -376,7 +376,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     unset GNUPGHOME
     ```
 
-    Stopping `gpg-agent` first ends the agent started for the keyring in memory, which would otherwise keep running after its folder is deleted; `unset GNUPGHOME` returns `gpg` in the same terminal to the workstation's own keyring.
+    **Expected:** `Your vault is locked.`, and nothing else. Stopping `gpg-agent` first ends the agent started for the keyring in memory, which would otherwise keep running after its folder is deleted; `unset GNUPGHOME` returns `gpg` in the same terminal to the workstation's own keyring.
 
 **Reading the exports without Bitwarden:** on any computer with GnuPG, decrypt each into memory (`gpg --output /dev/shm/vault.json --decrypt russetleaf-vault-export.json.gpg`), read the entries with a text editor or `jq` (for example `jq '.items[] | {name, login}' /dev/shm/vault.json`), and delete the file when done. The same file imports into a new password manager that reads Bitwarden's JSON format, Bitwarden included.
 

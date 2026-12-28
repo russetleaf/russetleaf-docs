@@ -54,7 +54,22 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     bw login --apikey            # asks for client_id, then client_secret
     ```
 
-    Expected: `You are logged in!`. If it prints `You are already logged in as <email>.` instead, the folder is already signed in: run `bw logout` (it prints `You have logged out.`) and `unset BW_SESSION`, in a block of its own, not logged, since `unset` must act on the terminal itself, then `bw login --apikey` again, in another block of its own, not logged, since it prompts.
+    Expected: `You are logged in!`, then the CLI's lines on how to unlock. If it prints `You are already logged in as <email>.` instead, the folder is already signed in: sign it out, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw logout
+    unset BW_SESSION
+    ```
+
+    Expected: `You have logged out.`. Then log in again, in another block of its own, not logged, since it prompts `client_id:`, then `client_secret:`:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw login --apikey
+    ```
+
+    Expected: `You are logged in!`.
 
 3. **Unlock and sync:** the API key only signs in; reading items still needs the master password. Unlock in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)), the project account's master password, typed from memory, and the next pasted line would become its answer:
 

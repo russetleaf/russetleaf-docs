@@ -105,11 +105,17 @@ else
   echo "Token or account ID missing in Bitwarden"
 fi
 unset item token account_id
+```
+
+Expected: `"success": true` and `"status": "active"`. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 bw lock
 unset BW_SESSION
 ```
 
-Expected: `"success": true` and `"status": "active"`, then `Your vault is locked.`
+Expected: `Your vault is locked.`
 
 ## Part 5: Sign-in with Google (once)
 
@@ -155,7 +161,15 @@ Cloudflare Access signs the operator in with the Workspace account, through an O
     unset n
     ```
 
-    Expected: `1 item(s) named Google Workspace russetleaf - rl-onprem-access OAuth client`, then `username: set; password: set; notes: set`.
+    Expected: `Syncing complete.`, `1 item(s) named Google Workspace russetleaf - rl-onprem-access OAuth client`, then `username: set; password: set; notes: set`. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 
 11. **After OpenTofu adds the login method,** check that the item **works**, in a private window where only the Workspace account signs in to Google, and Cloudflare is signed in with its email, password and security key (not Google sign-in, which would bring the personal account in): **Zero Trust → Integrations → Identity providers**, **Test** next to **Google**, signing in to Google as the Workspace account when its window asks. Expected: a window saying the connection works, with the russetleaf.dev identity. Then `tofu plan` in `envs/onprem` shows no changes.
 

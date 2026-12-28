@@ -466,10 +466,10 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
 
     Expected: `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-external-secrets`; the store `Valid` `True`; and every `ExternalSecret` `SecretSynced` `True`, its `LAST SYNC` an age shorter than the time since step 4. An `ExternalSecret` still `SecretSyncedError` after a minute is examined with `kubectl -n <namespace> describe externalsecret <name>`. The time from step 2 (on the schedule, from the apply in step 3) to step 4 is how long refreshes failed, recorded with the fix.
 
-6. **Then investigate,** as [Checks](#checks) step 4 says, searching CloudTrail's event history in russetleaf-onprem by the user rather than by one key's ID, so that the old key and the new one are both covered, from the time the key was exposed, and counting the calls by address, action and result. First enter that time, in UTC, such as `2026-12-20T00:00:00Z`, at the prompt of `read`, in a block of its own:
+6. **Then investigate,** as [Checks](#checks) step 4 says, searching CloudTrail's event history in russetleaf-onprem by the user rather than by one key's ID, so that the old key and the new one are both covered, from the time the key was exposed, and counting the calls by address, action and result. First enter that time, in UTC, such as `2026-12-20T00:00:00Z`, at the prompt `Start time (UTC):`, in a block of its own, not logged, since `read` waits for the answer and the next pasted line would become it:
 
     ```bash
-    read -r start
+    read -r -p 'Start time (UTC): ' start
     ```
 
     Then:

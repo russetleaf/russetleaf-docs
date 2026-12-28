@@ -204,7 +204,7 @@ Two free services watch the platform from outside, so a dead cluster or a broken
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
     ```
 
-    Expected: `1 item(s) named Slack russetleaf #rl-security - incoming webhook`, then `notes: set`. Anything else: fix the item before going on. Then check that it **works**: one test message posted with the URL from the item, which is passed to `curl` on its standard input, so it is never on a command line:
+    Expected: `Syncing complete.`, then `1 item(s) named Slack russetleaf #rl-security - incoming webhook`, then `notes: set`. Anything else: fix the item before going on. Then check that it **works**: one test message posted with the URL from the item, which is passed to `curl` on its standard input, so it is never on a command line:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -284,7 +284,15 @@ Step 4.4. Alertmanager on `rl-onprem` sends its always-firing `Watchdog` alert t
     bw list items --search 'rl-onprem alertmanager ping URL' | jq -r '.[].name'
     ```
 
-    Expected: `Syncing complete.`, then exactly `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL` (the item's name only); nothing means the item was saved in another account. Then check that the URL **works**, without pinging it, since a ping starts the check's clock and an alert follows if Alertmanager does not ping within 6 minutes: in the desktop app, open the item, show the **Password** with its eye icon, and compare it with the URL under **How To Ping** on the check's page; they are the same.
+    Expected: `Syncing complete.`, then exactly `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL` (the item's name only); nothing means the item was saved in another account. Then check that the URL **works**, without pinging it, since a ping starts the check's clock and an alert follows if Alertmanager does not ping within 6 minutes: in the desktop app, open the item, show the **Password** with its eye icon, and compare it with the URL under **How To Ping** on the check's page; they are the same. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 
 The check stays **new** until Alertmanager's first ping. The URL reaches the cluster as the Secret `monitoring-heartbeat-url` (`russetleaf-gitops`' `bootstrap/onprem/README.md`), and a leaked URL is replaced as the [credential leak runbook](../../runbooks/credential-leak.md#heartbeat-url) describes.
 
@@ -354,7 +362,15 @@ Cloudflare posts tunnel health, tunnel changes and HTTP DDoS attacks to `#rl-onp
     unset n url
     ```
 
-    Expected: `1 item(s) named Slack russetleaf #rl-onprem-alerts - incoming webhook`, `notes: set`, then `ok`, and the test message in `#rl-onprem-alerts`.
+    Expected: `Syncing complete.`, `1 item(s) named Slack russetleaf #rl-onprem-alerts - incoming webhook`, `notes: set`, then `ok`, and the test message in `#rl-onprem-alerts`. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 
 3. **Creating the destination tests it:** when OpenTofu created `rl-onprem-alerts` on 2026-12-24, Cloudflare posted "Hello World! This is a test message sent from https://cloudflare.com. If you can see this, your webhook is configured correctly." to `#rl-onprem-alerts` within a minute (Cloudflare's pages do not document it). Expected: that message after the apply. The dashboard offers only **Edit** and **Delete** on the destination, and the API has no separate test call.
 

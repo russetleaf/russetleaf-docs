@@ -236,7 +236,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
         **Expected:** the same base64 text as the new key's fingerprint under **Key pairs** (GitHub shows it with a `SHA256:` in front).
 
-    2. **Replace the item's note** with the new key. The block stops, changing nothing, when the vault is locked, the file is not a readable RSA private key, or the name does not find exactly one item; the key reaches `jq` from its file (`--rawfile`), never on a command line, and `bw edit` replaces the item as Bitwarden's own example does (`bw get item <id> | jq '…' | bw encode | bw edit item <id>`, [Bitwarden CLI](https://bitwarden.com/help/cli/)):
+    2. **Replace the item's note** with the new key. The block stops, changing nothing, when the vault is locked, the file is not a readable RSA private key, or the name does not find exactly one item; the key reaches `jq` from its file (`--rawfile`), never on a command line, and `bw edit` replaces the item as Bitwarden's own example does (`bw get item <id> | jq '…' | bw encode | bw edit item <id>`, [Bitwarden CLI](https://bitwarden.com/help/cli/)). Bitwarden keeps no history of a note, so before replacing it the block copies the old key to `/dev/shm/rl-renovate-old-key.pem` (in memory, readable only by the operator), which step 5 uses to show the old key is refused and then shreds; a run of the block again keeps the first copy:
 
         ```bash
         export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -249,6 +249,9 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
           n='GitHub russetleaf-renovate - app private key'
           id="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | if length == 1 then .[0].id else empty end')"
           [ -n "${id}" ] || { echo "not exactly one item named ${n}: nothing changed"; break; }
+          if [ ! -s /dev/shm/rl-renovate-old-key.pem ]; then
+            (umask 077 && bw get notes "${id}" >/dev/shm/rl-renovate-old-key.pem) && echo "Old key copied to /dev/shm"
+          fi
           bw get item "${id}" | jq --rawfile notes "${pem}" '.notes = $notes' | bw encode | bw edit item "${id}" >/dev/null \
             && echo "Note replaced" || echo "Note NOT replaced"
           bw sync
@@ -257,7 +260,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
         unset pem n id
         ```
 
-        **Expected:** `Syncing complete.`, `Note replaced`, `Syncing complete.`, then `Note matches the key file`. Any other line: keep the file, and fix the cause before the next step.
+        **Expected:** `Syncing complete.`, `Old key copied to /dev/shm` (not on a run of the block again), `Note replaced`, `Syncing complete.`, then `Note matches the key file`. Any other line: keep the file, and fix the cause before the next step.
 
     3. **Set the secret again** from the item, and run the workflow:
 
@@ -270,7 +273,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
         gh workflow run renovate -R russetleaf/russetleaf-docs
         ```
 
-        **Expected:** `RENOVATE_APP_PRIVATE_KEY set`, then `✓ Created workflow_dispatch event for renovate.yml at main` (the line `gh` prints on a terminal). The key reaches `gh` on standard input, never on a command line. On **Actions**, the run succeeds, which shows the new key **works**.
+        **Expected:** `RENOVATE_APP_PRIVATE_KEY set`, then the run's address (`https://github.com/russetleaf/russetleaf-docs/actions/runs/<id>`): in a logged block `gh`'s output is not a terminal, and `gh workflow run` then prints only the address; its `✓ Created workflow_dispatch event for renovate.yml at main` line appears only on a terminal (`if opts.IO.IsStdoutTTY()` in [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go)). The key reaches `gh` on standard input, never on a command line. On **Actions**, the run succeeds, which shows the new key **works**.
 
     4. **Delete the old key and the file:** under **Key pairs**, to the right of the old key, select **Delete**, then confirm with **Delete** in the dialog (GitHub: "When prompted, confirm you want to delete the private key by clicking **Delete**", [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). GitHub allows the deletion only once another key exists, and the old key works until it is deleted. Then delete the downloaded file:
 
@@ -279,6 +282,39 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
         ```
 
         **Expected:** `key file deleted`; **Key pairs** lists one key, the new one.
+
+    5. **Check that the old key is refused:** sign a token request with the copy from step 2 and send it to GitHub's [`GET /app`](https://docs.github.com/en/rest/apps/apps#get-the-authenticated-app), which takes the app's JSON Web Token (claims and `RS256` as in [generating a JSON Web Token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)). Only `HTTP 401` counts as refused; any other answer proves nothing. The token reaches `curl` on standard input, never on a command line, and the copy is shredded once the key is refused:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        for _ in 1; do
+          old=/dev/shm/rl-renovate-old-key.pem
+          [ -s "${old}" ] || { echo "old key: not checked: no copy in /dev/shm"; break; }
+          [ "$(bw status | jq -r .status)" = unlocked ] || { echo "Bitwarden LOCKED: unlock it as in step 1, then run this block again"; break; }
+          cid="$(bw get item 'GitHub russetleaf-renovate - app private key' | jq -r '.fields[]? | select(.name == "Client ID") | .value')"
+          [ -n "${cid}" ] || { echo "old key: not checked: no Client ID in the item"; break; }
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now="$(date +%s)"
+          hdr="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
+          pay="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+          sig="$(printf '%s.%s' "${hdr}" "${pay}" | openssl dgst -sha256 -sign "${old}" 2>/dev/null | b64url)"
+          [ -n "${sig}" ] || { echo "old key: not checked: key unreadable"; break; }
+          code="$(printf 'Authorization: Bearer %s.%s.%s\n' "${hdr}" "${pay}" "${sig}" \
+            | curl -s -o /dev/null -w '%{http_code}' -H @- -H 'Accept: application/vnd.github+json' https://api.github.com/app)"
+          if [ "${code}" = 401 ]; then
+            echo "old key refused: HTTP 401"
+            shred -u "${old}" && echo "old key copy deleted"
+          elif [ "${code}" = 200 ]; then
+            echo "OLD KEY STILL WORKS: delete it under Key pairs (step 4), then run this block again"
+          else
+            echo "old key: not checked: HTTP ${code}; run this block again"
+          fi
+        done
+        unset old cid now hdr pay sig code
+        unset -f b64url
+        ```
+
+        **Expected:** `old key refused: HTTP 401`, then `old key copy deleted`. GitHub's pages do not name the status for a token signed with a deleted key, so only `401` is taken as refused: `OLD KEY STILL WORKS` means the old key is still listed under **Key pairs**, and `not checked` (a network error prints `HTTP 000`) means nothing was shown, so the block is run again; in both cases the copy stays in `/dev/shm` until a `401`.
 3. **The Slack bot token** (item `Slack russetleaf - bot token`): revoke it, which also deactivates the bot and removes it from its channels, then install the app again for a new one:
 
     ```bash
