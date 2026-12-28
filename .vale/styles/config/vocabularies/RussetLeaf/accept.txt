@@ -280,3 +280,4 @@ sysfs
 Chaosd
 IOChaos
 [Ll]ockdown
+vCluster
