@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27, step 5.1):** "GPL v3.0" means version 3 **or any later version**, the FSF's recommended notice ("either version 3 of the License, or (at your option) any later version"), so the SPDX identifier in package metadata, image labels and plugin headers is `GPL-3.0-or-later`; WordPress itself is GPL-2.0-or-later, and "or later" is the norm across its ecosystem.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-28, step 6.1):** under "Third-party material keeps its own license", Kyverno's policy library, copied into `russetleaf-gitops`'s `platform/kyverno-policies/library/` with four policies adapted from it in `platform/kyverno-policies/base/project/`, stays under the Apache License 2.0, which the Apache Software Foundation states can be included in GPL v3 projects; `AGENTS.md`'s License section names the files.
+
 ## Context
 
 The repos are public ([ADR 1030](1030-github-actions-ci.md)). The project's scripts already carried a GPL v3.0 license line, and `russetleaf-docs` now has the GPL v3.0 `LICENSE` they refer to. The GPL lets anyone copy, change and redistribute what it covers, which suits code, configuration and documentation that are published to be read and reused.
