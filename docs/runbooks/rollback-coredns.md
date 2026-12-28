@@ -141,31 +141,93 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops branch --show-current
-    git -C ~/GitHub/russetleaf-gitops status --short
+    git -C ~/GitHub/russetleaf-gitops status --short --untracked-files=no
+    ssh-add -l | grep -c 'russetleaf git signing'
     ```
 
-    **Expected:** a branch name and no `status` output. If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. Then set the broken commit by command (the newest commit on `main` that touched CoreDNS; check that it is the one Checks, step 2, found) and create the revert. `git pull` and `git push` ask for a touch of the YubiKey plugged in (the SSH key, no PIN), and the signed revert commit asks for a touch again (the signing key):
+    **Expected:** a branch name, no `status` output, and `1`: the commit-signing key is loaded in the SSH agent (commits are signed with the key file `~/.ssh/id_ed25519_russetleaf_git_signing` through `ssh-agent`, not with a YubiKey; [workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md), Part 1, step 5, which gives the key's comment, `<hostname> russetleaf git signing`). If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. If the count is `0`, load the key with the next block, on its own and not logged, since `ssh-add` prompts; the prompt is `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`, and the answer is the passphrase in the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
+
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. Then bring `main` up to date and list the newest commits that touched CoreDNS; this changes nothing in the cluster or on GitHub. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
     git switch main && git pull --ff-only
-    bad="$(git log -1 --format=%H -- platform/coredns bootstrap/onprem/coredns.yaml)"
-    git log -1 --oneline "${bad}"
-    git switch -c "pm-revert-coredns-${bad:0:7}"
-    git revert --no-edit "${bad}"
-    git push -u origin "pm-revert-coredns-${bad:0:7}"
+    git log -5 --format='%h %s' -- platform/coredns bootstrap/onprem/coredns.yaml | cat -n
     ```
 
-    **Expected:** `Already up to date.` or a fast-forward; the broken commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop: switch back to `main`, delete the new branch, set the variable `bad` to the right commit's hash, and run the last three lines again. Then open the pull request from the repository's template, wait for its checks, and merge it:
+    **Expected:** `Already up to date.` or a fast-forward, then up to five commits, numbered from 1 (the newest). Find the broken one, the commit Checks, step 2, found (usually `1`). Then enter its number, in a block of its own, not logged, since `read` waits for the answer and the next pasted line would become it; the prompt is `Number of the broken commit (1-5):`, and the answer is the number from the list, typed:
 
     ```bash
-    gh pr create --title "Revert the CoreDNS change ${bad:0:7} (emergency change)" --body-file .github/pull_request_template.md
-    gh pr checks --watch
-    gh pr merge --squash --delete-branch
+    read -r -p 'Number of the broken commit (1-5): ' n && printf '%s\n' "${n}" >/dev/shm/rl-coredns-revert-n
+    ```
+
+    **Expected:** no output. Then show the chosen commit, read-only, reading the number back from `/dev/shm`:
+
+    ```bash
+    n="$(cat /dev/shm/rl-coredns-revert-n 2>/dev/null)"
+    if [[ "${n}" =~ ^[1-5]$ ]]; then git -C ~/GitHub/russetleaf-gitops log -1 --skip=$((n - 1)) --format='%h %s' -- platform/coredns bootstrap/onprem/coredns.yaml; else echo "number: ${n:-NONE}, not 1 to 5"; fi
+    ```
+
+    **Expected:** the chosen commit's one-line summary; nothing is created yet. If it is not the broken commit, or the line says `not 1 to 5`, enter the number again (the `read` block) and show it again.
+
+    Then create the revert. The block reads the number back from `/dev/shm`, since a logged block's variables do not reach the next one, and creates nothing unless the number is 1 to 5 and names a commit. The revert commit is signed through the SSH agent with no prompt (the signing key loaded above); only the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    for _ in 1; do
+      n="$(cat /dev/shm/rl-coredns-revert-n 2>/dev/null)"
+      [[ "${n}" =~ ^[1-5]$ ]] || { echo "number: ${n:-NONE}, not 1 to 5: nothing created"; break; }
+      bad="$(git log -1 --skip=$((n - 1)) --format=%H -- platform/coredns bootstrap/onprem/coredns.yaml)"
+      [ -n "${bad}" ] || { echo "no commit at number ${n}: nothing created"; break; }
+      git log -1 --oneline "${bad}"
+      git switch -c "pm-revert-coredns-${bad:0:7}" &&
+        git revert --no-edit "${bad}" &&
+        git push -u origin "pm-revert-coredns-${bad:0:7}"
+    done
+    rm -f /dev/shm/rl-coredns-revert-n
+    ```
+
+    **Expected:** the chosen commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop, and undo the branch (the push asks for a touch of the YubiKey):
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    short="$(git branch --show-current | sed -n 's/^pm-revert-coredns-//p')"
+    if [ -n "${short}" ]; then
+      git switch main
+      git branch -D "pm-revert-coredns-${short}"
+      git push origin --delete "pm-revert-coredns-${short}"
+    else
+      echo "not on a pm-revert-coredns branch: nothing undone"
+    fi
+    ```
+
+    **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-coredns-<short-sha>`, and the remote branch deleted. Then go back to the list above, enter the right number, and create the revert again.
+
+    Then open the pull request from the repository's template; the block reads the short hash back from the branch's name:
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    short="$(git branch --show-current | sed -n 's/^pm-revert-coredns-//p')"
+    [ -n "${short}" ] && gh pr create --title "Revert the CoreDNS change ${short} (emergency change)" --body-file .github/pull_request_template.md || echo "not on a pm-revert-coredns branch: stop"
+    ```
+
+    **Expected:** the pull request's address. Fill in the pull request's body on GitHub now (the Change section for an emergency change). Then wait for its checks and merge it; the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    for _ in $(seq 1 30); do
+      [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
+      sleep 10
+    done
+    gh pr checks --watch && gh pr merge --squash
     git switch main && git pull --ff-only
     ```
 
-    **Expected:** the pull request's address; every check `pass`; the merge; `main` fast-forwarded to the squashed revert. Fill in the pull request's body on GitHub (the Change section for an emergency change) before the merge.
+    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`; the merge; `Switched to branch 'main'`, then `main` fast-forwarded to the squashed revert. The merge is run without `--delete-branch`, since the repository deletes a merged branch on GitHub itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8) and `gh pr merge --delete-branch` would also switch to `main` and pull on its own ([merge.go](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/pr/merge/merge.go)); the local branch `pm-revert-coredns-…` stays and does no harm. If a check fails, nothing is merged: fix the cause before running the block again.
 
 2. **Sync CoreDNS by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 
@@ -222,7 +284,7 @@ Argo CD's own rollback (`argocd app rollback coredns <id>`) is also available, s
 
     **Expected:** each object `serverside-applied`; `deployment.apps/coredns restarted`; `deployment "coredns" successfully rolled out`; no output from the worktree removal.
 
-3. **Revert in Git,** so that Argo CD does not apply the broken change again: run both blocks of Fix 1, step 1 (the read-only check of the clone, then the revert, the pull request and the merge), with the same **Expected**. Until the merge, the `coredns` Application shows `OutOfSync`, which is expected.
+3. **Revert in Git,** so that Argo CD does not apply the broken change again: run every block of Fix 1, step 1, in order (the read-only check of the clone, the signing key, the list of commits, the number, the summary, the revert, the pull request and the merge, with the undo block only if the summary is wrong), with the same **Expected**. Until the merge, the `coredns` Application shows `OutOfSync`, which is expected.
 4. **Sync once Argo CD works again,** so the cluster matches `main`:
 
     ```bash
@@ -273,18 +335,20 @@ Talos's manifest controller creates an object only when it is missing and not li
     ```bash
     env | grep -E '^TF_VAR_state_passphrase=' | cut -d= -f1
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
     ```
 
-    **Expected:** `TF_VAR_state_passphrase`, then `Bitwarden unlocked` or `Bitwarden LOCKED`. Only if `LOCKED`, unlock it on its own; `bw unlock` asks for the Bitwarden master password of the project's account (from memory):
+    **Expected:** `TF_VAR_state_passphrase`, `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. On `project vault: NO`, stop: the data folder holds another account, and nothing below may run. Only if `LOCKED`, unlock it with the next block, on its own and not logged, since `bw unlock` prompts; the prompt is `Master password:` (the CLI's own text, [`apps/cli/src/utils.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/utils.ts)), and the answer is the project account's master password, typed from memory:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-    **Expected:** no output. Then the provider credentials, as the folder's README reads them:
+    **Expected:** no output. Then the provider credentials, as the folder's README reads them. Its exports must last in the terminal for the plan and the apply, so this block is copied on its own and not logged (a logged block runs in a child shell); it sets the data folder itself:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
     export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
     export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
@@ -318,11 +382,36 @@ Talos's manifest controller creates an object only when it is missing and not li
     ```bash
     kubectl -n kube-system get deployment,configmap coredns
     kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
+    ```
+
+    Then lock Bitwarden and clear the variables, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw lock; unset BW_SESSION CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
     ```
 
-    **Expected:** the Deployment `coredns` with Talos's settings (`2/2`, a soft anti-affinity), the ConfigMap present, two pods `Running` and `Ready` (they may share a node), then `Your vault is locked.`. Until the hand-back, sync nothing in `coredns` and run no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
-6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), apply `envs/onprem` again without the `-var` (steps 3 and 4 above, so `bootstrap_inline_manifests` takes its default, `false`), then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed:
+    **Expected:** the Deployment `coredns` with Talos's settings (`2/2`, a soft anti-affinity), the ConfigMap present, two pods `Running` and `Ready` (they may share a node), then, from the second block, `Your vault is locked.`. Until the hand-back, sync nothing in `coredns` and run no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
+6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), then apply `envs/onprem` again with the inline manifests off, so `bootstrap_inline_manifests` takes its default, `false`. First run step 3's blocks again, in the same order, every time: step 5's second block always locks the vault and clears the provider variables, so they are gone even in the same terminal. Then plan, check and apply; the block first confirms the terminal is in `~/GitHub/russetleaf-infra/envs/onprem`, where step 3's `cd` left it, and that the provider variables are set:
+
+    ```bash
+    if [ "$(pwd)" = "${HOME}/GitHub/russetleaf-infra/envs/onprem" ] && [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${TF_VAR_state_passphrase:-}" ]; then
+      tofu init -no-color >/dev/null && echo "init ok"
+      tofu plan -no-color -out=coredns-handback.tfplan 2>&1 | grep -E '^Plan:|^No changes|Error'
+      tofu show -json coredns-handback.tfplan > /dev/shm/coredns-handback.json
+      AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/coredns-handback.json; rm -f /dev/shm/coredns-handback.json
+    else
+      echo "not in envs/onprem, or the credentials are not loaded: run step 3's blocks again"
+    fi
+    ```
+
+    **Expected:** `init ok`; a `Plan:` line that changes only the three nodes' machine configurations; `0 problem(s)`. The other line means step 3's blocks were not run again: run them, then this block. Read the plan (`tofu show -no-color coredns-handback.tfplan`) and confirm that only the inline manifests and `KubeCoreDNSConfig` change back, then apply it:
+
+    ```bash
+    tofu apply -no-color coredns-handback.tfplan 2>&1 | grep -E '^Apply complete|Error'; rm coredns-handback.tfplan
+    ```
+
+    **Expected:** an `Apply complete!` line with the same counts as the plan. Lock Bitwarden and clear the variables with step 5's second block. Then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed:
 
     ```bash
     talosctl -n 10.10.0.13 -e 10.10.0.13 upgrade-k8s --to 1.36.8 --dry-run > /dev/shm/upgrade-k8s-dry-run.txt 2>&1
@@ -331,7 +420,28 @@ Talos's manifest controller creates an object only when it is missing and not li
     python3 ~/GitHub/russetleaf-gitops/tools/talos_handover.py /dev/shm/upgrade-k8s-dry-run.txt --apply
     ```
 
-    **Expected:** a count of the objects Talos would prune (Cilium's, Argo CD's, the root Application's and CoreDNS's); the tool listing each inventory entry, then removing it. Then sync the `argocd`, `cilium`, `coredns` and `root` Applications, and run the four lines again until `grep -c` prints `0`; delete the output with `shred -u /dev/shm/upgrade-k8s-dry-run.txt`.
+    **Expected:** a count of the objects Talos would prune (Cilium's, Argo CD's, the root Application's and CoreDNS's); the tool listing each inventory entry, then removing it. Then sync the four Applications, so Argo CD owns what Talos no longer does:
+
+    ```bash
+    for app in argocd cilium coredns root; do
+      argocd app get "${app}" --core --hard-refresh >/dev/null && argocd app sync "${app}" --core --timeout 300 >/dev/null && echo "${app}: synced" || echo "${app}: NOT synced"
+    done
+    ```
+
+    **Expected:** `argocd: synced`, `cilium: synced`, `coredns: synced`, `root: synced`. A `NOT synced` line: read `argocd app get <name> --core` and fix the cause before going on. Then check that a dry run prunes nothing:
+
+    ```bash
+    talosctl -n 10.10.0.13 -e 10.10.0.13 upgrade-k8s --to 1.36.8 --dry-run > /dev/shm/upgrade-k8s-dry-run.txt 2>&1
+    grep -c '< Pruned' /dev/shm/upgrade-k8s-dry-run.txt
+    ```
+
+    **Expected:** `0`. A larger count: run the block of four lines above again (dry run, count, the tool, the tool with `--apply`), then the sync block, then this block, until it prints `0`. Then delete the dry run's output, which holds Secrets:
+
+    ```bash
+    shred -u /dev/shm/upgrade-k8s-dry-run.txt && echo "dry run deleted"
+    ```
+
+    **Expected:** `dry run deleted`.
 
 ### Checks after a fix
 

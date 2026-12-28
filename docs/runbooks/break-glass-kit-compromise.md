@@ -58,7 +58,23 @@ Bitwarden holds the working copy of everything else. The thief holds its recover
 4. **Replace the recovery code by using it:** at `https://vault.bitwarden.com/#/recover-2fa/`, enter the account email, the **new** master password and the current recovery code (shown under **Settings → Security → Two-step login → View recovery code**), and select **Submit**. Bitwarden turns off every two-step login method, which removes both keys, signs in, and generates a new recovery code. The thief's copy of the old code is then useless, and so is `yubikey-backup`.
 5. **Register `yubikey-primary` again at once:** **Settings → Security → Two-step login**, the **Passkey** option, **Manage** (it asks for the master password), the **Name** `yubikey-primary`, **Read Key** (touch the key, with its PIN), **Save** and **Close**. Then log out and log in once with it.
 6. **Note the new recovery code** in the incident record's sealed part, or leave it in Bitwarden to copy into the new kit (Part 15); it is never saved in the vault.
-7. **Rotate the Bitwarden API key:** **Settings → Security → Keys → Rotate API Key**. Bitwarden: "Rotating your key will invalidate your previous key and all active sessions using that key"; only the `client_secret` changes. Then **View API key** (it asks for the master password, typed from memory) shows the `client_id` and the new `client_secret`; sign the CLI in again in the project's data folder: `bw logout`, then, on its own since it prompts, `bw login --apikey`, which asks for `client_id`, then `client_secret`, pasted from that page. It **works** when `bw status | jq -r .userEmail` then shows the Workspace address. The key is never saved in the vault: copy it into the new kit (Part 15) from the same page (decision log, 2026-12-27). **Check that the old key is refused,** before the old kit's cloud copies are replaced in Part 15, with the old key read from the old kit's cloud copy, the only copy left after a theft of the safe: run the [credential leak runbook](credential-leak.md#bitwarden-api-key)'s fix, steps 1 and 4, which download it, decrypt it in memory and try its key in a throwaway data folder; `bw login --apikey` there is refused with `client_id or client_secret is incorrect. Try again.`, and `bw status` there prints `unauthenticated`. Part 15 checks the new kit's copy of the key (the break-glass kit setup guide's Part 2, step 2). Bitwarden's documentation names no dialog after **Rotate API Key**: if one appears, follow it and note its labels here.
+7. **Rotate the Bitwarden API key:** **Settings → Security → Keys → Rotate API Key**. Bitwarden: "Rotating your key will invalidate your previous key and all active sessions using that key"; only the `client_secret` changes. Then **View API key** (it asks for the master password, typed from memory) shows the `client_id` and the new `client_secret`. Sign the CLI in again in the project's data folder, with the next block, on its own and not logged: it ends with `bw login --apikey`, which prompts, and its `export` and `unset` must last in the terminal (the stale session of the old key is dropped). The prompts are `client_id:`, then `client_secret:` (the CLI's own text, [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts)); each answer is pasted from the **View API key** page:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    unset BW_SESSION
+    bw logout
+    bw login --apikey
+    ```
+
+    **Expected:** `You have logged out.`, the two prompts, then `You are logged in!` and the CLI's lines about unlocking (the vault stays locked until Part 12 unlocks it). Then, read-only, that the folder holds the project's account:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)"'
+    ```
+
+    It **works** when it prints `project vault: yes` (the folder is signed in to the project's account; the address itself is never printed). The key is never saved in the vault: copy it into the new kit (Part 15) from the same page (decision log, 2026-12-27). **Check that the old key is refused,** before the old kit's cloud copies are replaced in Part 15, with the old key read from the old kit's cloud copy, the only copy left after a theft of the safe: run the [credential leak runbook](credential-leak.md#bitwarden-api-key)'s fix, steps 1 and 4, which download it, decrypt it in memory and try its key in a throwaway data folder; `bw login --apikey` there is refused with `client_id or client_secret is incorrect. Try again.`, and `bw status` there prints `unauthenticated`. Part 15 checks the new kit's copy of the key (the break-glass kit setup guide's Part 2, step 2). Bitwarden's documentation names no dialog after **Rotate API Key**: if one appears, follow it and note its labels here.
 
     > [!IMPORTANT]
     > This step was rewritten on 2026-12-27 for the key's move out of the vault and has not yet been carried out in this form. It goes through the verifier, as `AGENTS.md` requires, before it is followed.
@@ -165,14 +181,24 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
 ### Part 12: Machine credentials
 
-1. **The GitLab personal access tokens** (`GITLAB_PAT`, one per repo, each in the item `GitLab russetleaf/<repo> - personal access token`): for each repo, in GitLab, **Edit profile → Access → Personal access tokens**; next to the token, the vertical ellipsis, **Rotate**, then **Rotate** in the dialog. The old token stops working at once. (GitLab documents rotation for personal access tokens on its legacy token page; if a fine-grained token offers no **Rotate**, revoke it and create a new one as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo), Part 4.) Update the item, then the secret in the repo's `gitlab-sync` environment, without showing the token, setting `repo` to the repo's name. Unlock the CLI in the project's data folder first, on its own:
+1. **The GitLab personal access tokens** (`GITLAB_PAT`, one per repo, each in the item `GitLab russetleaf/<repo> - personal access token`): for each repo, in GitLab, **Edit profile → Access → Personal access tokens**; next to the token, the vertical ellipsis, **Rotate**, then **Rotate** in the dialog. The old token stops working at once. (GitLab documents rotation for personal access tokens on its legacy token page; if a fine-grained token offers no **Rotate**, revoke it and create a new one as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo), Part 4.) Update the item, then the secret in the repo's `gitlab-sync` environment, without showing the token, setting `repo` to the repo's name. First check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
+    Then, for each repo:
+
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync      # without it, the CLI returns the old token from its last sync
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
     pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
@@ -185,6 +211,8 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     The run succeeds, which shows the new token works. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token works with GitLab's API, and the old one, from the item's password history, is refused:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    repo=russetleaf-docs     # the same repo as the block above
     n="GitLab russetleaf/${repo} - personal access token"
     item="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
     jq -r --arg n "${n}" 'length | "\(.) item(s) named \($n)"' <<<"${item}"
@@ -198,16 +226,108 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     ```
 
     Expected: `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `new token: HTTP 403` and `old token: HTTP 401`. The token's only permission is pushing code, so GitLab accepts it but refuses to describe it (`403`, `insufficient_granular_scope`), while a revoked token is not accepted at all (`401`); the workflow run above is what shows the new token pushes. `gh secret set` replaces a secret of the same name (GitHub's API creates or updates it); the check before it keeps an empty token from being saved when `bw` prints nothing.
-2. **The Renovate app's private key** (`RENOVATE_APP_PRIVATE_KEY`, in the item `GitHub russetleaf-renovate - app private key`): generate a new key and store it as in the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once), Part 2, replacing the item's note; set the secret again (Part 4 of that guide); run the workflow, `gh workflow run renovate -R russetleaf/russetleaf-docs`, and check that it succeeds; then delete the old key in the app's **Credentials → Key pairs** (**Delete**, then confirm). GitHub allows the deletion only once another key exists, and the old key works until it is deleted.
+2. **The Renovate app's private key** (`RENOVATE_APP_PRIVATE_KEY`, in the item `GitHub russetleaf-renovate - app private key`), with the vault unlocked as in step 1. The item is kept and its note replaced in place, so its name and its `Client ID` field stay as they are (the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once)'s Part 2 creates the item the first time).
+    1. **Make a new key:** on GitHub, the profile picture, **Organizations**, **Settings** next to `russetleaf`, **Developer settings**, **Registered GitHub Apps**, **Edit** next to `russetleaf-renovate`, then **Credentials** in the left sidebar, **Key pairs**, **New key** (the screen's labels on 2026-12-24, in the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md); GitHub's page, [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), calls the two **Your organizations** and **GitHub Apps**). The browser downloads a `.pem` file. Check it against the fingerprint GitHub shows next to the new key: <!-- style: allow -->
+
+        ```bash
+        pem="$(ls -t ~/Downloads/russetleaf-renovate.*.private-key.pem | head -n 1)"
+        openssl rsa -in "${pem}" -pubout -outform DER | openssl sha256 -binary | openssl base64
+        ```
+
+        **Expected:** the same base64 text as the new key's fingerprint under **Key pairs** (GitHub shows it with a `SHA256:` in front).
+
+    2. **Replace the item's note** with the new key. The block stops, changing nothing, when the vault is locked, the file is not a readable RSA private key, or the name does not find exactly one item; the key reaches `jq` from its file (`--rawfile`), never on a command line, and `bw edit` replaces the item as Bitwarden's own example does (`bw get item <id> | jq '…' | bw encode | bw edit item <id>`, [Bitwarden CLI](https://bitwarden.com/help/cli/)). Bitwarden keeps no history of a note, so before replacing it the block copies the old key to `/dev/shm/rl-renovate-old-key.pem` (in memory, readable only by the operator), which step 5 uses to show the old key is refused and then shreds; a run of the block again keeps the first copy:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        for _ in 1; do
+          [ "$(bw status | jq -r .status)" = unlocked ] || { echo "Bitwarden LOCKED: unlock it as in step 1, then run this block again"; break; }
+          pem="$(ls -t ~/Downloads/russetleaf-renovate.*.private-key.pem 2>/dev/null | head -n 1)"
+          [ -n "${pem}" ] && openssl rsa -in "${pem}" -check -noout 2>/dev/null | grep -qx 'RSA key ok' \
+            || { echo "key file missing or not a readable RSA private key: nothing changed"; break; }
+          bw sync
+          n='GitHub russetleaf-renovate - app private key'
+          id="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | if length == 1 then .[0].id else empty end')"
+          [ -n "${id}" ] || { echo "not exactly one item named ${n}: nothing changed"; break; }
+          if [ ! -s /dev/shm/rl-renovate-old-key.pem ]; then
+            (umask 077 && bw get notes "${id}" >/dev/shm/rl-renovate-old-key.pem) && echo "Old key copied to /dev/shm"
+          fi
+          bw get item "${id}" | jq --rawfile notes "${pem}" '.notes = $notes' | bw encode | bw edit item "${id}" >/dev/null \
+            && echo "Note replaced" || echo "Note NOT replaced"
+          bw sync
+          [ "$(bw get notes "${id}")" = "$(cat "${pem}")" ] && echo "Note matches the key file" || echo "Note differs from the key file"
+        done
+        unset pem n id
+        ```
+
+        **Expected:** `Syncing complete.`, `Old key copied to /dev/shm` (not on a run of the block again), `Note replaced`, `Syncing complete.`, then `Note matches the key file`. Any other line: keep the file, and fix the cause before the next step.
+
+    3. **Set the secret again** from the item, and run the workflow:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        key="$(bw get notes 'GitHub russetleaf-renovate - app private key')" && [ -n "${key}" ] \
+          && printf '%s\n' "${key}" | gh secret set RENOVATE_APP_PRIVATE_KEY --env renovate -R russetleaf/russetleaf-docs \
+          && echo "RENOVATE_APP_PRIVATE_KEY set" || echo "RENOVATE_APP_PRIVATE_KEY not set"
+        unset key
+        gh workflow run renovate -R russetleaf/russetleaf-docs
+        ```
+
+        **Expected:** `RENOVATE_APP_PRIVATE_KEY set`, then the run's address (`https://github.com/russetleaf/russetleaf-docs/actions/runs/<id>`): in a logged block `gh`'s output is not a terminal, and `gh workflow run` then prints only the address; its `✓ Created workflow_dispatch event for renovate.yml at main` line appears only on a terminal (`if opts.IO.IsStdoutTTY()` in [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go)). The key reaches `gh` on standard input, never on a command line. On **Actions**, the run succeeds, which shows the new key **works**.
+
+    4. **Delete the old key and the file:** under **Key pairs**, to the right of the old key, select **Delete**, then confirm with **Delete** in the dialog (GitHub: "When prompted, confirm you want to delete the private key by clicking **Delete**", [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). GitHub allows the deletion only once another key exists, and the old key works until it is deleted. Then delete the downloaded file:
+
+        ```bash
+        shred -u ~/Downloads/russetleaf-renovate.*.private-key.pem && echo "key file deleted"
+        ```
+
+        **Expected:** `key file deleted`; **Key pairs** lists one key, the new one.
+
+    5. **Check that the old key is refused:** sign a token request with the copy from step 2 and send it to GitHub's [`GET /app`](https://docs.github.com/en/rest/apps/apps#get-the-authenticated-app), which takes the app's JSON Web Token (claims and `RS256` as in [generating a JSON Web Token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)). Only `HTTP 401` counts as refused; any other answer proves nothing. The token reaches `curl` on standard input, never on a command line, and the copy is shredded once the key is refused:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        for _ in 1; do
+          old=/dev/shm/rl-renovate-old-key.pem
+          [ -s "${old}" ] || { echo "old key: not checked: no copy in /dev/shm"; break; }
+          [ "$(bw status | jq -r .status)" = unlocked ] || { echo "Bitwarden LOCKED: unlock it as in step 1, then run this block again"; break; }
+          cid="$(bw get item 'GitHub russetleaf-renovate - app private key' | jq -r '.fields[]? | select(.name == "Client ID") | .value')"
+          [ -n "${cid}" ] || { echo "old key: not checked: no Client ID in the item"; break; }
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now="$(date +%s)"
+          hdr="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
+          pay="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+          sig="$(printf '%s.%s' "${hdr}" "${pay}" | openssl dgst -sha256 -sign "${old}" 2>/dev/null | b64url)"
+          [ -n "${sig}" ] || { echo "old key: not checked: key unreadable"; break; }
+          code="$(printf 'Authorization: Bearer %s.%s.%s\n' "${hdr}" "${pay}" "${sig}" \
+            | curl -s -o /dev/null -w '%{http_code}' -H @- -H 'Accept: application/vnd.github+json' https://api.github.com/app)"
+          if [ "${code}" = 401 ]; then
+            echo "old key refused: HTTP 401"
+            shred -u "${old}" && echo "old key copy deleted"
+          elif [ "${code}" = 200 ]; then
+            echo "OLD KEY STILL WORKS: delete it under Key pairs (step 4), then run this block again"
+          else
+            echo "old key: not checked: HTTP ${code}; run this block again"
+          fi
+        done
+        unset old cid now hdr pay sig code
+        unset -f b64url
+        ```
+
+        **Expected:** `old key refused: HTTP 401`, then `old key copy deleted`. GitHub's pages do not name the status for a token signed with a deleted key, so only `401` is taken as refused: `OLD KEY STILL WORKS` means the old key is still listed under **Key pairs**, and `not checked` (a network error prints `HTTP 000`) means nothing was shown, so the block is run again; in both cases the copy stays in `/dev/shm` until a `401`.
 3. **The Slack bot token** (item `Slack russetleaf - bot token`): revoke it, which also deactivates the bot and removes it from its channels, then install the app again for a new one:
 
     ```bash
-    curl -sS -H "Authorization: Bearer $(bw get password 'Slack russetleaf - bot token')" https://slack.com/api/auth.revoke
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    t="$(bw get password 'Slack russetleaf - bot token')"
+    [ -n "${t}" ] && printf 'Authorization: Bearer %s\n' "${t}" | curl -sS -H @- https://slack.com/api/auth.revoke || echo "token: NONE (unlock the project's vault, then run this block again)"
+    unset t
     ```
 
-    The response shows `"revoked": true`. In the app's settings (`https://api.slack.com/apps`, `russetleaf-bot`), open **Install App** and install it to the workspace again; the new **Bot token** is under **OAuth Tokens** on **OAuth & Permissions**. Update the item, add the bot to every channel again ([Slack setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), Part 2, step 3), and post a test message as in that guide's checks. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token works with Slack's `auth.test`, and the old one, from the item's password history, is refused:
+    The response is `{"ok":true,"revoked":true}` (compact JSON, as Slack returns it). The header reaches `curl` on standard input (`-H @-`), so the token is never on a command line. In the app's settings (`https://api.slack.com/apps`, `russetleaf-bot`), open **Install App** and install it to the workspace again; the new **Bot token** is under **OAuth Tokens** on **OAuth & Permissions**. Update the item, add the bot to every channel again ([Slack setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), Part 2, step 3), and post a test message as in that guide's checks. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token works with Slack's `auth.test`, and the old one, from the item's password history, is refused:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
     n='Slack russetleaf - bot token'
     item="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
@@ -223,6 +343,15 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
     Expected: `1 item(s) named Slack russetleaf - bot token`, then `{"token":"new","ok":true,"error":null}` and, for the old token, `"ok":false` with any error (Slack documents `account_inactive` and `invalid_auth` among them); `"ok":true` for the old token means it still works.
 4. **Credentials added in later steps** are replaced with the [credential leak runbook](credential-leak.md): its inventory lists every long-lived credential, and its fixes revoke and replace each one.
+5. **Lock the Bitwarden CLI** once this part is done, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    **Expected:** `Your vault is locked.`
 
 ### Part 13: The GPG key
 

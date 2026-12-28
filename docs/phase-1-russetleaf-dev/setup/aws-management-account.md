@@ -122,12 +122,13 @@ OpenTofu manages the Organization from step 2.0, but it needs a way to sign in f
 
 ## Part 3: Workstation profiles for every account (step 2.0)
 
-Once OpenTofu has created the member accounts and assigned the operator's permission sets in them, the workstation gets one profile per account and permission set, named by the [naming standard](../../standards/naming.md#aws): `rl-<account code>-admin` and `rl-<account code>-readonly`. Each profile is five lines in `~/.aws/config` that name the `russetleaf` session from Part 2, step 9, an account ID and a role, so they are generated from the Organization's list of accounts rather than typed into `aws configure sso` once per profile. The file holds no secrets.
+Once OpenTofu has created the member accounts and assigned the operator's permission sets in them, the workstation gets one profile per account and permission set, named by the [naming standard](../../standards/naming.md#aws): `rl-<account code>-admin` and `rl-<account code>-readonly`. Each profile is six lines in `~/.aws/config` (its header and five settings) that name the `russetleaf` session from Part 2, step 9, an account ID and a role, so they are generated from the Organization's list of accounts rather than typed into `aws configure sso` once per profile. The file holds no secrets.
 
-1. **Generate the profiles** into a file in a private temporary folder, skipping `rl-mgmt-admin`, which Part 2 created:
+1. **Generate the profiles** into a file in the private folder `/dev/shm/rl-aws-profiles` (in memory, readable only by the operator), skipping `rl-mgmt-admin`, which Part 2 created. The folder has a fixed name so that steps 2 and 3, which a hand-off logs in child shells of their own, find the file without a variable carried from this block:
 
     ```bash
-    out="$(mktemp -d)/aws-profiles.ini"
+    rm -rf /dev/shm/rl-aws-profiles && mkdir -m 700 /dev/shm/rl-aws-profiles
+    out=/dev/shm/rl-aws-profiles/aws-profiles.ini
     aws organizations list-accounts --profile rl-mgmt-admin --query 'Accounts[].[Name,Id]' --output text | sort |
       while read -r name id; do
         case "${name}" in
@@ -155,6 +156,7 @@ Once OpenTofu has created the member accounts and assigned the operator's permis
 2. **Check the file** before adding it:
 
     ```bash
+    out=/dev/shm/rl-aws-profiles/aws-profiles.ini
     wc -l <"${out}"
     grep -c '^\[profile rl-' "${out}"
     grep -cvE '^(\[profile rl-[a-z]+-(admin|readonly)\]|sso_session = russetleaf|sso_account_id = [0-9]{12}|sso_role_name = (admin|read-only)|region = us-east-1|output = json)$' "${out}"
@@ -167,13 +169,18 @@ Once OpenTofu has created the member accounts and assigned the operator's permis
 3. **Add the profiles,** keeping a copy of the file as it was:
 
     ```bash
-    cp -p ~/.aws/config ~/.aws/config.bak
-    cat "${out}" >>~/.aws/config
-    grep -c '^\[profile' ~/.aws/config
-    rm -r "$(dirname "${out}")"
+    out=/dev/shm/rl-aws-profiles/aws-profiles.ini
+    if [ -s "${out}" ]; then
+      cp -p ~/.aws/config ~/.aws/config.bak
+      cat "${out}" >>~/.aws/config
+      grep -c '^\[profile' ~/.aws/config
+      rm -r /dev/shm/rl-aws-profiles
+    else
+      echo "profiles file missing or empty: run step 1 again"
+    fi
     ```
 
-    Expected: `14`.
+    Expected: `14`. The folder is removed by its fixed name, never by a path worked out from a variable. `profiles file missing or empty` means step 1 did not write the file, and nothing is added.
 
 4. **Sign in with each profile:** after `aws sso login --sso-session russetleaf` if the session has expired, every profile returns its own account and role, without a further sign-in, since all of them share the session:
 
@@ -184,7 +191,13 @@ Once OpenTofu has created the member accounts and assigned the operator's permis
     done
     ```
 
-    Expected: 14 lines, each profile ending `-admin` with `AWSReservedSSO_admin` and each ending `-readonly` with `AWSReservedSSO_read-only`. Then delete the copy, `rm ~/.aws/config.bak`.
+    Expected: 14 lines, each profile ending `-admin` with `AWSReservedSSO_admin` and each ending `-readonly` with `AWSReservedSSO_read-only`. Then delete the copy:
+
+    ```bash
+    rm ~/.aws/config.bak && echo "copy deleted"
+    ```
+
+    Expected: `copy deleted`. If a profile failed above, keep the copy instead and restore it with `cp -p ~/.aws/config.bak ~/.aws/config` before running steps 1 to 3 again.
 
 **Checks:**
 
@@ -227,6 +240,8 @@ The `RestrictRegions` SCP denies every request outside `us-east-1` and `us-west-
 4. **Delete them in `russetleaf-policy-test`,** with the SCP detached from Policy Staging only while the script runs. First the policy and OU IDs, read-only:
 
     ```bash
+    p=rl-mgmt-admin
+    root="$(aws organizations list-roots --profile "${p}" --query 'Roots[0].Id' --output text)"
     ou="$(aws organizations list-organizational-units-for-parent --profile "${p}" --parent-id "${root}" \
       --query "OrganizationalUnits[?Name=='Policy Staging'].Id" --output text)"
     scp="$(aws organizations list-policies --profile "${p}" --filter SERVICE_CONTROL_POLICY \
@@ -237,6 +252,13 @@ The `RestrictRegions` SCP denies every request outside `us-east-1` and `us-west-
     Expected: one `ou-` ID and one `p-` ID. Then detach, wait until the account reaches `eu-west-1`, delete, and attach again; the attach runs even if a command before it fails:
 
     ```bash
+    p=rl-mgmt-admin
+    root="$(aws organizations list-roots --profile "${p}" --query 'Roots[0].Id' --output text)"
+    ou="$(aws organizations list-organizational-units-for-parent --profile "${p}" --parent-id "${root}" \
+      --query "OrganizationalUnits[?Name=='Policy Staging'].Id" --output text)"
+    scp="$(aws organizations list-policies --profile "${p}" --filter SERVICE_CONTROL_POLICY \
+      --query "Policies[?Name=='RestrictRegions'].Id" --output text)"
+    [[ "${ou}" =~ ^ou- ]] && [[ "${scp}" =~ ^p- ]] &&
     aws organizations detach-policy --profile "${p}" --policy-id "${scp}" --target-id "${ou}" &&
       timeout 300 bash -c 'until aws ec2 describe-vpcs --profile rl-policytest-admin --region eu-west-1 >/dev/null 2>&1; do sleep 5; done' &&
       scripts/aws/delete-default-vpcs.sh --apply --profile rl-policytest-admin

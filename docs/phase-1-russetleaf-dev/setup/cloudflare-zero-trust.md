@@ -65,7 +65,14 @@ The token belongs to the account, not to the operator's user, so it keeps workin
 
 ## Part 4: Check the token (changes nothing)
 
-In a terminal, unlock the CLI in the project's data folder, on its own (it prompts):
+In a terminal, first check the CLI, read-only, in the project's data folder:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+```
+
+Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` (the CLI's own text, [`apps/cli/src/utils.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -75,6 +82,7 @@ export BW_SESSION="$(bw unlock --raw)"
 First check the item Part 3 saved ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)):
 
 ```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 n='Cloudflare russetleaf - rl-onprem-opentofu API token'
 bw sync
 bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
@@ -85,6 +93,7 @@ Expected: `Syncing complete.`, `1 item(s) named Cloudflare russetleaf - rl-onpre
 Then check that it **works**: ask Cloudflare whether the token is valid; the token goes only into the request's header, read from standard input so it is not on a command line, and is never printed:
 
 ```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 item="Cloudflare russetleaf - rl-onprem-opentofu API token"
 token="$(bw get password "${item}")"
 account_id="$(bw get item "${item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
@@ -96,11 +105,17 @@ else
   echo "Token or account ID missing in Bitwarden"
 fi
 unset item token account_id
+```
+
+Expected: `"success": true` and `"status": "active"`. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 bw lock
 unset BW_SESSION
 ```
 
-Expected: `"success": true` and `"status": "active"`, then `Your vault is locked.`
+Expected: `Your vault is locked.`
 
 ## Part 5: Sign-in with Google (once)
 
@@ -122,7 +137,14 @@ Cloudflare Access signs the operator in with the Workspace account, through an O
     Select **Save**, then close Google's dialog.
 9. **Trust internal apps in Workspace:** open `https://admin.google.com`, **Menu → Security → Access and data control → API controls**, select **Settings**, open **Internal apps**, check that **Trust internal apps** is checked (it was already on 2026-12-23), and if not, check it and **Save**. Cloudflare requires it for its Google Workspace method; its generic Google page does not mention it, and leaving it on does no harm.
 
-10. **Check the item is found** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). In a terminal, unlock the CLI on its own if `bw status` does not show `unlocked` (it prompts):
+10. **Check the item is found** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). In a terminal, first check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` (the CLI's own text, [`apps/cli/src/utils.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -132,13 +154,22 @@ Cloudflare Access signs the operator in with the Workspace account, through an O
     Then:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     n='Google Workspace russetleaf - rl-onprem-access OAuth client'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end)")'
     unset n
     ```
 
-    Expected: `1 item(s) named Google Workspace russetleaf - rl-onprem-access OAuth client`, then `username: set; password: set; notes: set`.
+    Expected: `Syncing complete.`, `1 item(s) named Google Workspace russetleaf - rl-onprem-access OAuth client`, then `username: set; password: set; notes: set`. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 
 11. **After OpenTofu adds the login method,** check that the item **works**, in a private window where only the Workspace account signs in to Google, and Cloudflare is signed in with its email, password and security key (not Google sign-in, which would bring the personal account in): **Zero Trust → Integrations → Identity providers**, **Test** next to **Google**, signing in to Google as the Workspace account when its window asks. Expected: a window saying the connection works, with the russetleaf.dev identity. Then `tofu plan` in `envs/onprem` shows no changes.
 

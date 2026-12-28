@@ -60,7 +60,14 @@ The workflow pushes with a **fine-grained personal access token** of the operato
     <!-- vale on -->
 5. Under **Add resource permissions**, on the **Group and project** tab, select the **Repository** checkbox; the **Code** permission then appears under it: choose **Push** for it. Select nothing else: pushing over HTTPS needs only this permission.
 6. Select **Generate token**, and copy the token at once into a new Bitwarden item named `GitLab russetleaf/<repo> - personal access token` (for example `GitLab russetleaf/russetleaf-gitops - personal access token`): GitLab does not show it again. Record its expiry date in the item's notes; the credential inventory (step 4.2) lists it for renewal.
-7. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) in a terminal, unlocking the CLI first, on its own:
+7. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) in a terminal. First check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -70,6 +77,7 @@ The workflow pushes with a **fine-grained personal access token** of the operato
     Then, with the repo's name in place of `<repo>` in the first line:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     n='GitLab russetleaf/<repo> - personal access token'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
@@ -77,10 +85,9 @@ The workflow pushes with a **fine-grained personal access token** of the operato
       && printf 'PRIVATE-TOKEN: %s\n' "${pat}" \
         | curl -s -o /dev/null -w 'Token: HTTP %{http_code}\n' https://gitlab.com/api/v4/personal_access_tokens/self --header @-
     unset pat n
-    bw lock
     ```
 
-    Expected: `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `password: set` and `notes: set`; then `Token: HTTP 403`: GitLab accepts the token but, since its only permission is pushing code, refuses to describe it (`insufficient_granular_scope`); `HTTP 401` means the item holds a wrong value. The first mirror run in Part 5 shows that it **works** for pushing.
+    Expected: `Syncing complete.`, then `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `password: set` and `notes: set`; then `Token: HTTP 403`: GitLab accepts the token but, since its only permission is pushing code, refuses to describe it (`insufficient_granular_scope`); `HTTP 401` means the item holds a wrong value. The first mirror run, in Part 6, step 1, shows that it **works** for pushing. The CLI stays unlocked for Part 5, in the same terminal; Part 5, step 4 locks it.
 
 ## Part 5: Give the workflow its secrets (for each repo)
 
@@ -102,19 +109,46 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
       -f name=main -f type=branch
     ```
 
-2. **Unlock the Bitwarden CLI** in the project's data folder, on its own:
+    Expected: two JSON objects, the environment (with `"name":"gitlab-sync"`) and the branch policy (with `"name":"main"`).
+
+2. **Check the Bitwarden CLI** in the project's data folder (read-only):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-3. **Add the three secrets to the environment.** The token is read from its Bitwarden item and checked before it is sent: without the data folder or an unlocked vault, `bw` prints nothing, and `gh` would save an empty token.
+3. **Add the three secrets to the environment.** Each block sets `repo` itself, and the one that reads Bitwarden also sets the data folder, since a logged block's variables do not reach the next one. First the URL:
 
     ```bash
+    repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
+    gh secret set GITLAB_URL --env gitlab-sync -R "russetleaf/${repo}" --body "https://gitlab.com/russetleaf/${repo}.git" && echo "GITLAB_URL set"
+    ```
+
+    Expected: `GITLAB_URL set`. (`gh secret set` prints its own `✓ Set Actions secret …` line only when its output is a terminal, never in a logged block; the `echo` stands in for it.)
+
+    Then the username, in a block of its own, not logged, since `gh secret set` prompts `Paste your secret:` and hides what is typed (its source, `pkg/cmd/secret/set/set.go` in `cli/cli`, prompts with `Prompter.Password("Paste your secret:")` when it can prompt; in a logged block it cannot, and waits silently for input): type the GitLab username, the **Username** of the Bitwarden item `GitLab personal - operator login`:
+
+    ```bash
+    repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
+    gh secret set GITLAB_USERNAME --env gitlab-sync -R "russetleaf/${repo}"
+    ```
+
+    Expected: the prompt `? Paste your secret:`, nothing shown while typing, then, since this block is not logged and its output is a terminal, a line starting `✓ Set Actions secret GITLAB_USERNAME for russetleaf/<repo>`.
+
+    Then the token, read from its Bitwarden item and checked before it is sent: without the data folder or an unlocked vault, `bw` prints nothing, and `gh` would save an empty token.
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
     bw sync      # the CLI's copy of the vault does not include items added since its last sync
-    gh secret set GITLAB_URL --env gitlab-sync -R "russetleaf/${repo}" --body "https://gitlab.com/russetleaf/${repo}.git"
-    gh secret set GITLAB_USERNAME --env gitlab-sync -R "russetleaf/${repo}"     # type the GitLab username
     pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
       && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
       && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
@@ -122,7 +156,17 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
     gh secret list --env gitlab-sync -R "russetleaf/${repo}"      # GITLAB_PAT, GITLAB_URL, GITLAB_USERNAME
     ```
 
-4. **Lock the CLI** once every repo is done: `bw lock && unset BW_SESSION`.
+    Expected: `Syncing complete.`, `GITLAB_PAT set`, then the list with three lines, `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME`, each with today's date. `GITLAB_PAT not set` means the vault is locked or the item is missing: nothing was saved.
+
+4. **Lock the CLI** once every repo is done, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 
 ## Part 6: Test the mirror
 

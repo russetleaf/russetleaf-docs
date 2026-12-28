@@ -21,16 +21,18 @@ The step-by-step procedure for installing **Ubuntu 24.04 LTS** on the operator's
 2. **Verify the checksum file's signature** in a temporary keyring, so Ubuntu's key does not stay in the operator's own:
 
     ```bash
-    export GNUPGHOME="$(mktemp -d -p /dev/shm)"
+    export GNUPGHOME=/dev/shm/rl-ubuntu-verify
+    mkdir -m 700 "${GNUPGHOME}"
     gpg --keyid-format long --keyserver hkps://keyserver.ubuntu.com \
       --recv-keys 843938DF228D22F7B3742BC0D94AA3F0EFE21092
     gpg --keyid-format long --verify SHA256SUMS.gpg SHA256SUMS
     ```
 
     It prints a good signature from `Ubuntu CD Image Automatic Signing Key (2012)` and the primary key fingerprint `8439 38DF 228D 22F7 B374  2BC0 D94A A3F0 EFE2 1092`. A warning that the key is not certified with a trusted signature is expected: the fingerprint is what is checked, against this guide and Ubuntu's verification tutorial.
-3. **Verify the image** against the signed checksums, then delete the temporary keyring:
+3. **Verify the image** against the signed checksums, then delete the temporary keyring; the block names the folder of the keyring again itself, since a logged block's variables do not reach the next one:
 
     ```bash
+    export GNUPGHOME=/dev/shm/rl-ubuntu-verify
     sha256sum --check --ignore-missing SHA256SUMS
     gpgconf --kill gpg-agent
     rm -rf "${GNUPGHOME}" && unset GNUPGHOME

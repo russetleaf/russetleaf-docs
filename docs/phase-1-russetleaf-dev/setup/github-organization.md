@@ -87,7 +87,7 @@ GitHub's **Secret Protection** scans a repo's history for credentials it recogni
 
 ## Part 8: Protect `main` in each repo
 
-Every change reaches `main` through a pull request whose checks pass; nobody, the organization's owner included, can push to `main` directly, force-push to it or delete it. A pull request needs no approval, since the project has one operator, and is squash-merged on GitHub, which signs the merge commit, so every commit on `main` shows **Verified**. Each push to `main` is a merge, so the `gitlab-sync` workflow copies only checked commits to GitLab ([GitLab group setup guide](gitlab-group.md)). Rulesets were free for public repos on the organization's free plan, as of 2026-11-29. From step 2.4 the rulesets and merge settings are code in `russetleaf-infra/envs/github/`.
+Every change reaches `main` through a pull request whose checks pass; nobody, the organization's owner included, can push to `main` directly, force-push to it or delete it. A pull request needs no approval, since the project has one operator, and is squash-merged on GitHub, which signs the merge commit, so every commit on `main` shows **Verified**. Each push to `main` is a merge, so the `gitlab-sync` workflow copies only checked commits to GitLab ([GitLab group setup guide](gitlab-group.md)). Rulesets were free for public repos on the organization's free plan, as of 2026-11-29. From step 2.4 the rulesets are code in `russetleaf-infra/envs/github/`; the merge settings (step 1 below) are not, since `envs/github` has no `github_repository` resource, and stay set by hand with `gh repo edit`.
 
 Each repo gets one ruleset, named `main`, made with the GitHub CLI from the workstation; GitHub shows it under the repo's **Settings → Rules → Rulesets**.
 
@@ -97,7 +97,10 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
     gh repo edit "russetleaf/${repo}" --enable-squash-merge --enable-merge-commit=false \
       --enable-rebase-merge=false --delete-branch-on-merge
+    gh repo view "russetleaf/${repo}" --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed,deleteBranchOnMerge
     ```
+
+    **Expected:** `{"deleteBranchOnMerge":true,"mergeCommitAllowed":false,"rebaseMergeAllowed":false,"squashMergeAllowed":true}`, read back from GitHub. (`gh repo edit` prints its `✓ Edited repository …` line only when its output is a terminal, never in a logged block.)
 
 2. List the repo's required checks, the jobs of its `ci` workflow (and, in `russetleaf-docs`, its `bash` and `docs` workflows) as GitHub names them. Every required check must run on every pull request, so none of these workflows has a `paths` filter:
 
@@ -108,12 +111,17 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
     | `russetleaf-infra` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor`; from step 2.4, also `plan-github` and `static` |
     | `russetleaf-wordpress` | `bash / bash`, `dependency-review`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
 
-    From step 2.4 the rulesets are managed by OpenTofu in `russetleaf-infra/envs/github` (`rulesets.tf`), which imports the ones created here; a later change is made there, never in the settings page. Step 2.4 adds `plan-github` and `static` to `russetleaf-infra`'s required checks, from its OpenTofu workflows, and turns on **Require branches to be up to date before merging** (`strict_required_status_checks_policy: true`) for that repo only, so the saved plan its apply uses was made from the code that merged ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 7). Step 3.1's `manifests` job in `russetleaf-gitops` (every Application rendered, schema-checked and scanned) is added to that repo's required checks in `rulesets.tf` once the job exists (decision log, 2026-12-27).
+    From step 2.4 the rulesets are managed by OpenTofu in `russetleaf-infra/envs/github` (`rulesets.tf`), which imports the ones created here; a later change is made there, never in the settings page. Step 2.4 adds `plan-github` and `static` to `russetleaf-infra`'s required checks, from its OpenTofu workflows, and turns on **Require branches to be up to date before merging** (`strict_required_status_checks_policy: true`) for that repo only, so the saved plan its apply uses was made from the code that merged ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 7). Step 3.1's `manifests` job in `russetleaf-gitops` (every Application rendered, schema-checked and scanned) is among that repo's required checks in `rulesets.tf`, added once the job existed (decision log, 2026-12-27); a build from scratch creates the ruleset here without it, and step 3.1's apply adds it.
 
 3. Create the ruleset, with the repo's checks in `checks` (`15368` is the GitHub Actions app, so only a check from the repo's own workflows counts):
 
     ```bash
-    checks='"bash / bash","docs / docs","security / checkov","security / gitleaks","security / zizmor"'
+    repo=russetleaf-docs     # the same repo as step 1
+    case "${repo}" in
+      russetleaf-docs) checks='"build","checks / bash","checks / docs","python-tools","security / checkov","security / gitleaks","security / zizmor"' ;;
+      russetleaf-wordpress) checks='"bash / bash","dependency-review","docs / docs","security / checkov","security / gitleaks","security / zizmor"' ;;
+      *) checks='"bash / bash","docs / docs","security / checkov","security / gitleaks","security / zizmor"' ;;
+    esac
     jq -n --argjson c "[${checks}]" '{
       name: "main", target: "branch", enforcement: "active", bypass_actors: [],
       conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
@@ -126,24 +134,59 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
         {type: "required_status_checks", parameters: {strict_required_status_checks_policy: false,
           do_not_enforce_on_create: false,
           required_status_checks: [$c[] | {context: ., integration_id: 15368}]}}
-      ]}' | gh api -X POST "repos/russetleaf/${repo}/rulesets" --input -
+      ]}' | gh api -X POST "repos/russetleaf/${repo}/rulesets" --input - --jq '{id, name, enforcement}'
     ```
 
-From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). `gh pr create --fill` ignores the template, so the body is written from a copy of it instead:
+    **Expected:** `{"enforcement":"active","id":<number>,"name":"main"}`; an error such as `Name must be unique` means the repo already has the ruleset (step 2.4 manages it from then on).
 
-```bash
-git switch -c <branch>
-git add <paths> && git commit
-git push -u origin <branch>
-body="$(mktemp)"
-cp .github/pull_request_template.md "${body}"
-vim "${body}"
-gh pr create --title "$(git log -1 --format=%s)" --body-file "${body}"
-rm -f "${body}"
-gh pr checks --watch
-gh pr merge --squash
-git switch main && git pull --ff-only
-```
+From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). `gh pr create --fill` ignores the template, so the body is written from a copy of it instead, in a fixed file in memory so each block finds it. The pattern, run in the repo's clone with the branch name, paths and message filled in:
+
+1. **Check the clone first** (read-only): the branch, uncommitted files, and whether the commit-signing key is loaded:
+
+    ```bash
+    git branch --show-current
+    git status --short --untracked-files=no
+    ssh-add -l 2>/dev/null | grep -c 'russetleaf git signing'
+    ```
+
+    **Expected:** `main`, then the changed files the repo already tracks, each a path of the change (anything else belongs to other work: leave it out of the commit), then `1`. `--untracked-files=no` lists tracked files only, so it shows nothing for files the change adds and nothing for the agents' worktrees under `.claude/worktrees/`; a change made only of new files prints no lines here, and its paths are seen with `git status --short -- <path>` for each new path. If the last line prints `0`, load the key in a block of its own, not logged, since `ssh-add` asks `Enter passphrase for <file>:`, the passphrase from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
+
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Identity added: <file> (<host> russetleaf git signing)`.
+
+2. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    git switch -c <branch>
+    git add <paths> && git commit -S -m "<message>"
+    git push -u origin <branch>
+    cp .github/pull_request_template.md /dev/shm/rl-pr-body.md
+    ```
+
+    **Expected:** `Switched to a new branch '<branch>'`, the commit's summary line, and the push ending `set up to track 'origin/<branch>'`.
+
+3. **Write the body** in its own step, not logged, since `vim` takes over the terminal:
+
+    ```bash
+    vim /dev/shm/rl-pr-body.md
+    ```
+
+4. **Open the pull request, wait for its checks and merge it;** the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    gh pr create --title "$(git log -1 --format=%s)" --body-file /dev/shm/rl-pr-body.md && rm -f /dev/shm/rl-pr-body.md
+    for _ in $(seq 1 30); do
+      [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
+      sleep 10
+    done
+    gh pr checks --watch && gh pr merge --squash
+    git switch main && git pull --ff-only
+    ```
+
+    **Expected:** the pull request's address; the checks registering within five minutes, then every check `pass`; the merge; `main` fast-forwarded to the squashed commit. If a check fails, nothing is merged: fix the cause and push again.
 
 ## Part 9: Limit the actions workflows can use
 
@@ -169,7 +212,7 @@ A new outside action is added to the list in step 4 in the same change that firs
 
 ## Part 10: The project board
 
-The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step, with each step's estimate, its actual hours once it is done, and its milestone's start and latest dates from the [roadmap](../roadmap.md), and a **Roadmap** view grouped by milestone. The issues and milestones come first, from `tools/plan_to_issues.py` ([plan step 1.1](../plan.md#step-11-create-the-repos), "Track the plan on GitHub"). Steps 1–3 run in one terminal, in the `russetleaf-docs` clone.
+The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step, with each step's estimate, its actual hours once it is done, and its milestone's start and latest dates from the [roadmap](../roadmap.md), and a **Roadmap** view grouped by milestone. The issues and milestones come first, from `tools/plan_to_issues.py` ([plan step 1.1](../plan.md#step-11-create-the-repos), "Track the plan on GitHub"). Steps 1–3 run in the `russetleaf-docs` clone; step 3 reads the board's number again itself, since a logged block's variables do not reach the next one.
 
 1. Give the GitHub CLI the `project` scope, which it needs to manage boards:
 
@@ -193,10 +236,12 @@ The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step,
 3. Fill the board. The script creates the fields **Estimate** (text), **Actual hours** (number), **Start date** and **Target date** (dates), adds every step's issue, and sets its estimate and its milestone's start and latest dates; run again, it changes only values that differ:
 
     ```bash
-    tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project "${number}" --apply
+    number="$(gh project list --owner russetleaf --closed --format json --jq '[.projects[] | select(.title == "RussetLeaf Phase 1 roadmap")] | if length == 1 then .[0].number else empty end')"
+    echo "board: ${number:-NOT FOUND, or more than one board with the title}"
+    [ -n "${number}" ] && tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project "${number}" --apply
     ```
 
-    The board's default workflows set the **Status** of closed issues to **Done**; set the step in progress to **In Progress** on the board.
+    The lookup includes closed boards (`--closed`, "Include closed projects", from `gh project list`'s manual) and fills the board only when exactly one board has the title; otherwise it prints `NOT FOUND, or more than one board with the title`, and the boards are compared on `https://github.com/orgs/russetleaf/projects` before running it again. The board's default workflows set the **Status** of closed issues to **Done**; set the step in progress to **In Progress** on the board.
 
 4. Add the **Roadmap** view by hand, since GitHub's API cannot create views. Open `https://github.com/orgs/russetleaf/projects/<number>`. GitHub's documentation puts **Rename view** in the **View** menu; on screen it is in the view tab's arrow menu.
     1. To the right of the **View 1** tab, select **New view**. The new view, **View 2**, is saved by itself.
@@ -256,9 +301,10 @@ The environment is made with the GitHub CLI from the workstation; GitHub shows i
 
     Expected: `apply`, then `main`. The `jq` that builds the request is installed by the setup script. If the environment already had the rule, the second command reports that it exists (GitHub answers HTTP 303, "Response if the same branch name pattern already exists"): go on to step 3, which shows it.
 
-3. **Check it,** in the same terminal:
+3. **Check it:**
 
     ```bash
+    env=repos/russetleaf/russetleaf-infra/environments/apply
     gh api "${env}" --jq '.protection_rules[] | [.type,
       (if has("prevent_self_review")
         then (.prevent_self_review | tostring) else "-" end),
@@ -277,10 +323,11 @@ The environment is made with the GitHub CLI from the workstation; GitHub shows i
 
 OpenTofu's plan jobs on pull requests run in a second environment, `plan`: `rl-shared-github-plan` trusts its OIDC subject `environment:plan`, and no other pull-request job, since a plan runs the pull request's code with a role that reads the state passphrase, and any party able to open a pull request in the repository, the Renovate app included, could otherwise run code with it (decision log, 2026-12-27; [step 2.1 spec](../../specs/phase-1/2.1-opentofu-bootstrap.md#decisions), decision 4). Its protection is a required reviewer, the operator, with **Prevent self-review** off, since the operator approves the plans of their own pull requests; it has **no deployment branch rule**, since a pull request's branch must deploy to it, a departure from AWS's advice to "Use deployment branches and tags to restrict which branches and tags can deploy to the environment", accepted by the operator because the reviewer's approval of each run is the protection. **Allow administrators to bypass configured protection rules** stays selected, as in `apply`. It is created, like `apply`, before the role trusts it, and is code in `russetleaf-infra/envs/github/` (`environments.tf`) from step 2.4.
 
-1. **Create the environment with its protection,** in the same terminal as the `apply` steps above (`uid` set); `deployment_branch_policy: null` lets every branch deploy ("To allow all branches to deploy, set to `null`"):
+1. **Create the environment with its protection;** `deployment_branch_policy: null` lets every branch deploy ("To allow all branches to deploy, set to `null`"):
 
     ```bash
     env_plan=repos/russetleaf/russetleaf-infra/environments/plan
+    uid="$(gh api user --jq .id)"
     jq -n --argjson id "${uid}" '{
       reviewers: [{type: "User", id: $id}],
       prevent_self_review: false,
@@ -293,6 +340,7 @@ OpenTofu's plan jobs on pull requests run in a second environment, `plan`: `rl-s
 2. **Check it:**
 
     ```bash
+    env_plan=repos/russetleaf/russetleaf-infra/environments/plan
     gh api "${env_plan}" --jq '.protection_rules[] | [.type,
       (if has("prevent_self_review")
         then (.prevent_self_review | tostring) else "-" end),

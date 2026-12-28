@@ -154,7 +154,14 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
     kubectl -n cert-manager get certificate internal-ca-root
     ```
 
-    Expected: `Error from server (NotFound)` for both (or, for the second, that the server has no resource type `certificate`, while cert-manager is still being installed). If either exists, cert-manager has already issued a root: skip the restore and follow **A new root** below. Otherwise unlock Bitwarden, a prompt in its own block:
+    Expected: `Error from server (NotFound)` for both (or, for the second, that the server has no resource type `certificate`, while cert-manager is still being installed). If either exists, cert-manager has already issued a root: skip the restore and follow **A new root** below. Otherwise check the Bitwarden CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -162,51 +169,75 @@ The step-by-step runbooks for these scenarios (etcd recovery, node replacement, 
     ```
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    n="$(bw list items --search 'rl-onprem - internal root CA' | jq '[.[] | select(.name == "rl-onprem - internal root CA")] | length')"
+    echo "${n} item(s) named rl-onprem - internal root CA"
     item="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .notes')"
-    [ -n "${item}" ] && printf '%s\n' "${item}" | grep -q 'BEGIN EC PRIVATE KEY' && echo "Item found" || echo "Item not found: stop here"
+    [ "${n}" = 1 ] && [ -n "${item}" ] && printf '%s\n' "${item}" | grep -q 'BEGIN EC PRIVATE KEY' && echo "Item found" || echo "Item not found: stop here"
+    unset n item
     ```
 
-    Expected: `Item found`. If it prints `Item not found: stop here`, run `unset item`, `bw lock` and `unset BW_SESSION`, and follow **A new root** once cert-manager has issued one. Then restore the Secret:
+    Expected: `Syncing complete.` (the CLI works from its own copy of the vault, which does not include items added since its last sync), `1 item(s) named rl-onprem - internal root CA`, then `Item found`. Two items with the name would put two keys into the Secret, so anything but `1` stops here too. If it prints `Item not found: stop here`, lock Bitwarden with the last block below and follow **A new root** once cert-manager has issued one. Then restore the Secret; the block reads the item again itself, since a logged block's variables do not reach the next one:
 
     ```bash
-    kubectl get namespace cert-manager >/dev/null 2>&1 || kubectl create namespace cert-manager
-    kubectl -n cert-manager create secret generic internal-ca-root --type=kubernetes.io/tls \
-      --from-file=tls.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
-      --from-file=ca.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
-      --from-file=tls.key=<(printf '%s\n' "${item}" | awk '/BEGIN EC PRIVATE KEY/,/END EC PRIVATE KEY/')
-    kubectl -n cert-manager annotate secret internal-ca-root cert-manager.io/issuer-name=internal-ca-selfsigned \
-      cert-manager.io/issuer-kind=ClusterIssuer cert-manager.io/issuer-group=cert-manager.io
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    item="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '[.[] | select(.name == "rl-onprem - internal root CA")] | if length == 1 then .[0].notes else empty end')"
+    if [ -n "${item}" ]; then
+      kubectl get namespace cert-manager >/dev/null 2>&1 || kubectl create namespace cert-manager
+      kubectl -n cert-manager create secret generic internal-ca-root --type=kubernetes.io/tls \
+        --from-file=tls.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
+        --from-file=ca.crt=<(printf '%s\n' "${item}" | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/') \
+        --from-file=tls.key=<(printf '%s\n' "${item}" | awk '/BEGIN EC PRIVATE KEY/,/END EC PRIVATE KEY/')
+      kubectl -n cert-manager annotate secret internal-ca-root cert-manager.io/issuer-name=internal-ca-selfsigned \
+        cert-manager.io/issuer-kind=ClusterIssuer cert-manager.io/issuer-group=cert-manager.io
+    else
+      echo "not exactly one item named rl-onprem - internal root CA: nothing restored"
+    fi
     unset item
+    ```
+
+    Then lock Bitwarden, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw lock
     unset BW_SESSION
     ```
 
     The issuer annotations are what cert-manager checks before it accepts a Secret it did not write; without them, it issues a new root. Once Argo CD has synced `internal-ca`, `kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256` shows the fingerprint in the item's `SHA-256 fingerprint` field.
 
-    **A new root** (after a compromise, or when the restore came too late) replaces the item. Unlock Bitwarden as above, then save the cluster's root as a new item and only then move the old one to the trash, where Bitwarden keeps it for 30 days; nothing prints the key:
+    **A new root** (after a compromise, or when the restore came too late) replaces the item. Check and unlock Bitwarden as above (the check block, then the unlock block only if it prints `Bitwarden LOCKED`), then save the cluster's root as a new item and only then move the old one to the trash, where Bitwarden keeps it for 30 days; nothing prints the key:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync      # without it, a stale copy of the vault can miss the old item
     old_id="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .id')"
     crt="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.crt}' | base64 -d)"
     key="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.key}' | base64 -d)"
     fp="$(printf '%s\n' "${crt}" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)"
+    notes="$(umask 077 && mktemp -p /dev/shm)"
+    printf '%s\n%s' "${crt}" "${key}" >"${notes}"
+    created=no
     [ -n "${crt}" ] && [ -n "${key}" ] && [ -n "${fp}" ] && bw get template item \
-      | jq --arg notes "${crt}"$'\n'"${key}" --arg fp "${fp}" \
+      | jq --rawfile notes "${notes}" --arg fp "${fp}" \
         '.type = 2 | .secureNote = {type: 0} | .name = "rl-onprem - internal root CA"
          | .notes = $notes | .fields = [{name: "SHA-256 fingerprint", value: $fp, type: 0}] | .login = null' \
-      | bw encode | bw create item >/dev/null && echo "Item created" || echo "Item not created"
-    [ -n "${old_id}" ] && bw delete item "${old_id}" && echo "Old item deleted"
+      | bw encode | bw create item >/dev/null && created=yes
+    shred -u "${notes}"
+    echo "Item created: ${created}"
+    [ "${created}" = yes ] && for id in ${old_id}; do bw delete item "${id}" && echo "Old item deleted"; done
     bw sync
     n='rl-onprem - internal root CA'
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
     [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .fields[]? | select(.name == "SHA-256 fingerprint") | .value')" = "${fp}" ] \
       && echo "Fingerprint matches the cluster's root" || echo "Fingerprint differs from the cluster's root"
-    unset old_id crt key fp n
-    bw lock
-    unset BW_SESSION
+    unset old_id id crt key fp n notes created
     ```
 
-    Expected: `Item created`, then `Old item deleted` (nothing, when there was no old item), then `Syncing complete.`; the check of the new item ([check of a new Bitwarden item](setup/account-sign-in.md#checking-a-new-bitwarden-item)): `1 item(s) named rl-onprem - internal root CA`, `notes: set` and `fields: SHA-256 fingerprint`, then `Fingerprint matches the cluster's root`, which shows the saved root **works** as the one in use; and `Your vault is locked.` The same commands, without the `old_id` lines, made the first copy after step 4.2's first sync. `bw create item` prints the item, key included, so its output goes to `/dev/null`.
+    Then lock Bitwarden with the lock block above (its own block, not logged).
+
+    Expected of the main block: `Syncing complete.`, `Item created: yes`, then `Old item deleted` (nothing, when there was no old item; `Item created: no` keeps the old item and its key, and the block is run again once the cause is fixed), then `Syncing complete.`; the key reaches `jq` from a file in `/dev/shm` (`--rawfile`), never on a command line, and the file is shredded at once; the check of the new item ([check of a new Bitwarden item](setup/account-sign-in.md#checking-a-new-bitwarden-item)): `1 item(s) named rl-onprem - internal root CA`, `notes: set` and `fields: SHA-256 fingerprint`, then `Fingerprint matches the cluster's root`, which shows the saved root **works** as the one in use; the lock block then prints `Your vault is locked.` The same commands, without the `old_id` lines, made the first copy after step 4.2's first sync. `bw create item` prints the item, key included, so its output goes to `/dev/null`.
 7. **GitOps:** Talos creates the inline manifests' objects but never changes existing ones, so a manifest changed on a running cluster is synced with `talosctl upgrade-k8s --to <the Kubernetes version>`. Argo CD is already running from the inline manifests and syncs `russetleaf-gitops/bootstrap/onprem`; let the platform come up in sync-wave order. Cilium starts with its Gateway API on before Argo CD has installed the Gateway API CRDs, so once the `gateway-api` Application is synced, restart Cilium's operator and agents (`kubectl -n kube-system rollout restart deployment/cilium-operator`, then `kubectl -n kube-system rollout restart ds/cilium`); until then the `ingress` Application stays `Progressing` and the later waves wait. Once Argo CD has adopted Cilium and itself, set `bootstrap_inline_manifests` back to `false` and apply again.
 8. **Data:** restore MariaDB from the latest backup (from russetleaf-onprem or the Backup account; after a compromise, the latest from **before** it), and in Phase 2 MLflow's database, artifacts and DVC data; then **re-apply the erasure log** so people who asked to be erased stay erased ([ADR 1036](adr/1036-compliance-frameworks-and-privacy.md)); **re-apply the current passwords** by running the rotation job, since the restore brought back old user accounts ([ADR 1047](adr/1047-in-cluster-credentials-and-rotation.md)); **flush the object cache**; confirm media is present (or copy it back).
 9. **Images:** if GHCR is unavailable, rebuild and re-sign the images from source, and update the version pins.

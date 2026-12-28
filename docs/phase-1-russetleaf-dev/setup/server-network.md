@@ -278,7 +278,7 @@ The workstation's private key is generated on the workstation and never leaves i
 ## Part 5: Backups and BIOS passwords
 
 1. **Back up the ER605's configuration:** sign in to the router as in [Part 4, step 7](#part-4-wireguard-for-the-workstation), go to **System Tools → Management → Backup & Restore**, choose **Export unencrypted configuration file** in the **Backup** section, and download it. The router's own encryption is not used: it adds a password that would be stored beside the file anyway, and a backup that cannot be decrypted at restore time is worthless; the file is encrypted with the kit passphrase instead. The file (about 250 KB with firmware 2.4.10) is too large for a Bitwarden note, so it is kept **next to the vault exports**, in the same places and with the same encryption ([break-glass kit setup guide](break-glass-kit.md#part-4-the-encrypted-export-of-the-bitwarden-vault)):
-    1. **Encrypt it in memory** and prove the encrypted copy, removing the download from the disk. Use one terminal for steps 1 to 3, since they share its variables. First find the download, the newest file in `~/Downloads`:
+    1. **Encrypt it in memory** and prove the encrypted copy, removing the download from the disk. The encrypted file is kept in the memory folder `/dev/shm/rl-router` until sub-step 3 deletes it, and each block finds it there itself, since a logged block's variables do not reach the next one. First find the download, the newest file in `~/Downloads`:
 
         ```bash
         dl="$(ls -1t ~/Downloads/* | head -n 1)" && ls -l "${dl}"
@@ -287,21 +287,24 @@ The workstation's private key is generated on the workstation and never leaves i
         It shows the router's file, about 250 KB, with the time it was downloaded; if it shows another file, stop and move the router's file to be the newest. Then encrypt it; `gpg` asks for the kit passphrase twice, and once more for the check:
 
         ```bash
-        rl_tmp="$(mktemp -d -p /dev/shm rl-router.XXXX)"
+        dl="$(ls -1t ~/Downloads/* | head -n 1)"
+        rl_tmp=/dev/shm/rl-router
+        mkdir -p -m 700 "${rl_tmp}"
         cfg="${rl_tmp}/rl-onprem-rt01-config-$(date +%F).bin"
         cp "${dl}" "${cfg}"
         shred -u "${dl}"
-        gpg --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
+        gpg --yes --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
           --output "${cfg}.gpg" "${cfg}"
         gpgconf --reload gpg-agent
         gpg --decrypt "${cfg}.gpg" | cmp - "${cfg}" && echo "Encrypted copy verified"
         rm "${cfg}"
         ```
 
-        On an SSD, `shred` cannot guarantee that the old blocks are overwritten; full-disk encryption on the workstation covers what remains.
-    2. **Store it** like the exports, in the folder on **Google Drive** and the folder on **OneDrive** that hold `russetleaf-break-glass-kit.txt.gpg`. When an older `rl-onprem-rt01-config-<date>.bin.gpg` is there, delete it first, and then from the trash ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**). Upload `${cfg}.gpg` from memory through each service's web page (in the browser's file dialog, Ctrl+L takes a typed path; `echo "${cfg}.gpg"` prints it), then download both copies to `~/Downloads` (the browser names the second one with a number) and compare them with the original; they are deleted only if both match:
+        A second run on the same day finds the folder already there (`mkdir -p`) and replaces that day's encrypted file (`gpg --yes`, "Assume 'yes' on most questions", from GnuPG's manual), so no question appears inside a logged block. On an SSD, `shred` cannot guarantee that the old blocks are overwritten; full-disk encryption on the workstation covers what remains.
+    2. **Store it** like the exports, in the folder on **Google Drive** and the folder on **OneDrive** that hold `russetleaf-break-glass-kit.txt.gpg`. When an older `rl-onprem-rt01-config-<date>.bin.gpg` is there, delete it first, and then from the trash ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current), **Replacing a cloud copy**). Upload the encrypted file from memory through each service's web page (in the browser's file dialog, Ctrl+L takes a typed path; `ls /dev/shm/rl-router` names the file), then download both copies to `~/Downloads` (the browser names the second one with a number) and compare them with the original; they are deleted only if both match:
 
         ```bash
+        cfg="$(ls -1t /dev/shm/rl-router/rl-onprem-rt01-config-*.bin.gpg | head -n 1)"; cfg="${cfg%.gpg}"
         n=0
         for f in ~/Downloads/rl-onprem-rt01-config-*.gpg; do
           [ -e "${f}" ] && cmp "${cfg}.gpg" "${f}" && echo "${f}: identical" && n=$((n + 1))
@@ -313,6 +316,7 @@ The workstation's private key is generated on the workstation and never leaves i
         It ends with `2 identical` and `Downloads removed`; with fewer, find where the browser saved the copies before going on. Then plug in the USB stick (`RL-KIT`), replace the older backup on it with the new one, check the copy and unmount the stick, and return it to the safe:
 
         ```bash
+        cfg="$(ls -1t /dev/shm/rl-router/rl-onprem-rt01-config-*.bin.gpg | head -n 1)"; cfg="${cfg%.gpg}"
         kit_usb="/media/${USER}/RL-KIT"
         rm -f "${kit_usb}"/rl-onprem-rt01-config-*.bin.gpg
         cp "${cfg}.gpg" "${kit_usb}/"
@@ -320,16 +324,25 @@ The workstation's private key is generated on the workstation and never leaves i
         udisksctl unmount --block-device "$(findmnt -no SOURCE "${kit_usb}")"
         ```
 
-    3. **Point to it from the router's Bitwarden item** (`rl-onprem-rt01 - admin login`), so the vault says where the backup is. Unlock the CLI in the project's data folder (logged in once already, in the [workstation Bitwarden setup guide](workstation-bitwarden.md)), on its own, since it asks for the master password:
+    3. **Point to it from the router's Bitwarden item** (`rl-onprem-rt01 - admin login`), so the vault says where the backup is. First check the CLI, read-only, in the project's data folder (logged in once already, in the [workstation Bitwarden setup guide](workstation-bitwarden.md)):
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+        ```
+
+        Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
         ```bash
         export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
         export BW_SESSION="$(bw unlock --raw)"
         ```
 
-        Then replace the note's backup line, check it ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), lock the CLI and delete the folder in memory:
+        Then replace the note's backup line, check it ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) and delete the folder in memory:
 
         ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        cfg="$(ls -1t /dev/shm/rl-router/rl-onprem-rt01-config-*.bin.gpg | head -n 1)"; cfg="${cfg%.gpg}"
         bw sync      # the CLI's copy of the vault does not include items added since its last sync
         item_id="$(bw get item 'rl-onprem-rt01 - admin login' | jq -r .id)"
         bw get item "${item_id}" \
@@ -338,11 +351,18 @@ The workstation's private key is generated on the workstation and never leaves i
           | bw encode | bw edit item "${item_id}" >/dev/null && echo "Note updated"
         bw sync
         bw get item "${item_id}" | jq -r '[.notes | split("\n")[] | select(startswith("Configuration backup: "))] | "\(length) backup line(s)"'
-        bw lock && unset BW_SESSION
-        rm -rf "${rl_tmp}"
+        rm -rf /dev/shm/rl-router
         ```
 
-    Expected: `Note updated`, then `1 backup line(s)`.
+        Expected: `Note updated`, then `1 backup line(s)`. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw lock
+        unset BW_SESSION
+        ```
+
+        Expected: `Your vault is locked.`
 
     Repeat all of step 1 (the export, then sub-steps 1 to 3) after every configuration change: sub-steps 2 and 3 replace the older backup in all three places and its line in the note. To restore: decrypt the file with the kit passphrase (`gpg --output /dev/shm/rl-onprem-rt01.bin --decrypt <file>`), and import it on the same page of the ER605.
 2. **BIOS administrator passwords** on all three nodes, so the firmware settings cannot be changed without one. Generate each in Bitwarden as a [firmware password](account-sign-in.md#generated-passwords-and-passphrases), **20 characters, only `a-z` and `0-9`** (the generator's **Password** type, **Length** 20, with only **a-z** and **0-9** on), the one format all three accept (the OptiPlex 3050's and 5060's take 4 to 32 characters; the ThinkCentre's is not case sensitive), and save it in an item per node, named after its hostname (`rl-onprem-cp01 - firmware administrator`, `rl-onprem-cp02 - firmware administrator` and `rl-onprem-cp03 - firmware administrator`), before entering it. **Check each item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) before entering its password: with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for its name; exactly one item is found, with its **Password** filled. It **works** when the firmware asks for it, copied from the item, on opening the setup screens again after **Save and exit**. The other BIOS settings (Secure Boot, the TPM, power-on after a power cut) are part of step 2.2.

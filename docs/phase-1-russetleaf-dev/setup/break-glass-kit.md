@@ -57,7 +57,7 @@ Have these ready:
 - **Sign-ins to Google Drive and OneDrive:** the personal Google Account's Drive and the personal Microsoft account, in the Firefox profile `personal` ([workstation install guide, Part 7](workstation-install.md#part-7-two-firefox-profiles)), never in the project's profile. The Workspace account's Drive is not used: that account depends on russetleaf.dev and on credentials the kit itself holds, so it can be out of reach in exactly the cases the kit is for, and as the project's sign-in everywhere it is the account most exposed to attack; a third copy would also be one more to replace at every refresh.
 - **The kit passphrase:** generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with Bitwarden's generator (six words, separated by `-`, capitalized, with a number) **without saving it**, and memorize it. It is written down nowhere except, optionally, a sealed copy with a trusted person. Everything in the encrypted copy depends on remembering it, so the 6-monthly check below tests it.
 
-The first line points `bw` at the project's account rather than any personal one. All secret files, and the keyring the key is created in, are made in memory (`/dev/shm`), so they never reach the disk, and they are deleted at the end:
+The first line points `bw` at the project's account rather than any personal one. All secret files, and the keyring the key is created in, are made in memory (`/dev/shm`), so they never reach the disk, and they are deleted at the end. Every later block uses what this block sets, so it is copied on its own and not logged (a logged block runs in a child shell, whose variables do not last); each later block that runs `bw` also sets the data folder itself:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -78,9 +78,10 @@ mkdir -m 700 "${GNUPGHOME}"
     echo "${FPR}"    # add to the item as a Text custom field named Fingerprint
     ```
 
-2. **Export it:**
+2. **Export it;** this block and the next find the key's fingerprint again themselves, since a logged block's variables do not reach the next one:
 
     ```bash
+    FPR="$(gpg --list-keys --with-colons "RussetLeaf backups" | awk -F: '/^fpr/ {print $10; exit}')"
     gpg --armor --export "${FPR}" >"${RL_KIT}/gpg-public-key.asc"
     gpg --armor --export-secret-keys "${FPR}" >"${RL_KIT}/gpg-secret-key.asc"
     gpg --export-secret-keys "${FPR}" | paperkey --output "${RL_KIT}/gpg-paperkey.txt"
@@ -91,6 +92,7 @@ mkdir -m 700 "${GNUPGHOME}"
 3. **Test the export** in a second scratch keyring, so a bad backup is found now rather than in a disaster:
 
     ```bash
+    FPR="$(gpg --list-keys --with-colons "RussetLeaf backups" | awk -F: '/^fpr/ {print $10; exit}')"
     test_home="$(mktemp -d -p /dev/shm)"
     gpg --homedir "${test_home}" --import "${RL_KIT}/gpg-secret-key.asc"
     echo "backup test" | gpg --homedir "${test_home}" --trust-model always --encrypt --recipient "${FPR}" |
@@ -101,7 +103,14 @@ mkdir -m 700 "${GNUPGHOME}"
 
     The decryption prints `backup test` after asking for the key's passphrase.
 
-4. **Save the public key in Bitwarden:** paste the contents of `gpg-public-key.asc` (`cat "${RL_KIT}/gpg-public-key.asc"`) into the notes of `GnuPG russetleaf - backups key`, and save. Step 2.5 gives it to the cluster's backup job. **Check the finished item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), unlocking the CLI first, on its own:
+4. **Save the public key in Bitwarden:** paste the contents of `gpg-public-key.asc` (`cat "${RL_KIT}/gpg-public-key.asc"`) into the notes of `GnuPG russetleaf - backups key`, and save. Step 2.5 gives it to the cluster's backup job. **Check the finished item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). First check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -111,36 +120,48 @@ mkdir -m 700 "${GNUPGHOME}"
     Then:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     n='GnuPG russetleaf - backups key'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
     [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .notes')" = "$(cat "${RL_KIT}/gpg-public-key.asc")" ] \
       && echo "Public key matches the export" || echo "Public key differs from the export"
-    bw lock
     ```
 
-    Expected: `1 item(s) named GnuPG russetleaf - backups key`, then `notes: set` and `fields: Passphrase, Fingerprint`, then `Public key matches the export`, which shows the saved public key **works** as the exported one.
-5. **Close the keyring in memory,** so the key exists only as the export:
+    Expected: `Syncing complete.`, then `1 item(s) named GnuPG russetleaf - backups key`, then `notes: set` and `fields: Passphrase, Fingerprint`, then `Public key matches the export`, which shows the saved public key **works** as the exported one. The CLI stays unlocked for Part 2, in the same terminal; Part 4, step 6 locks it.
+5. **Close the keyring in memory,** so the key exists only as the export, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     gpgconf --kill gpg-agent
     rm -rf "${GNUPGHOME}"
     unset GNUPGHOME
+    ls -d "${RL_KIT}/gnupg" 2>/dev/null || echo "keyring in memory deleted"
     ```
+
+    **Expected:** `keyring in memory deleted`, and nothing else.
 
 ## Part 2: The kit file and the printed copy
 
 The kit file is generated from Bitwarden rather than typed, so every password and recovery code in it is an exact copy, and every refresh is the same command.
 
-1. **Generate the kit file** from the whole vault, as text in memory. First unlock Bitwarden on its own, since a prompt in the middle of a pasted block takes the lines pasted after it as its input and garbles them; `bw unlock` asks for the master password:
+1. **Generate the kit file** from the whole vault, as text in memory. First check the CLI, read-only, in the project's data folder:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since a prompt in the middle of a pasted block takes the lines pasted after it as its input and garbles them; `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
     Then run the whole block:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
     kit_items='["AWS russetleaf-management - root login", "Google personal - operator login", "Google Workspace russetleaf - operator login",
       "Google Workspace russetleaf - super admin login", "Microsoft personal - operator login", "GnuPG russetleaf - backups key", "YubiKeys - PINs"]'
@@ -184,7 +205,13 @@ The kit file is generated from Bitwarden rather than typed, so every password an
     > [!IMPORTANT]
     > The API key's two lines were added on 2026-12-27, and their check later that day, after a review by the verifier; they have not yet been carried out. This step goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
 
-    Open the file with `vim -n -i NONE -c 'setlocal noundofile nobackup nowritebackup' "${RL_KIT}/kit.txt"` (the options keep every copy of the text in memory: `-n` turns off the swap file and `-i NONE` the `viminfo` file, which would save yanked text in the home folder, and the settings turn off undo and backup files, which a `vimrc` may send to a folder on disk), and add these four lines **below the title line**, after a blank line (`gg`, then `o` opens a new line under the title; press **Enter** once for the blank line), so the title stays the first line of the printed kit:
+    Open the file in a block of its own, not logged, since `vim` needs the terminal:
+
+    ```bash
+    vim -n -i NONE -c 'setlocal noundofile nobackup nowritebackup' "${RL_KIT}/kit.txt"
+    ```
+
+    The options keep every copy of the text in memory: `-n` turns off the swap file and `-i NONE` the `viminfo` file, which would save yanked text in the home folder, and the settings turn off undo and backup files, which a `vimrc` may send to a folder on disk. Add these four lines **below the title line**, after a blank line (`gg`, then `o` opens a new line under the title; press **Enter** once for the blank line), so the title stays the first line of the printed kit:
 
     ```text
     Bitwarden account email: <name>@russetleaf.dev
@@ -208,13 +235,13 @@ The kit file is generated from Bitwarden rather than typed, so every password an
       export BW_CLIENTID BW_CLIENTSECRET
       export BITWARDENCLI_APPDATA_DIR="$(mktemp -d -p /dev/shm bw-key-check.XXXXXX)"
       out="$(bw login --apikey --nointeraction 2>&1)" && echo "Kit key: login accepted" || printf 'Kit key: login refused: %s\n' "${out}"
-      bw status | jq -r '"Kit key: \(.userEmail) \(.status)"'
+      bw status | jq -r '"Kit key: project vault \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end), \(.status)"'
       bw logout >/dev/null 2>&1
       rm -rf "${BITWARDENCLI_APPDATA_DIR}"
     )
     ```
 
-    Expected: four lines beginning `1`, one per prefix; `Kit key: login accepted`; `Kit key: <the Workspace address> locked`. A `0` or `2`, or `login refused: client_id or client_secret is incorrect. Try again.`, means a missing, doubled or wrongly pasted line: correct it in vim and run the check again. Bitwarden may email the account about a log-in from a new device: expected. `--nointeraction` makes `bw` read the key from `BW_CLIENTID` and `BW_CLIENTSECRET` instead of prompting.
+    Expected: four lines beginning `1`, one per prefix; `Kit key: login accepted`; `Kit key: project vault yes, locked` (only yes or no is printed, never the address). A `0` or `2`, or `login refused: client_id or client_secret is incorrect. Try again.`, means a missing, doubled or wrongly pasted line: correct it in vim and run the check again. Bitwarden may email the account about a log-in from a new device: expected. `--nointeraction` makes `bw` read the key from `BW_CLIENTID` and `BW_CLIENTSECRET` instead of prompting.
 
     **The master password is not added.** The recovery code replaces only the second factor (the YubiKeys); the master password is needed with it, and Bitwarden cannot recover or reset it (its encryption is zero-knowledge). Keeping it only in memory, like the kit passphrase, means a stolen safe gives the thief the recovery code but not the vault. If it is forgotten, the vault is rebuilt in a new Bitwarden account from the latest encrypted vault export ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)), opened with the kit passphrase, so the two memorized secrets are kept **different**, and only forgetting both loses the vault. The 6-monthly check below confirms both.
 
@@ -281,16 +308,33 @@ The kit file is generated from Bitwarden rather than typed, so every password an
 
 This part adds a copy of the **whole vault** that can be read and imported **without Bitwarden**: a plain JSON export, encrypted with GPG and the memorized kit passphrase. The kit file holds only the root credentials, as text for a person to sign in with; the export is the whole vault, with Bitwarden's complete record of each item (its type, password history, saved passkeys and URI settings, and the `Shared accounts` collection), so if Bitwarden's service, apps or account are unavailable for good, GnuPG and the passphrase alone rebuild the vault in one import, into a new Bitwarden account or another password manager, instead of it being typed in again from the printed kit. Bitwarden's own encrypted exports are not used, because both kinds need Bitwarden to read them: an "account restricted" export imports only into the same account, and a "password protected" one into a Bitwarden account. A vault export does not include organization items, so the `Shared accounts` collection is exported separately, as a second file.
 
-1. **Unlock the CLI and sync,** so the export is current (skip this if the CLI is still unlocked from Part 2):
+1. **Unlock the CLI and sync,** so the export is current. First check the CLI, read-only, in the project's data folder:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes`, then `Bitwarden unlocked`. On `project vault: NO`, stop. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)), the project account's master password, typed from memory, and the next pasted line would become its answer:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then sync:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
     ```
+
+    Expected: `Syncing complete.`
 
 2. **Check for attachments:** a JSON export does not contain file attachments. The command prints how many items have them:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw list items | jq '[.[] | select((.attachments // []) | length > 0)] | length'
     ```
 
@@ -299,6 +343,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 3. **Export and encrypt in one step,** so the plain export is never written to a file: with `--raw` and no output file, `bw` writes the export to standard output, which `gpg` encrypts with the same settings as the kit.
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw --raw export --format json \
       | gpg --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
         --output "${RL_KIT}/russetleaf-vault-export.json.gpg"
@@ -311,6 +356,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 4. **Prove them,** after clearing the cached passphrase: each decrypted export is valid JSON, and the two item counts add up to the number `bw` lists.
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     gpgconf --reload gpg-agent
     gpg --decrypt "${RL_KIT}/russetleaf-vault-export.json.gpg" | jq '.items | length'
     gpg --decrypt "${RL_KIT}/russetleaf-shared-export.json.gpg" | jq '.items | length'
@@ -328,9 +374,10 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     udisksctl unmount --block-device "$(findmnt -no SOURCE "${kit_usb}")"
     ```
 
-6. **Lock the CLI and clean up:** delete the folder in memory.
+6. **Lock the CLI and clean up:** delete the folder in memory, in a block of its own, not logged, since `unset` must act on the terminal itself.
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw lock
     unset BW_SESSION
     gpgconf --kill gpg-agent
@@ -338,7 +385,7 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     unset GNUPGHOME
     ```
 
-    Stopping `gpg-agent` first ends the agent started for the keyring in memory, which would otherwise keep running after its folder is deleted; `unset GNUPGHOME` returns `gpg` in the same terminal to the workstation's own keyring.
+    **Expected:** `Your vault is locked.`, and nothing else. `gpgconf --kill gpg-agent` stops the agent of whichever keyring `GNUPGHOME` names at that moment, which clears the kit passphrase it cached during Parts 3 and 4. On a first build, Part 1, step 5 has already unset `GNUPGHOME`, so this is the workstation's own agent. The kit refresh and the 6-monthly check below start from the setup lines in "Before starting" and never run Part 1, so there `GNUPGHOME` still names `${RL_KIT}/gnupg`: the agent stopped is the kit's, and the `unset GNUPGHOME` after the folder is deleted keeps later `gpg` commands in this terminal off a folder that no longer exists. The next `gpg` command starts a new agent either way.
 
 **Reading the exports without Bitwarden:** on any computer with GnuPG, decrypt each into memory (`gpg --output /dev/shm/vault.json --decrypt russetleaf-vault-export.json.gpg`), read the entries with a text editor or `jq` (for example `jq '.items[] | {name, login}' /dev/shm/vault.json`), and delete the file when done. The same file imports into a new password manager that reads Bitwarden's JSON format, Bitwarden included.
 

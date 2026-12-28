@@ -44,25 +44,59 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    bw config server             # shows https://bitwarden.com (the default)
+    bw config server
     ```
 
-2. **Log in with the API key,** with the `client_id` and `client_secret` from the web app's **View API key** page or the break-glass kit:
+    Expected: `https://bitwarden.com`, Bitwarden's default cloud server (the folder is new, so nothing has changed it). Another address: run `bw config server https://bitwarden.com` before going on.
+
+2. **Log in with the API key,** with the `client_id` and `client_secret` from the web app's **View API key** page or the break-glass kit, in a block of its own, not logged, since `bw login --apikey` prompts `client_id:`, then `client_secret:` (the CLI's own text, [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts)), and a logged block cannot show the prompts:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw login --apikey            # asks for client_id, then client_secret
     ```
 
-    Expected: `You are logged in!`. If it prints `You are already logged in as <email>.` instead, the folder is already signed in: run `bw logout` (it prints `You have logged out.`) and `unset BW_SESSION`, then `bw login --apikey` again, in a block of its own.
-
-3. **Unlock and sync:** the API key only signs in; reading items still needs the master password. Sync after each unlock, since the CLI works from its own copy of the vault:
+    Expected: `You are logged in!`, then the CLI's lines on how to unlock. If it prints `You are already logged in as <email>.` instead, the folder is already signed in: sign it out, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
-    export BW_SESSION="$(bw unlock --raw)"
-    bw sync
-    bw status | jq -r '.userEmail, .status'      # the Workspace address, then "unlocked"
-    bw lock
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw logout
+    unset BW_SESSION
     ```
+
+    Expected: `You have logged out.`. Then log in again, in another block of its own, not logged, since it prompts `client_id:`, then `client_secret:`:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw login --apikey
+    ```
+
+    Expected: `You are logged in!`.
+
+3. **Unlock and sync:** the API key only signs in; reading items still needs the master password. Unlock in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)), the project account's master password, typed from memory, and the next pasted line would become its answer:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then sync, since the CLI works from its own copy of the vault, and check:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", .status'
+    ```
+
+    Expected: `Syncing complete.`, `project vault: yes` (the folder is signed in to the project's account at `russetleaf.dev`; only yes or no is printed, never the address), then `unlocked`. Then lock it again, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 
 ## Checks
 
@@ -70,7 +104,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 - [ ] The desktop app is signed in to the project's account, and a log-in with each YubiKey on its own succeeded.
 - [ ] **File → Settings → Preferences** shows **Clear clipboard** at **2 minutes**; a copied password is gone from the clipboard after 2 minutes.
 - [ ] **File → Settings → Security** shows the session timeout at **15 minutes** and **Timeout action** at **Lock**.
-- [ ] With `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows the Workspace address; after `bw unlock` and `bw sync`, `bw get item 'YubiKeys - PINs' >/dev/null && echo found` prints `found` (without the redirection, the command would print both PINs).
+- [ ] With `BITWARDENCLI_APPDATA_DIR` set, `bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)"'` prints `project vault: yes` (the address itself is never printed); after `bw unlock` and `bw sync`, `bw get item 'YubiKeys - PINs' >/dev/null && echo found` prints `found` (without the redirection, the command would print both PINs).
 - [ ] Without `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows `unauthenticated` (or the personal account, if one is signed in there), so the project's sign-in stays in its own folder.
 
 ## If something goes wrong
