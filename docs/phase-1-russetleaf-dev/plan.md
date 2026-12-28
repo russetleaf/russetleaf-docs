@@ -1184,6 +1184,8 @@ These steps are most of the **Advanced** tier; see the Phase 1 design's [Enginee
 
 **Test:** at least four write-ups published, each linking to the relevant ADRs and code.
 
+**Spec:** [step 8.9 spec](../specs/phase-1/8.9-knowledge-sharing.md) (draft, its decision pending).
+
 ## Stage 9: Finishing
 
 ### Step 9.1: Keyless AWS access for pods
