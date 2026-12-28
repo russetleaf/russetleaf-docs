@@ -269,3 +269,4 @@ Nirmata
 Corefile
 [Dd]escheduler
 PHPUnit
+kOps
