@@ -1065,6 +1065,8 @@ Then write and rehearse two runbooks ([ADR 1046](adr/1046-incident-response-and-
 
 ### Step 7.14: Incident runbooks and tabletop drills
 
+**Spec:** [step 7.14 spec](../specs/phase-1/7.14-incident-runbooks.md) (Draft).
+
 **Do:** write the remaining incident runbooks in `russetleaf-gitops/docs/runbooks/` ([ADR 1046](adr/1046-incident-response-and-runbook-index.md)), each from the runbook template and added to the [runbook index](../runbooks.md):
 
 - **`emergency-change.md`:** changing the cluster when the Git path is down or too slow, **only in a SEV1**: turn off auto-sync on the root Application and the affected one; make the change as `platform-admin`, posting each command in the incident thread (the outside-Argo-CD audit alerts are expected); within **24 hours**, a pull request that records or reverts the change, then auto-sync back on. Emergency changes made through Git follow [ADR 1063](adr/1063-change-management.md)'s shortened normal path, and both kinds are reviewed in the incident's postmortem.
