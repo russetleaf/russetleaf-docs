@@ -3,20 +3,20 @@
 The step-by-step procedure for the parts of the promotion pipeline (Phase 1 [step 5.7](../plan.md#step-57-promotion-pipeline-staging--prod), [spec](../../specs/phase-1/5.7-promotion-pipeline.md)) that are done by hand: the second private key of the App `russetleaf-promotion`, held by `russetleaf-gitops`'s `promotion` environment for the job `promote-to-prod` (decision 3A), the label `schema-change`, and the order in which the pipeline's changes are merged and applied. The pipeline itself is code: the workflows `staging-promotion` and `verify-references` and the PreSync backup in `russetleaf-gitops`, the PostSync Job `wordpress-update-db` in `russetleaf-wordpress`'s chart, and the environment and required check in `russetleaf-infra/envs/github`.
 
 > [!WARNING]
-> Draft from the step 5.7 prep build. The first pass of the verifier (2026-12-28) is applied; the parts it changed (Part 1's Expected, Part 2 step 3's guard on the first key's item, and Part 4's auto-merge step) need one more check by the verifier before the procedure is handed over.
+> Draft from the step 5.7 prep build. The first pass of the verifier (2026-12-28) is applied; the parts changed since (Part 1, which now also checks the Bitwarden vault and the first key's item before any key is made, so Part 2's former step 2 is gone and its steps are renumbered; Part 2 step 2's guard on the first key's item; and Part 4's auto-merge step) need one more check by the verifier before the procedure is handed over.
 
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
 ## What to have ready
 
-- The App `russetleaf-promotion`, created and installed on `russetleaf-gitops` with its first key in Bitwarden, by the [step 5.3](../plan.md#step-53-image-promotion) setup guide: the item `GitHub russetleaf-promotion - release environment private key` with its field `Key fingerprint`, which Part 2 step 3 reads to refuse the first key's file (it stops if the field is missing).
-- The workstation's `gh` signed in as the operator with the `admin:org` scope, and the Bitwarden CLI signed in to the project's account in its own data folder (Part 2, step 2 checks both).
+- The App `russetleaf-promotion`, created and installed on `russetleaf-gitops` with its first key in Bitwarden, by the [step 5.3](../plan.md#step-53-image-promotion) setup guide: the item `GitHub russetleaf-promotion - release environment private key` with its field `Key fingerprint`, which Part 1 checks before any key is made and Part 2 step 2 reads to refuse the first key's file (it stops if the field is missing).
+- The workstation's `gh` signed in as the operator with the `admin:org` scope, and the Bitwarden CLI signed in to the project's account in its own data folder (Part 1 checks both: the sign-in and its scopes on the first block's first line, the vault in the second block).
 - `russetleaf-infra`'s change that adds the `promotion` environment applied (`github_repository_environment.new["russetleaf-gitops/promotion"]`), for Part 3.
 
 ## Part 1: Read-only checks
 
-Nothing here changes anything. Run in one terminal:
+Nothing here changes anything (the unlock at the end only opens the vault in this terminal). First the GitHub side:
 
 ```bash
 gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
@@ -30,32 +30,39 @@ Expected: signed in as the operator with `admin:org` among the scopes (the `Toke
 
 GitHub's page for the installations list says that classic tokens "need the admin:read scope to use this endpoint" and that "The authenticated user must be an organization owner" ([list app installations for an organization](https://docs.github.com/en/rest/orgs/orgs#list-app-installations-for-an-organization)); `admin:read` is not one of the classic scopes GitHub lists, so the guide relies on `admin:org`, and the screen decides: if the installations line is empty or refused while the App is installed, refresh the token's scopes before going on.
 
+Then the Bitwarden CLI and the first key's item, before any key is made in Part 2: the data folder is set, the block checks that it is signed in to the project's account and whether it is unlocked, and, when it is unlocked, whether the first key's item `GitHub russetleaf-promotion - release environment private key` has its field `Key fingerprint`, which Part 2 step 2 reads to refuse the first key's file. Only `set` or `empty` is printed, never the value. A hand-off logs each block in a child shell, so an `export` there does not last: every later block that runs `bw` sets the data folder itself and stops unless the project's vault is unlocked.
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+if [ "$(bw status | jq -r .status)" = unlocked ]; then
+  f1="GitHub russetleaf-promotion - release environment private key"
+  bw list items --search "${f1}" | jq -r --arg n "${f1}" '"first key Key fingerprint: \(if ([.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value | select(. != "")] | length) > 0 then "set" else "empty" end)"'
+  unset f1
+else
+  echo "first key Key fingerprint: not checked (vault locked)"
+fi
+```
+
+Expected: `project vault: yes` (the data folder is signed in to the project's account, whose address is at `russetleaf.dev`; only yes or no is printed, never the address), `Bitwarden unlocked`, and `first key Key fingerprint: set`. If it prints `project vault: NO`, the data folder is not signed in to the project's account: stop, and go no further until the Bitwarden CLI sign-in of the [account sign-in guide](account-sign-in.md) has been done in this data folder and this check prints `project vault: yes`. If it prints `first key Key fingerprint: empty`, the first key's item is missing or has no `Key fingerprint` field: stop, and add the field by step 5.3's guide first, so Part 2 never makes a key it cannot save. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal; then run the check block above again:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+export BW_SESSION="$(bw unlock --raw)"
+```
+
 ## Part 2: The second key
 
 GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). A second key, rather than a copy of the first, lets either be revoked without the other.
 
 1. **Make the key:** go to `https://github.com`, click the profile picture → **Your organizations** → **Settings** next to `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-promotion`; in the left sidebar, select **Credentials**, then **Key pairs**, then **New key** (the path step 5.3's guide gives from GitHub's documentation; the screen may label the menu item **Organizations** and the list **Registered GitHub Apps**: follow the screen). GitHub may ask to confirm access with a security key first: touch a YubiKey. Expected: the browser downloads `russetleaf-promotion.<date>.private-key.pem`, and the **Key pairs** list shows two keys, each with its SHA-256 fingerprint. <!-- style: allow -->
-2. **The Bitwarden CLI:** set its data folder, then check that it is signed in to the project's account and whether it is unlocked (read-only). A hand-off logs each block in a child shell, so an `export` there does not last: every later block that runs `bw` sets the data folder itself and stops unless the project's vault is unlocked.
-
-    ```bash
-    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
-    ```
-
-    Expected: `project vault: yes` (the data folder is signed in to the project's account, whose address is at `russetleaf.dev`; only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. If it prints `project vault: NO`, the data folder is not signed in to the project's account: stop, and do not go on to step 3 until the Bitwarden CLI sign-in of the [account sign-in guide](account-sign-in.md) has been done in this data folder and this check prints `project vault: yes`. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal:
-
-    ```bash
-    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    export BW_SESSION="$(bw unlock --raw)"
-    ```
-
-3. **Save the key in Bitwarden,** as a **Note** item named `GitHub russetleaf-promotion - promotion environment private key`, the key in the note, and the custom fields `App ID`, `Client ID` and `Installation ID`, read from GitHub's API, and `Key fingerprint`, the key's SHA-256 fingerprint as `SHA256:<base64>`, computed as GitHub's documentation gives it, to match the **Key pairs** list when revoking (the same fields, in the same order, as the first key's item from step 5.3); the command stops when the file or an ID is missing. jq reads the key from the file with `--rawfile` ("This option reads in the named file and binds its content to the given global variable", from the manual of `jq`), so the key never appears on a command line, where other processes of the same user could read it:
+2. **Save the key in Bitwarden,** as a **Note** item named `GitHub russetleaf-promotion - promotion environment private key`, the key in the note, and the custom fields `App ID`, `Client ID` and `Installation ID`, read from GitHub's API, and `Key fingerprint`, the key's SHA-256 fingerprint as `SHA256:<base64>`, computed as GitHub's documentation gives it, to match the **Key pairs** list when revoking (the same fields, in the same order, as the first key's item from step 5.3); the command stops when the file or an ID is missing. jq reads the key from the file with `--rawfile` ("This option reads in the named file and binds its content to the given global variable", from the manual of `jq`), so the key never appears on a command line, where other processes of the same user could read it:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
     if [ "${st}" != unlocked ]; then
-      echo "Bitwarden ${st}: unlock the project's vault as in step 2, then run this block again"
+      echo "Bitwarden ${st}: unlock the project's vault as in Part 1, then run this block again"
     else
       pem="$(ls -t ~/Downloads/russetleaf-promotion.*.private-key.pem 2>/dev/null | head -n 1)"
       ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
@@ -73,7 +80,7 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
       elif [ -n "${fp}" ] && [[ " ${firstfp} " == *" ${fp} "* ]]; then
         echo "the newest key file is the first key's (release environment): not saved"; fp=""
       fi
-      [ "${have}" = 0 ] || { echo "an item with this name already exists: not saved, run step 4"; fp=""; }
+      [ "${have}" = 0 ] || { echo "an item with this name already exists: not saved, run step 3"; fp=""; }
       [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && [ -n "${fp}" ] && bw get template item \
         | jq --arg n "GitHub russetleaf-promotion - promotion environment private key" --rawfile notes "${pem}" \
              --arg fp "${fp}" --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
@@ -88,15 +95,15 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
     unset st
     ```
 
-    Expected: `item created`, `Syncing complete.`, the file's name, and a fingerprint, `SHA256:` then base64, that matches the newer of the two keys in the **Key pairs** list. `item NOT created` means one of: the key file is missing or is not a readable RSA private key (tested with `openssl rsa -check`, "This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/), and the test reads its output line `RSA key ok`, since the command exits 0 on a failed check when `-noout` is given ([apps/rsa.c](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0/apps/rsa.c)); a fingerprint alone proves nothing, since `openssl sha256` of an empty input still prints a hash), an ID is empty (on a missing App, `gh api` prints GitHub's error body instead of applying `--jq`; the `grep` keeps only an ID pair), the newest file is the first key's from step 5.3 (printed as such; download this key again in step 1), the first key's item `GitHub russetleaf-promotion - release environment private key` is missing or has no `Key fingerprint` field (printed as such; step 5.3's guide gives the field, and it is added there first), or an item with this name already exists (printed as such; step 4 checks it, so a rerun never makes a second item).
+    Expected: `item created`, `Syncing complete.`, the file's name, and a fingerprint, `SHA256:` then base64, that matches the newer of the two keys in the **Key pairs** list. `item NOT created` means one of: the key file is missing or is not a readable RSA private key (tested with `openssl rsa -check`, "This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/), and the test reads its output line `RSA key ok`, since the command exits 0 on a failed check when `-noout` is given ([apps/rsa.c](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0/apps/rsa.c)); a fingerprint alone proves nothing, since `openssl sha256` of an empty input still prints a hash), an ID is empty (on a missing App, `gh api` prints GitHub's error body instead of applying `--jq`; the `grep` keeps only an ID pair), the newest file is the first key's from step 5.3 (printed as such; download this key again in step 1), the first key's item `GitHub russetleaf-promotion - release environment private key` is missing or has no `Key fingerprint` field (printed as such; step 5.3's guide gives the field, and it is added there first), or an item with this name already exists (printed as such; step 3 checks it, so a rerun never makes a second item).
 
-4. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: an installation token minted with the key from the item (signed in memory, never written to disk) has the App's permissions. Only the permissions are printed, never the token, which is revoked in the same block:
+3. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: an installation token minted with the key from the item (signed in memory, never written to disk) has the App's permissions. Only the permissions are printed, never the token, which is revoked in the same block:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
     if [ "${st}" != unlocked ]; then
-      echo "Bitwarden ${st}: unlock the project's vault as in step 2, then run this block again"
+      echo "Bitwarden ${st}: unlock the project's vault as in Part 1, then run this block again"
     else
       b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
       n="GitHub russetleaf-promotion - promotion environment private key"
@@ -119,13 +126,13 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
     unset st
     ```
 
-    Expected: `1 item(s) named GitHub russetleaf-promotion - promotion environment private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; then `revoked: 204`. Anything else: keep the `.pem` file and fix the item. If the count is more than 1 (items made before step 3 refused a second one, or by hand), run this block, which keeps the item whose `Key fingerprint` matches a key file in `~/Downloads` and deletes every other item of this name permanently, then run this step's block again:
+    Expected: `1 item(s) named GitHub russetleaf-promotion - promotion environment private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; then `revoked: 204`. Anything else: keep the `.pem` file and fix the item. If the count is more than 1 (items made before step 2 refused a second one, or by hand), run this block, which keeps the item whose `Key fingerprint` matches a key file in `~/Downloads` and deletes every other item of this name permanently, then run this step's block again:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
     if [ "${st}" != unlocked ]; then
-      echo "Bitwarden ${st}: unlock the project's vault as in step 2, then run this block again"
+      echo "Bitwarden ${st}: unlock the project's vault as in Part 1, then run this block again"
     else
       n="GitHub russetleaf-promotion - promotion environment private key"
       fps=""
@@ -150,13 +157,13 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
 
     Expected: one `extra item deleted` line for each extra item, then `Syncing complete.`; `no item matches a key file in ~/Downloads: nothing deleted` means the downloaded file is gone: delete the App's newest key under **Key pairs** and start again from step 1.
 
-5. **Delete the downloaded file** once the item checks out. `~/Downloads` may also hold the first key's file from step 5.3, whose name has the same pattern, so the block shreds only the file whose fingerprint equals the item's `Key fingerprint`:
+4. **Delete the downloaded file** once the item checks out. `~/Downloads` may also hold the first key's file from step 5.3, whose name has the same pattern, so the block shreds only the file whose fingerprint equals the item's `Key fingerprint`:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
     if [ "${st}" != unlocked ]; then
-      echo "Bitwarden ${st}: unlock the project's vault as in step 2, then run this block again"
+      echo "Bitwarden ${st}: unlock the project's vault as in Part 1, then run this block again"
     else
       n="GitHub russetleaf-promotion - promotion environment private key"
       want="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)][0].fields[]? | select(.name == "Key fingerprint") | .value')"
@@ -174,17 +181,17 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
     unset st
     ```
 
-    Expected: `shredded: russetleaf-promotion.<date>.private-key.pem`, the file step 3 saved, and a `kept:` line only for another key's file. No `shredded:` line means the item's fingerprint is missing or matches no file: run step 4 again before going on.
+    Expected: `shredded: russetleaf-promotion.<date>.private-key.pem`, the file step 2 saved, and a `kept:` line only for another key's file. No `shredded:` line means the item's fingerprint is missing or matches no file: run step 3 again before going on.
 
 ## Part 3: The promotion environment's values
 
-Put the key and the Client ID in the `promotion` environment of `russetleaf-gitops`, which deploys only from `main`. The block sets the Bitwarden data folder itself and stops unless the project's vault is unlocked (Part 2, step 2 has the check and the unlock). The key goes to `gh secret set` on standard input, never on a command line; the Client ID, which is not secret, is a variable. The block first checks that the environment exists, and sets nothing if it does not, or if the item's key or Client ID is missing:
+Put the key and the Client ID in the `promotion` environment of `russetleaf-gitops`, which deploys only from `main`. The block sets the Bitwarden data folder itself and stops unless the project's vault is unlocked (Part 1 has the check and the unlock). The key goes to `gh secret set` on standard input, never on a command line; the Client ID, which is not secret, is a variable. The block first checks that the environment exists, and sets nothing if it does not, or if the item's key or Client ID is missing:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
 if [ "${st}" != unlocked ]; then
-  echo "Bitwarden ${st}: unlock the project's vault (Part 2, step 2), then run this block again"
+  echo "Bitwarden ${st}: unlock the project's vault (Part 1), then run this block again"
 elif ! gh api repos/russetleaf/russetleaf-gitops/environments/promotion --jq '.name, .deployment_branch_policy'; then
   echo "environment promotion missing: apply russetleaf-infra's change first, stop"
 else
