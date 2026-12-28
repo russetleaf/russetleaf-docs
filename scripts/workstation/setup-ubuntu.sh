@@ -52,11 +52,9 @@ function init_script() {
   readonly UV_TOOLS=(pre-commit checkov ruff pip-audit prowler zizmor)
   # The same Vale version as the documentation checks in CI (.github/workflows/doc-checks.yml)
   readonly VALE_VERSION="3.29.0"
-  # Opengrep 2.0.0 renamed its Linux release files (opengrep_manylinux_x86 became
-  # opengrep_linux_x86) and mise's aqua registry still expects the old names, so
-  # "latest" fails to install; pinned to the last 1.x release until the registry
-  # catches up (improvement I1-9)
-  readonly OPENGREP_VERSION="1.33.1"
+  # Pinned to a tested release; mise's aqua registry installs the 2.x release
+  # files since 2026-12-28 (improvement I1-9, done)
+  readonly OPENGREP_VERSION="2.2.0"
   # The primary-key fingerprints of the apt repositories' signing keys. A
   # downloaded key with any other fingerprint is removed, and the script stops.
   # Anthropic's, as published in its setup documentation (code.claude.com/docs/en/setup)
