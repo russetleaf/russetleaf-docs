@@ -81,7 +81,7 @@ class DecideTest(unittest.TestCase):
         self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': 'x'}))
 
     def test_reply_read_from_transcript_after_last_prompt(self):
-        path = transcript([
+        path = transcript(TEN + [
             entry('user', 'first prompt'),
             entry('assistant', [{'type': 'text', 'text': 'old\n\n## Open items\n\nNone'}]),
             entry('user', [{'type': 'text', 'text': 'second prompt'}]),
@@ -91,7 +91,7 @@ class DecideTest(unittest.TestCase):
             entry('assistant', [{'type': 'text', 'text': 'Done. Reply: next'}]),
         ])
         self.assertEqual(hook.decide({'transcript_path': path})['decision'], 'block')
-        path = transcript([
+        path = transcript(TEN + [
             entry('user', 'prompt'),
             entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Decisions: None\n- Independent background work: 10 running'}]),
         ])
@@ -143,7 +143,7 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(hook.handoff_problems(reply, []), [])
 
     def test_decide_reads_calls_from_transcript(self):
-        path = transcript([
+        path = transcript(TEN + [
             entry('user', 'next'),
             entry('assistant', [{'type': 'tool_use', 'id': 't', 'name': 'Bash',
                                  'input': {'command': 'git status'}}]),
@@ -151,7 +151,7 @@ class HandoffTest(unittest.TestCase):
             entry('assistant', [{'type': 'text', 'text': STEP_BLOCK + END}]),
         ])
         self.assertEqual(hook.decide({'transcript_path': path})['reason'], hook.COPY_REASON)
-        path = transcript([
+        path = transcript(TEN + [
             entry('user', 'next'),
             entry('assistant', [{'type': 'tool_use', 'id': 't', 'name': 'Bash',
                                  'input': {'command': 'timeout 10 wl-copy < s.sh'}}]),
@@ -300,6 +300,58 @@ class FloorTest(unittest.TestCase):
         reply = ('Done.\n\n## Open items\n\n- Decisions: None\n'
                  '- Independent background work: **10** running\n')
         self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+
+
+def launch(agent):
+    return entry('user', [{'type': 'tool_result', 'tool_use_id': 't' + agent, 'content': [
+        {'type': 'text', 'text': f'Async agent launched successfully.\nagentId: {agent} (internal ID)'}]}])
+
+
+def notification(agent, status='completed'):
+    return entry('user', f'<task-notification>\n<task-id>{agent}</task-id>\n<status>{status}</status>\n</task-notification>')
+
+
+AGENTS = [f'a{n:016x}' for n in range(1, 13)]
+TEN = [launch(a) for a in AGENTS[:10]]  # ten agents running, for transcripts whose test is about something else
+
+
+class RealCountTest(unittest.TestCase):
+    def test_launched_agents_counted_until_they_end(self):
+        path = transcript([entry('user', 'prompt')] + [launch(a) for a in AGENTS[:4]] + [
+            notification(AGENTS[0]),
+            entry('user', f'<agent-message from="{AGENTS[1]}">[Subagent hand-back] done</agent-message>'),
+            entry('user', [{'type': 'tool_result', 'tool_use_id': 'x', 'content': f'Successfully stopped task: {AGENTS[2]}'}]),
+        ])
+        self.assertEqual(hook.running_agents(path), {AGENTS[3]})
+
+    def test_resumed_agent_counts_again(self):
+        path = transcript([launch(AGENTS[0]), notification(AGENTS[0]),
+                           entry('user', [{'type': 'tool_result', 'tool_use_id': 'y',
+                                           'content': '{"success":true,"resumedAgentId":"' + AGENTS[0] + '"}'}])])
+        self.assertEqual(hook.running_agents(path), {AGENTS[0]})
+
+    def test_shell_tasks_are_not_agents(self):
+        path = transcript([notification('bwd4vz39d'), entry('user', 'Background command finished')])
+        self.assertEqual(hook.running_agents(path), set())
+
+    def test_unreadable_transcript_gives_none(self):
+        self.assertIsNone(hook.running_agents('/nonexistent/t.jsonl'))
+
+    def test_overstated_count_refused(self):
+        path = transcript([entry('user', 'prompt')] + [launch(a) for a in AGENTS[:4]] +
+                          [entry('assistant', [{'type': 'text', 'text': floor_reply(10)}])])
+        result = hook.decide({'transcript_path': path})
+        self.assertIn('transcript shows 4', result['reason'])
+
+    def test_true_count_accepted(self):
+        path = transcript([entry('user', 'prompt')] + [launch(a) for a in AGENTS[:10]] +
+                          [entry('assistant', [{'type': 'text', 'text': floor_reply(10)}])])
+        self.assertIsNone(hook.decide({'transcript_path': path}))
+
+    def test_understated_count_judged_as_written(self):
+        path = transcript([entry('user', 'prompt')] + [launch(a) for a in AGENTS[:12]] +
+                          [entry('assistant', [{'type': 'text', 'text': floor_reply(5)}])])
+        self.assertIn('Fewer than 10', hook.decide({'transcript_path': path})['reason'])
 
 
 if __name__ == '__main__':

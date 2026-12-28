@@ -15,6 +15,10 @@ AGENTS.md (hand-offs), checked on every reply:
   list, the project review, the buildable-steps scan and draft PRs awaiting review); from 3
   to 9, unless it has a "Next batch:" line or that same line (decision log, 2026-12-28:
   agents were left idle for hours).
+  The written count is also checked against the session's transcript, which records each
+  agent's launch and end: a count above the transcript's is refused, and the floor is judged
+  on the lower of the two. Claude Code's Stop input has no list of running agents, so the
+  transcript is the only source; if its message formats change, the count reads low.
 - **Decisions first:** that list has a **Decisions** section (which may say "None"):
   the operator's pending decisions, ranked by the agent work each unblocks (decision log,
   2026-12-28).
@@ -121,6 +125,11 @@ TARGET_REASON = (
     '"No background work available:" line naming each queue checked and why it is empty: '
     '{queues}.{missing}'
 )
+OVERSTATED_REASON = (
+    'The reply says {written} background agents are running, but the session\'s transcript '
+    'shows {real} (launched and not yet finished, stopped or handed back). ' + RULE +
+    ' Write the real count, and start agents until it meets the rule.'
+)
 DECISIONS_REASON = (
     'The Open items list has no "Decisions" section. AGENTS.md (hand-offs, "Decisions '
     'are ranked by what they unblock"): start the Open items list with a Decisions '
@@ -168,6 +177,68 @@ def is_prompt(entry):
     if isinstance(content, list):
         return any(isinstance(b, dict) and b.get('type') == 'text' for b in content)
     return False
+
+
+# What the session's transcript records about background agents. Claude Code's Stop input has
+# no list of running agents (its fields are the common ones, stop_hook_active and
+# last_assistant_message), so the count is rebuilt from the transcript: an agent is running
+# from its launch ("Async agent launched" / "Fork started", with its agentId) until a
+# task-notification for it, a hand-back message from it, a stop by TaskStop, or a summary
+# line giving it a status other than running; a SendMessage that resumes it makes it running
+# again. Watchers and timers are shell tasks with no agentId, so they are not counted.
+AGENT_LAUNCH = re.compile(r'agentId: (a[0-9a-f]{8,})')
+AGENT_NOTE = re.compile(r'<task-id>(\w+)</task-id>.*?<status>(\w+)</status>', re.DOTALL)
+AGENT_HANDBACK = re.compile(r'agent-message from="(\w+)"')
+AGENT_STOPPED = re.compile(r'Successfully stopped task: (\w+)')
+AGENT_SUMMARY = re.compile(r'Task (a\w+) \(type: local_agent\) \(status: (\w+)\)')
+AGENT_RESUMED = re.compile(r'"resumedAgentId":\s*"(\w+)"')
+AGENT_KEYS = ('agentId', 'task-notification', 'stopped task', 'resumedAgentId', 'agent-message',
+              'local_agent')
+
+
+def entry_texts(content):
+    """The text in a transcript entry's content: text blocks and tool results' text."""
+    if isinstance(content, str):
+        yield content
+    elif isinstance(content, list):
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get('type') == 'text':
+                yield block.get('text') or ''
+            elif block.get('type') == 'tool_result':
+                yield from entry_texts(block.get('content'))
+
+
+def running_agents(path):
+    """The agentIds the transcript shows running, or None when it cannot be read."""
+    running = {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                if not any(key in line for key in AGENT_KEYS):
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                for text in entry_texts((entry.get('message') or {}).get('content')):
+                    if 'Async agent launched' in text or 'Fork started' in text:
+                        for agent in AGENT_LAUNCH.findall(text):
+                            running[agent] = True
+                    ended = [a for a, _ in AGENT_NOTE.findall(text)]
+                    for agent in ended + AGENT_HANDBACK.findall(text) + AGENT_STOPPED.findall(text):
+                        if agent in running:
+                            running[agent] = False
+                    for agent, status in AGENT_SUMMARY.findall(text):
+                        if agent in running and status != 'running':
+                            running[agent] = False
+                    for agent in AGENT_RESUMED.findall(text):
+                        if agent in running:
+                            running[agent] = True
+    except OSError:
+        return None
+    return {agent for agent, alive in running.items() if alive}
 
 
 def read_turn(path):
@@ -230,8 +301,11 @@ def missing_queues(reply):
     return [name for name, pattern in QUEUES if not pattern.search(text)]
 
 
-def floor_problems(reply):
-    """The reason the background count breaks the floor or the target, if any."""
+def floor_problems(reply, real=None):
+    """The reason the background count breaks the floor or the target, if any.
+
+    real is the set of agents the transcript shows running, or None when it is unknown; a
+    written count above it is refused, and the floor is judged on the lower of the two."""
     tail = reply[-TAIL:]
     heading = HEADING.search(tail)
     tail = tail[heading.start():] if heading else tail
@@ -239,6 +313,8 @@ def floor_problems(reply):
     if not found:
         return [COUNT_REASON]
     count = int(found.group(2))
+    if real is not None and count > len(real):
+        return [OVERSTATED_REASON.format(written=count, real=len(real))]
     if count >= TARGET:
         return []
     missing = missing_queues(tail)
@@ -313,7 +389,7 @@ def decide(data):
     elif not has_decisions_section(reply):
         problems = [DECISIONS_REASON]
     else:
-        problems = floor_problems(reply)
+        problems = floor_problems(reply, running_agents(path) if path else None)
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
     if not problems:
