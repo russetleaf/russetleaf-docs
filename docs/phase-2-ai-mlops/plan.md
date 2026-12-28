@@ -25,7 +25,7 @@ Every step in the [progress checklist](#progress-checklist) has a **tier** and a
 | **Advanced** | The feedback loop and data versioning (DVC); fine-tuning on a rented GPU, the fine-tuned challenger, and drift-triggered retraining; the AI operations assistant (kagent), and AI diagnosis with remediation proposed as pull requests. | 4.7–4.10, 5.2b, 5.2c | **~64–104** |
 | **Total** | | | **~147–244** |
 
-**Calendar time:** about **7–12 weeks at ~20 hours a week** (about 3.5–5.5 months at ~10), after Phase 1's Core tier.
+**Calendar time:** about **7–12 weeks at ~20 hours a week** (about 3.5–5.5 months at ~10), or about **3–5 weeks at ~58 hours a week**, the operator's pace since 2026-12-28 (raw estimates, as in the [overview](../overview.md)), after Phase 1's Core tier.
 
 **Lead times:** started by the earliest step that allows them, as in the Phase 1 [roadmap's lead times](../phase-1-russetleaf-dev/roadmap.md#lead-times). When the phase's roadmap is written, these rows move into its lead-times table, in that table's format, so each weekly review recalculates their dates from the forecast:
 
