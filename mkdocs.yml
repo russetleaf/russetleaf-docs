@@ -237,6 +237,7 @@ nav:
       - "Phase 1 step 7.16: Mail and identity monitoring": specs/phase-1/7.16-mail-and-identity-monitoring.md
       - "Phase 1 step 7.11: Node-failure, replacement and cold-start drills": specs/phase-1/7.11-node-failure-drills.md
       - "Phase 1 step 7.6: Version-age report": specs/phase-1/7.6-version-age-report.md
+      - "Phase 1 step 8.9: Knowledge sharing": specs/phase-1/8.9-knowledge-sharing.md
       - "Phase 1 step 9.1: Keyless AWS access for pods": specs/phase-1/9.1-keyless-aws-access.md
       - "Phase 1 step 7.9: CrowdSec": specs/phase-1/7.9-crowdsec.md
       - "Phase 1 step 7.1: Falco": specs/phase-1/7.1-falco.md
