@@ -624,13 +624,124 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
 
 ### Promotion app's second private key
 
-For the key of `russetleaf-promotion` in the `promotion` environment of `russetleaf-gitops` (step 5.7), after a leak or on the yearly schedule. The first key, in `russetleaf-wordpress`' `release` environment (step 5.3), has its own item and environment, so replacing one leaves the other working. Run the terminal steps in one terminal, with the Bitwarden CLI unlocked (`bw status | jq -r .status` prints `unlocked`), as in Part 2, step 2 of the [promotion pipeline setup guide](../phase-1-russetleaf-dev/setup/promotion-pipeline.md#part-2-the-second-key).
+For the key of `russetleaf-promotion` in the `promotion` environment of `russetleaf-gitops` (step 5.7), after a leak or on the yearly schedule. The first key, in `russetleaf-wordpress`' `release` environment (step 5.3), has its own item and environment, so replacing one leaves the other working. A hand-off logs each block in a child shell, so no variable or `export` lasts from one block to the next: each block below sets the Bitwarden data folder itself and stops unless the project's vault is unlocked. The vault is unlocked as at the top of **Fixes**, or as in Part 2, step 2 of the [promotion pipeline setup guide](../phase-1-russetleaf-dev/setup/promotion-pipeline.md#part-2-the-second-key), whose read-only check prints `project vault: yes` and `Bitwarden unlocked`. `gh` is signed in as the operator with the `admin:org` scope (the guide's "What to have ready").
 
 1. **Add a new key first** (GitHub refuses to delete an app's only key, and the first key must stay): the guide's Part 2, step 1 (**Credentials** → **Key pairs** → **New key**); the browser downloads it.
 2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by the fingerprint in the field `Key fingerprint` of the old Bitwarden item. `promote-to-prod` fails until step 4. On the yearly schedule, leave it until step 5. After a leak, also look at what the key did: the organization's audit log for `russetleaf-promotion[bot]`, and `russetleaf-gitops`' pull requests and branches by the app; close any pull request and delete any branch that `staging-promotion` did not open.
-3. **Replace the Bitwarden item:** note the old item's ID (`bw list items --search 'GitHub russetleaf-promotion - promotion environment private key' | jq -r '.[] | select(.name == "GitHub russetleaf-promotion - promotion environment private key") | .id'`), then save the new key as the guide's Part 2, step 3, which creates a new item with the same name. While both items exist, check the new one: run the guide's Part 2, step 4 block with its `item=` line replaced by `item="$(bw list items --search "${n}" | jq --arg n "${n}" --arg old '<old ID>' '[.[] | select(.name == $n and .id != $old)]')"`, so it reads the new item alone. **Expected:** the lines the guide expects (one item found by the name, each field `set`, `"token":"minted"` with the App's permissions, `revoked: 204`). Then `shred -u` the downloaded file. The old item stays until step 5, which tries the old key from it.
+3. **Replace the Bitwarden item:** in one block, which keeps the old item's ID in a variable, creates the new item from the newest downloaded key file (the same fields as the guide's Part 2, step 3, `Key fingerprint` last), checks the new item by its own ID (each field filled, and a token minted with its key), and only then moves the old item to the trash and shreds the file. jq reads the key with `--rawfile`, so it never reaches a command line. A file whose fingerprint is the old item's (the old key, not a new one) is refused:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as at the top of Fixes, then run this block again"
+    else
+      b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+      bw sync
+      n="GitHub russetleaf-promotion - promotion environment private key"
+      pem="$(ls -t ~/Downloads/russetleaf-promotion.*.private-key.pem 2>/dev/null | head -n 1)"
+      fp="SHA256:$(openssl rsa -in "${pem:-/dev/null}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
+      olditems="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
+      old="$(jq -r '[.[].id] | join(" ")' <<<"${olditems}")"
+      oldfp="$(jq -r '[.[].fields[]? | select(.name == "Key fingerprint") | .value] | join(" ")' <<<"${olditems}")"
+      ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
+      inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
+      if [ -z "${pem}" ] || [ "${fp}" = "SHA256:" ]; then
+        echo "no new key file in ~/Downloads, nothing changed"
+      elif [[ " ${oldfp} " == *" ${fp} "* ]]; then
+        echo "the newest key file is the old key, nothing changed: download the new key (step 1)"
+      else
+        new="$([ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
+          | jq --arg n "${n}" --rawfile notes "${pem}" --arg fp "${fp}" \
+               --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
+            '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+             | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                          {name: "Installation ID", value: $iid, type: 0}, {name: "Key fingerprint", value: $fp, type: 0}]' \
+          | bw encode | bw create item | jq -r '.id // empty')"
+        if [ -z "${new}" ]; then
+          echo "new item NOT created, old item kept"
+        else
+          item="$(bw get item "${new}")"
+          jq -r '"notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)")' <<<"${item}"
+          cid="$(jq -r '.fields[]? | select(.name == "Client ID") | .value' <<<"${item}")"
+          iid="$(jq -r '.fields[]? | select(.name == "Installation ID") | .value' <<<"${item}")"
+          now="$(date +%s)"
+          hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+          sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.notes' <<<"${item}") | b64url)"
+          resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+            | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+              "https://api.github.com/app/installations/${iid}/access_tokens")"
+          jq -S -c '{token: (if (.token // "") == "" then "NONE" else "minted" end), permissions}' <<<"${resp}"
+          tok="$(jq -r '.token // empty' <<<"${resp}")"
+          if [ -n "${tok}" ]; then
+            printf 'Authorization: Bearer %s\n' "${tok}" \
+              | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+            for o in ${old}; do bw delete item "${o}" >/dev/null && echo "old item moved to the trash"; done
+            shred -u "${pem}" && echo "key file shredded: $(basename "${pem}")"
+          else
+            bw delete item "${new}" --permanent >/dev/null \
+              && echo "new key does not work: new item deleted, old item and key file kept"
+          fi
+        fi
+      fi
+      bw sync
+      bw list items --search "${n}" | jq -r --arg n "${n}" '"\($n): \([.[] | select(.name == $n)] | length) item(s)"'
+      echo "new fingerprint: ${fp}"
+      unset -f b64url; unset n pem fp olditems old oldfp ids inst new item cid iid now hp sig resp tok o
+    fi
+    unset st
+    ```
+
+    **Expected:** `Syncing complete.` first (the block syncs at its start and again at its end); `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; `revoked: 204`; `old item moved to the trash` (once per old item); `key file shredded: russetleaf-promotion.<date>.private-key.pem`; then `Syncing complete.`, `GitHub russetleaf-promotion - promotion environment private key: 1 item(s)` (the item **found** by its exact name; the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`), and the new fingerprint, which matches the newest key under **Key pairs**. If the new key does not work: `new key does not work: new item deleted, old item and key file kept` (deleted with `--permanent`, so it never reaches the trash that step 5 reads); fix the cause and run the block again. Any other result leaves the old item in place.
 4. **Replace the environment's secret:** the guide's Part 3 (the Client ID does not change, so setting the variable again changes nothing).
-5. **Check the new key works, then remove the old one:** the check in step 3 shows the new key **works**, and the next `promote-to-prod` run opening its pull request shows the environment's copy does; then delete the old key on GitHub (step 2), if not done already. Then try the old key where GitHub allows it: run the guide's Part 2, step 4 block with its `item=` line replaced by `item="$(bw list items --search "${n}" | jq --arg n "${n}" --arg old '<old ID>' '[.[] | select(.id == $old)]')"`, so it signs with the old key. **Expected:** `"token":"NONE"` in the token line, since GitHub refuses a token request signed with a deleted key, and an error status on the `revoked:` line, as there is no token to revoke. Under **Key pairs**, the app lists two keys, the first key's and the new one, the old fingerprint gone. Last, move the old item to the trash with `bw delete item <old ID>` and run step 3's `bw list items` command again. **Expected:** one ID, the new one.
+5. **Check the new key works, then remove the old one:** the check in step 3 shows the new key **works**, and the next `promote-to-prod` run opening its pull request shows the environment's copy does; then delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, the app then lists two keys, the first key's (step 5.3) and the new one, the old fingerprint gone.
+
+    Then try the old key, read from the old item in the Bitwarden trash (kept there for 30 days), so GitHub's refusal is seen rather than assumed. Only HTTP 401 counts as refused: GitHub lists `201`, `401`, `403`, `404` and `422` for the endpoint, and no page names the status for a token request signed with a deleted key, so any code other than 401 (`000` means no answer arrived) proves nothing and is printed as not checked:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as at the top of Fixes, then run this block again"
+    else
+      b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+      bw sync
+      n="GitHub russetleaf-promotion - promotion environment private key"
+      cur="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)] | .[0] // empty')"
+      cid="$(jq -r '.fields[]? | select(.name == "Client ID") | .value' <<<"${cur}" 2>/dev/null)"
+      iid="$(jq -r '.fields[]? | select(.name == "Installation ID") | .value' <<<"${cur}" 2>/dev/null)"
+      trash="$(bw list items --trash --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
+      count="$(jq 'length' <<<"${trash}")"
+      if [ -z "${cid}" ] || [ -z "${iid}" ] || [ "${count:-0}" -eq 0 ]; then
+        echo "no old item in the trash or no current item: not checked"
+      else
+        for i in $(seq 0 $((count - 1))); do
+          now="$(date +%s)"
+          hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+          sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r --argjson i "${i}" '.[$i].notes' <<<"${trash}") 2>/dev/null | b64url)"
+          if [ -z "${sig}" ]; then echo "not checked: key unreadable"; continue; fi
+          resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+            | curl -s -w '\n%{http_code}' -X POST -H 'Accept: application/vnd.github+json' --header @- \
+              "https://api.github.com/app/installations/${iid}/access_tokens")"
+          code="$(tail -n 1 <<<"${resp}")"
+          if [ "${code}" = 201 ]; then
+            tok="$(sed '$d' <<<"${resp}" | jq -r '.token // empty')"
+            printf 'Authorization: Bearer %s\n' "${tok}" \
+              | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+            echo "OLD KEY STILL WORKS (HTTP 201): delete it on GitHub (step 2), then run this block again"
+          elif [ "${code}" = 401 ]; then
+            echo "old key refused: HTTP 401"
+          else
+            echo "not checked: HTTP ${code}: run this block again"
+          fi
+        done
+      fi
+      unset -f b64url; unset n cur cid iid trash count i now hp sig resp code tok
+    fi
+    unset st
+    ```
+
+    **Expected:** `Syncing complete.`, then `old key refused: HTTP 401` for each old item in the trash. `OLD KEY STILL WORKS` (with `revoked: 204` for the token it minted) means the old key is still on GitHub: delete it (step 2) and run the block again. `not checked:` means the try proved nothing; run the block again, and if it repeats, check the network and the item.
 
 ### Renovate app private key
 
