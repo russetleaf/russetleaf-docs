@@ -125,12 +125,20 @@ Expected: `✓ Label "schema-change" created in russetleaf/russetleaf-gitops` (o
 
 ## Part 5: The order of the changes
 
-Each change is a pull request, merged once its checks pass, in this order, since each needs the one before it:
+The promotion pipeline rests on four other steps' changes, built in parallel: step 5.3 (the App `russetleaf-promotion`, its `release` environment, the bump job and the check `promotion-paths`), step 5.4 (the kind tests `ci-kind` and `kind-platform`), step 5.5 (the runners, the `dispatch` environment and the trigger check `security / workflow-triggers`) and step 5.6 (staging and `staging-test`). Each change is a pull request, merged once its checks pass, and each `russetleaf-infra` change is applied before the next change that needs it, in this order:
 
-1. `russetleaf-wordpress`: the chart's PostSync Job `wordpress-update-db`, released by the release workflow.
-2. `russetleaf-infra`: the `promotion` environment (`envs/github`), then Parts 3 and 4 of this guide.
-3. `russetleaf-gitops`: the PreSync backup and Argo CD's health check for `Backup`, then `verify-references`, then `staging-promotion`; Argo CD applies its own new health check before the next sync of `wordpress` relies on it.
-4. `russetleaf-infra`, last: `verify-references` added to `russetleaf-gitops`' required checks, once the workflow on `main` has reported it on a pull request, since a required check that never reports blocks every pull request; a high-risk change to a security control, with its **Change** section.
+1. **Step 5.5:** `russetleaf-infra`'s runner label and `dispatch` environment; then each repo's `ci.yml` calling the shared trigger check; then `russetleaf-infra`'s ruleset change requiring `security / workflow-triggers`.
+2. **Step 5.4:** `russetleaf-infra`'s Actions allow-list (`helm/kind-action`); then the `russetleaf-wordpress` and `russetleaf-gitops` builds that add `ci-kind` and `kind-platform`. Step 5.4's own ruleset change is not applied on its own: its checks are in step 5.7's final list (item 6).
+3. **Step 5.3:** `russetleaf-infra`'s `release` environment in `russetleaf-wordpress`; then `russetleaf-gitops`' `promotion-paths` workflow and tool; then `russetleaf-wordpress`' bump job. Step 5.3's ruleset change, requiring `promotion-paths`, is folded into item 6 the same way. Its environment is written another way from steps 5.5 and 5.7: an entry in `local.environments` with `policy_id = null`, with the import blocks filtered through `local.environments_imported`, while steps 5.5 and 5.7 add created environments to the map `new_environments`. Whichever of the step 5.3 and step 5.7 branches merges second moves `release` into `new_environments` and drops `environments_imported`, so `envs/github` has one place for every environment it creates; the plan must then show only the creation of the new environments and no change to the imported ones.
+4. **Step 5.6:** staging's overlay `apps/wordpress/overlays/onprem-staging`, the Application `wordpress-staging` in `bootstrap/onprem/wordpress-staging.yaml`, and `staging-test` in `russetleaf-onprem-jobs`.
+5. **Step 5.7:**
+    1. `russetleaf-wordpress`: the chart's PostSync Job `wordpress-update-db`, released by the release workflow.
+    2. `russetleaf-infra`: the `promotion` environment (`envs/github`), then Parts 3 and 4 of this guide.
+    3. `russetleaf-gitops`: the PreSync backup and Argo CD's health check for `Backup`, then `verify-references`, then `staging-promotion`; Argo CD applies its own new health check before the next sync of `wordpress` relies on it.
+6. **Last, `russetleaf-infra`'s required checks:** the change on the branch `prep-5.7-required-check`, whose lists are the state after all of the above: `russetleaf-gitops` requires `kind-platform`, `promotion-paths`, `security / workflow-triggers` and `verify-references` beside its earlier checks, and `russetleaf-wordpress` requires `ci-kind`. It is applied only once every workflow it names has reported on a pull request on its repo's `main`, since a required check that never reports blocks every pull request; a high-risk change to a security control, with its **Change** section. A branch that changes `ruleset_checks` before it is rebased on the newest `main` and keeps every check already there, so no apply removes a check.
+
+> [!IMPORTANT]
+> Pending the operator (the [step 5.7 spec](../../specs/phase-1/5.7-promotion-pipeline.md)): step 5.3's `promotion-paths` lets the App change only production's two files, so it would fail this step's staging bump, which the same App makes and which merges automatically. Until that decision is answered, item 3's ruleset part (requiring `promotion-paths`) and item 6 are not applied.
 
 ## Checks
 
