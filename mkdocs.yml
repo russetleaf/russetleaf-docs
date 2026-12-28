@@ -224,6 +224,7 @@ nav:
       - "Phase 1 step 7.8: Rollback runbooks and drills": specs/phase-1/7.8-rollback-runbooks-and-drills.md
       - "Phase 1 step 7.15: Security detections as code (Sigma)": specs/phase-1/7.15-security-detections.md
       - "Phase 1 step 7.3: OpenCost": specs/phase-1/7.3-opencost.md
+      - "Phase 1 step 7.16: Mail and identity monitoring": specs/phase-1/7.16-mail-and-identity-monitoring.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md

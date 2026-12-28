@@ -1096,6 +1096,8 @@ Then run two **tabletop exercises** (talking a scenario through against the runb
 
 **Test:** a test aggregate report with a failing source from an unknown address, processed by parsedmarc, raises the DMARC alert in `#rl-security`; stopping parsedmarc for three days (or lowering the threshold in staging) raises the no-reports alert; a sign-in to the Workspace account in a private window appears in Grafana within 30 minutes; granting and removing an admin role on a test user raises the alert; a write call with the job's token is refused.
 
+**Spec:** [step 7.16 spec](../specs/phase-1/7.16-mail-and-identity-monitoring.md) (draft, its decisions pending).
+
 ## Stage 8: Engineering practices
 
 These steps are most of the **Advanced** tier; see the Phase 1 design's [Engineering practices](design.md#engineering-practices). Do them after the Core and most Extended steps.
