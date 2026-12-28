@@ -91,10 +91,50 @@ def check_file_tool(tool_input, home=None):
     return None
 
 
+# Text that a command only passes on as words, never runs or opens, is taken out before the
+# credential-path rule is applied, so a commit message or a documentation edit that names a
+# credential folder is not refused; the path itself, wherever the command would open it, is
+# still matched (decision log, 2026-12-28, the operator's answer A).
+#
+# 1. A here-document fed to a command that only reads it as text (cat, tee, git, gh), when its
+#    body cannot expand anything: the delimiter is quoted, or the body has no `$` or backtick.
+#    The first line, with any redirect target, stays.
+TEXT_COMMANDS = re.compile(r'(?:^|[\s;&|(])(?:cat|tee|git|gh)\b[^\n]*<<-?\s*(?P<q>[\'"]?)(?P<tag>\w+)(?P=q)')
+# 2. The value of a message option (a commit message, a pull request's title, body or
+#    comment), in single quotes, or in double quotes with nothing that expands.
+MESSAGE_VALUE = re.compile(
+    r'(?<=\s)(?:-m|--message|-t|--title|--subject|-b|--body|--comment|--description)(?:\s+|=)'
+    r'(?:\'[^\']*\'|"(?:[^"\\$`]|\\[^$`])*")')
+# 3. The first argument of sed, grep or rg when it is single-quoted: the script or pattern.
+SCRIPT_VALUE = re.compile(r'\b(?:sed|grep|rg)\b(?:\s+-[\w-]+)*\s+\'[^\']*\'')
+
+
+def strip_text(command):
+    """Return the command with text that is only passed on as words taken out."""
+    out, pos = [], 0
+    for match in TEXT_COMMANDS.finditer(command):
+        line_end = command.find('\n', match.end())
+        if line_end < 0:
+            continue
+        end = re.compile(r'^\s*' + re.escape(match['tag']) + r'\s*$', re.M).search(command, line_end + 1)
+        if not end:
+            continue
+        body = command[line_end + 1:end.start()]
+        if not match['q'] and re.search(r'[$`]', body):
+            continue  # an unquoted delimiter with something that expands: the body runs
+        out.append(command[pos:line_end + 1])
+        pos = end.start()
+    out.append(command[pos:])
+    text = ''.join(out)
+    text = MESSAGE_VALUE.sub(' ', text)
+    return SCRIPT_VALUE.sub(lambda m: m.group(0).split("'", 1)[0], text)
+
+
 def check(command):
     """Return the reason a command is refused, or None if it is allowed."""
     for pattern, reason in RULES:
-        if pattern.search(command):
+        subject = strip_text(command) if pattern is CREDENTIAL_PATHS else command
+        if pattern.search(subject):
             return reason
     return None
 
