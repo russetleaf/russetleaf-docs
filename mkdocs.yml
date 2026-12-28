@@ -220,39 +220,39 @@ nav:
       - "Phase 1 step 4.2: Secrets and internal certificates": specs/phase-1/4.2-secrets-and-certificates.md
       - "Phase 1 step 4.3: Gateway and the Cloudflare Tunnel": specs/phase-1/4.3-gateway-and-tunnel.md
       - "Phase 1 step 4.4: Monitoring and Slack alerting": specs/phase-1/4.4-monitoring.md
-      - "Phase 1 step 5.9: Performance testing and the regression gate": specs/phase-1/5.9-performance-gate.md
       - "Phase 1 step 5.8: Google sign-in for admins": specs/phase-1/5.8-google-sign-in.md
+      - "Phase 1 step 5.9: Performance testing and the regression gate": specs/phase-1/5.9-performance-gate.md
       - "Phase 1 step 5.11: Front-end quality gates": specs/phase-1/5.11-front-end-quality-gates.md
       - "Phase 1 step 6.2: Argo Rollouts": specs/phase-1/6.2-argo-rollouts.md
       - "Phase 1 step 6.4: Service mesh decision": specs/phase-1/6.4-service-mesh.md
-      - "Phase 1 step 7.5: AWS account posture (Prowler)": specs/phase-1/7.5-aws-account-posture.md
+      - "Phase 1 step 6.5: Sandboxed runtime (gVisor)": specs/phase-1/6.5-gvisor.md
+      - "Phase 1 step 7.1: Falco": specs/phase-1/7.1-falco.md
       - "Phase 1 step 7.2: Trivy Operator, Kubescape scan and Talos hardening notes": specs/phase-1/7.2-trivy-kubescape-hardening.md
+      - "Phase 1 step 7.3: OpenCost": specs/phase-1/7.3-opencost.md
       - "Phase 1 step 7.4: Tracing with Tempo": specs/phase-1/7.4-tracing-tempo.md
+      - "Phase 1 step 7.5: AWS account posture (Prowler)": specs/phase-1/7.5-aws-account-posture.md
+      - "Phase 1 step 7.6: Version-age report": specs/phase-1/7.6-version-age-report.md
       - "Phase 1 step 7.7: Custom seccomp profiles (optional)": specs/phase-1/7.7-seccomp-profiles.md
       - "Phase 1 step 7.8: Rollback runbooks and drills": specs/phase-1/7.8-rollback-runbooks-and-drills.md
+      - "Phase 1 step 7.9: CrowdSec": specs/phase-1/7.9-crowdsec.md
       - "Phase 1 step 7.10: First full disaster drill": specs/phase-1/7.10-disaster-drill.md
+      - "Phase 1 step 7.11: Node-failure, replacement and cold-start drills": specs/phase-1/7.11-node-failure-drills.md
       - "Phase 1 step 7.12: Stress, spike and soak tests": specs/phase-1/7.12-stress-spike-soak.md
       - "Phase 1 step 7.13: Compromised-container runbook and forensics drill": specs/phase-1/7.13-compromised-container.md
+      - "Phase 1 step 7.14: Incident runbooks and tabletop drills": specs/phase-1/7.14-incident-runbooks.md
       - "Phase 1 step 7.15: Security detections as code (Sigma)": specs/phase-1/7.15-security-detections.md
-      - "Phase 1 step 7.3: OpenCost": specs/phase-1/7.3-opencost.md
       - "Phase 1 step 7.16: Mail and identity monitoring": specs/phase-1/7.16-mail-and-identity-monitoring.md
-      - "Phase 1 step 7.11: Node-failure, replacement and cold-start drills": specs/phase-1/7.11-node-failure-drills.md
-      - "Phase 1 step 7.6: Version-age report": specs/phase-1/7.6-version-age-report.md
-      - "Phase 1 step 8.9: Knowledge sharing": specs/phase-1/8.9-knowledge-sharing.md
+      - "Phase 1 step 8.1: SLOs and error budgets": specs/phase-1/8.1-slos-and-error-budgets.md
       - "Phase 1 step 8.2: DORA metrics": specs/phase-1/8.2-dora-metrics.md
       - "Phase 1 step 8.3: Developer portal and golden path (Backstage)": specs/phase-1/8.3-developer-portal.md
-      - "Phase 1 step 8.5: Threat model and control matrix": specs/phase-1/8.5-threat-model-and-controls.md
       - "Phase 1 step 8.4: Second service and multi-tenancy": specs/phase-1/8.4-second-service.md
+      - "Phase 1 step 8.5: Threat model and control matrix": specs/phase-1/8.5-threat-model-and-controls.md
+      - "Phase 1 step 8.6: Chaos experiments and postmortems": specs/phase-1/8.6-chaos-and-postmortems.md
+      - "Phase 1 step 8.7: Strategy documents": specs/phase-1/8.7-strategy-documents.md
       - "Phase 1 step 8.8: Fleet management (hub-and-spoke Argo CD)": specs/phase-1/8.8-fleet-management.md
+      - "Phase 1 step 8.9: Knowledge sharing": specs/phase-1/8.9-knowledge-sharing.md
       - "Phase 1 step 9.1: Keyless AWS access for pods": specs/phase-1/9.1-keyless-aws-access.md
       - "Phase 1 step 9.3: Post go-live improvements": specs/phase-1/9.3-post-go-live-improvements.md
-      - "Phase 1 step 7.9: CrowdSec": specs/phase-1/7.9-crowdsec.md
-      - "Phase 1 step 7.1: Falco": specs/phase-1/7.1-falco.md
-      - "Phase 1 step 6.5: Sandboxed runtime (gVisor)": specs/phase-1/6.5-gvisor.md
-      - "Phase 1 step 7.14: Incident runbooks and tabletop drills": specs/phase-1/7.14-incident-runbooks.md
-      - "Phase 1 step 8.7: Strategy documents": specs/phase-1/8.7-strategy-documents.md
-      - "Phase 1 step 8.6: Chaos experiments and postmortems": specs/phase-1/8.6-chaos-and-postmortems.md
-      - "Phase 1 step 8.1: SLOs and error budgets": specs/phase-1/8.1-slos-and-error-budgets.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md
