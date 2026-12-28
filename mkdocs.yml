@@ -229,6 +229,7 @@ nav:
       - "Phase 1 step 7.15: Security detections as code (Sigma)": specs/phase-1/7.15-security-detections.md
       - "Phase 1 step 7.3: OpenCost": specs/phase-1/7.3-opencost.md
       - "Phase 1 step 7.16: Mail and identity monitoring": specs/phase-1/7.16-mail-and-identity-monitoring.md
+      - "Phase 1 step 7.11: Node-failure, replacement and cold-start drills": specs/phase-1/7.11-node-failure-drills.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md
