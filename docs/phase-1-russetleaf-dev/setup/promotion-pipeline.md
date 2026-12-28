@@ -32,7 +32,7 @@ Expected: signed in as the operator with `admin:org` among the scopes; `allow_au
 
 GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). A second key, rather than a copy of the first, lets either be revoked without the other.
 
-1. **Make the key:** go to `https://github.com`, click the profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to `russetleaf-promotion`; in the left sidebar, select **Credentials**, then **Key pairs**, then **New key** (GitHub's documentation names the first labels differently, with **GitHub Apps** for **Registered GitHub Apps**; follow the screen). GitHub may ask to confirm access with a security key first: touch a YubiKey. Expected: the browser downloads `russetleaf-promotion.<date>.private-key.pem`, and the **Key pairs** list shows two keys, each with its SHA-256 fingerprint.
+1. **Make the key:** go to `https://github.com`, click the profile picture → **Your organizations** → **Settings** next to `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-promotion`; in the left sidebar, select **Credentials**, then **Key pairs**, then **New key** (the path step 5.3's guide gives from GitHub's documentation; the screen may label the menu item **Organizations** and the list **Registered GitHub Apps**: follow the screen). GitHub may ask to confirm access with a security key first: touch a YubiKey. Expected: the browser downloads `russetleaf-promotion.<date>.private-key.pem`, and the **Key pairs** list shows two keys, each with its SHA-256 fingerprint. <!-- style: allow -->
 2. **The Bitwarden CLI:** set its data folder, then check that it is signed in to the project's account and whether it is unlocked (read-only). A hand-off logs each block in a child shell, so an `export` there does not last: every later block that runs `bw` sets the data folder itself and stops unless the project's vault is unlocked.
 
     ```bash
@@ -40,7 +40,7 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
     bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
     ```
 
-    Expected: `project vault: yes` (the data folder is signed in to the project's account, whose address is at `russetleaf.dev`; only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal:
+    Expected: `project vault: yes` (the data folder is signed in to the project's account, whose address is at `russetleaf.dev`; only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. If it prints `project vault: NO`, the data folder is not signed in to the project's account: stop, and do not go on to step 3 until the Bitwarden CLI sign-in of the [account sign-in guide](account-sign-in.md) has been done in this data folder and this check prints `project vault: yes`. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -58,8 +58,19 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
       pem="$(ls -t ~/Downloads/russetleaf-promotion.*.private-key.pem 2>/dev/null | head -n 1)"
       ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
       inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
-      fp="SHA256:$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
-      [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && [ "${fp}" != "SHA256:" ] && bw get template item \
+      fp=""
+      if [ -n "${pem}" ] && openssl rsa -in "${pem}" -check -noout >/dev/null 2>&1; then
+        fp="SHA256:$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
+      fi
+      f1="GitHub russetleaf-promotion - release environment private key"
+      firstfp="$(bw list items --search "${f1}" | jq -r --arg n "${f1}" '[.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value] | join(" ")')"
+      have="$(bw list items --search "GitHub russetleaf-promotion - promotion environment private key" \
+        | jq '[.[] | select(.name == "GitHub russetleaf-promotion - promotion environment private key")] | length')"
+      if [ -n "${fp}" ] && [[ " ${firstfp} " == *" ${fp} "* ]]; then
+        echo "the newest key file is the first key's (release environment): not saved"; fp=""
+      fi
+      [ "${have}" = 0 ] || { echo "an item with this name already exists: not saved, run step 4"; fp=""; }
+      [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && [ -n "${fp}" ] && bw get template item \
         | jq --arg n "GitHub russetleaf-promotion - promotion environment private key" --rawfile notes "${pem}" \
              --arg fp "${fp}" --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
           '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
@@ -68,12 +79,12 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
         | bw encode | bw create item >/dev/null && echo "item created" || echo "item NOT created"
       bw sync
       echo "file: $(basename "${pem:-MISSING}")"; echo "fingerprint: ${fp}"
-      unset pem ids inst fp
+      unset pem ids inst fp f1 firstfp have
     fi
     unset st
     ```
 
-    Expected: `item created`, `Syncing complete.`, the file's name, and a fingerprint, `SHA256:` then base64, that matches the newer of the two keys in the **Key pairs** list. `item NOT created` means the key file is missing or an ID is empty (on a missing App, `gh api` prints GitHub's error body instead of applying `--jq`; the `grep` keeps only an ID pair).
+    Expected: `item created`, `Syncing complete.`, the file's name, and a fingerprint, `SHA256:` then base64, that matches the newer of the two keys in the **Key pairs** list. `item NOT created` means one of: the key file is missing or is not a readable RSA private key (tested with `openssl rsa -check`, "This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/); a fingerprint alone proves nothing, since `openssl sha256` of an empty input still prints a hash), an ID is empty (on a missing App, `gh api` prints GitHub's error body instead of applying `--jq`; the `grep` keeps only an ID pair), the newest file is the first key's from step 5.3 (printed as such; download this key again in step 1), or an item with this name already exists (printed as such; step 4 checks it, so a rerun never makes a second item).
 
 4. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: an installation token minted with the key from the item (signed in memory, never written to disk) has the App's permissions. Only the permissions are printed, never the token, which is revoked in the same block:
 
@@ -104,7 +115,36 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
     unset st
     ```
 
-    Expected: `1 item(s) named GitHub russetleaf-promotion - promotion environment private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; then `revoked: 204`. Anything else: keep the `.pem` file and fix the item.
+    Expected: `1 item(s) named GitHub russetleaf-promotion - promotion environment private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; then `revoked: 204`. Anything else: keep the `.pem` file and fix the item. If the count is more than 1 (items made before step 3 refused a second one, or by hand), run this block, which keeps the item whose `Key fingerprint` matches a key file in `~/Downloads` and deletes every other item of this name permanently, then run this step's block again:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    st="$(bw status | jq -r 'if ((.userEmail // "") | endswith("@russetleaf.dev")) then .status else "not the project vault" end')"
+    if [ "${st}" != unlocked ]; then
+      echo "Bitwarden ${st}: unlock the project's vault as in step 2, then run this block again"
+    else
+      n="GitHub russetleaf-promotion - promotion environment private key"
+      fps=""
+      for f in ~/Downloads/russetleaf-promotion.*.private-key.pem; do
+        [ -e "${f}" ] && openssl rsa -in "${f}" -check -noout >/dev/null 2>&1 \
+          && fps="${fps} SHA256:$(openssl rsa -in "${f}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
+      done
+      items="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n) | {id, fp: ([.fields[]? | select(.name == "Key fingerprint") | .value][0] // "")}]')"
+      keep="$(jq -r --arg fps "${fps} " '[.[] | select(.fp as $f | $f != "" and ($fps | contains(" " + $f + " ")))][0].id // empty' <<<"${items}")"
+      if [ -z "${keep}" ]; then
+        echo "no item matches a key file in ~/Downloads: nothing deleted"
+      else
+        for id in $(jq -r --arg k "${keep}" '.[] | select(.id != $k) | .id' <<<"${items}"); do
+          bw delete item "${id}" --permanent >/dev/null && echo "extra item deleted"
+        done
+      fi
+      bw sync
+      unset n fps f items keep id
+    fi
+    unset st
+    ```
+
+    Expected: one `extra item deleted` line for each extra item, then `Syncing complete.`; `no item matches a key file in ~/Downloads: nothing deleted` means the downloaded file is gone: delete the App's newest key under **Key pairs** and start again from step 1.
 
 5. **Delete the downloaded file** once the item checks out. `~/Downloads` may also hold the first key's file from step 5.3, whose name has the same pattern, so the block shreds only the file whose fingerprint equals the item's `Key fingerprint`:
 

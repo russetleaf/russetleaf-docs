@@ -628,7 +628,7 @@ For the key of `russetleaf-promotion` in the `promotion` environment of `russetl
 
 1. **Add a new key first** (GitHub refuses to delete an app's only key, and the first key must stay): the guide's Part 2, step 1 (**Credentials** → **Key pairs** → **New key**); the browser downloads it.
 2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by the fingerprint in the field `Key fingerprint` of the old Bitwarden item. `promote-to-prod` fails until step 4. On the yearly schedule, leave it until step 5. After a leak, also look at what the key did: the organization's audit log for `russetleaf-promotion[bot]`, and `russetleaf-gitops`' pull requests and branches by the app; close any pull request and delete any branch that `staging-promotion` did not open.
-3. **Replace the Bitwarden item:** in one block, which keeps the old item's ID in a variable, creates the new item from the newest downloaded key file (the same fields as the guide's Part 2, step 3, `Key fingerprint` last), checks the new item by its own ID (each field filled, and a token minted with its key), and only then moves the old item to the trash and shreds the file. jq reads the key with `--rawfile`, so it never reaches a command line. A file whose fingerprint is the old item's (the old key, not a new one) is refused:
+3. **Replace the Bitwarden item:** in one block, which keeps the old item's ID in a variable, creates the new item from the newest downloaded key file (the same fields as the guide's Part 2, step 3, `Key fingerprint` last), checks the new item by its own ID (each field filled, and a token minted with its key), and only then moves the old item to the trash and shreds the file. jq reads the key with `--rawfile`, so it never reaches a command line. A file whose fingerprint is the old item's (the old key, not a new one), or the first key's item's (the `release` environment's key from step 5.3, whose file has the same name pattern), is refused, so the first key is never saved in this item:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -640,16 +640,25 @@ For the key of `russetleaf-promotion` in the `promotion` environment of `russetl
       bw sync
       n="GitHub russetleaf-promotion - promotion environment private key"
       pem="$(ls -t ~/Downloads/russetleaf-promotion.*.private-key.pem 2>/dev/null | head -n 1)"
-      fp="SHA256:$(openssl rsa -in "${pem:-/dev/null}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
+      fp=""
+      if [ -n "${pem}" ] && openssl rsa -in "${pem}" -check -noout >/dev/null 2>&1; then
+        fp="SHA256:$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
+      fi
       olditems="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
       old="$(jq -r '[.[].id] | join(" ")' <<<"${olditems}")"
       oldfp="$(jq -r '[.[].fields[]? | select(.name == "Key fingerprint") | .value] | join(" ")' <<<"${olditems}")"
+      f1="GitHub russetleaf-promotion - release environment private key"
+      firstfp="$(bw list items --search "${f1}" | jq -r --arg n "${f1}" '[.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value] | join(" ")')"
       ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
       inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
-      if [ -z "${pem}" ] || [ "${fp}" = "SHA256:" ]; then
+      if [ -z "${pem}" ]; then
         echo "no new key file in ~/Downloads, nothing changed"
+      elif [ -z "${fp}" ]; then
+        echo "the newest key file is not a readable RSA private key, nothing changed: download the new key again (step 1)"
       elif [[ " ${oldfp} " == *" ${fp} "* ]]; then
         echo "the newest key file is the old key, nothing changed: download the new key (step 1)"
+      elif [[ " ${firstfp} " == *" ${fp} "* ]]; then
+        echo "the newest key file is the first key's (release environment), nothing changed: download this key's new key (step 1) or move that file out of ~/Downloads"
       else
         new="$([ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
           | jq --arg n "${n}" --rawfile notes "${pem}" --arg fp "${fp}" \
@@ -687,12 +696,12 @@ For the key of `russetleaf-promotion` in the `promotion` environment of `russetl
       bw sync
       bw list items --search "${n}" | jq -r --arg n "${n}" '"\($n): \([.[] | select(.name == $n)] | length) item(s)"'
       echo "new fingerprint: ${fp}"
-      unset -f b64url; unset n pem fp olditems old oldfp ids inst new item cid iid now hp sig resp tok o
+      unset -f b64url; unset n pem fp olditems old oldfp f1 firstfp ids inst new item cid iid now hp sig resp tok o
     fi
     unset st
     ```
 
-    **Expected:** `Syncing complete.` first (the block syncs at its start and again at its end); `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; `revoked: 204`; `old item moved to the trash` (once per old item); `key file shredded: russetleaf-promotion.<date>.private-key.pem`; then `Syncing complete.`, `GitHub russetleaf-promotion - promotion environment private key: 1 item(s)` (the item **found** by its exact name; the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`), and the new fingerprint, which matches the newest key under **Key pairs**. If the new key does not work: `new key does not work: new item deleted, old item and key file kept` (deleted with `--permanent`, so it never reaches the trash that step 5 reads); fix the cause and run the block again. Any other result leaves the old item in place.
+    **Expected:** `Syncing complete.` first (the block syncs at its start and again at its end); `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; `revoked: 204`; `old item moved to the trash` (once per old item); `key file shredded: russetleaf-promotion.<date>.private-key.pem`; then `Syncing complete.`, `GitHub russetleaf-promotion - promotion environment private key: 1 item(s)` (the item **found** by its exact name; the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`), and the new fingerprint, which matches the newest key under **Key pairs**. If the new key does not work: `new key does not work: new item deleted, old item and key file kept` (deleted with `--permanent`, so it never reaches the trash that step 5 reads); fix the cause and run the block again. A refusal line (no new key file, a file that is not a readable RSA private key, the old key, or the first key's file from the `release` environment, told apart by the `Key fingerprint` of `GitHub russetleaf-promotion - release environment private key`) changes nothing. The readability test is `openssl rsa -check` ("This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/)), since `openssl sha256` of an empty input still prints a hash, so a fingerprint alone cannot show the file was read. Any other result leaves the old item in place.
 4. **Replace the environment's secret:** the guide's Part 3 (the Client ID does not change, so setting the variable again changes nothing).
 5. **Check the new key works, then remove the old one:** the check in step 3 shows the new key **works**, and the next `promote-to-prod` run opening its pull request shows the environment's copy does; then delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, the app then lists two keys, the first key's (step 5.3) and the new one, the old fingerprint gone.
 
