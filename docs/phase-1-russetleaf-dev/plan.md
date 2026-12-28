@@ -843,6 +843,8 @@ Spec: [step 5.8 spec](../specs/phase-1/5.8-google-sign-in.md) (draft; decisions 
 
 ### Step 5.11: Front-end quality gates
 
+Spec: [step 5.11 spec](../specs/phase-1/5.11-front-end-quality-gates.md) (draft; decisions pending).
+
 **Do:** in `russetleaf-wordpress` CI and the staging gate: **Playwright** visual regression tests of key pages (the home page, a post, an archive, light and dark mode, mobile and desktop) against approved baselines; **axe-core** accessibility checks on the same pages (fail on serious issues); **Lighthouse CI** budgets (page weight, Largest Contentful Paint, total blocking time).
 
 **Test:** a deliberate layout change fails visual regression until its new baseline is approved; removing an image's alt text fails accessibility; adding a large unoptimized image fails the Lighthouse budget.
