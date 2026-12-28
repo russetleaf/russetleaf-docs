@@ -31,6 +31,14 @@ REFUSED = [
     'cat .env',
     'source ./.env',
     'grep TOKEN infra/.env',
+    # The credential folder is still matched wherever a command would open it:
+    'cat "$HOME/.config/Bitwarden CLI RussetLeaf/data.json"',
+    'grep -r token \'/home/operator/.config/Bitwarden CLI RussetLeaf\'',
+    "sed -n p ~/.kube/config",
+    "cat <<'EOF' > ~/.kube/config\nx\nEOF",
+    'git commit -m "$(cat ~/.kube/config)"',
+    "python3 - <<'EOF'\nopen('/home/operator/.kube/config').read()\nEOF",
+    'cat <<EOF\n$(cat ~/.kube/config)\nEOF',
 ]
 
 ALLOWED = [
@@ -51,6 +59,14 @@ ALLOWED = [
     'cat envs/onprem/.envrc',
     'cp .env.example .env.sample',
     'bw status',
+    # Text that only names the credential folder, as words (decision log, 2026-12-28):
+    "git commit -S -m 'Guides: each block sets the Bitwarden CLI data folder itself'",
+    'git commit -S -m "Runbook: the Bitwarden CLI RussetLeaf folder is set in every block"',
+    "git commit -S -F - <<'EOF'\nRunbook: Bitwarden CLI RussetLeaf set per block\nEOF",
+    "gh pr create --title 'Unlock: Bitwarden CLI folder' --body-file f",
+    "sed -i 's|Bitwarden CLI|Bitwarden CLI RussetLeaf|' docs/runbooks/credential-leak.md",
+    "grep -rn 'Bitwarden CLI' docs/",
+    "cat <<'EOF' > docs/notes.md\nexport BITWARDENCLI_APPDATA_DIR=\"${HOME}/.config/Bitwarden CLI RussetLeaf\"\nEOF",
 ]
 
 
