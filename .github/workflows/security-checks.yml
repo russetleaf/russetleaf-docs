@@ -1,4 +1,4 @@
-name: security checks
+name: security-checks
 
 # Reusable workflow: the security checks every RussetLeaf repo runs on its own content
 # (Phase 1 step 1.1). A repo calls it with:

@@ -1,4 +1,4 @@
-name: workstation scripts
+name: workstation-scripts
 
 # Tests setup-ubuntu.sh end to end on a fresh Ubuntu 24.04 container (the bats tests,
 # shellcheck and the other bash checks run in bash.yml). The weekly run catches changes

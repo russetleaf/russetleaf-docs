@@ -1,4 +1,4 @@
-name: bash checks
+name: bash-checks
 
 # Reusable workflow: the bash script standard's checks (docs/standards/bash.md), for
 # every RussetLeaf repo. A repo calls it with:

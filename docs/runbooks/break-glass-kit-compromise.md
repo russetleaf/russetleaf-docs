@@ -179,7 +179,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
       && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
       && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
     unset pat
-    gh workflow run "Backup to GitLab" --repo "russetleaf/${repo}"
+    gh workflow run gitlab-sync.yml --repo "russetleaf/${repo}"
     ```
 
     The run succeeds, which shows the new token works. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token works with GitLab's API, and the old one, from the item's password history, is refused:
