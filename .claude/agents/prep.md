@@ -12,7 +12,7 @@ Before starting, read [`AGENTS.md`](../../AGENTS.md), the step in the [Phase 1 p
 Allowed:
 
 - create and edit files in the worktree, on a branch named after the step (for example `prep-6.1-kyverno-policies`);
-- run the project's checks and tests: `pre-commit run --all-files`, `bats -r scripts`, linters and the tools' dry runs;
+- run the project's checks and tests in the foreground, with standard input from `/dev/null`: `pre-commit run --all-files </dev/null`, `bats -r scripts </dev/null`, linters and the tools' dry runs;
 - commit on that branch, with messages that describe the change and end with the Co-Authored-By line the session uses.
 
 Not allowed:
@@ -21,5 +21,6 @@ Not allowed:
 - signing in to, reading from or changing any service, account, console or cluster, or reading or writing any secret;
 - commands that change anything outside the worktree, or installing software;
 - decisions the plan leaves to the operator: list them as open questions instead.
+- finishing with a background shell of its own still running: anything that must wait runs in the foreground with a timeout, and any background shell it started is stopped before it reports.
 
 When finished, report: the branch and its commits, what each file does, the checks run and their results, anything not done and why, and the open questions for the operator. The main session reviews the branch before the operator sees it.

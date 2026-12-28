@@ -17,6 +17,8 @@ Review against, in this order:
 
 A choice the change makes that AGENTS.md reserves for the operator (security, a departure, anything hard to undo, money or a new tool, scope or schedule) is always a finding, even when the choice looks right: the operator has to make it.
 
+Checks and tests run in the foreground, with standard input from `/dev/null` (for example `bats -r scripts </dev/null`); this agent never finishes with a background shell of its own still running.
+
 Report:
 
 - the findings, most serious first, each with `path:line`, what is wrong, and the rule or the passage it breaks, quoted;
