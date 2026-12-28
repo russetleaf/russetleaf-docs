@@ -239,6 +239,7 @@ nav:
       - "Phase 1 step 7.6: Version-age report": specs/phase-1/7.6-version-age-report.md
       - "Phase 1 step 8.9: Knowledge sharing": specs/phase-1/8.9-knowledge-sharing.md
       - "Phase 1 step 8.2: DORA metrics": specs/phase-1/8.2-dora-metrics.md
+      - "Phase 1 step 8.3: Developer portal and golden path (Backstage)": specs/phase-1/8.3-developer-portal.md
       - "Phase 1 step 9.1: Keyless AWS access for pods": specs/phase-1/9.1-keyless-aws-access.md
       - "Phase 1 step 9.3: Post go-live improvements": specs/phase-1/9.3-post-go-live-improvements.md
       - "Phase 1 step 7.9: CrowdSec": specs/phase-1/7.9-crowdsec.md
