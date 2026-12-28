@@ -1,0 +1,151 @@
+# Promotion pipeline setup guide
+
+The step-by-step procedure for the parts of the promotion pipeline (Phase 1 [step 5.7](../plan.md#step-57-promotion-pipeline-staging--prod), [spec](../../specs/phase-1/5.7-promotion-pipeline.md)) that are done by hand: the second private key of the App `russetleaf-promotion`, held by `russetleaf-gitops`'s `promotion` environment for the job `promote-to-prod` (decision 3A), the label `schema-change`, and the order in which the pipeline's changes are merged and applied. The pipeline itself is code: the workflows `staging-promotion` and `verify-references` and the PreSync backup in `russetleaf-gitops`, the PostSync Job `wordpress-update-db` in `russetleaf-wordpress`'s chart, and the environment and required check in `russetleaf-infra/envs/github`.
+
+> [!WARNING]
+> Draft from the step 5.7 prep build, not yet checked by the verifier. Every command, label and click path here is checked against the vendors' documentation before the procedure is handed over.
+
+> [!NOTE]
+> The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
+
+## What to have ready
+
+- The App `russetleaf-promotion`, created and installed on `russetleaf-gitops` with its first key in Bitwarden, by the [step 5.3](../plan.md#step-53-image-promotion) setup guide.
+- The workstation's `gh` signed in as the operator with the `admin:org` scope, and the Bitwarden CLI with the project's data folder.
+- `russetleaf-infra`'s change that adds the `promotion` environment applied (`github_repository_environment.new["russetleaf-gitops/promotion"]`), for Part 3.
+
+## Part 1: Read-only checks
+
+Nothing here changes anything. Run in one terminal:
+
+```bash
+gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+gh api repos/russetleaf/russetleaf-gitops --jq '"allow_auto_merge: \(.allow_auto_merge)"'
+gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | "\(.app_slug) \(.repository_selection)"'
+gh api repos/russetleaf/russetleaf-gitops/environments --jq '.environments[].name'
+gh label list --repo russetleaf/russetleaf-gitops --search schema-change --json name --jq '.[].name'
+```
+
+Expected: signed in as the operator with `admin:org` among the scopes; `allow_auto_merge: true` (the Renovate guide's Part 6 turned it on; staging's bump pull requests merge by it); `russetleaf-promotion selected`; the environments listed include `promotion`; no `schema-change` line when the label does not exist yet. If `allow_auto_merge` is `false`, turn it on with `gh repo edit russetleaf/russetleaf-gitops --enable-auto-merge` and run the check again. If `promotion` is missing, apply `russetleaf-infra`'s change first.
+
+## Part 2: The second key
+
+GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). A second key, rather than a copy of the first, lets either be revoked without the other.
+
+1. **Make the key:** go to `https://github.com`, click the profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to `russetleaf-promotion`; in the left sidebar, select **Credentials**, then **Key pairs**, then **New key** (GitHub's documentation names the first labels differently, with **GitHub Apps** for **Registered GitHub Apps**; follow the screen). GitHub may ask to confirm access with a security key first: touch a YubiKey. Expected: the browser downloads `russetleaf-promotion.<date>.private-key.pem`, and the **Key pairs** list shows two keys, each with its SHA-256 fingerprint.
+2. **The Bitwarden CLI:** set its data folder, then check whether it is unlocked (read-only):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    If it prints `Bitwarden LOCKED`, unlock it with this command, on its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+3. **Save the key in Bitwarden,** as a **Note** item named `GitHub russetleaf-promotion - promotion environment private key`, the key in the note, and the custom fields `Fingerprint` (the key's SHA-256 fingerprint, computed as GitHub's documentation gives it, to match the **Key pairs** list when revoking), `App ID`, `Client ID` and `Installation ID` read from GitHub's API; the command stops when the file or an ID is missing:
+
+    ```bash
+    pem="$(ls -t ~/Downloads/russetleaf-promotion.*.private-key.pem 2>/dev/null | head -n 1)"
+    ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv')"
+    inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
+    fp="$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
+    [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && [ -n "${fp}" ] && bw get template item \
+      | jq --arg n "GitHub russetleaf-promotion - promotion environment private key" --arg notes "$(cat "${pem}")" \
+           --arg fp "${fp}" --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
+        '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+         | .fields = [{name: "Fingerprint", value: $fp, type: 0}, {name: "App ID", value: $aid, type: 0},
+                      {name: "Client ID", value: $cid, type: 0}, {name: "Installation ID", value: $iid, type: 0}]' \
+      | bw encode | bw create item >/dev/null && echo "item created" || echo "item NOT created"
+    bw sync
+    echo "fingerprint: ${fp}"
+    unset pem ids inst fp
+    ```
+
+    Expected: `item created`, `Syncing complete.`, and a fingerprint that matches the newer of the two keys in the **Key pairs** list.
+
+4. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: an installation token minted with the key from the item (signed in memory, never written to disk) has the App's permissions. Only the permissions are printed, never the token, which is revoked at once:
+
+    ```bash
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    n="GitHub russetleaf-promotion - promotion environment private key"
+    item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
+    jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
+    cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+    iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+    now="$(date +%s)"
+    hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+    sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}") | b64url)"
+    resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+      | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+        "https://api.github.com/app/installations/${iid}/access_tokens")"
+    jq -S -c '{token: (if (.token // "") == "" then "NONE" else "minted" end), permissions}' <<<"${resp}"
+    jq -r '.token // empty' <<<"${resp}" | sed 's/^/Authorization: Bearer /' \
+      | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+    unset -f b64url; unset n item cid iid now hp sig resp
+    ```
+
+    Expected: `1 item(s) named GitHub russetleaf-promotion - promotion environment private key`, `notes: set`, `Fingerprint: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; then `revoked: 204`. Anything else: keep the `.pem` file and fix the item.
+
+5. **Delete the downloaded file** once the item checks out: `shred -u ~/Downloads/russetleaf-promotion.*.private-key.pem`.
+
+## Part 3: The promotion environment's values
+
+Put the key and the Client ID in the `promotion` environment of `russetleaf-gitops`, which deploys only from `main`. In a new terminal, first repeat Part 2's step 2. The key goes to `gh secret set` on standard input, never on a command line; the Client ID, which is not secret, is a variable. The first command checks that the environment exists; if it prints an error instead of `promotion`, stop:
+
+```bash
+gh api repos/russetleaf/russetleaf-gitops/environments/promotion --jq '.name, .deployment_branch_policy'
+n="GitHub russetleaf-promotion - promotion environment private key"
+item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)][0]')"
+jq -j '.notes' <<<"${item}" | gh secret set PROMOTION_APP_PRIVATE_KEY --env promotion --repo russetleaf/russetleaf-gitops
+gh variable set PROMOTION_APP_CLIENT_ID --env promotion --repo russetleaf/russetleaf-gitops \
+  --body "$(jq -r '.fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+gh secret list --env promotion --repo russetleaf/russetleaf-gitops
+gh variable list --env promotion --repo russetleaf/russetleaf-gitops | cut -f1
+gh api repos/russetleaf/russetleaf-gitops/environments/promotion/deployment-branch-policies --jq '.branch_policies[].name'
+unset n item
+```
+
+Expected: `promotion` and `{"custom_branch_policies":true,"protected_branches":false}`; the secret `PROMOTION_APP_PRIVATE_KEY` and the variable `PROMOTION_APP_CLIENT_ID` listed; and `main` as the only branch policy. The listing shows the values are stored, not that they are right: the first run of `promote-to-prod` (the acceptance tests) shows they work.
+
+## Part 4: The label `schema-change`
+
+`promote-to-prod` labels a production pull request `schema-change` when the release changes `$wp_db_version`; the label is created once, here, so the job adds an existing label:
+
+```bash
+gh label create schema-change --repo russetleaf/russetleaf-gitops --color B60205 \
+  --description "The release changes WordPress's database schema: high risk, merged by the operator in a window"
+gh label list --repo russetleaf/russetleaf-gitops --search schema-change --json name,description --jq '.[] | "\(.name): \(.description)"'
+```
+
+Expected: `✓ Label "schema-change" created in russetleaf/russetleaf-gitops` (only on a terminal), then the label with its description.
+
+## Part 5: The order of the changes
+
+Each change is a pull request, merged once its checks pass, in this order, since each needs the one before it:
+
+1. `russetleaf-wordpress`: the chart's PostSync Job `wordpress-update-db`, released by the release workflow.
+2. `russetleaf-infra`: the `promotion` environment (`envs/github`), then Parts 3 and 4 of this guide.
+3. `russetleaf-gitops`: the PreSync backup and Argo CD's health check for `Backup`, then `verify-references`, then `staging-promotion`; Argo CD applies its own new health check before the next sync of `wordpress` relies on it.
+4. `russetleaf-infra`, last: `verify-references` added to `russetleaf-gitops`' required checks, once the workflow on `main` has reported it on a pull request, since a required check that never reports blocks every pull request; a high-risk change to a security control, with its **Change** section.
+
+## Checks
+
+- [ ] The App `russetleaf-promotion` has two keys, the newer one's fingerprint in the Bitwarden item `GitHub russetleaf-promotion - promotion environment private key`, which is found and mints a token with `contents: write`, `pull_requests: write` and `metadata: read` (Part 2).
+- [ ] The `promotion` environment deploys only from `main`, with `PROMOTION_APP_PRIVATE_KEY` and `PROMOTION_APP_CLIENT_ID` (Part 3).
+- [ ] The label `schema-change` exists on `russetleaf-gitops` (Part 4).
+- [ ] The plan step's acceptance tests, in the [spec](../../specs/phase-1/5.7-promotion-pipeline.md#acceptance-criteria).
+
+## If something goes wrong
+
+- **The token is not minted:** the item's Client ID or Installation ID is wrong, or the key in the note is not the one GitHub holds; compare the item's `Fingerprint` with the **Key pairs** list, and make a new key if they differ, deleting the one with no item.
+- **A key may have leaked:** revoke it in the **Key pairs** list (the fingerprint in its Bitwarden item tells which), then follow the credential leak runbook.
+
+## References
+
+- GitHub: [managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) ("Click **New key**", the fingerprint command, "up to 25 private keys"), checked 2026-12-28
+- GitHub CLI: [`gh secret set`](https://cli.github.com/manual/gh_secret_set), [`gh variable set`](https://cli.github.com/manual/gh_variable_set), [`gh label create`](https://cli.github.com/manual/gh_label_create), checked 2026-12-28
+- [Step 5.7 spec](../../specs/phase-1/5.7-promotion-pipeline.md), checked 2026-12-28
