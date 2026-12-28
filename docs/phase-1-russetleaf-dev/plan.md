@@ -1045,6 +1045,8 @@ Then write and rehearse two runbooks ([ADR 1046](adr/1046-incident-response-and-
 
 **Test:** each test's results are recorded with graphs; the first bottleneck has an action item or an explanation; the soak shows no steadily growing memory or connections (or a fix is planned).
 
+**Spec:** [step 7.12 spec](../specs/phase-1/7.12-stress-spike-soak.md) (draft, decision 1 pending).
+
 ### Step 7.13: Compromised-container runbook and forensics drill
 
 **Do:** prepare everything the runbook needs in advance, write it, then rehearse it ([ADR 1045](adr/1045-container-forensics.md)):
