@@ -1002,7 +1002,7 @@ Then **kube-bench** on the Talos cluster, by Sidero Labs' documented method ([AD
 
 **Do:** install the **Security Profiles Operator** temporarily, record the system calls WordPress actually makes during a full test run (page loads, uploads, the REST API), and turn the recordings into a **custom seccomp profile** referenced by the chart's values (Phase 2 repeats this for the summarizer) (`seccompProfile: Localhost`). Keep the profiles in Git, apply them in staging first, and update Kyverno's seccomp rule to allow these named profiles. Record the outcome in [ADR 1015](adr/1015-process-allow-listing.md).
 
-**Test:** WordPress passes the staging smoke tests with its custom profile; a system call outside the profile (for example, from a test binary) is blocked; a failed run after an image update is caught in staging, not production.
+**Test:** WordPress passes the staging smoke tests with its custom profile; a system call outside the profile (for example, from a test binary) is blocked; a failed run after an image update is caught in staging, not production. The [step spec](../specs/phase-1/7.7-seccomp-profiles.md) (draft, decisions pending) holds the approach.
 
 ### Step 7.8: Rollback runbooks and drills
 

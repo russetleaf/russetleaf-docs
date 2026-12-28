@@ -4,6 +4,7 @@ ALBs?
 Alertmanager
 Altis
 [Aa]uthenticators?
+auditd
 authorizers?
 Backblaze
 bashate
@@ -29,6 +30,7 @@ Dex
 DORA(?:'s)?
 EFS
 EKS
+enricher
 Ente
 Env
 etcd
