@@ -52,6 +52,44 @@ Every known risk to RussetLeaf's systems, information and delivery, with how it 
 | P3 | **The operator is unavailable** for weeks (one operator, no second approver) | 3 | 4 | 12 | Accept | Documents written for a build from scratch, the break-glass kit, a part-time pace; with one operator there is no stand-in | 12 | Overdue (was 2026-12-14): the next weekly review |
 | P4 | **The documents drift from what is built** | 3 | 3 | 9 | Reduce | Each step updates its documents and the statement of applicability in the same pull request; the yearly self-assessment | 6 | Overdue (was 2026-12-14): the next weekly review |
 
+## Pending decisions
+
+Decisions on this register that the operator has not answered yet, from the [project review](../reviews/project-review-2026-12-27.md)'s finding `9i` (2026-12-28). The quotes were read on 2026-12-28; ISO/IEC 27005:2022 is sold, so it is quoted from the publisher's free sample only (clauses 3 and 5).
+
+1. **Decision 1 of 2: how the register scores residual risk** (pending).
+
+    **The problem.** Residual scores here do not follow this register's own rule. Four (R3, R4, R5, R12) are not the product of any likelihood and impact the scales allow (R12's residual 3 is unreachable with likelihood already 1). Five (R4, R5, R13, R20, R26, and R3 in part) are lowered for controls that are still planned, which the method forbids. Two accepted risks (R16, R24) are lowered with no rule saying how. A reader cannot trace a residual score back to anything, and a planned control looks as if it were already in place.
+
+    **The standard:**
+    - ISO/IEC 27005:2022, 3.1.17 ([publisher's sample](https://cdn.standards.iteh.ai/samples/80585/7bca93ac16fd426a9bc717cadc9284d9/ISO-IEC-27005-2022.pdf)): "residual risk: risk remaining after risk treatment"; 3.1.15: "level of risk: significance of a risk, expressed in terms of the combination of consequences and their likelihood".
+    - NIST SP 800-30 Rev. 1, Task 2-4 ([PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-30r1.pdf), page 33): likelihood considers "the organizational susceptibility reflecting the safeguards/countermeasures planned or implemented to impede such events."
+    - This register's method: "While a control is still planned, the risk's score stays as assessed."
+    - The two standards differ: SP 800-30 counts planned safeguards; ISO/IEC 27005 counts the risk "remaining after risk treatment", which the register's rule follows.
+
+    **Options:**
+    - **A: apply the register's rule as written, and make every residual traceable.** What gets built: each residual written as "L×I = n"; the score stays as assessed while a reducing control is planned (R4, R5, R13, R20, R26, and R3 until step 7.14); an accepted risk's residual equals its score unless an existing, named control lowers likelihood or impact; R3, R4, R5 and R12 corrected to reachable values; one sentence on accepted risks added to the method. Cost: 1.5–2.5 hours, $0. Risk: several rows show higher residuals until their steps land, a true picture rather than a new risk. Work later: each step that delivers a control lowers its rows in the same pull request (already the rule). Departure: none.
+    - **B: adopt NIST SP 800-30 Rev. 1's five qualitative levels and its Table I-2 matrix instead of L × I.** What gets built: a new method section and all rows re-rated. Cost: 4–6 hours, $0. Risk: Table I-2 rates very low likelihood with very high impact as "Low", so R21 (the management account lost for good) drops from medium to low; Task 2-4 also counts planned safeguards, so residuals would include controls not yet built. Work later: the statement of applicability's and the security policy's references updated. Departure: from the register's current method (the governance of step 1.2).
+    - **C: two residual columns, "Current" (implemented controls only) and "Target" (once the planned controls are in).** What gets built: one column added, every row filled by A's rule, the method extended. Cost: 2.5–3.5 hours, $0. Risk: a wider table, and two numbers to keep current per row. Work later: as A, for both columns. Departure: none; it shows ISO/IEC 27005's reading (Current) beside SP 800-30's (Target).
+
+    **Recommendation: A.** It is the register's own rule, matches ISO/IEC 27005's "risk remaining after risk treatment", and costs least, since each step already lowers its rows when it delivers. C is the choice if the operator wants planned reductions visible in the register itself.
+
+2. **Decision 2 of 2: R22's rating, someone using the unlocked workstation** (pending).
+
+    **The problem.** R22 is rated L1 × I4 = 4 (low), accepted with the 60-minute screen lock (decision log, 2026-12-22). What it lists, "live AWS sessions, an unlocked Bitwarden and open terminals", reaches this register's impact 5, "an account or the whole site lost", and R1 (an account taken over) and R11 (the workstation compromised) are both rated I5.
+
+    **The standard:**
+    - This register's impact scale: "5 severe (an account or the whole site lost, or personal data breached)"; and "A high or critical risk needs a treatment that reduces it, or an acceptance recorded in the decision log."
+    - NIST SP 800-30 Rev. 1 ([PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-30r1.pdf)), Table H-3 (page H-3): "High … The threat event could be expected to have a severe or catastrophic adverse effect on organizational operations, organizational assets"; Table G-2 (page G-2): "Very Low … Adversary is highly unlikely to initiate the threat event."; Task 2-6 (page 35): "the risk level is typically not higher than the impact level, and likelihood can serve to reduce risk below that impact level."
+
+    **Options:**
+    - **A: keep L1 × I4 = 4, accepted.** Cost: none. Risk: R22 rates the same exposure lower than R1 and R11, so finding `9i` stays open on this point. Work later: none. Departure: none from a standard; inconsistent with the register's own scale.
+    - **B: re-score as L1 × I5 = 5 (medium), still accepted.** What gets built: the row changed; the 2026-12-22 acceptance stands, and a medium risk needs no new record. Cost: 0.25 hours, $0. Risk: none added. Work later: none. Departure: none; the accepted departure from the CIS Ubuntu Benchmark's 900 seconds stays as recorded.
+    - **C: re-score as L2 × I5 = 10 (high), and reduce it by returning to the CIS Benchmark's idle delay of at most 900 seconds.** What gets built: `idle-delay` set to 900 in `scripts/workstation/setup-ubuntu.sh` with its bats test, the workstation install guide's check, the security policy, the statement of applicability's 7.7 row and the decision log; residual L1 × I5 = 5. Cost: 1–1.5 hours, $0, and the interruptions the 2026-12-22 decision removed. Risk: none added. Work later: none. Departure: none; it removes the accepted departure from the CIS Benchmark.
+
+    **Recommendation: B.** The register's own impact scale puts losing an account at 5, as R1 and R11 already rate it, while SP 800-30's Table G-2 supports a very low likelihood for an unattended screen in a private room, so the risk is medium and the recorded acceptance still covers it. C is the choice if the operator judges the likelihood higher than rare.
+
+3. **P3's acceptance is not recorded** (pending the operator). P3 (the operator unavailable for weeks) is high (12) and treated as Accept, but no decision-log row records that acceptance, which this register's method requires for a high risk ("an acceptance recorded in the decision log"). The operator either records the acceptance with its reason or chooses a treatment that reduces it; a full brief follows if a treatment is wanted.
+
 ## References
 
 - NIST: ["The NIST Cybersecurity Framework (CSF) 2.0"](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf) (GV.RM Risk Management Strategy, ID.RA Risk Assessment), checked 2026-12-01
