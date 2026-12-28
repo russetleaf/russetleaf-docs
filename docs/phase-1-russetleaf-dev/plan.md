@@ -964,6 +964,8 @@ Then **kube-bench** on the Talos cluster, by Sidero Labs' documented method ([AD
 - A **weekly summary** workflow (scheduled GitHub Actions on the in-cluster runners) that queries OpenCost's API for the last 7 days, grouped by namespace, and posts the top items to `#rl-costs`.
 - Record the decisions in [ADR 1012](adr/1012-opencost-and-aws-billing.md).
 
+**Spec:** [step 7.3 spec](../specs/phase-1/7.3-opencost.md) (draft; its decisions are pending).
+
 **Test:** OpenCost shows cost per namespace; the weekly summary appears in `#rl-costs` (run it by hand once); temporarily lowering the spike threshold fires `NamespaceDailyCostSpike` in `#rl-costs`; Cost Explorer can filter by the activated `Site` tag.
 
 ### Step 7.4: Tracing with Tempo (always on)
