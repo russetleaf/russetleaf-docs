@@ -11,6 +11,8 @@
 
 > **Update (step 9.2, 2026-12-27):** the project cites only what it has read, and the *ITIL 4 Change Enablement Practice Guide* and ISO/IEC 27001:2022 are sold, not free to read. This ADR's ITIL and ISO terms come from the public pages in its [references](#references), not from the full paid texts: the ITIL change types and change authority from AWS's *Change enablement in the cloud* guide and ITSM.tools' summary, and the wording of control 8.32 from HT Black's summary, which quotes the standard. ISO's own catalogue page for ISO/IEC 27001 refused automated reading when checked, so it is not cited.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-28):** the emergency row's outside-GitOps clause now says a SEV1 only, matching [ADR 1046](1046-incident-response-and-runbook-index.md), which this ADR already said applies unchanged outside GitOps; the row had read as allowing a SEV2 too (the operator's answer C to [step 6.1](../../specs/phase-1/6.1-kyverno.md)'s decision 13, which found the two ADRs disagreeing).
+
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** from Phase 1 step 8.2, an emergency change made through Git is also marked by the **`emergency` label** on its pull request, alongside **emergency** on the **Type** line of its **Change** section, which is free text: the DORA metrics workflow counts the labeled pull requests, and those that link an incident thread, in the deployment rework rate ([ADR 1021](1021-slos-and-error-budgets.md)). The monthly review of changes looks at DORA's **change fail rate**, its current name for what this ADR called the change failure rate ([DORA's software delivery performance metrics](https://dora.dev/guides/dora-metrics/)).
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** the standard change catalog listed patch updates of platform charts with those of GitHub Actions and the `.mise.toml` tools, but the shared Renovate preset auto-merges only the last two, and a platform chart's patch can touch Cilium or Argo CD, which this ADR rates high risk. Platform chart patches are normal changes, merged by the operator; the catalog row is corrected.
@@ -53,7 +55,7 @@ Changes to the documentation alone, to tests alone, or to local and ci clusters 
 |---|---|---|---|
 | **Standard** | A low-risk change made by a proven procedure in the catalog below; pre-authorized | The procedure itself: automation or a runbook, once its checks pass | The pull request or the automation's run, plus the runbook's own record where it keeps one |
 | **Normal** | Every production change that is not standard or emergency | The operator, by merging once the required checks pass and the pull request's **Change** section is complete | The pull request |
-| **Emergency** | A change needed at once to end or contain a SEV1 or SEV2 incident ([ADR 1046](1046-incident-response-and-runbook-index.md)) | The operator, as the incident's responder | The pull request and the incident thread; outside GitOps, the thread, then a pull request within 24 hours |
+| **Emergency** | A change needed at once to end or contain a SEV1 or SEV2 incident ([ADR 1046](1046-incident-response-and-runbook-index.md)) | The operator, as the incident's responder | The pull request and the incident thread; outside GitOps (a SEV1 only, under [ADR 1046](1046-incident-response-and-runbook-index.md)'s rule), the thread, then a pull request within 24 hours |
 
 **The standard change catalog.** A change type joins the catalog only by a normal change to this list, once its procedure exists in code or a runbook and has run as a normal change at least three times without failing or being rolled back:
 
@@ -82,7 +84,7 @@ Each item goes in the **Change** section of the pull request's body. Every repo'
 
 **Problems.** A cause that recurs, behind more than one incident or failed change, is a **problem**, the project's own narrower rule, based on the problem of ITIL (a cause or potential cause of one or more incidents): it gets an issue with the `problem` label in the repo where its fix belongs ([GitHub organization setup guide](../setup/github-organization.md#part-11-the-change-and-problem-labels)), linking the incidents and changes it caused. Open problems are reviewed monthly with the month's changes, and each one's fix is decided there.
 
-**Emergency changes.** Through Git, they follow the normal path, shortened: the pull request links the incident thread, can skip the window and the rehearsal, and still needs the required checks, which no one can bypass. Outside GitOps, they follow [ADR 1046](1046-incident-response-and-runbook-index.md)'s rule unchanged. Both are reviewed in the incident's postmortem.
+**Emergency changes.** Through Git, they follow the normal path, shortened: the pull request links the incident thread, can skip the window and the rehearsal, and still needs the required checks, which no one can bypass. Outside GitOps, they follow [ADR 1046](1046-incident-response-and-runbook-index.md)'s rule unchanged, which allows them only in a SEV1; a SEV2 goes through Git, or is raised to a SEV1 first. Both are reviewed in the incident's postmortem.
 
 **Unauthorized changes are detected and reversed:**
 
