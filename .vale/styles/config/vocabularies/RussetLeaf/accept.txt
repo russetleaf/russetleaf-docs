@@ -200,8 +200,8 @@ HashiCorp Vault
 Helm
 Hubble
 Identity Center
-Istio
 IPsec
+Istio
 kube-bench
 Loki
 Longhorn
