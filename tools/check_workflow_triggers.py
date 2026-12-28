@@ -9,7 +9,8 @@ enforces the trigger rules on a repository's workflow files:
 
 In a public repository (the default):
   - no job runs on a self-hosted runner (the label `self-hosted`, a label starting with
-    `rl-onprem`, or a runner group);
+    `rl-onprem`, compared without regard to case, since GitHub's labels are
+    case-insensitive, or a runner group);
   - a workflow with a job in the `dispatch` environment is triggered only by
     `workflow_dispatch`, `schedule`, or `push` to `main` alone (never by
     `pull_request_target` or `workflow_run`, which run with the default branch as
@@ -20,10 +21,17 @@ In the private repository (`--private`):
   - no workflow is triggered by `pull_request_target` or `workflow_run`;
   - a workflow with a job on a self-hosted runner is triggered only by
     `workflow_dispatch`, `schedule`, or `push` to `main` alone, and each such job's `if`
-    requires `github.ref == 'refs/heads/main'`.
+    is exactly `github.ref == 'refs/heads/main'` (nothing more, so `|| true` cannot
+    weaken it). The rule is applied to the self-hosted jobs only, so the repository's
+    own checks can still run on `pull_request`; that reading of decision 3A is pending
+    the operator's answer (step 5.5 spec), and the check keeps it until then.
 
-In both: no `run:` step expands `inputs.*` or `github.event.inputs.*` directly; inputs
-reach a script through `env:`.
+In both:
+  - a job's `runs-on` and `environment` are written out, never expressions (`${{ }}`),
+    which this check could not read, so a matrix or an expression cannot route a job to
+    a self-hosted runner or the dispatch environment unseen;
+  - no `run:` step, and no `actions/github-script` `script:`, expands `inputs.*` or
+    `github.event.inputs.*` directly; inputs reach a script through `env:`.
 
 Usage: tools/check_workflow_triggers.py [--private] [DIR]  (DIR defaults to
 .github/workflows). Exits 1 and prints one line per problem when a rule is broken.
@@ -38,7 +46,8 @@ import yaml
 ALLOWED_TRIGGERS = {'workflow_dispatch', 'schedule', 'push'}
 FORBIDDEN_IN_PRIVATE = {'pull_request_target', 'workflow_run'}
 DISPATCH_ENVIRONMENT = 'dispatch'
-MAIN_GUARD = re.compile(r"github\.ref\s*==\s*'refs/heads/main'")
+MAIN_GUARD = re.compile(r"\s*(?:\$\{\{\s*)?github\.ref\s*==\s*'refs/heads/main'\s*(?:\}\}\s*)?")
+EXPRESSION = '${{'
 INPUT_EXPANSION = re.compile(r'\$\{\{[^}]*\b(?:github\.event\.)?inputs\.')
 
 
@@ -75,7 +84,25 @@ def runner_labels(job):
 def self_hosted(job):
     """Whether a job asks for a self-hosted runner."""
     labels, group = runner_labels(job)
-    return group or any(label == 'self-hosted' or label.startswith('rl-onprem') for label in labels)
+    return group or any(label.lower() == 'self-hosted' or label.lower().startswith('rl-onprem') for label in labels)
+
+
+def expression_valued(job):
+    """Which of a job's runs-on and environment are written as expressions."""
+    found = []
+    if EXPRESSION in str(job.get('runs-on', '')):
+        found.append('runs-on')
+    if EXPRESSION in str(environment(job) or ''):
+        found.append('environment')
+    return found
+
+
+def script_text(step):
+    """The script a step runs: its run:, or actions/github-script's script:."""
+    text = str(step.get('run', ''))
+    if str(step.get('uses', '')).startswith('actions/github-script@'):
+        text += str((step.get('with') or {}).get('script', ''))
+    return text
 
 
 def environment(job):
@@ -125,15 +152,17 @@ def check_workflow(path, workflow, private):
                 problems.append(f'{where}: runs on a self-hosted runner in a public repository')
             else:
                 problems += [f'{where}: on a self-hosted runner but {p}' for p in trigger_problems(events)]
-                if not MAIN_GUARD.search(str(job.get('if', ''))):
-                    problems.append(f"{where}: on a self-hosted runner without if: github.ref == 'refs/heads/main'")
+                if not MAIN_GUARD.fullmatch(str(job.get('if', ''))):
+                    problems.append(f"{where}: on a self-hosted runner without exactly if: github.ref == 'refs/heads/main'")
+        for key in expression_valued(job):
+            problems.append(f'{where}: {key} is an expression; write it out so the check can read it')
         if environment(job) == DISPATCH_ENVIRONMENT and not private:
             problems += [f'{where}: uses the dispatch environment but {p}' for p in trigger_problems(events)]
             if checks_out_another_ref(workflow):
                 problems.append(f'{where}: uses the dispatch environment in a workflow that checks out another ref')
         for step in job.get('steps') or []:
-            if INPUT_EXPANSION.search(str(step.get('run', ''))):
-                problems.append(f'{where}: a run step expands inputs directly; pass them through env:')
+            if INPUT_EXPANSION.search(script_text(step)):
+                problems.append(f'{where}: a step\'s script expands inputs directly; pass them through env:')
     return problems
 
 

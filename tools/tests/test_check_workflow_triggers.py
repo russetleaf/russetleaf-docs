@@ -105,7 +105,7 @@ class Rules(unittest.TestCase):
 
     def test_private_self_hosted_without_main_guard_fails(self):
         text = RECEIVER.replace("    if: github.ref == 'refs/heads/main'\n", '')
-        self.assertIn('without if:', ' '.join(self.problems(text, private=True)))
+        self.assertIn('without exactly if:', ' '.join(self.problems(text, private=True)))
 
     def test_private_self_hosted_on_pull_request_fails(self):
         text = RECEIVER.replace('  workflow_dispatch:', '  pull_request:\n  workflow_dispatch:')
@@ -122,6 +122,37 @@ class Rules(unittest.TestCase):
             with self.subTest(expr=expr):
                 text = RECEIVER.replace('echo "${CALLER_SHA}"', f'echo "{expr}"')
                 self.assertIn('expands inputs directly', ' '.join(self.problems(text, private=True)))
+
+    def test_weakened_main_guard_fails(self):
+        for guard in ("github.ref == 'refs/heads/main' || true", "always() || github.ref == 'refs/heads/main'"):
+            with self.subTest(guard=guard):
+                text = RECEIVER.replace("if: github.ref == 'refs/heads/main'", f'if: {guard}')
+                self.assertIn('without exactly if:', ' '.join(self.problems(text, private=True)))
+
+    def test_main_guard_in_an_expression_passes(self):
+        text = RECEIVER.replace("if: github.ref == 'refs/heads/main'", "if: ${{ github.ref == 'refs/heads/main' }}")
+        self.assertEqual(self.problems(text, private=True), [])
+
+    def test_self_hosted_label_in_another_case_fails(self):
+        for label in ('RL-ONPREM', 'Self-Hosted'):
+            with self.subTest(label=label):
+                text = CI.replace('runs-on: ubuntu-24.04', f'runs-on: {label}')
+                self.assertIn('self-hosted runner in a public', ' '.join(self.problems(text)))
+
+    def test_expression_runs_on_fails(self):
+        text = CI.replace('    runs-on: ubuntu-24.04', "    strategy:\n      matrix:\n        r: [rl-onprem]\n    runs-on: ${{ matrix.r }}")
+        self.assertIn('runs-on is an expression', ' '.join(self.problems(text)))
+
+    def test_expression_environment_fails(self):
+        text = CALLER.replace('environment: dispatch', "environment: ${{ 'dispatch' }}")
+        self.assertIn('environment is an expression', ' '.join(self.problems(text)))
+
+    def test_input_expansion_in_github_script_fails(self):
+        text = RECEIVER + '''      - uses: actions/github-script@0000000000000000000000000000000000000000
+        with:
+          script: console.log("${{ inputs.caller_sha }}")
+'''
+        self.assertIn('expands inputs directly', ' '.join(self.problems(text, private=True)))
 
     def test_on_as_a_string_and_a_list(self):
         self.assertEqual(cwt.triggers({True: 'push'}), {'push': None})
