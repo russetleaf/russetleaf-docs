@@ -163,39 +163,55 @@ The test needs the account to have no account-level S3 Block Public Access, whic
     acct="$(aws sts get-caller-identity "${p[@]}" --query Account --output text)"
     aws s3control get-public-access-block "${p[@]}" --account-id "${acct}" \
       --query 'PublicAccessBlockConfiguration.*' --output text
-    aws s3control delete-public-access-block "${p[@]}" --account-id "${acct}"
-    aws s3control get-public-access-block "${p[@]}" --account-id "${acct}" \
-      2>&1 | grep -o 'NoSuch[A-Za-z]*'
+    left="$(aws s3api list-buckets "${p[@]}" --no-paginate --output text \
+      --query "length(Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')])")"
+    left_cf="$(aws cloudfront list-distributions "${p[@]}" --no-paginate --output text \
+      --query "length(DistributionList.Items[?Comment=='rl-policytest-rcp-test'] || \`[]\`)")"
+    left_oac="$(aws cloudfront list-origin-access-controls "${p[@]}" --no-paginate --output text \
+      --query "length(OriginAccessControlList.Items[?Name=='rl-policytest-rcp-test'] || \`[]\`)")"
+    if [ "${left}" = 0 ] && [ "${left_cf}" = 0 ] && [ "${left_oac}" = 0 ]; then
+      aws s3control delete-public-access-block "${p[@]}" --account-id "${acct}"
+      aws s3control get-public-access-block "${p[@]}" --account-id "${acct}" \
+        2>&1 | grep -o 'NoSuch[A-Za-z]*'
+    else
+      echo "leftovers from an earlier test (buckets ${left}, distributions ${left_cf}, origin access controls ${left_oac}): run step 6 first, nothing changed"
+    fi
     ```
 
-    Expected: the ARN; no buckets (no output); `None` for the distributions and for the origin access controls; `True` four times, the account's own setting; then `NoSuchPublicAccessBlockConfiguration` once it is deleted, which also rules out an Organization-level setting. If the delete is refused with "Access Denied", the Organization's S3 policy applies to the account: stop, since it should not, and check its attachments in `envs/org`.
+    Expected: the ARN; no buckets (no output); `None` for the distributions and for the origin access controls; `True` four times, the account's own setting; then `NoSuchPublicAccessBlockConfiguration` once it is deleted, which also rules out an Organization-level setting. The delete runs only when no test resource is left; otherwise the block prints `leftovers from an earlier test …` and changes nothing. If the delete is refused with "Access Denied", the Organization's S3 policy applies to the account: stop, since it should not, and check its attachments in `envs/org`.
 
 2. **Create the bucket with a public-read policy:**
 
     ```bash
     p=(--profile rl-policytest-admin --region us-east-1)
-    b="rl-policytest-rcp-test-$(tr -dc 'a-z0-9' </dev/urandom | head -c 8)"
-    echo "bucket: ${b}"
-    f=/dev/shm/rl-rcp-test.txt
-    printf 'rcp test\n' >"${f}"
-    aws s3api create-bucket "${p[@]}" --bucket "${b}" \
-      --query Location --output text
-    aws s3api put-object "${p[@]}" --bucket "${b}" --key test.txt \
-      --body "${f}" --query ETag --output text
-    bpa='BlockPublicAcls=true,IgnorePublicAcls=true,'
-    bpa+='BlockPublicPolicy=false,RestrictPublicBuckets=false'
-    aws s3api put-public-access-block "${p[@]}" --bucket "${b}" \
-      --public-access-block-configuration "${bpa}"
-    pol="$(jq -nc --arg r "arn:aws:s3:::${b}/test.txt" '{
-      Version: "2012-10-17",
-      Statement: [{Sid: "PublicReadTest", Effect: "Allow", Principal: "*",
-        Action: "s3:GetObject", Resource: $r}]}')"
-    aws s3api put-bucket-policy "${p[@]}" --bucket "${b}" --policy "${pol}"
-    aws s3api get-bucket-policy-status "${p[@]}" --bucket "${b}" \
-      --query PolicyStatus.IsPublic --output text
+    left="$(aws s3api list-buckets "${p[@]}" --no-paginate --output text \
+      --query "length(Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')])")"
+    if [ "${left}" = 0 ]; then
+      b="rl-policytest-rcp-test-$(tr -dc 'a-z0-9' </dev/urandom | head -c 8)"
+      echo "bucket: ${b}"
+      f=/dev/shm/rl-rcp-test.txt
+      printf 'rcp test\n' >"${f}"
+      aws s3api create-bucket "${p[@]}" --bucket "${b}" \
+        --query Location --output text
+      aws s3api put-object "${p[@]}" --bucket "${b}" --key test.txt \
+        --body "${f}" --query ETag --output text
+      bpa='BlockPublicAcls=true,IgnorePublicAcls=true,'
+      bpa+='BlockPublicPolicy=false,RestrictPublicBuckets=false'
+      aws s3api put-public-access-block "${p[@]}" --bucket "${b}" \
+        --public-access-block-configuration "${bpa}"
+      pol="$(jq -nc --arg r "arn:aws:s3:::${b}/test.txt" '{
+        Version: "2012-10-17",
+        Statement: [{Sid: "PublicReadTest", Effect: "Allow", Principal: "*",
+          Action: "s3:GetObject", Resource: $r}]}')"
+      aws s3api put-bucket-policy "${p[@]}" --bucket "${b}" --policy "${pol}"
+      aws s3api get-bucket-policy-status "${p[@]}" --bucket "${b}" \
+        --query PolicyStatus.IsPublic --output text
+    else
+      echo "a test bucket already exists (${left}): nothing created; use the block below, or step 6 to start again"
+    fi
     ```
 
-    Expected: the bucket's name, `/` and its name, an entity tag, then `True`: S3 rates the policy public, so S3 itself would let anyone read the object. If `put-bucket-policy` fails because `BlockPublicPolicy` prevents it, the bucket's setting has not taken effect yet: wait a minute and run this block, which finds the bucket again by name (a logged block's variables do not reach the next one) and repeats the policy's last three commands:
+    Expected: the bucket's name, `/` and its name, an entity tag, then `True`. The block creates a bucket only when no test bucket exists, so running it again never makes a second one (the later steps find the bucket by its prefix, and step 6 deletes one): S3 rates the policy public, so S3 itself would let anyone read the object. If `put-bucket-policy` fails because `BlockPublicPolicy` prevents it, the bucket's setting has not taken effect yet: wait a minute and run this block, which finds the bucket again by name (a logged block's variables do not reach the next one) and repeats the policy's last three commands:
 
     ```bash
     p=(--profile rl-policytest-admin --region us-east-1)
@@ -224,12 +240,16 @@ The test needs the account to have no account-level S3 Block Public Access, whic
     p=(--profile rl-policytest-admin --region us-east-1)
     b="$(aws s3api list-buckets "${p[@]}" \
       --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --no-paginate --output text)"
-    curl -s -o /dev/null -w 'anonymous HTTPS: %{http_code}\n' \
-      "https://${b}.s3.us-east-1.amazonaws.com/test.txt"
-    aws s3api get-object "${p[@]}" --bucket "${b}" --key test.txt \
-      --endpoint-url http://s3.us-east-1.amazonaws.com /dev/null
-    aws s3api get-object "${p[@]}" --bucket "${b}" --key test.txt \
-      /dev/null --query ContentLength --output text
+    if [[ "${b}" =~ ^rl-policytest-rcp-test-[a-z0-9]{8}$ ]]; then
+      curl -s -o /dev/null -w 'anonymous HTTPS: %{http_code}\n' \
+        "https://${b}.s3.us-east-1.amazonaws.com/test.txt"
+      aws s3api get-object "${p[@]}" --bucket "${b}" --key test.txt \
+        --endpoint-url http://s3.us-east-1.amazonaws.com /dev/null
+      aws s3api get-object "${p[@]}" --bucket "${b}" --key test.txt \
+        /dev/null --query ContentLength --output text
+    else
+      echo "bucket: NONE (run step 2 first)"
+    fi
     ```
 
     Expected:
@@ -284,7 +304,7 @@ The test needs the account to have no account-level S3 Block Public Access, whic
       --query "Buckets[?starts_with(Name, 'rl-policytest-rcp-test-')].Name | [0]" --no-paginate --output text)"
     read -r dist domain < <(aws cloudfront list-distributions "${p[@]}" \
       --query "DistributionList.Items[?Comment=='rl-policytest-rcp-test'] | [0].[Id,DomainName]" --no-paginate --output text)
-    if [[ "${dist:-}" =~ ^E[A-Z0-9]+$ ]]; then
+    if [[ "${dist:-}" =~ ^E[A-Z0-9]+$ ]] && [[ "${b}" =~ ^rl-policytest-rcp-test-[a-z0-9]{8}$ ]]; then
       acct="$(aws sts get-caller-identity "${p[@]}" \
         --query Account --output text)"
       pol="$(jq -nc --arg r "arn:aws:s3:::${b}/test.txt" \
@@ -298,7 +318,7 @@ The test needs the account to have no account-level S3 Block Public Access, whic
       aws cloudfront wait distribution-deployed "${p[@]}" --id "${dist}"
       curl -s -w '\nCloudFront: %{http_code}\n' "https://${domain}/test.txt"
     else
-      echo "no distribution from step 4: stop"
+      echo "no distribution from step 4, or no bucket: stop"
     fi
     ```
 
@@ -536,7 +556,7 @@ These match the step's test in the [plan](../plan.md#step-20-aws-organization-an
 ## If something goes wrong
 
 - **A long command arrives in pieces** (`command not found` for a word such as `--query`): the lines were broken by the paste. Nothing runs whole, and the guards in each block stop a broken run before it creates anything; check with the read-only command at the start of the part, and paste the block again.
-- **The terminal closes during Part 4:** the bucket, distribution and origin access control IDs are on screen; delete them by hand with the commands of step 6, setting `p`, `b`, `dist` and `oac` first.
+- **The terminal closes during Part 4:** run step 6 again in a new terminal: it finds the bucket, distribution and origin access control again by name, deletes each one it finds, and turns the account's Block Public Access on again.
 - **The account stays in Suspended:** run Part 5, step 3; if the move fails, `tofu apply` in `russetleaf-infra/envs/org` moves the account back to Policy Staging.
 
 ## References
@@ -554,3 +574,5 @@ These match the step's test in the [plan](../plan.md#step-20-aws-organization-an
 - AWS: ["Use Service Control Policies to control account instance creation"](https://docs.aws.amazon.com/singlesignon/latest/userguide/control-account-instance.html), IAM Identity Center User Guide, checked 2026-12-27
 - AWS: ["Testing your permissions"](https://docs.aws.amazon.com/kms/latest/developerguide/testing-permissions.html), AWS KMS Developer Guide, checked 2026-12-27
 - AWS: ["AWS global condition context keys"](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html), checked 2026-12-20
+- AWS: ["Setting the output format in the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-output-format.html), checked 2026-12-28
+- AWS: ["Using the pagination options in the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-pagination.html), checked 2026-12-28

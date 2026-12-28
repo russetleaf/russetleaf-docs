@@ -71,7 +71,14 @@ The clusters and workflows post through one custom Slack app, with a single perm
     ```
 
 2. **Install it** to the workspace from the app's settings page, and copy the **Bot token** (it starts with `xoxb-`) into a new Bitwarden **Login** item named `Slack russetleaf - bot token`, in its **Password** field. It moves to AWS Secrets Manager in step 4.2; it is never committed or put in a shell profile. Add it to the credential inventory when that is written (step 4.2).
-3. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): in the Bitwarden app, with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `Slack russetleaf - bot token`. Expected: exactly one item, whose **Password** field is filled; do not reveal or copy it. Then check that the token **works**, with Slack's `auth.test`, the token read from the item and sent in a header, never printed. Unlock the CLI first, on its own:
+3. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): in the Bitwarden app, with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `Slack russetleaf - bot token`. Expected: exactly one item, whose **Password** field is filled; do not reveal or copy it. Then check that the token **works**, with Slack's `auth.test`, the token read from the item and sent in a header, never printed. First check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -167,7 +174,14 @@ Two free services watch the platform from outside, so a dead cluster or a broken
 3. **Check the subscriptions:** in `#rl-security`, send `/feed list`. Slackbot answers, visible only to the sender, with both feeds, each with an ID number and its title ("Kubernetes Vulnerability Announcements - CVE Feed" and "Security | WordPress News"); `/feed remove <ID>` removes one.
 
 4. **Create the incoming webhook** on `russetleaf-bot` (the operator must be a member of `#rl-security`, which is private): at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar, and turn **Activate Incoming Webhooks** on. Slack then shows "You've changed the permission scopes your app uses. Please reinstall your app for these changes to take effect" (as the screen showed it on 2026-12-02), since a webhook adds a permission. Select **Add New Webhook** (some of Slack's pages call it **Add New Webhook to Workspace**), pick `#rl-security`, and select **Allow** (some of Slack's pages call it **Authorize**). The new URL appears under **Webhook URLs for Your Workspace**, with `rl-security` in its **Channel** column, and the reinstall message is gone. The page's **Sample curl request to post to a channel** shows a webhook URL in full, so the page is never captured in a screenshot or shared. It is a secret (it posts to the channel without any other sign-in): copy it into a new Bitwarden item, **Note** type, named `Slack russetleaf #rl-security - incoming webhook`, with the URL as the note, and add it to the credential inventory when that is written (step 4.2). The second person in **Webhook URLs for Your Workspace** is the label Slack shows. <!-- style: allow -->
-5. **Put it in the workflow's environment,** `slack-security` in `russetleaf-docs`, which only `main` can use, as for Renovate ([Renovate setup guide, Part 4](renovate.md#part-4-the-workflows-secrets-in-the-renovate-environment-once)). In a terminal:
+5. **Put it in the workflow's environment,** `slack-security` in `russetleaf-docs`, which only `main` can use, as for Renovate ([Renovate setup guide, Part 4](renovate.md#part-4-the-workflows-secrets-in-the-renovate-environment-once)). In a terminal, first check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -207,9 +221,18 @@ Two free services watch the platform from outside, so a dead cluster or a broken
       && printf '%s' "${url}" | gh secret set SLACK_WEBHOOK_URL --env slack-security -R russetleaf/russetleaf-docs \
       && echo "SLACK_WEBHOOK_URL set" || echo "SLACK_WEBHOOK_URL not set"
     unset url
-    bw lock && unset BW_SESSION
     gh secret list --env slack-security -R russetleaf/russetleaf-docs     # SLACK_WEBHOOK_URL
     ```
+
+    Expected: two JSON objects (the environment and the `main` branch policy), `Syncing complete.`, `SLACK_WEBHOOK_URL set`, then the list with `SLACK_WEBHOOK_URL`. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 
 6. **Run the workflow once by hand,** after the pull request that adds it is merged (it runs from `main`, the only branch the environment allows), which posts the last seven days' advisories, one message per day that has any:
 
@@ -232,7 +255,29 @@ Step 4.4. Alertmanager on `rl-onprem` sends its always-firing `Watchdog` alert t
     2. Under **Schedule**, select **Change Schedule…**, keep the **Simple** schedule, set **Period** to `1` **minutes** and **Grace Time** to `5` **minutes**, and **Save**.
 4. **Notifications:** a new check starts with every integration of the project **ON**. Under **Notification Methods** on the check's page, leave the Slack integration to `#rl-critical` (Part 4) **ON**, and select **ON** next to any other method to turn it **OFF**.
 5. **Save its ping URL:** in the Bitwarden desktop app, with the project's account active (the account icon at the top right), under **How To Ping**, copy the URL (`https://hc-ping.com/<UUID>`) into a new Bitwarden login item, `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`, in its **Password** field (the URL is the secret), with the check's page as its website. Clear the clipboard afterwards.
-6. **Check that the item is where the cluster's setup reads it:** in a terminal, with the project's Bitwarden CLI unlocked (`export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"`, then `export BW_SESSION="$(bw unlock --raw)"` on its own), run `bw sync`, then `bw list items --search 'rl-onprem alertmanager ping URL' | jq -r '.[].name'`, which prints the item's name only, then `bw lock`. Expected: exactly `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`; nothing means the item was saved in another account. Then check that the URL **works**, without pinging it, since a ping starts the check's clock and an alert follows if Alertmanager does not ping within 6 minutes: in the desktop app, open the item, show the **Password** with its eye icon, and compare it with the URL under **How To Ping** on the check's page; they are the same.
+6. **Check that the item is where the cluster's setup reads it:** in a terminal, first check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    bw list items --search 'rl-onprem alertmanager ping URL' | jq -r '.[].name'
+    ```
+
+    Expected: `Syncing complete.`, then exactly `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL` (the item's name only); nothing means the item was saved in another account. Then check that the URL **works**, without pinging it, since a ping starts the check's clock and an alert follows if Alertmanager does not ping within 6 minutes: in the desktop app, open the item, show the **Password** with its eye icon, and compare it with the URL under **How To Ping** on the check's page; they are the same.
 
 The check stays **new** until Alertmanager's first ping. The URL reaches the cluster as the Secret `monitoring-heartbeat-url` (`russetleaf-gitops`' `bootstrap/onprem/README.md`), and a leaked URL is replaced as the [credential leak runbook](../../runbooks/credential-leak.md#heartbeat-url) describes.
 
@@ -274,7 +319,14 @@ Then `tofu apply` in `envs/security` creates the configurations `rl-security` (b
 Cloudflare posts tunnel health, tunnel changes and HTTP DDoS attacks to `#rl-onprem-alerts` through an incoming webhook on `russetleaf-bot`, which OpenTofu gives Cloudflare as a webhook destination (Phase 1 [step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md), decision 9).
 
 1. **Create the incoming webhook:** at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar (already on since Part 5). Select **Add New Webhook**, pick `#rl-onprem-alerts`, and select **Allow**. The new URL appears under **Webhook URLs for Your Workspace**, with `rl-onprem-alerts` in its **Channel** column. The URL is a secret, and the page shows it in full, so the page is never captured in a screenshot: copy it into a new Bitwarden item, **Note** type, named `Slack russetleaf #rl-onprem-alerts - incoming webhook`, with the URL as the note. <!-- style: allow -->
-2. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). In a terminal, unlock the CLI on its own if `bw status` does not show `unlocked` (it prompts):
+2. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). In a terminal, first check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"

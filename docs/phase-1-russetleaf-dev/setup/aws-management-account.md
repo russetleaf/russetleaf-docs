@@ -122,7 +122,7 @@ OpenTofu manages the Organization from step 2.0, but it needs a way to sign in f
 
 ## Part 3: Workstation profiles for every account (step 2.0)
 
-Once OpenTofu has created the member accounts and assigned the operator's permission sets in them, the workstation gets one profile per account and permission set, named by the [naming standard](../../standards/naming.md#aws): `rl-<account code>-admin` and `rl-<account code>-readonly`. Each profile is five lines in `~/.aws/config` that name the `russetleaf` session from Part 2, step 9, an account ID and a role, so they are generated from the Organization's list of accounts rather than typed into `aws configure sso` once per profile. The file holds no secrets.
+Once OpenTofu has created the member accounts and assigned the operator's permission sets in them, the workstation gets one profile per account and permission set, named by the [naming standard](../../standards/naming.md#aws): `rl-<account code>-admin` and `rl-<account code>-readonly`. Each profile is six lines in `~/.aws/config` (its header and five settings) that name the `russetleaf` session from Part 2, step 9, an account ID and a role, so they are generated from the Organization's list of accounts rather than typed into `aws configure sso` once per profile. The file holds no secrets.
 
 1. **Generate the profiles** into a file in the private folder `/dev/shm/rl-aws-profiles` (in memory, readable only by the operator), skipping `rl-mgmt-admin`, which Part 2 created. The folder has a fixed name so that steps 2 and 3, which a hand-off logs in child shells of their own, find the file without a variable carried from this block:
 
@@ -191,7 +191,13 @@ Once OpenTofu has created the member accounts and assigned the operator's permis
     done
     ```
 
-    Expected: 14 lines, each profile ending `-admin` with `AWSReservedSSO_admin` and each ending `-readonly` with `AWSReservedSSO_read-only`. Then delete the copy, `rm ~/.aws/config.bak`.
+    Expected: 14 lines, each profile ending `-admin` with `AWSReservedSSO_admin` and each ending `-readonly` with `AWSReservedSSO_read-only`. Then delete the copy:
+
+    ```bash
+    rm ~/.aws/config.bak && echo "copy deleted"
+    ```
+
+    Expected: `copy deleted`. If a profile failed above, keep the copy instead and restore it with `cp -p ~/.aws/config.bak ~/.aws/config` before running steps 1 to 3 again.
 
 **Checks:**
 

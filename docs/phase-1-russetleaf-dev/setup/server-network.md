@@ -324,14 +324,21 @@ The workstation's private key is generated on the workstation and never leaves i
         udisksctl unmount --block-device "$(findmnt -no SOURCE "${kit_usb}")"
         ```
 
-    3. **Point to it from the router's Bitwarden item** (`rl-onprem-rt01 - admin login`), so the vault says where the backup is. Unlock the CLI in the project's data folder (logged in once already, in the [workstation Bitwarden setup guide](workstation-bitwarden.md)), on its own, since it asks for the master password:
+    3. **Point to it from the router's Bitwarden item** (`rl-onprem-rt01 - admin login`), so the vault says where the backup is. First check the CLI, read-only, in the project's data folder (logged in once already, in the [workstation Bitwarden setup guide](workstation-bitwarden.md)):
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+        ```
+
+        Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
         ```bash
         export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
         export BW_SESSION="$(bw unlock --raw)"
         ```
 
-        Then replace the note's backup line, check it ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), lock the CLI and delete the folder in memory:
+        Then replace the note's backup line, check it ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) and delete the folder in memory:
 
         ```bash
         export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -344,11 +351,18 @@ The workstation's private key is generated on the workstation and never leaves i
           | bw encode | bw edit item "${item_id}" >/dev/null && echo "Note updated"
         bw sync
         bw get item "${item_id}" | jq -r '[.notes | split("\n")[] | select(startswith("Configuration backup: "))] | "\(length) backup line(s)"'
-        bw lock && unset BW_SESSION
         rm -rf /dev/shm/rl-router
         ```
 
-    Expected: `Note updated`, then `1 backup line(s)`.
+        Expected: `Note updated`, then `1 backup line(s)`. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw lock
+        unset BW_SESSION
+        ```
+
+        Expected: `Your vault is locked.`
 
     Repeat all of step 1 (the export, then sub-steps 1 to 3) after every configuration change: sub-steps 2 and 3 replace the older backup in all three places and its line in the note. To restore: decrypt the file with the kit passphrase (`gpg --output /dev/shm/rl-onprem-rt01.bin --decrypt <file>`), and import it on the same page of the ER605.
 2. **BIOS administrator passwords** on all three nodes, so the firmware settings cannot be changed without one. Generate each in Bitwarden as a [firmware password](account-sign-in.md#generated-passwords-and-passphrases), **20 characters, only `a-z` and `0-9`** (the generator's **Password** type, **Length** 20, with only **a-z** and **0-9** on), the one format all three accept (the OptiPlex 3050's and 5060's take 4 to 32 characters; the ThinkCentre's is not case sensitive), and save it in an item per node, named after its hostname (`rl-onprem-cp01 - firmware administrator`, `rl-onprem-cp02 - firmware administrator` and `rl-onprem-cp03 - firmware administrator`), before entering it. **Check each item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) before entering its password: with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for its name; exactly one item is found, with its **Password** filled. It **works** when the firmware asks for it, copied from the item, on opening the setup screens again after **Save and exit**. The other BIOS settings (Secure Boot, the TPM, power-on after a power cut) are part of step 2.2.

@@ -60,7 +60,14 @@ The workflow pushes with a **fine-grained personal access token** of the operato
     <!-- vale on -->
 5. Under **Add resource permissions**, on the **Group and project** tab, select the **Repository** checkbox; the **Code** permission then appears under it: choose **Push** for it. Select nothing else: pushing over HTTPS needs only this permission.
 6. Select **Generate token**, and copy the token at once into a new Bitwarden item named `GitLab russetleaf/<repo> - personal access token` (for example `GitLab russetleaf/russetleaf-gitops - personal access token`): GitLab does not show it again. Record its expiry date in the item's notes; the credential inventory (step 4.2) lists it for renewal.
-7. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) in a terminal, unlocking the CLI first, on its own:
+7. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) in a terminal. First check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -103,7 +110,14 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
       -f name=main -f type=branch
     ```
 
-2. **Unlock the Bitwarden CLI** in the project's data folder, on its own:
+2. **Check the Bitwarden CLI** in the project's data folder (read-only):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -137,7 +151,15 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
     gh secret list --env gitlab-sync -R "russetleaf/${repo}"      # GITLAB_PAT, GITLAB_URL, GITLAB_USERNAME
     ```
 
-4. **Lock the CLI** once every repo is done: `bw lock && unset BW_SESSION`.
+4. **Lock the CLI** once every repo is done, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 
 ## Part 6: Test the mirror
 

@@ -103,7 +103,14 @@ mkdir -m 700 "${GNUPGHOME}"
 
     The decryption prints `backup test` after asking for the key's passphrase.
 
-4. **Save the public key in Bitwarden:** paste the contents of `gpg-public-key.asc` (`cat "${RL_KIT}/gpg-public-key.asc"`) into the notes of `GnuPG russetleaf - backups key`, and save. Step 2.5 gives it to the cluster's backup job. **Check the finished item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), unlocking the CLI first, on its own:
+4. **Save the public key in Bitwarden:** paste the contents of `gpg-public-key.asc` (`cat "${RL_KIT}/gpg-public-key.asc"`) into the notes of `GnuPG russetleaf - backups key`, and save. Step 2.5 gives it to the cluster's backup job. **Check the finished item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). First check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -135,7 +142,14 @@ mkdir -m 700 "${GNUPGHOME}"
 
 The kit file is generated from Bitwarden rather than typed, so every password and recovery code in it is an exact copy, and every refresh is the same command.
 
-1. **Generate the kit file** from the whole vault, as text in memory. First unlock Bitwarden on its own, since a prompt in the middle of a pasted block takes the lines pasted after it as its input and garbles them; `bw unlock` asks for the master password:
+1. **Generate the kit file** from the whole vault, as text in memory. First check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since a prompt in the middle of a pasted block takes the lines pasted after it as its input and garbles them; `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -286,7 +300,14 @@ The kit file is generated from Bitwarden rather than typed, so every password an
 
 This part adds a copy of the **whole vault** that can be read and imported **without Bitwarden**: a plain JSON export, encrypted with GPG and the memorized kit passphrase. The kit file holds only the root credentials, as text for a person to sign in with; the export is the whole vault, with Bitwarden's complete record of each item (its type, password history, saved passkeys and URI settings, and the `Shared accounts` collection), so if Bitwarden's service, apps or account are unavailable for good, GnuPG and the passphrase alone rebuild the vault in one import, into a new Bitwarden account or another password manager, instead of it being typed in again from the printed kit. Bitwarden's own encrypted exports are not used, because both kinds need Bitwarden to read them: an "account restricted" export imports only into the same account, and a "password protected" one into a Bitwarden account. A vault export does not include organization items, so the `Shared accounts` collection is exported separately, as a second file.
 
-1. **Unlock the CLI and sync,** so the export is current. Unlock (skip this if the CLI is still unlocked from Part 2) in a block of its own, not logged, since `bw unlock` asks for `Master password`, the project account's master password, typed from memory, and the next pasted line would become its answer:
+1. **Unlock the CLI and sync,** so the export is current. First check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes`, then `Bitwarden unlocked`. On `project vault: NO`, stop. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)), the project account's master password, typed from memory, and the next pasted line would become its answer:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"

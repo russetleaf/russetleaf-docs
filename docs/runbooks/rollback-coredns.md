@@ -144,19 +144,38 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
     git -C ~/GitHub/russetleaf-gitops status --short
     ```
 
-    **Expected:** a branch name and no `status` output. If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. Then set the broken commit by command (the newest commit on `main` that touched CoreDNS; check that it is the one Checks, step 2, found) and create the revert. `git pull` and `git push` ask for a touch of the YubiKey plugged in (the SSH key, no PIN), and the signed revert commit asks for a touch again (the signing key):
+    **Expected:** a branch name and no `status` output. If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. Then bring `main` up to date and list the newest commits that touched CoreDNS; this changes nothing in the cluster or on GitHub. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
     git switch main && git pull --ff-only
-    bad="$(git log -1 --format=%H -- platform/coredns bootstrap/onprem/coredns.yaml)"
-    git log -1 --oneline "${bad}"
-    git switch -c "pm-revert-coredns-${bad:0:7}"
-    git revert --no-edit "${bad}"
-    git push -u origin "pm-revert-coredns-${bad:0:7}"
+    git log -5 --format='%h %s' -- platform/coredns bootstrap/onprem/coredns.yaml | cat -n
     ```
 
-    **Expected:** `Already up to date.` or a fast-forward; the broken commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop, and undo the branch (the push asks for a touch of the YubiKey):
+    **Expected:** `Already up to date.` or a fast-forward, then up to five commits, numbered from 1 (the newest). Find the broken one, the commit Checks, step 2, found (usually `1`). Then enter its number, in a block of its own, not logged, since `read` waits for the answer and the next pasted line would become it; the prompt is `Number of the broken commit (1-5):`, and the answer is the number from the list, typed:
+
+    ```bash
+    read -r -p 'Number of the broken commit (1-5): ' n && printf '%s\n' "${n}" >/dev/shm/rl-coredns-revert-n
+    ```
+
+    Then create the revert. The block reads the number back from `/dev/shm`, since a logged block's variables do not reach the next one, and creates nothing unless the number is 1 to 5 and names a commit. The push asks for a touch of the YubiKey (the SSH key), and the signed revert commit asks for a touch again (the signing key):
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    for _ in 1; do
+      n="$(cat /dev/shm/rl-coredns-revert-n 2>/dev/null)"
+      [[ "${n}" =~ ^[1-5]$ ]] || { echo "number: ${n:-NONE}, not 1 to 5: nothing created"; break; }
+      bad="$(git log -1 --skip=$((n - 1)) --format=%H -- platform/coredns bootstrap/onprem/coredns.yaml)"
+      [ -n "${bad}" ] || { echo "no commit at number ${n}: nothing created"; break; }
+      git log -1 --oneline "${bad}"
+      git switch -c "pm-revert-coredns-${bad:0:7}" &&
+        git revert --no-edit "${bad}" &&
+        git push -u origin "pm-revert-coredns-${bad:0:7}"
+    done
+    rm -f /dev/shm/rl-coredns-revert-n
+    ```
+
+    **Expected:** the chosen commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop, and undo the branch (the push asks for a touch of the YubiKey):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -165,23 +184,14 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
       git switch main
       git branch -D "pm-revert-coredns-${short}"
       git push origin --delete "pm-revert-coredns-${short}"
+    else
+      echo "not on a pm-revert-coredns branch: nothing undone"
     fi
-    git log -5 --format='%h %s' -- platform/coredns bootstrap/onprem/coredns.yaml | cat -n
     ```
 
-    **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-coredns-<short-sha>`, the remote branch deleted, then the five newest commits that touched CoreDNS, numbered from 1 (the one just tried). Then create the revert again from the right one: in the block below, change the `n=2` on its first line to that commit's number in the list (typed, not pasted), and run it:
+    **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-coredns-<short-sha>`, and the remote branch deleted. Then go back to the list above, enter the right number, and create the revert again.
 
-    ```bash
-    n=2
-    cd ~/GitHub/russetleaf-gitops
-    bad="$(git log -1 --skip=$((n - 1)) --format=%H -- platform/coredns bootstrap/onprem/coredns.yaml)"
-    git log -1 --oneline "${bad}"
-    git switch -c "pm-revert-coredns-${bad:0:7}"
-    git revert --no-edit "${bad}"
-    git push -u origin "pm-revert-coredns-${bad:0:7}"
-    ```
-
-    **Expected:** as in the first block, with the right commit's summary. Then open the pull request from the repository's template; the block reads the short hash back from the branch's name, since a logged block's variables do not reach the next one:
+    Then open the pull request from the repository's template; the block reads the short hash back from the branch's name:
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -193,11 +203,15 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
+    for _ in $(seq 1 30); do
+      [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
+      sleep 10
+    done
     gh pr checks --watch && gh pr merge --squash --delete-branch
     git switch main && git pull --ff-only
     ```
 
-    **Expected:** every check `pass`; the merge; `main` fast-forwarded to the squashed revert. If a check fails, nothing is merged: fix the cause before running the block again.
+    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`; the merge; `main` fast-forwarded to the squashed revert. If a check fails, nothing is merged: fix the cause before running the block again.
 
 2. **Sync CoreDNS by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 
