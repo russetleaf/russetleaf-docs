@@ -36,6 +36,41 @@ class HeadingTest(unittest.TestCase):
         self.assertFalse(hook.has_open_items('There are no open items mentioned in passing? no'))
 
 
+class FullListTest(unittest.TestCase):
+    """The list is given in full, so a long list passes and a pointer does not (2026-12-28)."""
+
+    def long_list(self, n=100):
+        items = '\n'.join(f'- item {i}: something still to do, with its detail' for i in range(n))
+        return ('Done.\n\n## Open items\n\n- **Decisions:**\n    1. 5.6: A recommended.\n'
+                + items + '\n- Independent background work: 10 running\n\nReply: **next**')
+
+    def test_hundred_line_list_accepted(self):
+        reply = self.long_list()
+        self.assertGreater(len(reply), hook.TAIL)
+        self.assertTrue(hook.has_open_items(reply))
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+
+    def test_prose_after_the_list_refused(self):
+        reply = 'Done.\n\n## Open items\n\n- a\n\nAnd then a paragraph of prose.'
+        self.assertFalse(hook.has_open_items(reply))
+
+    def test_pointers_refused(self):
+        for pointer in ['- The rest, as in my earlier reply.',
+                        '- Everything else: see the full list above.',
+                        '- Others in the order of the full list in that reply.',
+                        '- The remaining items, as listed in my 5.6 reply.']:
+            reply = ('Done.\n\n## Open items\n\n- Decisions: None\n' + pointer +
+                     '\n- Independent background work: 10 running\n')
+            result = hook.decide({'last_assistant_message': reply})
+            self.assertIsNotNone(result, pointer)
+            self.assertIn('given in full', result['reason'], pointer)
+
+    def test_status_file_pointer_on_the_background_line_allowed(self):
+        reply = ('Done.\n\n## Open items\n\n- Decisions: None\n- Independent background work: '
+                 '10 running (see `~/.local/state/russetleaf/agents-status.md`)\n')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+
+
 class BackgroundLineTest(unittest.TestCase):
     def test_line_required_in_open_items(self):
         reply = 'Done.\n\n## Open items\n\n- push'
