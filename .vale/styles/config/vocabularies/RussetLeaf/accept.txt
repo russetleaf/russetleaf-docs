@@ -282,3 +282,5 @@ IOChaos
 [Ll]ockdown
 vCluster
 conntrack
+[Cc]ryptoperiods?
+scrypt

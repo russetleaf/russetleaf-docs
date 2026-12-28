@@ -62,7 +62,7 @@ exit 0"
   printf "pub:u:4096:1:0:0::::::scESC:\nfpr:::::::::%s:\nsub:u:4096:1:0:0::::::e:\nfpr:::::::::1111111111111111111111111111111111111111:\n" "${fpr}"
 fi
 exit 0'
-  stub_script mise 'exit 0'
+  stub_script mise "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/mise.log'"
   # timew: no database until :yes creates one; each call is recorded in timew.log
   stub_script timew "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/timew.log'
 [[ \"\$1\" == :yes || -e '${BATS_TEST_TMPDIR}/timew-db' ]] && touch '${BATS_TEST_TMPDIR}/timew-db' && exit 0
@@ -90,6 +90,14 @@ exit 255"
   grep -q 'tee /etc/apt/sources.list.d/docker.list' "${BATS_TEST_TMPDIR}/sudo.log"
   grep -q 'tee /etc/apt/sources.list.d/mise.list' "${BATS_TEST_TMPDIR}/sudo.log"
   grep -q 'tee /etc/apt/sources.list.d/claude-code.list' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "a full run installs age at the pinned version with mise" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -qx 'use --global age@1.4.0' "${BATS_TEST_TMPDIR}/mise.log"
 }
 
 @test "a full run does not add the user to the docker group" {
