@@ -897,7 +897,7 @@ Review the policy reports, fix violations, then switch to **enforce**.
 
 ### Step 6.2: Argo Rollouts
 
-**Do:** `platform/argo-rollouts/`; convert WordPress to a `Rollout` with canary steps (for example, 20% → 50% → 100%) using the **Argo Rollouts Gateway API traffic-router plugin** (it shifts traffic by changing the WordPress `HTTPRoute`'s backend weights), and an `AnalysisTemplate` that queries Prometheus (the Cilium Gateway's error rate and latency for the WordPress Service; confirm the metric names for the installed Cilium version) ([ADR 1044](adr/1044-cilium-gateway-api.md)). Argo Rollouts notifications post canary steps, aborts and rollbacks to `#rl-deploys`.
+**Do:** `platform/argo-rollouts/`; convert WordPress to a `Rollout` with canary steps (for example, 20% → 50% → 100%) using the **Argo Rollouts Gateway API traffic-router plugin** (it shifts traffic by changing the WordPress `HTTPRoute`'s backend weights), and an `AnalysisTemplate` that queries Prometheus (the Cilium Gateway's error rate and latency for the WordPress Service; confirm the metric names for the installed Cilium version) ([ADR 1044](adr/1044-cilium-gateway-api.md)). Argo Rollouts notifications post canary steps, aborts and rollbacks to `#rl-deploys`. The [step 6.2 spec](../specs/phase-1/6.2-argo-rollouts.md) (draft, decisions pending).
 
 **Test:** a good image rolls out step by step; a deliberately broken image (for example, one that returns HTTP 500 errors) is **rolled back automatically**, and the rollback is announced in `#rl-deploys`.
 
