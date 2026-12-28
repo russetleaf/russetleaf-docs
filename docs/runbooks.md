@@ -106,6 +106,7 @@ One runbook per alert, named after it. Each group is written in the step that ad
 | Logging and Kubernetes audit | `LokiIngestionErrors`, `KubeExecIntoProdPod`, `KubeUnexpectedSecretRead`, `KubeAuditLogMissing` | [Phase 1 step 4.6](phase-1-russetleaf-dev/plan.md#step-46-logging-loki--alloy) |
 | Break-glass | `KubeBreakGlassAdminUsed` | [Phase 1 step 4.7](phase-1-russetleaf-dev/plan.md#step-47-cluster-access-oidc-sign-in-roles-and-sso) |
 | WordPress | `WordPressCronBacklog` and the chart's other alerts | [Phase 1 step 5.2](phase-1-russetleaf-dev/plan.md#step-52-wordpress-chart-and-deployment-russetleaf-gitopsappswordpress) |
+| On-demand staging | `StagingLeftRunning` (in `russetleaf-gitops`, written on the step's branch, not yet merged) | [Phase 1 step 5.6](phase-1-russetleaf-dev/plan.md#step-56-on-demand-staging) |
 | Runtime security | Falco allow-list and shell alerts, `FalcoNotRunning`, `FalcosidekickOutputErrors` | [Phase 1 step 7.1](phase-1-russetleaf-dev/plan.md#step-71-falco) |
 | Compliance | `ComplianceFailuresIncreased` | [Phase 1 step 7.2](phase-1-russetleaf-dev/plan.md#step-72-trivy-operator-kubescape-scan-and-talos-hardening-notes) |
 | Cost | `NamespaceDailyCostSpike` | [Phase 1 step 7.3](phase-1-russetleaf-dev/plan.md#step-73-opencost) |

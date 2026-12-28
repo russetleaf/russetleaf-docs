@@ -1,0 +1,559 @@
+# On-demand staging setup guide
+
+The step-by-step procedure for the parts of on-demand staging (Phase 1 [step 5.6](../plan.md#step-56-on-demand-staging), [spec](../../specs/phase-1/5.6-on-demand-staging.md)) that are done by hand: the order in which its changes are merged and applied, the Argo CD account `staging-test`'s token and the Slack bot token's copy in Secrets Manager, the first run of the workflow `staging-test` with the step's acceptance tests, and the two tokens' renewals. Staging itself is code: the Applications `mariadb-staging`, `wordpress-staging` and `staging-test`, the scrub, the smoke tests and ZAP's plan in `russetleaf-gitops`, the keys, secrets, service token and Access policy in `russetleaf-infra/envs/onprem`, the chart's `cache.enabled` in `russetleaf-wordpress`, and the workflow in `russetleaf-onprem-jobs`.
+
+> [!IMPORTANT]
+> Checked by the verifier seven times on 2026-12-28 and by the reviewer twice, with every finding applied. Still pending the operator, and not handed over until answered: Part 3 steps 1–2 and Part 7 (how the Argo CD account's token is made, spec's decision 6), Part 5 step 1's `read:packages` scope (decision 21), and Part 2 item 4's rehearsal (decision 20). The blocks changed by the second review's fixes (Part 2 item 2 sub-step 1 and item 4 sub-step 6, the read-only checks of the clone) get one more check by the verifier before the hand-over.
+
+## What to have ready
+
+- Steps 4.5 (MariaDB Operator, the backups and the restore key), 4.6 (Loki), 5.2 (the chart) and 5.5 (the runners, the private repository `russetleaf-onprem-jobs` and its dispatch path) done.
+- The Cloudflare API token `rl-onprem-opentofu` with the permission **Access: Service Tokens Write**, which the [Cloudflare Zero Trust setup guide](cloudflare-zero-trust.md#part-3-create-the-api-token-once) gives it when it is created.
+- The workstation with the WireGuard tunnel up, the operator's kubeconfig, the Argo CD, AWS and GitHub CLIs, and the Bitwarden CLI signed in to the project's account in its own data folder (Part 1 checks each).
+- At least one release of `russetleaf-wordpress` with its image and chart digests in staging's references (`apps/wordpress/overlays/onprem-staging/values.yaml` and `bootstrap/onprem/wordpress-staging.yaml`), for Part 5.
+
+## Part 1: Read-only checks
+
+Nothing here changes anything. Each block sets what it needs itself, since a hand-off logs each block in a child shell where an `export` does not last. First the tunnel, the cluster and the AWS session:
+
+```bash
+nmcli -t -f NAME,STATE connection show --active | grep '^rl-onprem-vpn:' || echo "WireGuard tunnel DOWN"
+kubectl get nodes -o name
+kubectl get namespace wordpress-staging actions-runner-controller-runners -o name
+argocd version --client --short
+aws sts get-caller-identity --profile rl-onprem-readonly --query Arn --output text | sed -E 's/::[0-9]{12}:/::<account>:/'
+gh auth status 2>&1 | grep -E 'Logged in'
+gh --version | head -n 1
+```
+
+Expected: `rl-onprem-vpn:activated`; the three nodes; `namespace/wordpress-staging` and `namespace/actions-runner-controller-runners` (the first exists once `russetleaf-gitops`'s change is synced, Part 2); Argo CD's client version; `arn:aws:sts::<account>:assumed-role/AWSReservedSSO_read-only_<suffix>/<session name>`; signed in to GitHub as the operator; `gh version 2.87.0` or later. Part 5 takes the run's address from `gh workflow run`, which returns it "as of v2.87.0" ([GitHub changelog, 2026-02-19](https://github.blog/changelog/2026-02-19-workflow-dispatch-api-now-returns-run-ids/)); with an older `gh`, update it (the workstation setup script installs it) before Part 5. If the tunnel is down, bring it up with `nmcli connection up rl-onprem-vpn` (Expected: `Connection successfully activated`). If the AWS command fails (an expired or missing session), sign in with the block below: it opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button. The profiles `rl-onprem-readonly` and `rl-onprem-admin` are the account `russetleaf-onprem` with the permission sets `read-only` and `admin`; one sign-in serves both.
+
+```bash
+aws sso login --sso-session russetleaf
+```
+
+Expected: `Successfully logged into Start URL: https://russetleaf.awsapps.com/start`.
+
+Then the Bitwarden CLI: the block sets its data folder, checks that it is signed in to the project's account, and whether it is unlocked; only yes or no is printed, never the address:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+```
+
+Expected: `project vault: yes` and `Bitwarden unlocked`. If it prints `project vault: NO`, stop until the Bitwarden CLI sign-in of the [account sign-in guide](account-sign-in.md) has been done in this data folder. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks `Master password:` for the Bitwarden master password of the project's account, typed from memory. Then run the check block again:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+export BW_SESSION="$(bw unlock --raw)"
+```
+
+## Part 2: The order of the changes
+
+Each change goes through its own pull request, merged when its checks pass, in this order, since each needs the one before:
+
+1. **`russetleaf-wordpress`'s `cache.enabled`** (branch `prep-5.6-staging`): the chart's switch for the object cache and `WP_REDIS_DISABLED` in the image. Its release gives the image and chart digests staging names (step 5.3's release workflow).
+2. **`russetleaf-infra`'s `envs/onprem` change** (branch `prep-5.6-staging`): the staging user narrowed to the staging media bucket and its key created, the backup key's statement for the restore user only, the staging Secrets Manager entries, and the service token with its Access policy. Its pull request is merged when its checks pass; the operator then applies `envs/onprem` from `main`, with the commands of `envs/onprem`'s README (its Parts 1, 4, 5 and 6), copied here:
+
+    1. **Read-only checks, then the switch to `main`: the clone's branch and state, and the Cloudflare token's reach.** The clone is shared, so the block first prints the branch checked out and stops if `git status --short --untracked-files=no` shows any change to tracked files, switching to `main` only when there is none. Untracked files are left out ("--untracked-files=no: Show no untracked files", [`git status`](https://git-scm.com/docs/git-status)) because the clone always holds agents' worktrees under `.claude/worktrees/`, which are untracked, and a switch never loses untracked files: it is aborted only "if the operation leads to loss of local changes" ([`git switch`](https://git-scm.com/docs/git-switch)). The token `rl-onprem-opentofu` needs **Access: Service Tokens** (Edit on the dashboard, Write in the API, [Cloudflare's API token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)); an existing token gains it in a working session (editing a token is not documented by Cloudflare, so that session follows the screen). Listing service tokens needs Read or Write, so a `success` here shows the token reaches them; creating the token in the apply then shows Write:
+
+        ```bash
+        git -C ~/GitHub/russetleaf-infra branch --show-current
+        if [ -n "$(git -C ~/GitHub/russetleaf-infra status --short --untracked-files=no)" ]; then
+          echo "russetleaf-infra has uncommitted changes: stop"
+        else
+          git -C ~/GitHub/russetleaf-infra switch main && git -C ~/GitHub/russetleaf-infra pull --ff-only \
+            && git -C ~/GitHub/russetleaf-infra branch --show-current || echo "switch or pull FAILED: stop"
+        fi
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        if [ "$(bw status | jq -r .status)" != unlocked ]; then
+          echo "Bitwarden LOCKED: unlock it as in Part 1, then run this block again"
+        else
+          bw sync
+          item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+          token="$(bw get password "${item}")"
+          account_id="$(bw get item "${item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+          if [ -z "${token}" ] || [ -z "${account_id}" ]; then
+            echo "token or account ID EMPTY in Bitwarden: stop"
+          else
+            printf 'Authorization: Bearer %s\n' "${token}" | curl -s --header @- "https://api.cloudflare.com/client/v4/accounts/${account_id}/access/service_tokens" | jq '{success, errors: [.errors[]?.message]}'
+          fi
+          unset item token account_id
+        fi
+        ```
+
+        Expected: the branch checked out (whatever it is), then, on a clean tree, the pull asks for a touch of a YubiKey (the SSH key), then `main`; `russetleaf-infra has uncommitted changes: stop` means another session or person has work in progress there: stop and ask before going on, never discard it. `switch or pull FAILED: stop`, after Git's own message (for example `Not possible to fast-forward, aborting.` or a refused touch), means `main` is not up to date: stop. Then `Syncing complete.`; `"success": true` and `"errors": []`. `"success": false` with an authentication error means the token lacks the permission: stop until the working session has added it.
+    2. **The terminal's variables.** First, on its own and not logged, since the `cd` must last in the terminal (direnv loads the state passphrase when the prompt returns):
+
+        ```bash
+        cd ~/GitHub/russetleaf-infra/envs/onprem
+        ```
+
+        Then, also on its own and not logged, since its exports must last in the terminal:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+        export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
+        export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+        export TF_VAR_cloudflare_zone_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Zone ID") | .value')"
+        export TF_VAR_operator_email="$(bw get username 'Google Workspace russetleaf - operator login')"
+        export TF_VAR_google_oauth_client_id="$(bw get username 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+        export TF_VAR_google_oauth_client_secret="$(bw get password 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+        export TF_VAR_slack_onprem_alerts_webhook_url="$(bw get notes 'Slack russetleaf #rl-onprem-alerts - incoming webhook')"
+        unset cf_item
+        ```
+
+        Then the check and `tofu init`:
+
+        ```bash
+        for v in TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url; do
+          [ -n "${!v}" ] && echo "${v} set" || echo "${v} EMPTY"
+        done
+        ls onprem.auto.tfvars
+        tofu init
+        ```
+
+        Expected: each of the eight names followed by `set`; `onprem.auto.tfvars`; `OpenTofu has been successfully initialized!`. An `EMPTY` passphrase means direnv has not loaded it (`direnv allow` not given for the folder, or the prompt has not returned since the `cd`).
+    3. **Plan, saved as text and checked:**
+
+        ```bash
+        tofu plan -out=onprem.tfplan
+        tofu show -no-color onprem.tfplan > <scratchpad>/onprem-plan.txt
+        tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
+        AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
+        ```
+
+        Expected in the plan: an update in place of `aws_iam_group_policy.cluster["staging"]` (two statements removed) and of `aws_kms_key.db_backups` (the statement `RestoreRead` with one principal); `aws_iam_access_key.cluster["staging"]`, five `aws_secretsmanager_secret.staging`, three secret versions, `cloudflare_zero_trust_access_service_token.staging_test` and `cloudflare_zero_trust_access_policy.staging_test` created; an update in place of `cloudflare_zero_trust_access_application.admin["staging.russetleaf.dev"]` (a second policy); nothing destroyed. `tools/check_plan.py`: `0 problem(s)`. The plan's text is read from the scratchpad file, never pasted; `<scratchpad>` is a placeholder the agent replaces with its scratch folder's path when it hands the step over (as written, the line is not valid bash).
+    4. **Apply:**
+
+        ```bash
+        tofu apply onprem.tfplan
+        rm onprem.tfplan
+        ```
+
+        Expected: `Apply complete!` with the plan's counts. Then the two policies read back, read-only (the Checks' first item):
+
+        ```bash
+        aws iam get-group-policy --profile rl-onprem-readonly --group-name rl-onprem-staging --policy-name rl-onprem-staging \
+          --query 'PolicyDocument.Statement[].Resource' --output json
+        key="$(aws kms describe-key --profile rl-onprem-readonly --region us-east-1 --key-id alias/rl-onprem-db-backups --query KeyMetadata.KeyId --output text)"
+        aws kms get-key-policy --profile rl-onprem-readonly --region us-east-1 --key-id "${key}" --policy-name default --query Policy --output text \
+          | jq -r '.Statement[] | select(.Sid == "RestoreRead") | .Principal.AWS' | sed -E 's/::[0-9]{12}:/::<account>:/'
+        unset key
+        ```
+
+        Expected: only the staging media bucket's ARNs (the bucket and `/*`) in the staging user's policy; then one principal for `RestoreRead`, `arn:aws:iam::<account>:user/rl-onprem-cluster/rl-onprem-db-restore` (the cluster users have the path `/rl-onprem-cluster/`, `local.cluster_path` in `iam.tf`). The account ID is masked in the output. `get-group-policy` returns `PolicyDocument`, and `get-key-policy` returns the fields `Policy` and `PolicyName`, so `--query Policy` keeps only the policy's JSON string for `jq`; for `--policy-name`, AWS says "Valid values are `default` and `AWS_RAM`" ([`get-key-policy`](https://docs.aws.amazon.com/cli/latest/reference/kms/get-key-policy.html)); if `read-only` is refused either call, use `--profile rl-onprem-admin`.
+    5. **Finish,** on its own and not logged, since `unset` must act on the terminal itself:
+
+        ```bash
+        bw lock
+        unset BW_SESSION CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+        ```
+
+        Expected: `Your vault is locked.`
+3. **`russetleaf-gitops`'s change** (branch `prep-5.6-staging`), with its follow-ups once steps 4.5, 5.5 and 4.6 are on `main` ([improvement I1-100](../improvements.md)): the staging runner pods' account and token mounts, and Loki's network policy rule. Argo CD syncs `staging-test` and the AppProjects; `mariadb-staging` and `wordpress-staging` appear `OutOfSync` and `Missing`, and stay so until a run.
+4. **`envs/onprem`'s pinned values commit** (`gitops_values_ref` in `locals.tf`) moved to the merged commit, since Argo CD's values changed (the local account and its rules). The operator always opens this pull request with the sub-steps below, even when Renovate has opened its own: Renovate rebuilds its pull request's body on every run and leaves it alone only when the hash of the body it would write matches the hash of the pull request's current body (one of five conditions) (`existingPrBodyHash === newPrBodyHash`, [Renovate's pull request worker](https://github.com/renovatebot/renovate/blob/main/lib/workers/repository/update/pr/index.ts)), so a Change section added to Renovate's pull request by hand would be gone after its next run. Renovate's pull request, if any, is closed after the merge (sub-step 5).
+    1. **Read-only, Renovate's pull request, the clone and the signing key:**
+
+        ```bash
+        gh pr list -R russetleaf/russetleaf-infra --app russetleaf-renovate --search 'russetleaf-gitops in:title' --json number,title,author --jq '.[] | "#\(.number) \(.title) (\(.author.login))"'
+        git -C ~/GitHub/russetleaf-infra status --short --untracked-files=no | wc -l
+        git -C ~/GitHub/russetleaf-infra branch --show-current
+        ssh-add -l | grep -c 'russetleaf git signing'
+        ```
+
+        Expected: no pull request line, or one line for Renovate's pull request; then `0` (no uncommitted change to tracked files; the agents' untracked worktrees are left out, as in step 2's sub-step 1), `main`, and `1`. The `--app` option is the manual's form for a GitHub App author (`-A, --author`: "Filter by author (use --app to filter by a GitHub App)", [`gh pr list`](https://cli.github.com/manual/gh_pr_list)). Renovate names the pin `russetleaf-gitops` (`depNameTemplate` in the repository's `renovate.json`), and its default title for a digest update is built from `commitMessageTopic: '{{{depName}}} digest'` and `commitMessageExtra: 'to {{newDigestShort}}'` ([Renovate's configuration options](https://github.com/renovatebot/renovate/blob/main/lib/config/options/index.ts)), so its pull request reads `Update russetleaf-gitops digest to <short commit>` (an earlier one in this repository had exactly that title), opened by `app/russetleaf-renovate`. If such a pull request is listed, go on with sub-steps 2 to 5 all the same; sub-step 5 closes Renovate's pull request once the operator's own is merged. If the last line prints `0`, load the signing key with the next block, on its own and not logged, since it prompts; otherwise skip it.
+
+        ```bash
+        ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+        ```
+
+        It asks `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:` for the passphrase in the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`. Expected: `Identity added: …`.
+    2. **The change, on a new branch,** with the new commit checked to be a full 40-character hash before anything is written, so a failed fetch never pins an empty value:
+
+        ```bash
+        git -C ~/GitHub/russetleaf-gitops fetch --quiet origin main
+        sha="$(git -C ~/GitHub/russetleaf-gitops rev-parse origin/main)"
+        if [[ "${sha}" =~ ^[0-9a-f]{40}$ ]]; then
+          cd ~/GitHub/russetleaf-infra && git pull --ff-only && git switch -c 5.6-gitops-values-ref \
+            && sed -i -E "s/(gitops_values_ref = \")[0-9a-f]{40}(\")/\1${sha}\2/" envs/onprem/locals.tf \
+            && git diff --stat
+        else
+          echo "gitops commit NOT FOUND: nothing changed"
+        fi
+        ```
+
+        Expected: the fetch and the pull each ask for a touch of a YubiKey (the SSH key); `1 file changed, 1 insertion(+), 1 deletion(-)`. On `gitops commit NOT FOUND`, stop.
+    3. **The checks the pull request's checklist names,** on the changed tree, then the commit and the push:
+
+        ```bash
+        cd ~/GitHub/russetleaf-infra && [ "$(git branch --show-current)" = 5.6-gitops-values-ref ] \
+          && pre-commit run --all-files \
+          && git commit -S -am "envs/onprem: gitops_values_ref to $(git -C ~/GitHub/russetleaf-gitops rev-parse origin/main) (step 5.6's Argo CD account)" \
+          && git push -u origin 5.6-gitops-values-ref
+        ```
+
+        Expected: every hook `Passed` or `Skipped`; the commit, signed with no prompt; the push asks for a touch of a YubiKey (the SSH key), then prints `branch '5.6-gitops-values-ref' set up to track …`. A failed hook stops the block before the commit.
+    4. **The pull request,** its body written from `russetleaf-infra`'s template (`.github/pull_request_template.md`, its sections in order) to a file in `/dev/shm` and passed with `--body-file`, as `AGENTS.md` requires. The issue is step 5.6's in `russetleaf-docs`, [#41](https://github.com/russetleaf/russetleaf-docs/issues/41) ("[P1] 5.6 On-demand staging", found with `gh issue list -R russetleaf/russetleaf-docs --search '5.6 in:title'` when this guide was written). The risk is high by the template's own text ("touches … Argo CD"), so the window is the monthly maintenance window ([ADR 1063](../adr/1063-change-management.md)):
+
+        ```bash
+        sha="$(git -C ~/GitHub/russetleaf-gitops rev-parse origin/main)"
+        b=/dev/shm/rl-pr-body-gitops-values-ref.md
+        {
+          printf '## Summary\n\nMoves the pinned Argo CD values commit (`gitops_values_ref` in `envs/onprem/locals.tf`) to russetleaf-gitops %s, which adds the Argo CD local account `staging-test` and its rules for step 5.6, so a fresh bootstrap gets them.\n\n' "${sha}"
+          printf '## Links\n\n- **Issue:** https://github.com/russetleaf/russetleaf-docs/issues/41\n- **Spec:** https://docs.russetleaf.dev/specs/phase-1/5.6-on-demand-staging/\n\n'
+          printf '## Change\n\nA production change ([ADR 1063](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1063-change-management/)).\n\n- **Type:** normal\n- **Risk:** high: it touches Argo CD (the template'"'"'s rule), though only the pinned values a fresh bootstrap uses; Argo CD already runs these values through its self-management, and inline manifests are off (`bootstrap_inline_manifests` is false), so the running cluster is not changed\n- **Impact:** none expected on the running cluster; a fresh bootstrap gets the staging-test account; no effect on security or privacy beyond the account step 5.6 adds\n- **Tested:** the required checks; the pin is a local, so no plan shows it before the merge; rehearsal: pending the operator'"'"'s decision (spec open decision 20), since ADR 1063 asks a high-risk change for one and the values reach a cluster only on a fresh bootstrap; after the merge, the plan in this guide'"'"'s Part 2 item 4 is expected to show no changes\n- **Rollback:** revert this pull request and apply `envs/onprem`, about 15 minutes\n- **Window:** the monthly maintenance window, the first Saturday of the month, 09:00-13:00 New York time\n- **Verified:** (added as a comment after the merge and apply)\n\n'
+          printf '## Checklist\n\nTick each item, or leave it empty and say why under it.\n\n- [x] **Docs updated, or not needed:** not needed; the setup guide `on-demand-staging.md` describes this step\n- [x] **Decisions recorded,** or none made: none made\n- [x] **Deferred work recorded,** or none: none\n- [ ] **Checks pass locally:** `pre-commit run --all-files` and markdownlint\n\n  `pre-commit run --all-files` passes; markdownlint is not run on the workstation (it needs sudo) and runs in CI\n'
+        } > "${b}"
+        [ -s "${b}" ] && echo "body written: $(wc -l < "${b}") lines"
+        unset sha b
+        ```
+
+        Expected: `body written: <n> lines`. The next block opens the pull request, and keeps the body file if `gh pr create` fails, so the block can be run again as it is:
+
+        ```bash
+        b=/dev/shm/rl-pr-body-gitops-values-ref.md
+        cd ~/GitHub/russetleaf-infra && [ -s "${b}" ] \
+          && gh pr create --title "envs/onprem: gitops_values_ref for step 5.6" --body-file "${b}" \
+          && gh pr view 5.6-gitops-values-ref -R russetleaf/russetleaf-infra --json body --jq '.body | test("(?m)^## Change$") | "Change section: \(.)"' \
+          && rm -f "${b}"
+        unset b
+        ```
+
+        Expected: the pull request's address, `https://github.com/russetleaf/russetleaf-infra/pull/<number>`, then `Change section: true`. If `gh pr create` fails, the body file stays in `/dev/shm` for the next try.
+    5. **The merge,** in the maintenance window, once the checks pass. The block finds the pull request's number and sets the merged commit's subject with it, so the subject is the same whatever GitHub's default squash message would be (`-t, --subject`: "Subject text for the merge commit", [`gh pr merge`](https://cli.github.com/manual/gh_pr_merge)):
+
+        ```bash
+        n="$(gh pr view 5.6-gitops-values-ref -R russetleaf/russetleaf-infra --json number --jq .number)"
+        if [ -n "${n}" ]; then
+          gh pr checks "${n}" -R russetleaf/russetleaf-infra --watch --required \
+            && gh pr merge "${n}" -R russetleaf/russetleaf-infra --squash --subject "envs/onprem: gitops_values_ref for step 5.6 (#${n})" \
+            && gh pr view "${n}" -R russetleaf/russetleaf-infra --json state --jq .state
+        else
+          echo "pull request NOT FOUND: nothing merged"
+        fi
+        unset n
+        ```
+
+        Expected: every required check `pass`, then `MERGED` (in a logged block the merge itself prints little or nothing). On `NOT FOUND`, stop. If sub-step 1 listed a pull request from Renovate, close it now, finding it again by the same search and naming the merged one:
+
+        ```bash
+        own="$(gh pr view 5.6-gitops-values-ref -R russetleaf/russetleaf-infra --json number,state --jq 'select(.state == "MERGED") | .number')"
+        n="$(gh pr list -R russetleaf/russetleaf-infra --app russetleaf-renovate --search 'russetleaf-gitops in:title' --json number --jq '.[0].number // empty')"
+        if [ -n "${own}" ] && [ -n "${n}" ]; then
+          gh pr close "${n}" -R russetleaf/russetleaf-infra --comment "Superseded by #${own}" \
+            && gh pr view "${n}" -R russetleaf/russetleaf-infra --json state --jq .state
+        else
+          echo "nothing to close: merged pull request ${own:-NOT FOUND}, Renovate pull request ${n:-none}"
+        fi
+        unset own n
+        ```
+
+        Expected: `CLOSED` (the close itself prints little in a logged block), or `nothing to close: merged pull request <number>, Renovate pull request none` when Renovate had not opened one. A line with `merged pull request NOT FOUND` means the merge above did not finish: stop. `gh pr close` takes `-c, --comment` ("Leave a closing comment", [`gh pr close`](https://cli.github.com/manual/gh_pr_close)).
+    6. **The apply,** with step 2's sub-steps written out again for this second plan. First, the clone back on `main` with the merge pulled, and the vault (step 2's sub-step 5 locked it):
+
+        ```bash
+        git -C ~/GitHub/russetleaf-infra branch --show-current
+        if [ -n "$(git -C ~/GitHub/russetleaf-infra status --short --untracked-files=no)" ]; then
+          echo "russetleaf-infra has uncommitted changes: stop"
+        else
+          git -C ~/GitHub/russetleaf-infra switch main && git -C ~/GitHub/russetleaf-infra pull --ff-only \
+            && git -C ~/GitHub/russetleaf-infra branch --show-current \
+            && git -C ~/GitHub/russetleaf-infra log -1 --format=%s || echo "switch or pull FAILED: stop"
+        fi
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+        ```
+
+        Expected: the branch checked out, `5.6-gitops-values-ref` (any other branch means someone has switched the clone since sub-step 2: stop and ask), then, with no uncommitted change to tracked files, the pull asks for a touch of a YubiKey (the SSH key); `main`; `switch or pull FAILED: stop` means `main` is not up to date: stop; the merged commit's subject, `envs/onprem: gitops_values_ref for step 5.6 (#<number>)`, set by sub-step 5's `--subject` (`russetleaf-infra has uncommitted changes: stop` means work in progress there: stop and ask, never discard it); most likely `Bitwarden LOCKED`, since step 2's sub-step 5 locked the vault. Only on `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since it prompts: `bw unlock` asks `Master password:` for the project account's master password, typed from memory.
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        export BW_SESSION="$(bw unlock --raw)"
+        ```
+
+        Expected: the prompt returns with no output. Then, on its own and not logged, since the `cd` must last in the terminal:
+
+        ```bash
+        cd ~/GitHub/russetleaf-infra/envs/onprem
+        ```
+
+        Then, also on its own and not logged, since its exports must last in the terminal:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+        export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
+        export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+        export TF_VAR_cloudflare_zone_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Zone ID") | .value')"
+        export TF_VAR_operator_email="$(bw get username 'Google Workspace russetleaf - operator login')"
+        export TF_VAR_google_oauth_client_id="$(bw get username 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+        export TF_VAR_google_oauth_client_secret="$(bw get password 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+        export TF_VAR_slack_onprem_alerts_webhook_url="$(bw get notes 'Slack russetleaf #rl-onprem-alerts - incoming webhook')"
+        unset cf_item
+        ```
+
+        Then the check, `tofu init` and the plan:
+
+        ```bash
+        for v in TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url; do
+          [ -n "${!v}" ] && echo "${v} set" || echo "${v} EMPTY"
+        done
+        tofu init
+        tofu plan -no-color -out=onprem.tfplan 2>&1 | grep -E '^(No changes|Plan:|Error)'
+        tofu show -no-color onprem.tfplan > <scratchpad>/onprem-plan-values-ref.txt
+        tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
+        AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
+        ```
+
+        Expected: each of the eight names followed by `set`; `OpenTofu has been successfully initialized!`; most likely `No changes. Your infrastructure matches the configuration.`, since `gitops_values_ref` feeds only the `data.http` read of Argo CD's values (`manifests.tf`), and those values reach a resource only when `bootstrap_inline_manifests` is true, which it is not by default (`variables.tf`); this is read from the code, not yet seen on the screen, and the screen decides; `tools/check_plan.py`: `0 problem(s)`. The plan's text is read from the scratchpad file (`<scratchpad>` is replaced by the agent with its scratch folder's path at hand-off). On `No changes`, skip the apply and delete the plan file:
+
+        ```bash
+        rm onprem.tfplan
+        ```
+
+        Otherwise, after the agent has read the plan's text and found only what the merge explains, apply it:
+
+        ```bash
+        tofu apply onprem.tfplan
+        rm onprem.tfplan
+        ```
+
+        Expected: `Apply complete!` with the plan's counts. Then finish, on its own and not logged, since `unset` must act on the terminal itself:
+
+        ```bash
+        bw lock
+        unset BW_SESSION CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+        ```
+
+        Expected: `Your vault is locked.`
+5. **`russetleaf-onprem-jobs`'s workflow** `.github/workflows/staging-test.yml`, from `russetleaf-gitops/onprem-jobs/staging-test.yml` ([improvement I1-99](../improvements.md)).
+
+## Part 3: The Argo CD account's token
+
+The account `staging-test` exists once Part 2's third change is synced. Its token lasts 90 days ([ADR 1061](../adr/1061-credential-rotation.md)) and goes straight from Argo CD into Secrets Manager, as JSON with the field `token`; it is never shown or written to a file. Argo CD: `argocd account generate-token` "Generate account token", with `-a, --account` "Account name. Defaults to the current account." and `-e, --expires-in` "Duration before the token will expire. (Default: No expiration)" ([`argocd account generate-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_generate-token/)).
+
+> [!IMPORTANT]
+> **How the token is generated is pending the operator** (the spec's decision 6). Argo CD's user management page, under its `--core` mode, says: "Some server-side operations — such as generating project tokens or managing accounts — are not available in `--core` mode" ([Argo CD, user management](https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/)), so `argocd account … --core` cannot be used. The other route signs in to `argocd-server` through a port-forward as an account allowed `accounts, update`; with this project's rules that is only the built-in `admin`, whose use, Bitwarden item and status (kept enabled or not) are the operator's to decide. Steps 1 and 2 and Part 7 are written once that is decided; the check of the secret below changes nothing and stands.
+
+1. **Check the secret,** changing nothing:
+
+    ```bash
+    aws secretsmanager describe-secret --profile rl-onprem-readonly --region us-east-1 \
+      --secret-id rl/onprem/actions-runner-controller-runners/argocd-staging-test-token \
+      --query '{Name: Name, Versions: VersionIdsToStages}' --output json
+    ```
+
+    Expected: the secret's name, and `"Versions": null` (or `{}`) before its first value: OpenTofu creates this secret with no version, and AWS says "Secrets Manager only returns fields that have a value in the response". A version listed with `AWSCURRENT` does not by itself prove a value is stored; AWS's note reads in full: "The `VersionIdsToStages` field in the response includes every version ID that has a staging label attached, even if that version doesn’t contain a secret value. In contrast, `ListSecretVersionIds` only returns versions that contain a secret value. To check whether a secret version contains a value, call GetSecretValue." ([`describe-secret`](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/describe-secret.html)). Step 3's `get-secret-value` is that check.
+2. **Generate the token and store it:** pending, as above. Once written, it notes the token's expiry: the reminder `rl-reminder-argocd-staging-token` is set a week before it ([improvement I1-101](../improvements.md)).
+3. **Check that it works, and only for staging:** External Secrets syncs it into the runners' namespace within an hour (`refreshInterval: 1h`), or at once with a force-sync annotation; the block then reads it from Secrets Manager, calls Argo CD through a port-forward, and prints only the HTTP codes and the Application names:
+
+    ```bash
+    kubectl -n actions-runner-controller-runners annotate externalsecret staging-test-argocd-token force-sync="$(date +%s)" --overwrite
+    kubectl -n actions-runner-controller-runners get externalsecret staging-test-argocd-token
+    kubectl -n argocd port-forward svc/argocd-server 18080:80 >/dev/null 2>&1 &
+    pf=$!
+    sleep 3
+    t="$(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+      --secret-id rl/onprem/actions-runner-controller-runners/argocd-staging-test-token \
+      --query SecretString --output text | jq -r .token)"
+    if [ -n "${t}" ]; then
+      printf 'Authorization: Bearer %s\n' "${t}" | curl -s --header @- 'http://127.0.0.1:18080/api/v1/applications?projects=staging' | jq -r '.items[].metadata.name'
+      printf 'Authorization: Bearer %s\n' "${t}" | curl -s -o /dev/null -w 'production Application: HTTP %{http_code}\n' --header @- 'http://127.0.0.1:18080/api/v1/applications/wordpress'
+    else
+      echo "token EMPTY in Secrets Manager"
+    fi
+    unset t
+    kill "${pf}"
+    ```
+
+    The port-forward and the token stay inside this one block, which ends by stopping the port-forward.
+
+    Expected: `externalsecret.external-secrets.io/staging-test-argocd-token annotated`, then the ExternalSecret `SecretSynced` and `True`; `mariadb-staging` and `wordpress-staging`; then `production Application: HTTP 403` (Argo CD refuses an Application the account has no rule for; a `404` is also a refusal, depending on the version, and is checked on the screen). If the staging Applications are not listed, or the production one answers `200`, stop: the account's rules are wrong.
+
+## Part 4: The Slack bot token's copy
+
+The staging runner posts the run's result to `#rl-onprem-staging` with Slack `russetleaf-bot`'s token, copied from Bitwarden into Secrets Manager under the runners' namespace (step 6.1's rule on `ExternalSecret` keys). The bot must be a member of `#rl-onprem-staging`, which the [Slack and outside monitoring guide](slack-and-monitoring.md) sets up for Alertmanager.
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+if [ "$(bw status | jq -r .status)" != unlocked ]; then
+  echo "Bitwarden LOCKED: unlock it as in Part 1, then run this block again"
+else
+  bw sync
+  v="$(bw get password 'Slack russetleaf - bot token')"
+  if [ -z "${v}" ]; then
+    echo "bot token EMPTY in Bitwarden: stop"
+  else
+    printf '%s' "${v}" | jq -Rn '{token: input}' \
+      | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+        --secret-id rl/onprem/actions-runner-controller-runners/slack-bot-token \
+        --secret-string file:///dev/stdin --query Name --output text
+    t="$(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+      --secret-id rl/onprem/actions-runner-controller-runners/slack-bot-token \
+      --query SecretString --output text | jq -r .token)"
+    [ "${t}" = "${v}" ] && echo "copy matches Bitwarden" || echo "copy DIFFERS"
+    printf 'Authorization: Bearer %s\n' "${t}" | curl -s -X POST --header @- https://slack.com/api/auth.test | jq '{ok, error}'
+  fi
+  unset v t
+fi
+```
+
+Expected: `Syncing complete.`; `rl/onprem/actions-runner-controller-runners/slack-bot-token`; `copy matches Bitwarden`; `"ok": true` and `"error": null` (Slack's `auth.test` "Checks authentication & identity", its token "passed as an HTTP Authorization header"; the value read back from Secrets Manager works). A new bot token, after a leak, is copied here again with the same block (the [credential leak runbook](../../runbooks/credential-leak.md) lists the copy).
+
+The bot's membership of `#rl-onprem-staging` is checked by hand in Slack: an API check would need a read scope (`users.conversations` needs the bot scopes `channels:read`, `groups:read`, `im:read` and `mpim:read`, [Slack, `users.conversations`](https://docs.slack.dev/reference/methods/users.conversations)), and the bot has only `chat:write`; adding a scope to it is the operator's decision, not this guide's. In the Slack app, open `#rl-onprem-staging`, click the channel's name in the channel header, then the **Agents & apps** tab (Slack gives this route for adding an app to a channel, "clicking the channel name in the channel header" "then selecting the Agents & apps tab"; that the tab also lists the channel's apps is inferred from it, not stated, [Guide to apps in Slack](https://slack.com/help/articles/360001537467-Guide-to-apps-in-Slack)). Expected: `russetleaf-bot` listed. If it is not, add it the way the same page gives, "by mentioning the app in a message sent to the channel": send a message in `#rl-onprem-staging` that mentions `@russetleaf-bot`, and accept Slack's offer to add it (the wording of that offer is not documented on the page; the screen decides). Then check the **Agents & apps** tab again.
+
+## Part 5: The first run and the acceptance tests
+
+The step's test ([plan](../plan.md#step-56-on-demand-staging)): a run by hand brings staging up behind Access with production's posts and no real address, passes the smoke tests, and removes everything afterwards.
+
+1. **Start the run** with the release staging names. The block reads the digest from staging's values on `russetleaf-gitops`'s `main`, and the release's version from the tags GitHub's container registry lists for that digest (the `gh` token needs the `read:packages` scope), and starts nothing if either is missing:
+
+    This scope waits on the operator's decision ([spec](../../specs/phase-1/5.6-on-demand-staging.md) decision 21), since it widens the operator's own token; until it is answered, this step is not handed over. If the `gh` token lacks `read:packages`, add it first with this block, on its own and not logged, since it prompts: it prints `First copy your one-time code:` with the code, then `Press Enter to open https://github.com/login/device in your browser...`; after Enter, the browser asks for the GitHub sign-in (the username and password in the Bitwarden item `GitHub personal - operator login`, then a touch of a YubiKey), then for the code at `https://github.com/login/device`, then an authorization screen that names the app (GitHub CLI) and its scopes. GitHub's device flow page names no buttons on these screens; it says only to "prompt the user to enter the code at https://github.com/login/device" ([Authorizing OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)). Recognize them by the code field on the first and the app's name and the `read:packages` scope on the second, and confirm each with its main button; the screen decides:
+
+    ```bash
+    gh auth refresh -h github.com -s read:packages
+    ```
+
+    Expected: `✓ Authentication complete.` Then the run, whose fetch asks for a touch of a YubiKey (the SSH key):
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops fetch --quiet origin main
+    digest="$(git -C ~/GitHub/russetleaf-gitops show origin/main:apps/wordpress/overlays/onprem-staging/values.yaml | sed -nE 's/^  digest: (sha256:[0-9a-f]{64})$/\1/p' | head -n 1)"
+    version="$(gh api --paginate /orgs/russetleaf/packages/container/russetleaf-wordpress/versions --jq ".[] | select(.name == \"${digest}\") | .metadata.container.tags[]" 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
+    echo "staging names ${version:-NO VERSION} ${digest:-NO DIGEST}"
+    if [ -n "${version}" ] && [ -n "${digest}" ]; then
+      gh workflow run staging-test.yml -R russetleaf/russetleaf-onprem-jobs --ref main -f version="${version}" -f digest="${digest}" | tee /dev/shm/rl-staging-run-url
+    fi
+    unset digest version
+    ```
+
+    Expected: `staging names v<x.y.z> sha256:<64 hex>`, then the run's address, `https://github.com/russetleaf/russetleaf-onprem-jobs/actions/runs/<id>` ("The created workflow run URL will be returned if available", [`gh workflow run`](https://cli.github.com/manual/gh_workflow_run); `gh` 2.87.0 and later, per GitHub's changelog of 2026-02-19), kept in `/dev/shm/rl-staging-run-url` for the next steps. Only the address prints in a logged block: `gh` prints its `Created workflow_dispatch event` line only when its output is a terminal (`if opts.IO.IsStdoutTTY()`), and otherwise only the run's address ([`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go)). If a value is missing, nothing is started: staging's values still hold the placeholder, the image has no release tag, or the `gh` token lacks `read:packages`. GitHub does not document that a container version's `name` is its digest; an empty version with the digest set points there.
+2. **Watch it,** while it runs (about an hour). The run's ID comes from the address step 1 kept, never from the newest run in the list, which may be an earlier one:
+
+    ```bash
+    run="$(sed -nE 's|.*/actions/runs/([0-9]+).*|\1|p' /dev/shm/rl-staging-run-url | head -n 1)"
+    if [ -n "${run}" ]; then
+      gh run watch "${run}" -R russetleaf/russetleaf-onprem-jobs -i 30 --exit-status && echo "run ${run}: success" || echo "run ${run}: FAILED"
+    else
+      echo "run ID NOT FOUND: step 1 printed no run address"
+    fi
+    ```
+
+    Expected: each step ticked in order: the inputs, the database and its restore, the scrub, staging WordPress, the smoke tests, ZAP, the soak, the PHP errors, the deletion, the results and the post; then `run <id>: success` (`--exit-status`: "Exit with non-zero status if run fails", [`gh run watch`](https://cli.github.com/manual/gh_run_watch); `-i 30` refreshes every 30 seconds instead of the default 3, since the run lasts about an hour).
+3. **While staging is up** (between the scrub and the deletion), check it from a browser and the cluster. Open `https://staging.russetleaf.dev`: the Access login page lists its login methods (the one-time PIN and Google); choose the one-time PIN, enter the operator's Workspace address and select **Send login code**; Cloudflare emails a PIN to that address (the inbox of the Bitwarden item `Google Workspace russetleaf - operator login`); paste it into the login page and select **Sign in** (Cloudflare: "On the Access login page, enter your email address and select **Send login code**", "Paste the PIN into the Access login page and select **Sign in**", and "This secure PIN expires 10 minutes after the initial request", [one-time PIN login](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/); how the page lists the two methods is the screen's). Expected: the site shows production's posts. Then the nodes' memory, recorded in the plan's checklist row for step 5.6:
+
+    ```bash
+    kubectl top nodes
+    kubectl -n wordpress-staging get pods -o wide
+    ```
+
+    Expected: each node's memory use; `wordpress-…`, `mariadb-0` and the running test Job's pod on `rl-onprem-cp01`.
+4. **After the run,** the results and the cleanup:
+
+    ```bash
+    kubectl -n wordpress-staging get all,pvc,mariadb,restores
+    kubectl -n argocd get applications.argoproj.io \
+      -o jsonpath='{range .items[?(@.spec.project=="staging")]}{.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}'
+    run="$(sed -nE 's|.*/actions/runs/([0-9]+).*|\1|p' /dev/shm/rl-staging-run-url 2>/dev/null | head -n 1)"
+    d="$(mktemp -d -p /dev/shm)"
+    if [ -z "${run}" ]; then
+      echo "run ID NOT FOUND: the results are not checked"
+    elif gh run download "${run}" -R russetleaf/russetleaf-onprem-jobs -n staging-results -D "${d}"; then
+      find "${d}" -type f -printf '%P\n'
+      cat "$(find "${d}" -name summary.md | head -n 1)"
+      af="$(find "${d}" -type f \( -name '*.md' -o -name '*.log' -o -name '*.json' \) | wc -l)"
+      if [ "${af}" -eq 0 ]; then
+        echo "results NOT FOUND: the addresses are not checked"
+      else
+        find "${d}" -type f \( -name '*.md' -o -name '*.log' -o -name '*.json' \) -exec grep -h -E -o '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' {} + 2>/dev/null | grep -v -E '@(example\.invalid|russetleaf\.dev)$' | wc -l
+      fi
+      sec="$(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+        --secret-id rl/onprem/wordpress-staging/cloudflare-service-token --query SecretString --output text | jq -r '.client_secret // empty')"
+      zf="$(find "${d}" -type f \( -name 'staging-zap.log' -o -name 'zap-report*.json' \) | wc -l)"
+      if [ -z "${sec}" ]; then
+        echo "client secret NOT READ: the ZAP output is not checked"
+      elif [ "${zf}" -eq 0 ]; then
+        echo "ZAP output NOT FOUND: the ZAP output is not checked"
+      else
+        echo "ZAP output files: ${zf}; client secret in them: $(find "${d}" -type f \( -name 'staging-zap.log' -o -name 'zap-report*.json' \) -exec grep -c -F -- "${sec}" {} + 2>/dev/null | awk -F: '{n += $NF} END {print n + 0}')"
+      fi
+    else
+      echo "results NOT DOWNLOADED: the results are not checked"
+    fi
+    rm -rf "${d}" /dev/shm/rl-staging-run-url
+    unset run d sec zf af
+    ```
+
+    GitHub's manual says: "If only a single artifact is specified, it will be extracted into the current directory" ([`gh run download`](https://cli.github.com/manual/gh_run_download)), here the `-D` folder, so the files land directly in it; the block still lists them and finds `summary.md` wherever it is.
+
+    Expected: `No resources found in wordpress-staging namespace.`; both staging Applications `OutOfSync Missing`; the list of the results' files, among them `summary.md`, `staging-zap.log` and `zap-report.json`; the summary, with `PASS` for the inputs, the syncs, the restore, the scrub's check (`no address outside example.invalid and russetleaf.dev`), every smoke check, ZAP (`PASS` with or without warnings), the soak and the PHP errors, `Nothing left in wordpress-staging: PASS` and `Result: passed`; then `0`, no address outside the allow-list in the results; then `ZAP output files: 2; client secret in them: 0` (`run ID NOT FOUND`, `results NOT DOWNLOADED` or `results NOT FOUND` means nothing was checked: stop and find why; `ZAP output NOT FOUND` means the artifact lacks ZAP's log and report, so nothing was checked: stop and find why before the step counts as passed), which shows the service token's secret, sent only in ZAP's request headers, reached neither its log nor its report (the spec's first ZAP point, confirmed at this first run; only the count is printed, never the value). Any other count means the run's artifact holds the secret: stop, and treat it as a leaked credential with the [credential leak runbook](../../runbooks/credential-leak.md). `#rl-onprem-staging` shows `staging-test passed for russetleaf-wordpress v<x.y.z>` with the same lines.
+5. **The failure cases** (the plan's test), each a run like step 1 with a test release whose staging bump points at a test image: one with a plugin file altered (the smoke test's `File manifest` line `FAIL`, `changed <file>`), and one whose plugin cannot load (`Plugins: loaded by russetleaf-loader.php` or a page `FAIL`). Expected for each: the run's conclusion `failure`, staging still deleted (step 4's first two checks), and `#rl-onprem-staging` showing `staging-test failed` with the failing line. How ZAP's planted finding is made is pending (the spec's open decision 9).
+
+## Part 6: Every year: refreshing the service token
+
+The service token `rl-onprem-staging-test` lasts a year. A month before it expires, the reminder `rl-reminder-staging-service-token` asks for this part. Refreshing "Refreshes the expiration of a service token" ([Cloudflare API, refresh a service token](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/service_tokens/methods/refresh/)), to a year from now, and keeps its client ID and secret, so nothing else changes:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+if [ "$(bw status | jq -r .status)" != unlocked ]; then
+  echo "Bitwarden LOCKED: unlock it as in Part 1, then run this block again"
+else
+  bw sync
+  item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+  token="$(bw get password "${item}")"
+  account_id="$(bw get item "${item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+  if [ -z "${token}" ] || [ -z "${account_id}" ]; then
+    echo "token or account ID EMPTY in Bitwarden: stop"
+  else
+    api="https://api.cloudflare.com/client/v4/accounts/${account_id}/access/service_tokens"
+    id="$(printf 'Authorization: Bearer %s\n' "${token}" | curl -s --header @- "${api}" | jq -r '.result[] | select(.name == "rl-onprem-staging-test") | .id')"
+    if [ -z "${id}" ]; then
+      echo "service token rl-onprem-staging-test NOT FOUND: stop"
+    else
+      printf 'Authorization: Bearer %s\n' "${token}" | curl -s -X POST --header @- "${api}/${id}/refresh" | jq '{success, expires_at: .result.expires_at}'
+    fi
+  fi
+  unset item token account_id api id
+fi
+```
+
+Expected: `Syncing complete.`, then `"success": true` and an `expires_at` a year from today. Set the reminder's date to a month before it (`scripts/workstation/reminders/rl-reminder-staging-service-token.timer`, by a pull request, then a rerun of `scripts/workstation/setup-ubuntu.sh`). `expires_at` is a read-only attribute in the provider (5.30.0, with no description), so the next `envs/onprem` plan most likely shows the refreshed value as a change made outside OpenTofu, not as a planned change; this has not been seen on the screen yet, and the screen decides.
+
+## Part 7: Every 90 days: the Argo CD token
+
+A week before the token expires, the reminder `rl-reminder-argocd-staging-token` asks for this part: a new token by Part 3's steps 2 and 3, then the old one deleted by its ID (`argocd account delete-token --account <account-name> ID`, [`argocd account delete-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_delete-token/)). Like Part 3's step 2, its commands are pending the operator's decision on how account tokens are managed (the spec's decision 6), since `argocd account … --core` is not available; they are written, with a read-only check of the tokens first and the old token tried after it is deleted, once that is decided.
+
+## Checks
+
+- [ ] `envs/onprem`'s apply: the staging user's policy lists only the staging media bucket, and the backup key's policy names only the restore user for `kms:Decrypt` (Part 2).
+- [ ] The Argo CD account `staging-test` lists the staging Applications and is refused the production one (Part 3).
+- [ ] The Slack bot token's copy matches Bitwarden and passes `auth.test` (Part 4).
+- [ ] A run by hand passes, staging shows production's posts behind Access, the results hold no address outside the allow-list, nothing is left in `wordpress-staging`, and `#rl-onprem-staging` shows the result (Part 5).
+- [ ] The two failure runs fail and still delete staging (Part 5).
+- [ ] The nodes' peak memory during the run is in the plan's checklist (Part 5).
+
+## If something goes wrong
+
+- **The run stopped before deleting staging:** follow the runbook `StagingLeftRunning` in `russetleaf-gitops` (`docs/runbooks/StagingLeftRunning.md`), which deletes both Applications with cascade.
+- **The scrub fails on an erasure request:** a request not yet handled in production (any status but `request-completed`) stops staging runs until it is handled there, and, until step 5.12's erasure log exists, no past erasure is re-applied ([improvement I1-102](../improvements.md)).
+- **The token check in Part 3 answers `401`:** the token in Secrets Manager is not one Argo CD issued (a wrong value, or deleted); generate a new one with Part 3 step 2.
+
+## References
+
+Read on 2026-12-28 for this guide; every other page linked above is checked by the verifier before the guide is used.
+
+- Argo CD, [`argocd account generate-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_generate-token/), checked 2026-12-28.
+- Argo CD, [`argocd account delete-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_delete-token/), checked 2026-12-28.
+- Argo CD, [user management](https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/) and [App Deletion](https://argo-cd.readthedocs.io/en/stable/user-guide/app_deletion/), checked 2026-12-28.
+- AWS CLI, [`secretsmanager describe-secret`](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/describe-secret.html), checked 2026-12-28.
+- GitHub CLI, [`gh workflow run`](https://cli.github.com/manual/gh_workflow_run) and [`gh run watch`](https://cli.github.com/manual/gh_run_watch), checked 2026-12-28.
+- Slack, [`users.conversations`](https://docs.slack.dev/reference/methods/users.conversations), checked 2026-12-28.
+- Cloudflare, [API token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/), checked 2026-12-28.
+- Slack, [`auth.test`](https://docs.slack.dev/reference/methods/auth.test), checked 2026-12-28.
+- Slack, [Guide to apps in Slack](https://slack.com/help/articles/360001537467-Guide-to-apps-in-Slack), checked 2026-12-28.
+- GitHub, [Authorizing OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow), checked 2026-12-28.
+- AWS CLI, [`kms get-key-policy`](https://docs.aws.amazon.com/cli/latest/reference/kms/get-key-policy.html), checked 2026-12-28.
+- Cloudflare's OpenTofu provider 5.30.0, [`cloudflare_zero_trust_access_service_token`](https://github.com/cloudflare/terraform-provider-cloudflare/blob/v5.30.0/docs/resources/zero_trust_access_service_token.md) and [`cloudflare_zero_trust_access_policy`](https://github.com/cloudflare/terraform-provider-cloudflare/blob/v5.30.0/docs/resources/zero_trust_access_policy.md), checked 2026-12-28.
+- OWASP ZAP, [Automation Framework](https://www.zaproxy.org/docs/automate/automation-framework/), [Replacer job](https://www.zaproxy.org/docs/desktop/addons/replacer/automation/), [Alert Filters](https://www.zaproxy.org/docs/desktop/addons/alert-filters/) and [`exitStatus` job](https://www.zaproxy.org/docs/desktop/addons/automation-framework/job-exitstatus/), checked 2026-12-28.
