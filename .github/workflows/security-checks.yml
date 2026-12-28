@@ -6,6 +6,8 @@ name: security checks
 #   jobs:
 #     security:
 #       uses: russetleaf/russetleaf-docs/.github/workflows/security-checks.yml@<commit>
+#       with:
+#         standard-ref: <the same commit>
 #       permissions:
 #         contents: read
 #         security-events: write
@@ -15,9 +17,18 @@ name: security checks
 # workflows and fails on findings of medium severity or higher. The tools are installed
 # by mise from the calling repo's .mise.toml, the versions the workstation uses. On a
 # public repo, Checkov's and zizmor's findings are also uploaded to code scanning, which
-# is free only for public repos.
+# is free only for public repos. workflow-triggers runs tools/check_workflow_triggers.py
+# (from this repo at standard-ref) on the workflows: no self-hosted runner in a public
+# repo, the dispatch environment only from workflow_dispatch, schedule or push to main,
+# and in the private repo (russetleaf-onprem-jobs) self-hosted jobs only from those
+# triggers and from main (Phase 1 step 5.5, decision 3A).
 on:
   workflow_call:
+    inputs:
+      standard-ref:
+        description: Commit of russetleaf-docs to take the trigger check from (the same commit as the uses line)
+        type: string
+        default: main
 
 permissions:
   contents: read
@@ -89,3 +100,35 @@ jobs:
         with:
           sarif_file: zizmor.sarif
           category: zizmor
+
+  workflow-triggers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check out the standard (russetleaf-docs)
+        if: github.repository != 'russetleaf/russetleaf-docs'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: russetleaf/russetleaf-docs
+          ref: ${{ inputs.standard-ref }}
+          path: .standard
+          persist-credentials: false
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          install_args: uv
+      - name: Check the workflows' triggers and runners
+        env:
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          tool=.standard/tools/check_workflow_triggers.py
+          if [[ "${GITHUB_REPOSITORY}" == "russetleaf/russetleaf-docs" ]]; then
+            tool=tools/check_workflow_triggers.py
+          fi
+          args=()
+          if [[ "${REPO_PRIVATE}" == "true" ]]; then
+            args+=(--private)
+          fi
+          uv run --no-project --with 'pyyaml==6.0.5' python3 "${tool}" "${args[@]}" .github/workflows

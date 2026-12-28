@@ -27,7 +27,11 @@ jobs:
       - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
         with:
           python-version: "3.12"
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          install_args: uv
       - name: Test the Python tools
-        run: python3 -m unittest discover -s tools/tests
+        # PyYAML for check_workflow_triggers.py, at the version russetleaf-gitops pins
+        run: uv run --no-project --python 3.12 --with 'pyyaml==6.0.5' python3 -m unittest discover -s tools/tests
       - name: Check that improvement IDs are unique
         run: python3 tools/check_improvement_ids.py
