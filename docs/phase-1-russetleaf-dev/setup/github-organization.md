@@ -141,7 +141,23 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
 
 From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). `gh pr create --fill` ignores the template, so the body is written from a copy of it instead, in a fixed file in memory so each block finds it. The pattern, run in the repo's clone with the branch name, paths and message filled in:
 
-1. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+1. **Check the clone first** (read-only): the branch, uncommitted files, and whether the commit-signing key is loaded:
+
+    ```bash
+    git branch --show-current
+    git status --short --untracked-files=no
+    ssh-add -l 2>/dev/null | grep -c 'russetleaf git signing'
+    ```
+
+    **Expected:** `main`, then the paths of the change only (anything else belongs to other work: leave it out of the commit), then `1`. If the last line prints `0`, load the key in a block of its own, not logged, since `ssh-add` asks `Enter passphrase for <file>:`, the passphrase from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
+
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Identity added: <file> (<host> russetleaf git signing)`.
+
+2. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     git switch -c <branch>
@@ -152,13 +168,13 @@ From then on, a change goes to a branch, is pushed, and is merged once its check
 
     **Expected:** `Switched to a new branch '<branch>'`, the commit's summary line, and the push ending `set up to track 'origin/<branch>'`.
 
-2. **Write the body** in its own step, not logged, since `vim` takes over the terminal:
+3. **Write the body** in its own step, not logged, since `vim` takes over the terminal:
 
     ```bash
     vim /dev/shm/rl-pr-body.md
     ```
 
-3. **Open the pull request, wait for its checks and merge it;** the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+4. **Open the pull request, wait for its checks and merge it;** the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     gh pr create --title "$(git log -1 --format=%s)" --body-file /dev/shm/rl-pr-body.md && rm -f /dev/shm/rl-pr-body.md

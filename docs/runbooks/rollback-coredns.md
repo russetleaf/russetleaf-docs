@@ -141,7 +141,7 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops branch --show-current
-    git -C ~/GitHub/russetleaf-gitops status --short
+    git -C ~/GitHub/russetleaf-gitops status --short --untracked-files=no
     ssh-add -l | grep -c 'russetleaf git signing'
     ```
 
@@ -223,11 +223,11 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
       [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
       sleep 10
     done
-    gh pr checks --watch && gh pr merge --squash --delete-branch
+    gh pr checks --watch && gh pr merge --squash
     git switch main && git pull --ff-only
     ```
 
-    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`; the merge; `main` fast-forwarded to the squashed revert. If a check fails, nothing is merged: fix the cause before running the block again.
+    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`; the merge; `Switched to branch 'main'`, then `main` fast-forwarded to the squashed revert. The merge is run without `--delete-branch`, since the repository deletes a merged branch on GitHub itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8) and `gh pr merge --delete-branch` would also switch to `main` and pull on its own ([merge.go](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/pr/merge/merge.go)); the local branch `pm-revert-coredns-…` stays and does no harm. If a check fails, nothing is merged: fix the cause before running the block again.
 
 2. **Sync CoreDNS by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 
@@ -284,7 +284,7 @@ Argo CD's own rollback (`argocd app rollback coredns <id>`) is also available, s
 
     **Expected:** each object `serverside-applied`; `deployment.apps/coredns restarted`; `deployment "coredns" successfully rolled out`; no output from the worktree removal.
 
-3. **Revert in Git,** so that Argo CD does not apply the broken change again: run both blocks of Fix 1, step 1 (the read-only check of the clone, then the revert, the pull request and the merge), with the same **Expected**. Until the merge, the `coredns` Application shows `OutOfSync`, which is expected.
+3. **Revert in Git,** so that Argo CD does not apply the broken change again: run every block of Fix 1, step 1, in order (the read-only check of the clone, the signing key, the list of commits, the number, the summary, the revert, the pull request and the merge, with the undo block only if the summary is wrong), with the same **Expected**. Until the merge, the `coredns` Application shows `OutOfSync`, which is expected.
 4. **Sync once Argo CD works again,** so the cluster matches `main`:
 
     ```bash
@@ -416,7 +416,28 @@ Talos's manifest controller creates an object only when it is missing and not li
     python3 ~/GitHub/russetleaf-gitops/tools/talos_handover.py /dev/shm/upgrade-k8s-dry-run.txt --apply
     ```
 
-    **Expected:** a count of the objects Talos would prune (Cilium's, Argo CD's, the root Application's and CoreDNS's); the tool listing each inventory entry, then removing it. Then sync the `argocd`, `cilium`, `coredns` and `root` Applications, and run the four lines again until `grep -c` prints `0`; delete the output with `shred -u /dev/shm/upgrade-k8s-dry-run.txt`.
+    **Expected:** a count of the objects Talos would prune (Cilium's, Argo CD's, the root Application's and CoreDNS's); the tool listing each inventory entry, then removing it. Then sync the four Applications, so Argo CD owns what Talos no longer does:
+
+    ```bash
+    for app in argocd cilium coredns root; do
+      argocd app get "${app}" --core --hard-refresh >/dev/null && argocd app sync "${app}" --core --timeout 300 >/dev/null && echo "${app}: synced" || echo "${app}: NOT synced"
+    done
+    ```
+
+    **Expected:** `argocd: synced`, `cilium: synced`, `coredns: synced`, `root: synced`. A `NOT synced` line: read `argocd app get <name> --core` and fix the cause before going on. Then check that a dry run prunes nothing:
+
+    ```bash
+    talosctl -n 10.10.0.13 -e 10.10.0.13 upgrade-k8s --to 1.36.8 --dry-run > /dev/shm/upgrade-k8s-dry-run.txt 2>&1
+    grep -c '< Pruned' /dev/shm/upgrade-k8s-dry-run.txt
+    ```
+
+    **Expected:** `0`. A larger count: run the block of four lines above again (dry run, count, the tool, the tool with `--apply`), then the sync block, then this block, until it prints `0`. Then delete the dry run's output, which holds Secrets:
+
+    ```bash
+    shred -u /dev/shm/upgrade-k8s-dry-run.txt && echo "dry run deleted"
+    ```
+
+    **Expected:** `dry run deleted`.
 
 ### Checks after a fix
 

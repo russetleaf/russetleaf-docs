@@ -482,10 +482,9 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
         --start-time "${start}" --query 'Events[].CloudTrailEvent' --output json \
         | jq -r '.[] | fromjson | "\(.sourceIPAddress) \(.eventName) \(.errorCode // "ok")"' | sort | uniq -c
     done
-    unset start
     ```
 
-    Expected: under each Region's heading, lines of a count, an address, an action and a result. The cluster's calls (`GetSecretValue` and `DescribeSecret`, `ok`) come from the on-premises network's public address, and the checks of steps 2, 3 and 5 (`GetCallerIdentity`) may appear from the workstation's. Any other address, or reads of secrets that no `ExternalSecret` names, show use by someone else; every secret the key could read since the leak began is then treated as leaked too, and replaced by its own fix.
+    (`start` is left set: an `unset` in this logged block would not reach the terminal, and the value is a time, not a secret.) Expected: under each Region's heading, lines of a count, an address, an action and a result. The cluster's calls (`GetSecretValue` and `DescribeSecret`, `ok`) come from the on-premises network's public address, and the checks of steps 2, 3 and 5 (`GetCallerIdentity`) may appear from the workstation's. Any other address, or reads of secrets that no `ExternalSecret` names, show use by someone else; every secret the key could read since the leak began is then treated as leaked too, and replaced by its own fix.
 
     The loop covers only `us-east-1` and `us-west-2`, because the `RestrictRegions` SCP denies `cloudtrail:LookupEvents`, like every action not on its list, in every other Region, the operator's roles included. A call the leaked key made in another Region was refused by the same SCP, and is recorded in that Region's event history and in the organization trail `rl-org-trail`, whose logs are in the bucket `rl-org-cloudtrail-<suffix>` in russetleaf-log-archive, under `AWSLogs/<organization ID>/<russetleaf-onprem account ID>/CloudTrail/<Region>/`. Searching those logs is not yet a written procedure ([improvement I1-34](../phase-1-russetleaf-dev/improvements.md)); after a confirmed leak, it is planned in the incident's session.
 

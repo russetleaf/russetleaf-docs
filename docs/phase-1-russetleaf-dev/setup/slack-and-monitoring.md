@@ -386,7 +386,7 @@ The test for step 0.1:
     read -rsp 'Bot token: ' SLACK_BOT_TOKEN && echo
     ```
 
-    Then send the message; the header reaches `curl` on standard input (`-H @-`), so the token never appears in the process list:
+    Expected: the prompt `Bot token: `, nothing shown while the token is pasted (`-s` hides it), then a new line once **Enter** is pressed. Then send the message; the header reaches `curl` on standard input (`-H @-`), so the token never appears in the process list:
 
     ```bash
     printf 'Authorization: Bearer %s\n' "${SLACK_BOT_TOKEN}" |

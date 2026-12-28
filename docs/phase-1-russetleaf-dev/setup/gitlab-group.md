@@ -109,6 +109,8 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
       -f name=main -f type=branch
     ```
 
+    Expected: two JSON objects, the environment (with `"name":"gitlab-sync"`) and the branch policy (with `"name":"main"`).
+
 2. **Check the Bitwarden CLI** in the project's data folder (read-only):
 
     ```bash
@@ -123,7 +125,7 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-3. **Add the three secrets to the environment.** Each block sets `repo` and the data folder itself, since a logged block's variables do not reach the next one. First the URL:
+3. **Add the three secrets to the environment.** Each block sets `repo` itself, and the one that reads Bitwarden also sets the data folder, since a logged block's variables do not reach the next one. First the URL:
 
     ```bash
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress

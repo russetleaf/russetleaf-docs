@@ -44,8 +44,10 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    bw config server             # shows https://bitwarden.com (the default)
+    bw config server
     ```
+
+    Expected: `https://bitwarden.com`, Bitwarden's default cloud server (the folder is new, so nothing has changed it). Another address: run `bw config server https://bitwarden.com` before going on.
 
 2. **Log in with the API key,** with the `client_id` and `client_secret` from the web app's **View API key** page or the break-glass kit, in a block of its own, not logged, since `bw login --apikey` prompts `client_id:`, then `client_secret:` (the CLI's own text, [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts)), and a logged block cannot show the prompts:
 
@@ -78,16 +80,23 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-    Then sync, since the CLI works from its own copy of the vault, check, and lock again:
+    Then sync, since the CLI works from its own copy of the vault, and check:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
     bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", .status'
-    bw lock
     ```
 
-    Expected: `Syncing complete.`, `project vault: yes` (the folder is signed in to the project's account at `russetleaf.dev`; only yes or no is printed, never the address), `unlocked`, then `Your vault is locked.`
+    Expected: `Syncing complete.`, `project vault: yes` (the folder is signed in to the project's account at `russetleaf.dev`; only yes or no is printed, never the address), then `unlocked`. Then lock it again, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.`
 
 ## Checks
 

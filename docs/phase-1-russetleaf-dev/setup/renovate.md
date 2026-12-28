@@ -33,9 +33,9 @@ Later steps add the rules for what does not exist yet: Helm charts, images, Open
 2. In the left sidebar, select **Developer settings**, then **GitHub Apps** (GitHub's label; the screen showed **Registered GitHub Apps** on 2026-12-24), then **New GitHub App**.
 3. Fill in the form:
     - **GitHub App name:** `russetleaf-renovate`
-    - In the box with the **Write** and **Preview** tabs, below the name, on the **Write** tab: `Self-hosted Renovate for the RussetLeaf repos`
+    - **Description** (GitHub's label; the screen shows it as a box with **Write** and **Preview** tabs below the name): `Self-hosted Renovate for the RussetLeaf repos`
     - **Homepage URL:** `https://github.com/russetleaf/russetleaf-docs`
-    - **Redirect URL:** empty. **Expire user authorization tokens:** leave selected. **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared. **Setup URL:** empty. The app acts only as itself, never for a user.
+    - **Callback URL** (GitHub's label, "Optionally, under "Callback URL", enter the full URL to redirect to after a user authorizes the installation", [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app); the screen may show it as **Redirect URL**): empty. **Expire user authorization tokens:** leave selected. **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared. **Setup URL:** empty. The app acts only as itself, never for a user.
     - **Webhook:** clear **Active**. The workflow runs on a schedule, so the app receives no events.
     - **Permissions,** under **Repository permissions** (Renovate's [security and permissions](https://docs.renovatebot.com/security-and-permissions/) page lists why each is needed); leave every other permission, and all organization and account permissions, at **No access**:
 
@@ -89,6 +89,8 @@ Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked,
     ```bash
     client_id="$(gh api apps/russetleaf-renovate --jq .client_id)" && echo "${client_id}"
     ```
+
+    Expected: one line, the Client ID, the same value the app's settings page shows under **Client ID**. An error from `gh api` instead: the app's name differs from `russetleaf-renovate`; check it on the settings page before going on.
 
 5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub russetleaf-renovate - app private key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The block finds the file and reads the Client ID again itself, since a logged block's variables do not reach the next one, and stops if either is empty:
 
@@ -169,7 +171,16 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 
 ## Part 5: The first run and the onboarding pull requests
 
-1. **Run the workflow** instead of waiting for the schedule: `gh workflow run renovate -R russetleaf/russetleaf-docs`, then `gh run watch -R russetleaf/russetleaf-docs` until it succeeds.
+1. **Run the workflow** instead of waiting for the schedule, then follow the run until it ends:
+
+    ```bash
+    gh workflow run renovate -R russetleaf/russetleaf-docs
+    sleep 10
+    id="$(gh run list -R russetleaf/russetleaf-docs --workflow renovate --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+    [ -n "${id}" ] && gh run watch "${id}" -R russetleaf/russetleaf-docs --exit-status >/dev/null && echo "run ${id}: success" || echo "run ${id:-NONE}: FAILED or not found"
+    ```
+
+    Expected: the run's address (what `gh workflow run` prints when its output is not a terminal), then `run <number>: success`. `FAILED`: read the run's log with `gh run view <number> -R russetleaf/russetleaf-docs --log-failed`.
 2. Renovate opens a **Configure Renovate** pull request in each repo, from the branch `renovate/configure`, adding a `renovate.json` that already extends the shared preset (the onboarding configuration in `renovate/self-hosted.json`). Its description lists the updates Renovate would make. It changes nothing else until the pull request is merged.
 3. For each, check the list, wait for the required checks, and squash-merge it (`gh pr merge --squash`). The next run opens the update pull requests and the **Dependency Dashboard** issue.
 
@@ -178,9 +189,13 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 Renovate's auto-merge uses GitHub's own auto-merge, which merges a pull request as soon as its required checks pass. Turn it on in each repo:
 
 ```bash
-repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
-gh repo edit "russetleaf/${repo}" --enable-auto-merge
+for repo in russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress; do
+  gh repo edit "russetleaf/${repo}" --enable-auto-merge
+  echo "${repo}: $(gh api "repos/russetleaf/${repo}" --jq .allow_auto_merge)"
+done
 ```
+
+Expected: `russetleaf-docs: true`, `russetleaf-gitops: true`, `russetleaf-infra: true`, `russetleaf-wordpress: true`, read back from GitHub (`gh repo edit` prints nothing when its output is not a terminal).
 
 ## Checks
 

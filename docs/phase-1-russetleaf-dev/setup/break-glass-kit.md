@@ -135,7 +135,10 @@ mkdir -m 700 "${GNUPGHOME}"
     gpgconf --kill gpg-agent
     rm -rf "${GNUPGHOME}"
     unset GNUPGHOME
+    ls -d "${RL_KIT}/gnupg" 2>/dev/null || echo "keyring in memory deleted"
     ```
+
+    **Expected:** `keyring in memory deleted`, and nothing else.
 
 ## Part 2: The kit file and the printed copy
 
@@ -202,7 +205,13 @@ The kit file is generated from Bitwarden rather than typed, so every password an
     > [!IMPORTANT]
     > The API key's two lines were added on 2026-12-27, and their check later that day, after a review by the verifier; they have not yet been carried out. This step goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
 
-    Open the file with `vim -n -i NONE -c 'setlocal noundofile nobackup nowritebackup' "${RL_KIT}/kit.txt"` (the options keep every copy of the text in memory: `-n` turns off the swap file and `-i NONE` the `viminfo` file, which would save yanked text in the home folder, and the settings turn off undo and backup files, which a `vimrc` may send to a folder on disk), and add these four lines **below the title line**, after a blank line (`gg`, then `o` opens a new line under the title; press **Enter** once for the blank line), so the title stays the first line of the printed kit:
+    Open the file in a block of its own, not logged, since `vim` needs the terminal:
+
+    ```bash
+    vim -n -i NONE -c 'setlocal noundofile nobackup nowritebackup' "${RL_KIT}/kit.txt"
+    ```
+
+    The options keep every copy of the text in memory: `-n` turns off the swap file and `-i NONE` the `viminfo` file, which would save yanked text in the home folder, and the settings turn off undo and backup files, which a `vimrc` may send to a folder on disk. Add these four lines **below the title line**, after a blank line (`gg`, then `o` opens a new line under the title; press **Enter** once for the blank line), so the title stays the first line of the printed kit:
 
     ```text
     Bitwarden account email: <name>@russetleaf.dev
@@ -373,10 +382,9 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     unset BW_SESSION
     gpgconf --kill gpg-agent
     rm -rf "${RL_KIT}"
-    unset GNUPGHOME
     ```
 
-    **Expected:** `Your vault is locked.`, and nothing else. Stopping `gpg-agent` first ends the agent started for the keyring in memory, which would otherwise keep running after its folder is deleted; `unset GNUPGHOME` returns `gpg` in the same terminal to the workstation's own keyring.
+    **Expected:** `Your vault is locked.`, and nothing else. `GNUPGHOME` was already unset in Part 1, step 5, so `gpgconf --kill gpg-agent` here stops the workstation's own agent, which clears the kit passphrase it cached during Parts 3 and 4; the next `gpg` command starts a new agent.
 
 **Reading the exports without Bitwarden:** on any computer with GnuPG, decrypt each into memory (`gpg --output /dev/shm/vault.json --decrypt russetleaf-vault-export.json.gpg`), read the entries with a text editor or `jq` (for example `jq '.items[] | {name, login}' /dev/shm/vault.json`), and delete the file when done. The same file imports into a new password manager that reads Bitwarden's JSON format, Bitwarden included.
 
