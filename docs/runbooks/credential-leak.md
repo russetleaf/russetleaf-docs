@@ -610,7 +610,52 @@ For one app after a leak, or both on the yearly schedule. Run the terminal steps
 
 1. **Add a new key:** in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md#part-13-the-opentofu-apps-step-24), Part 13, step 4 (**Credentials** → **Key pairs** → **New key**); the browser downloads it.
 2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by its fingerprint, and when GitHub asks to confirm deleting the private key, select **Delete** again. `envs/github`'s plans or applies fail until step 4. On the yearly schedule, leave it until step 5.
-3. **Replace the Bitwarden item:** note the old item's ID (`bw list items --search 'GitHub <app> - app private key' | jq -r '.[] | select(.name == "GitHub <app> - app private key") | .id'`), save the new key as the guide's Part 13, step 6, which creates a new item, and check it as its step 7; then move the old item to the trash with `bw delete item <old ID>`, so only one item has the name, and `shred -u` the downloaded file.
+3. **Replace the Bitwarden item:** in one block, for each app whose new key file is in `~/Downloads`, the block keeps the old item's ID in a variable, creates the new item (as the guide's Part 13, step 6), checks the new item by its own ID (found, each field filled, and a token minted with its key: the guide's step 7 check), and only then moves the old item to the trash and shreds the file. An app with no new file is skipped, so in a one-app rotation the other app's line is `<other app>: no new key file, skipped`:
+
+    ```bash
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    bw sync
+    for app in russetleaf-opentofu-read russetleaf-opentofu; do
+      n="GitHub ${app} - app private key"
+      pem="$(ls -t ~/Downloads/${app}.*.private-key.pem 2>/dev/null | head -n 1)"
+      [ -n "${pem}" ] || { echo "${app}: no new key file, skipped"; continue; }
+      old="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n) | .id] | join(" ")')"
+      ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
+      inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
+      new="$([ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
+        | jq --arg n "${n}" --arg notes "$(cat "${pem}")" \
+             --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
+          '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+           | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                        {name: "Installation ID", value: $iid, type: 0}]' \
+        | bw encode | bw create item | jq -r '.id // empty')"
+      [ -n "${new}" ] || { echo "${app}: new item NOT created, old item kept"; continue; }
+      item="$(bw get item "${new}")"
+      jq -r '"notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)")' <<<"${item}"
+      cid="$(jq -r '.fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+      iid="$(jq -r '.fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+      now="$(date +%s)"
+      hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+      sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.notes' <<<"${item}") | b64url)"
+      resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+        | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+          "https://api.github.com/app/installations/${iid}/access_tokens")"
+      jq -S -c --arg app "${app}" '{app: $app, token: (if (.token // "") == "" then "NONE" else "minted" end), permissions}' <<<"${resp}"
+      tok="$(jq -r '.token // empty' <<<"${resp}")"
+      if [ -n "${tok}" ]; then
+        printf 'Authorization: Bearer %s\n' "${tok}" \
+          | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+        for o in ${old}; do bw delete item "${o}" >/dev/null && echo "${app}: old item moved to the trash"; done
+        shred -u "${pem}" && echo "${app}: key file shredded"
+      else
+        echo "${app}: new key does not work: old item kept, new item ${new} to be fixed or deleted"
+      fi
+    done
+    bw sync
+    unset -f b64url; unset app n pem old ids inst new item cid iid now hp sig resp tok o
+    ```
+
+    Expected, for each app rotated: `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions (as the guide's Part 13, step 7 lists them); `revoked: 204`; `<app>: old item moved to the trash` (once per old item); `<app>: key file shredded`; then `Syncing complete.` Each name then has one item. Any other result leaves the old item in place.
 4. **Replace the Secrets Manager secret:** the guide's Part 13, step 9, for that app. Expected: the secret's name, then `match`.
 5. **Check the new keys work, then remove the old ones:** start `opentofu-drift` by hand (`gh workflow run opentofu-drift.yml -R russetleaf/russetleaf-infra`), which plans with the read app, and, for the write app, `opentofu-apply` by hand (`gh workflow run opentofu-apply.yml -R russetleaf/russetleaf-infra`), approved in `apply`, its refresh-only apply ending `Apply complete! Resources: 0 added, 0 changed, 0 destroyed.` Both succeed, which shows the new keys **work**; then delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, each app then lists one key, the new fingerprint, so the old key is refused.
 
@@ -620,7 +665,52 @@ For one app after a leak, or both on the yearly schedule (step 5.5). Run the ter
 
 1. **Add a new key:** in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md#part-18-the-runner-and-dispatch-apps-step-55), Part 18, step 4 (**Credentials** → **Key pairs** → **New key**); the browser downloads it.
 2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by its fingerprint, and when GitHub asks to confirm deleting the private key, select **Delete** again. The runners stop taking jobs (the runners app) or the dispatch fails (the dispatch app) until step 4. On the yearly schedule, leave it until step 6.
-3. **Replace the Bitwarden item:** note the old item's ID (`bw list items --search 'GitHub <app> - app private key' | jq -r '.[] | select(.name == "GitHub <app> - app private key") | .id'`), save the new key as the guide's Part 18, step 6, which creates a new item, and check it as its step 7; then move the old item to the trash with `bw delete item <old ID>`, so only one item has the name, and `shred -u` the downloaded file.
+3. **Replace the Bitwarden item:** in one block, for each app whose new key file is in `~/Downloads`, the block keeps the old item's ID in a variable, creates the new item (as the guide's Part 18, step 6), checks the new item by its own ID (found, each field filled, and a token minted with its key: the guide's step 7 check), and only then moves the old item to the trash and shreds the file. An app with no new file is skipped, so in a one-app rotation the other app's line is `<other app>: no new key file, skipped`:
+
+    ```bash
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    bw sync
+    for app in russetleaf-runners russetleaf-dispatch; do
+      n="GitHub ${app} - app private key"
+      pem="$(ls -t ~/Downloads/${app}.*.private-key.pem 2>/dev/null | head -n 1)"
+      [ -n "${pem}" ] || { echo "${app}: no new key file, skipped"; continue; }
+      old="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n) | .id] | join(" ")')"
+      ids="$(gh api "apps/${app}" --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
+      inst="$(gh api orgs/russetleaf/installations --jq ".installations[] | select(.app_slug == \"${app}\") | .id")"
+      new="$([ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
+        | jq --arg n "${n}" --arg notes "$(cat "${pem}")" \
+             --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
+          '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+           | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                        {name: "Installation ID", value: $iid, type: 0}]' \
+        | bw encode | bw create item | jq -r '.id // empty')"
+      [ -n "${new}" ] || { echo "${app}: new item NOT created, old item kept"; continue; }
+      item="$(bw get item "${new}")"
+      jq -r '"notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)")' <<<"${item}"
+      cid="$(jq -r '.fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+      iid="$(jq -r '.fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+      now="$(date +%s)"
+      hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+      sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.notes' <<<"${item}") | b64url)"
+      resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+        | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+          "https://api.github.com/app/installations/${iid}/access_tokens")"
+      jq -S -c --arg app "${app}" '{app: $app, token: (if (.token // "") == "" then "NONE" else "minted" end), permissions}' <<<"${resp}"
+      tok="$(jq -r '.token // empty' <<<"${resp}")"
+      if [ -n "${tok}" ]; then
+        printf 'Authorization: Bearer %s\n' "${tok}" \
+          | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+        for o in ${old}; do bw delete item "${o}" >/dev/null && echo "${app}: old item moved to the trash"; done
+        shred -u "${pem}" && echo "${app}: key file shredded"
+      else
+        echo "${app}: new key does not work: old item kept, new item ${new} to be fixed or deleted"
+      fi
+    done
+    bw sync
+    unset -f b64url; unset app n pem old ids inst new item cid iid now hp sig resp tok o
+    ```
+
+    Expected, for each app rotated: `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions (for `russetleaf-runners`, `"metadata":"read"` and `"organization_self_hosted_runners":"write"`; for `russetleaf-dispatch`, `"actions":"write"` and `"metadata":"read"`); `revoked: 204`; `<app>: old item moved to the trash` (once per old item); `<app>: key file shredded`; then `Syncing complete.` Each name then has one item. Any other result leaves the old item in place.
 4. **Replace the key where it is used:** for the runners app, the guide's Part 18, step 9 (Secrets Manager), then `kubectl -n actions-runner-controller-runners annotate externalsecret actions-runner-controller-github-app force-sync="$(date +%s)" --overwrite`, so External Secrets copies it at once; for the dispatch app, the guide's Part 18, step 10 (the `dispatch` environment's secret).
 5. **After a leak of the runners app's key, check what it may have changed:** read the runner group back and list its runners (both read-only):
 
@@ -767,6 +857,7 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 - Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-27
 - GitHub: ["Reviewing your authorized OAuth apps"](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps), checked 2026-12-17
 - GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), checked 2026-12-17
+- GitHub: ["Removing self-hosted runners"](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/remove-runners) (**Remove**, **Force remove this runner**) and ["REST API endpoints for self-hosted runner groups"](https://docs.github.com/en/rest/actions/self-hosted-runner-groups) (the `admin:org` scope, `runner_groups`, `runners`), checked 2026-12-28
 - GitHub: ["Reviewing the audit log for your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/reviewing-the-audit-log-for-your-organization), checked 2026-12-17
 - GitLab: ["Personal access tokens"](https://docs.gitlab.com/user/profile/personal_access_tokens/), ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), ["Use SSH keys to communicate with GitLab"](https://docs.gitlab.com/user/ssh/) and ["Sign commits with SSH keys"](https://docs.gitlab.com/user/project/repository/signed_commits/ssh/), checked 2026-12-17
 - Slack: ["auth.revoke"](https://docs.slack.dev/reference/methods/auth.revoke), ["Installing with OAuth"](https://docs.slack.dev/authentication/installing-with-oauth) (revoking tokens removes their webhooks) and ["Token types"](https://docs.slack.dev/authentication/tokens/), checked 2026-12-17
