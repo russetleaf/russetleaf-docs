@@ -796,15 +796,17 @@ Check `kubectl top nodes` after each step.
 
 ### Step 5.7: Promotion pipeline (staging → prod)
 
+Spec: [step 5.7 spec](../specs/phase-1/5.7-promotion-pipeline.md) (decisions answered 2026-12-27). Setup guide: [promotion pipeline](setup/promotion-pipeline.md) (draft).
+
 **Do:**
 
 - Change the `russetleaf-wordpress` release bot (step 5.3) to bump **`overlays/onprem-staging`** instead of prod, with **auto-merge** once `russetleaf-gitops` CI passes.
 - Trigger `staging-test` on pushes to `main` that change a staging version.
-- **Schema changes:** CI in `russetleaf-wordpress` compares WordPress's database version (`$wp_db_version`) between the old and new images (and plugin release notes flag schema changes), labeling such releases **`schema-change`**. For those, the promotion workflow runs an **on-demand MariaDB backup** and waits for it to succeed before the prod pull request can be merged; the rollback runbook explains restore-and-roll-back versus fix-forward.
+- **Schema changes:** `promote-to-prod` compares WordPress's database version (`$wp_db_version`) between the image production runs and the candidate, so a skipped release cannot hide a change, and labels such production pull requests **`schema-change`** (a plugin's own schema change is labeled by hand). Every sync of the `wordpress` Application first takes a **MariaDB backup** in an Argo CD `PreSync` hook, and a failed backup stops the rollout (spec decision 1A); after the rollout, a `PostSync` Job runs `wp core update-db` when the schema changed. The rollback runbooks explain restore-and-roll-back versus fix-forward.
 - Version bumps pin **charts by digest** (not just version), and CI **verifies the chart's signature** before the pull request is opened.
-- On a pass, a **`promote-to-prod`** job opens a pull request bumping the same version in `overlays/onprem` (and `overlays/aws` once it exists), with the staging results attached; a promotion that passes the gates is a **standard change** ([ADR 1063](adr/1063-change-management.md)). On a failure, post to `#rl-onprem-staging` and `#rl-deploys` and promote nothing.
+- On a pass, a **`promote-to-prod`** job opens a pull request bumping the same version in `overlays/onprem` (and `overlays/aws` once it exists), with the staging results attached; the operator merges the first three promotions as normal changes, after which a change to [ADR 1063](adr/1063-change-management.md) makes a promotion that passes the gates a **standard change**, except `schema-change` ones (spec decision 2A). On a failure, post to `#rl-onprem-staging` and `#rl-deploys` and promote nothing.
 
-**Test:** a release that changes `$wp_db_version` is labeled `schema-change` and its prod pull request is blocked until the pre-release backup succeeds; release a trivial `russetleaf-wordpress` change → it auto-merges to staging → `staging-test` passes → a promotion pull request appears with results → merging it rolls out to russetleaf.dev. Release a deliberately broken version → staging fails → no promotion pull request, and `#rl-onprem-staging` shows why.
+**Test:** a release that changes `$wp_db_version` gets a prod pull request labeled `schema-change`, its sync runs the `PreSync` backup first (a new dump in S3, dated after the sync started), a backup made to fail stops the sync with production unchanged, and after the rollout `wp core update-db --dry-run` reports nothing to do; release a trivial `russetleaf-wordpress` change → it auto-merges to staging → `staging-test` passes → a promotion pull request appears with results → merging it rolls out to russetleaf.dev. Release a deliberately broken version → staging fails → no promotion pull request, and `#rl-onprem-staging` shows why.
 
 ### Step 5.8: Google sign-in for admins
 
