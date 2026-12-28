@@ -1,7 +1,8 @@
 name: workstation-scripts
 
 # Tests setup-ubuntu.sh end to end on a fresh Ubuntu 24.04 container (the bats tests,
-# shellcheck and the other bash checks run in bash.yml). The weekly run catches changes
+# shellcheck and the other bash checks run in bash.yml), and its Bitwarden desktop step,
+# which the container skips because no snapd runs there, on the runner itself. The weekly run catches changes
 # outside this repo (signing keys, package names, tool releases) that would break
 # the setup script without any commit here.
 on:
@@ -47,3 +48,26 @@ jobs:
           --volume "${GITHUB_WORKSPACE}:/repo:ro"
           ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
           /repo/scripts/workstation/tests/fresh-ubuntu-test.sh
+
+  # The container has no running snapd, so the fresh-install test skips the Bitwarden
+  # desktop step. GitHub's Ubuntu 24.04 runner runs snapd, so the script's own function
+  # runs here, twice (the install, then the rerun's check), with the shared library it
+  # uses (improvement I1-12).
+  bitwarden-snap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run the setup script's Bitwarden desktop step twice on the runner
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          source scripts/lib/common.sh
+          eval "$(sed -n '/^function install_bitwarden_desktop() {$/,/^}$/p' scripts/workstation/setup-ubuntu.sh)"
+          declare -F install_bitwarden_desktop
+          install_bitwarden_desktop
+          install_bitwarden_desktop
+          snap list bitwarden
+          snap connections bitwarden | grep -E '^password-manager-service[[:space:]].*[[:space:]]:password-manager-service([[:space:]]|$)'
