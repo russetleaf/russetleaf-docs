@@ -1018,7 +1018,7 @@ And write **`docs/runbooks/restore-deleted-resources.md`** ([ADR 1018](adr/1018-
 
 ### Step 7.9: CrowdSec
 
-**Do:** install **CrowdSec** reading WordPress's Apache access logs (visitor addresses from Cloudflare's `CF-Connecting-IP` header) and the gateway's access logs ([ADR 1044](adr/1044-cilium-gateway-api.md); check the available parsers), with its **Cloudflare bouncer** so abusive IP addresses (repeated login failures, scanners) are blocked at Cloudflare's edge; alerts and decisions to `#rl-security`. Record memory use.
+**Do:** install **CrowdSec** reading WordPress's Apache access logs (visitor addresses from Cloudflare's `CF-Connecting-IP` header) and the gateway's access logs ([ADR 1044](adr/1044-cilium-gateway-api.md); check the available parsers), with its **Cloudflare bouncer** so abusive IP addresses (repeated login failures, scanners) are blocked at Cloudflare's edge; alerts and decisions to `#rl-security`. Record memory use. The [step spec](../specs/phase-1/7.9-crowdsec.md) holds three pending decisions: how a ban reaches Cloudflare (CrowdSec's Cloudflare component runs on Workers), where the agent reads the logs, and whether it talks to CrowdSec's Central API.
 
 **Test:** a simulated brute-force from a test address (in staging) gets that address banned at Cloudflare, and the ban expires as configured; normal visitors are not affected.
 
