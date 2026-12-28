@@ -624,9 +624,6 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
 
 ### Promotion app's second private key
 
-> [!WARNING]
-> Draft from the step 5.7 prep build. The findings of the verifier (2026-12-28) are applied; the parts changed by the last one (the read-only check below, which now also checks `gh` and the first key's item before step 1; the lock block at the end of this section; and the references to "the top of this section") need one more check by the verifier before the procedure is handed over.
-
 For the key of `russetleaf-promotion` in the `promotion` environment of `russetleaf-gitops` (step 5.7), after a leak or on the yearly schedule. The first key, in `russetleaf-wordpress`' `release` environment (step 5.3), has its own item and environment, so replacing one leaves the other working. A hand-off logs each block in a child shell, so no variable or `export` lasts from one block to the next: each block below sets the Bitwarden data folder itself and stops unless the project's vault is unlocked. First, the read-only check, before any key is made: `gh`'s sign-in and its `admin:org` scope, the vault, and, when the vault is unlocked, whether the first key's item `GitHub russetleaf-promotion - release environment private key` has its field `Key fingerprint`, which step 3 needs to refuse the first key's file (only `set` or `empty` is printed, never the value):
 
 ```bash
@@ -634,20 +631,29 @@ gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
 if [ "$(bw status | jq -r .status)" = unlocked ]; then
+  bw sync
   f1="GitHub russetleaf-promotion - release environment private key"
-  bw list items --search "${f1}" | jq -r --arg n "${f1}" '"first key Key fingerprint: \(if ([.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value | select(. != "")] | length) > 0 then "set" else "empty" end)"'
+  bw list items --search "${f1}" | jq -r --arg n "${f1}" '"first key Key fingerprint: \(if ([.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value | select((. // "") != "")] | length) > 0 then "set" else "empty" end)"'
   unset f1
 else
   echo "first key Key fingerprint: not checked (vault locked)"
 fi
 ```
 
-Expected: signed in as the operator with `admin:org` among the scopes (the `Token scopes` line appears only for a classic or OAuth token; without the scope, run `gh auth refresh -h github.com -s admin:org` on its own and not logged, which shows a one-time code and opens GitHub's device page, then asks for the GitHub sign-in from `GitHub personal - operator login` and a YubiKey touch); `project vault: yes` (only yes or no is printed, never the address); `Bitwarden unlocked`; and `first key Key fingerprint: set`. `project vault: NO` means the data folder is not signed in to the project's account: stop until the Bitwarden CLI sign-in of the [account sign-in guide](../phase-1-russetleaf-dev/setup/account-sign-in.md) is done in it. `first key Key fingerprint: empty` means the first key's item is missing or has no `Key fingerprint` field: add the field first ([promotion pipeline setup guide](../phase-1-russetleaf-dev/setup/promotion-pipeline.md)'s "What to have ready"; step 5.3's guide gives it), since step 3 refuses to save the new key without it. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal; then run the check block again:
+Expected: signed in as the operator with `admin:org` among the scopes (the `Token scopes` line appears only for a classic or OAuth token; without the scope, run the refresh block below); `project vault: yes` (only yes or no is printed, never the address); `Bitwarden unlocked`; `Syncing complete.`; and `first key Key fingerprint: set`. `project vault: NO` means the data folder is not signed in to the project's account: stop until the Bitwarden CLI sign-in of the [account sign-in guide](../phase-1-russetleaf-dev/setup/account-sign-in.md) is done in it. `first key Key fingerprint: empty` means the first key's item is missing or has no `Key fingerprint` field: add the field first ([promotion pipeline setup guide](../phase-1-russetleaf-dev/setup/promotion-pipeline.md)'s "What to have ready"; step 5.3's guide gives it), since step 3 refuses to save the new key without it. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal; then run the check block again:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 export BW_SESSION="$(bw unlock --raw)"
 ```
+
+If `admin:org` is missing from the scopes, refresh them with this block, on its own and not logged, since it prompts ([`gh auth refresh`](https://cli.github.com/manual/gh_auth_refresh): `-s, --scopes` "Additional authentication scopes for gh to have"): it prints a one-time code and asks for Enter to open GitHub's device page in the browser, where the code is entered; GitHub then asks for the sign-in, the username and password from the Bitwarden item `GitHub personal - operator login`, then a YubiKey touch. Then run the check block again:
+
+```bash
+gh auth refresh -h github.com -s admin:org
+```
+
+Expected: `✓ Authentication complete.`, and the check block then shows `admin:org` among the scopes.
 
 1. **Add a new key first** (GitHub refuses to delete an app's only key, and the first key must stay): go to `https://github.com`, click the profile picture → **Your organizations** → **Settings** next to `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-promotion`; in the left sidebar, select **Credentials**, then **Key pairs**, then **New key** (the screen may label the menu item **Organizations** and the list **Registered GitHub Apps**: follow the screen). GitHub may ask to confirm access with a security key first: touch a YubiKey. Expected: the browser downloads `russetleaf-promotion.<date>.private-key.pem`, and **Key pairs** lists one more key, with its SHA-256 fingerprint. <!-- style: allow -->
 2. **After a leak, revoke the old key at once:** on the same **Key pairs** list (step 1's path), find the old key by the fingerprint in the field `Key fingerprint` of the old Bitwarden item, select **Delete** to its right, and in the confirmation select **Delete** again. GitHub's [managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps): "Under "Key pairs", to the right of the private key you want to delete, click **Delete**", and "When prompted, confirm you want to delete the private key by clicking **Delete**"; the confirmation's other wording is not documented. Expected: the key is gone from the list, and the other keys (the first key's from step 5.3, and the new one) remain. `promote-to-prod` fails until step 4. On the yearly schedule, leave it until step 5. After a leak, also look at what the key did: the organization's audit log for `russetleaf-promotion[bot]`, and `russetleaf-gitops`' pull requests and branches by the app; close any pull request and delete any branch that `staging-promotion` did not open.
@@ -671,7 +677,7 @@ export BW_SESSION="$(bw unlock --raw)"
       old="$(jq -r '[.[].id] | join(" ")' <<<"${olditems}")"
       oldfp="$(jq -r '[.[].fields[]? | select(.name == "Key fingerprint") | .value] | join(" ")' <<<"${olditems}")"
       f1="GitHub russetleaf-promotion - release environment private key"
-      firstfp="$(bw list items --search "${f1}" | jq -r --arg n "${f1}" '[.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value] | join(" ")')"
+      firstfp="$(bw list items --search "${f1}" | jq -r --arg n "${f1}" '[.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value | select((. // "") != "")] | join(" ")')"
       ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
       inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
       if [ -z "${pem}" ]; then

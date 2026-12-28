@@ -2,9 +2,6 @@
 
 The step-by-step procedure for the parts of the promotion pipeline (Phase 1 [step 5.7](../plan.md#step-57-promotion-pipeline-staging--prod), [spec](../../specs/phase-1/5.7-promotion-pipeline.md)) that are done by hand: the second private key of the App `russetleaf-promotion`, held by `russetleaf-gitops`'s `promotion` environment for the job `promote-to-prod` (decision 3A), the label `schema-change`, and the order in which the pipeline's changes are merged and applied. The pipeline itself is code: the workflows `staging-promotion` and `verify-references` and the PreSync backup in `russetleaf-gitops`, the PostSync Job `wordpress-update-db` in `russetleaf-wordpress`'s chart, and the environment and required check in `russetleaf-infra/envs/github`.
 
-> [!WARNING]
-> Draft from the step 5.7 prep build. The first pass of the verifier (2026-12-28) is applied; the parts changed since (Part 1, which now also checks the Bitwarden vault and the first key's item before any key is made, so Part 2's former step 2 is gone and its steps are renumbered; Part 2 step 2's guard on the first key's item; and Part 4's auto-merge step) need one more check by the verifier before the procedure is handed over.
-
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
@@ -28,7 +25,13 @@ gh label list --repo russetleaf/russetleaf-gitops --search schema-change --json 
 
 Expected: signed in as the operator with `admin:org` among the scopes (the `Token scopes` line appears only for a classic or OAuth token); `allow_auto_merge: true` (the Renovate guide's Part 6 turned it on; staging's bump pull requests merge by it); `russetleaf-promotion selected`; the environments listed include `promotion`; no `schema-change` line when the label does not exist yet. If `allow_auto_merge` is `false`, Part 4 step 1 turns it on. If `promotion` is missing, apply `russetleaf-infra`'s change first.
 
-GitHub's page for the installations list says that classic tokens "need the admin:read scope to use this endpoint" and that "The authenticated user must be an organization owner" ([list app installations for an organization](https://docs.github.com/en/rest/orgs/orgs#list-app-installations-for-an-organization)); `admin:read` is not one of the classic scopes GitHub lists, so the guide relies on `admin:org`, and the screen decides: if the installations line is empty or refused while the App is installed, refresh the token's scopes before going on.
+GitHub's page for the installations list says that classic tokens "need the admin:read scope to use this endpoint" and that "The authenticated user must be an organization owner" ([list app installations for an organization](https://docs.github.com/en/rest/orgs/orgs#list-app-installations-for-an-organization)); `admin:read` is not one of the classic scopes GitHub lists, so the guide relies on `admin:org`, and the screen decides. If `admin:org` is missing from the scopes, or the installations line is empty or refused while the App is installed, refresh the token's scopes with this block, on its own and not logged, since it prompts ([`gh auth refresh`](https://cli.github.com/manual/gh_auth_refresh): `-s, --scopes` "Additional authentication scopes for gh to have"): it prints a one-time code and asks for Enter to open GitHub's device page in the browser, where the code is entered; GitHub then asks for the sign-in, the username and password from the Bitwarden item `GitHub personal - operator login`, then a YubiKey touch. Then run the block above again:
+
+```bash
+gh auth refresh -h github.com -s admin:org
+```
+
+Expected: `✓ Authentication complete.`, and the block above then shows `admin:org` among the scopes.
 
 Then the Bitwarden CLI and the first key's item, before any key is made in Part 2: the data folder is set, the block checks that it is signed in to the project's account and whether it is unlocked, and, when it is unlocked, whether the first key's item `GitHub russetleaf-promotion - release environment private key` has its field `Key fingerprint`, which Part 2 step 2 reads to refuse the first key's file. Only `set` or `empty` is printed, never the value. A hand-off logs each block in a child shell, so an `export` there does not last: every later block that runs `bw` sets the data folder itself and stops unless the project's vault is unlocked.
 
@@ -36,15 +39,16 @@ Then the Bitwarden CLI and the first key's item, before any key is made in Part 
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
 if [ "$(bw status | jq -r .status)" = unlocked ]; then
+  bw sync
   f1="GitHub russetleaf-promotion - release environment private key"
-  bw list items --search "${f1}" | jq -r --arg n "${f1}" '"first key Key fingerprint: \(if ([.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value | select(. != "")] | length) > 0 then "set" else "empty" end)"'
+  bw list items --search "${f1}" | jq -r --arg n "${f1}" '"first key Key fingerprint: \(if ([.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value | select((. // "") != "")] | length) > 0 then "set" else "empty" end)"'
   unset f1
 else
   echo "first key Key fingerprint: not checked (vault locked)"
 fi
 ```
 
-Expected: `project vault: yes` (the data folder is signed in to the project's account, whose address is at `russetleaf.dev`; only yes or no is printed, never the address), `Bitwarden unlocked`, and `first key Key fingerprint: set`. If it prints `project vault: NO`, the data folder is not signed in to the project's account: stop, and go no further until the Bitwarden CLI sign-in of the [account sign-in guide](account-sign-in.md) has been done in this data folder and this check prints `project vault: yes`. If it prints `first key Key fingerprint: empty`, the first key's item is missing or has no `Key fingerprint` field: stop, and add the field by step 5.3's guide first, so Part 2 never makes a key it cannot save. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal; then run the check block above again:
+Expected: `project vault: yes` (the data folder is signed in to the project's account, whose address is at `russetleaf.dev`; only yes or no is printed, never the address), `Bitwarden unlocked`, `Syncing complete.` (the sync brings in items saved on another device, so the check sees the current vault), and `first key Key fingerprint: set`. If it prints `project vault: NO`, the data folder is not signed in to the project's account: stop, and go no further until the Bitwarden CLI sign-in of the [account sign-in guide](account-sign-in.md) has been done in this data folder and this check prints `project vault: yes`. If it prints `first key Key fingerprint: empty`, the first key's item is missing or has no `Key fingerprint` field: stop, and add the field by step 5.3's guide first, so Part 2 never makes a key it cannot save. If it prints `Bitwarden LOCKED`, unlock it with this block, on its own and not logged, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so both variables last in the terminal; then run the check block above again:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -71,8 +75,9 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
       if [ -n "${pem}" ] && openssl rsa -in "${pem}" -check -noout 2>/dev/null | grep -qx 'RSA key ok'; then
         fp="SHA256:$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
       fi
+      bw sync
       f1="GitHub russetleaf-promotion - release environment private key"
-      firstfp="$(bw list items --search "${f1}" | jq -r --arg n "${f1}" '[.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value] | join(" ")')"
+      firstfp="$(bw list items --search "${f1}" | jq -r --arg n "${f1}" '[.[] | select(.name == $n) | .fields[]? | select(.name == "Key fingerprint") | .value | select((. // "") != "")] | join(" ")')"
       have="$(bw list items --search "GitHub russetleaf-promotion - promotion environment private key" \
         | jq '[.[] | select(.name == "GitHub russetleaf-promotion - promotion environment private key")] | length')"
       if [ -z "${firstfp}" ]; then
