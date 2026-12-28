@@ -986,7 +986,7 @@ Then **kube-bench** on the Talos cluster, by Sidero Labs' documented method ([AD
 
 ### Step 7.6: Version-age report
 
-**Do:** a monthly scheduled GitHub Actions workflow in `russetleaf-gitops` that reads the versions actually running (Talos and Kubernetes from the cluster, MariaDB, Valkey and the major platform charts from `russetleaf-gitops`; Phase 3 adds EKS, RDS and EKS add-on versions), compares them with their **end-of-life dates** (for example, the endoflife.date API), and posts anything within **90 days of end of support** to `#rl-deploys`. Link it from [ADR 1011](adr/1011-update-strategy.md).
+**Do:** a monthly scheduled GitHub Actions workflow in `russetleaf-gitops` that reads the versions actually running (Talos and Kubernetes from the cluster, MariaDB, Valkey and the major platform charts from `russetleaf-gitops`; Phase 3 adds EKS, RDS and EKS add-on versions), compares them with their **end-of-life dates** (for example, the endoflife.date API), and posts anything within **90 days of end of support** to `#rl-deploys`. Link it from [ADR 1011](adr/1011-update-strategy.md). Spec: [step 7.6](../specs/phase-1/7.6-version-age-report.md) (draft; its decisions are pending).
 
 **Test:** the workflow runs on schedule and by hand; temporarily lowering the threshold makes it report something; the message lists each component, its version and its end-of-support date.
 
