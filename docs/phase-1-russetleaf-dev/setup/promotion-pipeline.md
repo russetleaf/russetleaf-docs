@@ -46,26 +46,26 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-3. **Save the key in Bitwarden,** as a **Note** item named `GitHub russetleaf-promotion - promotion environment private key`, the key in the note, and the custom fields `Fingerprint` (the key's SHA-256 fingerprint, computed as GitHub's documentation gives it, to match the **Key pairs** list when revoking), `App ID`, `Client ID` and `Installation ID` read from GitHub's API; the command stops when the file or an ID is missing:
+3. **Save the key in Bitwarden,** as a **Note** item named `GitHub russetleaf-promotion - promotion environment private key`, the key in the note, and the custom fields `App ID`, `Client ID` and `Installation ID`, read from GitHub's API, and `Key fingerprint`, the key's SHA-256 fingerprint as `SHA256:<base64>`, computed as GitHub's documentation gives it, to match the **Key pairs** list when revoking (the same fields, in the same order, as the first key's item from step 5.3); the command stops when the file or an ID is missing. jq reads the key from the file with `--rawfile` ("This option reads in the named file and binds its content to the given global variable", from the manual of `jq`), so the key never appears on a command line, where other processes of the same user could read it:
 
     ```bash
     pem="$(ls -t ~/Downloads/russetleaf-promotion.*.private-key.pem 2>/dev/null | head -n 1)"
     ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv')"
     inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
-    fp="$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
-    [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && [ -n "${fp}" ] && bw get template item \
-      | jq --arg n "GitHub russetleaf-promotion - promotion environment private key" --arg notes "$(cat "${pem}")" \
+    fp="SHA256:$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
+    [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && [ "${fp}" != "SHA256:" ] && bw get template item \
+      | jq --arg n "GitHub russetleaf-promotion - promotion environment private key" --rawfile notes "${pem}" \
            --arg fp "${fp}" --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
         '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
-         | .fields = [{name: "Fingerprint", value: $fp, type: 0}, {name: "App ID", value: $aid, type: 0},
-                      {name: "Client ID", value: $cid, type: 0}, {name: "Installation ID", value: $iid, type: 0}]' \
+         | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                      {name: "Installation ID", value: $iid, type: 0}, {name: "Key fingerprint", value: $fp, type: 0}]' \
       | bw encode | bw create item >/dev/null && echo "item created" || echo "item NOT created"
     bw sync
     echo "fingerprint: ${fp}"
     unset pem ids inst fp
     ```
 
-    Expected: `item created`, `Syncing complete.`, and a fingerprint that matches the newer of the two keys in the **Key pairs** list.
+    Expected: `item created`, `Syncing complete.`, and a fingerprint, `SHA256:` then base64, that matches the newer of the two keys in the **Key pairs** list.
 
 4. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: an installation token minted with the key from the item (signed in memory, never written to disk) has the App's permissions. Only the permissions are printed, never the token, which is revoked at once:
 
@@ -88,7 +88,7 @@ GitHub: "Click **New key**", and an App can have "up to 25 private keys" ([manag
     unset -f b64url; unset n item cid iid now hp sig resp
     ```
 
-    Expected: `1 item(s) named GitHub russetleaf-promotion - promotion environment private key`, `notes: set`, `Fingerprint: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; then `revoked: 204`. Anything else: keep the `.pem` file and fix the item.
+    Expected: `1 item(s) named GitHub russetleaf-promotion - promotion environment private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; a line with `"token":"minted"` and the permissions `"contents":"write"`, `"metadata":"read"` and `"pull_requests":"write"`; then `revoked: 204`. Anything else: keep the `.pem` file and fix the item.
 
 5. **Delete the downloaded file** once the item checks out: `shred -u ~/Downloads/russetleaf-promotion.*.private-key.pem`.
 
@@ -149,11 +149,12 @@ The promotion pipeline rests on four other steps' changes, built in parallel: st
 
 ## If something goes wrong
 
-- **The token is not minted:** the item's Client ID or Installation ID is wrong, or the key in the note is not the one GitHub holds; compare the item's `Fingerprint` with the **Key pairs** list, and make a new key if they differ, deleting the one with no item.
+- **The token is not minted:** the item's Client ID or Installation ID is wrong, or the key in the note is not the one GitHub holds; compare the item's `Key fingerprint` with the **Key pairs** list, and make a new key if they differ, deleting the one with no item.
 - **A key may have leaked:** revoke it in the **Key pairs** list (the fingerprint in its Bitwarden item tells which), then follow the credential leak runbook.
 
 ## References
 
 - GitHub: [managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) ("Click **New key**", the fingerprint command, "up to 25 private keys"), checked 2026-12-28
+- jq: [manual](https://jqlang.org/manual/) (`--rawfile`), checked 2026-12-28
 - GitHub CLI: [`gh secret set`](https://cli.github.com/manual/gh_secret_set), [`gh variable set`](https://cli.github.com/manual/gh_variable_set), [`gh label create`](https://cli.github.com/manual/gh_label_create), checked 2026-12-28
 - [Step 5.7 spec](../../specs/phase-1/5.7-promotion-pipeline.md), checked 2026-12-28
