@@ -1180,6 +1180,8 @@ These steps are most of the **Advanced** tier; see the Phase 1 design's [Enginee
 
 **Test:** each pod works with no AWS key in its Secrets; the old keys are deleted from IAM.
 
+**Spec:** [step 9.1 spec](../specs/phase-1/9.1-keyless-aws-access.md) (draft, its decisions pending).
+
 ### Step 9.2: Documentation and polish
 
 **Do:** run an **AWS Well-Architected review** of the design in the free Well-Architected Tool (Security pillar first, then the others), save the report in `docs/`, and fix or record the high-risk items; hub README with the russetleaf.dev architecture diagram and links to all repos; screenshots of Grafana (site, cost) and Argo CD; update the Phase 1 design wherever the build differed from it; re-run `gitleaks` on every repo and confirm the repos and GHCR packages are still public (they were made public in steps 1.1 and 5.1); add each repo's **OpenSSF Scorecard** badge to its README (record the scores in the decision log), and confirm **SARIF upload** of Checkov's results to GitHub code scanning is on in each repo (it can be turned on from step 1.1, since the repos are public). Add a **References** section to every ADR, citing the official pages a decision rests on (prices, plan limits, terms of service, product features), each re-read and dated "checked YYYY-MM-DD" as in the setup guides ([style guide: links and references](../standards/documentation.md#links-and-references)), and extend the References check in `tools/check_doc_style.py` to ADRs.
