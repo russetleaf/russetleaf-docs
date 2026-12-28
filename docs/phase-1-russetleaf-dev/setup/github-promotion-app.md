@@ -3,7 +3,7 @@
 The step-by-step procedure for **`russetleaf-promotion`**, the GitHub App with which the `russetleaf-wordpress` release workflow opens a pull request on `russetleaf-gitops` for each release, moving russetleaf.dev to the new image and chart (Phase 1 [step 5.3](../plan.md#step-53-image-promotion), [spec](../../specs/phase-1/5.3-image-promotion.md)). The App is installed on `russetleaf-gitops` only, with **Contents** and **Pull requests** write; its private key is the secret `PROMOTION_APP_PRIVATE_KEY` of the environment `release` in `russetleaf-wordpress`, which only `main` can use (spec decision 2A), and a required check in `russetleaf-gitops`, `promotion-paths`, fails any pull request of the App that changes more than the WordPress image's and chart's digests (decision 1A). Step 5.7 adds a second key of the same App, for its `promote-to-prod` job.
 
 > [!IMPORTANT]
-> This guide was written on 2026-12-28 by the prep agent. The findings of four checks by the verifier and of the second review by the reviewer (all 2026-12-28) are applied; the blocks changed after the fourth check (Part 4 step 4, Part 7 steps 1.2 and 1.3, Part 8 steps 1, 3, 4, 5 and 7) have **not yet been checked by the verifier** again, and go through it, as `AGENTS.md` requires, before the guide is handed to the operator or followed. Several labels and dialogs are not in GitHub's documentation, and each such place says so.
+> This guide was written on 2026-12-28 by the prep agent. The findings of five checks by the verifier and of the second review by the reviewer (all 2026-12-28) are applied; the fifth check passed the changed blocks once its two small findings (an empty pull-request number, and testing `openssl rsa -check` by its output) were fixed. Several labels and dialogs are not in GitHub's documentation, and each such place says so.
 
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in [References](#references); where the screen still differs, follow what it shows and fix this guide to match.
@@ -125,7 +125,7 @@ The private key is the App's only credential: whoever holds it can act as the Ap
     ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
     [ -n "${ids}" ] || ids="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | select(.app_id and .client_id) | [.app_id, .client_id] | @tsv')"
     inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
-    [ "$(bw status | jq -r .status)" = unlocked ] && [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && openssl rsa -in "${pem}" -check -noout >/dev/null 2>&1 && bw get template item \
+    [ "$(bw status | jq -r .status)" = unlocked ] && [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && openssl rsa -in "${pem}" -check -noout 2>/dev/null | grep -qx 'RSA key ok' && bw get template item \
       | jq --arg n "GitHub russetleaf-promotion - release environment private key" --rawfile notes "${pem}" \
            --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" --arg fpr "${fpr}" \
         '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
@@ -136,7 +136,7 @@ The private key is the App's only credential: whoever holds it can act as the Ap
     unset pem fpr ids inst
     ```
 
-    Expected: `item created`, then `Syncing complete.` `item NOT created` means the vault is locked (step 2), the key file is missing or is not a readable RSA private key (tested with `openssl rsa -check`, "This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/); a fingerprint alone proves nothing, since `openssl sha256` of an empty input still prints a hash), or an ID is empty (step 3). The key reaches `jq` from its file (`--rawfile`: "This option reads in the named file and binds its content to the given global variable", the manual of `jq`), never on a command line.
+    Expected: `item created`, then `Syncing complete.` `item NOT created` means the vault is locked (step 2), the key file is missing or is not a readable RSA private key (tested with `openssl rsa -check`, "This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/), and the test reads its output line `RSA key ok`, since the command exits 0 on a failed check when `-noout` is given ([apps/rsa.c](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0/apps/rsa.c)); a fingerprint alone proves nothing, since `openssl sha256` of an empty input still prints a hash), or an ID is empty (step 3). The key reaches `jq` from its file (`--rawfile`: "This option reads in the named file and binds its content to the given global variable", the manual of `jq`), never on a command line.
 5. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, its note is the key file, and it **works**: a short-lived installation token minted with the key from the item (signed in memory, never written to disk) has exactly the App's permissions on `russetleaf-gitops` alone. Only the permissions and the repositories are printed, never the token, which is revoked at once:
 
     ```bash
@@ -427,7 +427,7 @@ The step's test ([step 5.3](../plan.md#step-53-image-promotion)). The trivial ch
     kubectl config current-context
     gh api /orgs/russetleaf/packages/container/russetleaf-wordpress --jq .visibility 2>/dev/null | grep -xE 'public|private|internal' || echo "visibility: not readable"
     (cd ~/GitHub/russetleaf-wordpress && mise trust --show)
-    wpr="$(gh pr list -R russetleaf/russetleaf-wordpress --head prep-5.3-image-promotion --json number --jq '.[0].number')"
+    wpr="$(gh pr list -R russetleaf/russetleaf-wordpress --head prep-5.3-image-promotion --json number --jq '.[0].number // empty')"
     echo "pull request: ${wpr:-NONE}"
     gh pr checks "${wpr}" -R russetleaf/russetleaf-wordpress --required >/dev/null 2>&1; echo "required checks exit: $?"
     ```
