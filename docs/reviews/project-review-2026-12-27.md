@@ -208,7 +208,7 @@ Most severe first.
 | `14j` | — | The plan says the `Stack` cost allocation tag is active; it is not | [Phase 3 plan](../phase-3-aws-russetleaf-dev/plan.md) | Fixed in pull request #291 |
 | `14m` | — | kagent's egress to Slack, and the callers of the gateway, need designing | [ADR 2006](../phase-2-ai-mlops/adr/2006-ai-operations-assistant.md) | Fixed in pull request #292 |
 | `15c` | — | The audit policy logs Secrets at the `Metadata` level, where the plan and design say full detail | [Phase 1 plan](../phase-1-russetleaf-dev/plan.md), [Phase 1 design](../phase-1-russetleaf-dev/design.md) | Fixed in pull request #291 |
-| `15f` | — | The promised switch from hand-made Secrets to ExternalSecrets has no Deferred row | [improvements list](../phase-1-russetleaf-dev/improvements.md) | Open |
+| `15f` | — | The promised switch from hand-made Secrets to ExternalSecrets has no Deferred row | [improvements list](../phase-1-russetleaf-dev/improvements.md) | Fixed: recorded as [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) |
 | `15g` | — | Handing the certificate approver and metrics-server over to Argo CD is not tracked | [improvements list](../phase-1-russetleaf-dev/improvements.md) | Open |
 | `15h` | — | Plan step 4.3 says ClusterIP in one place and NodePort in another | [Phase 1 plan](../phase-1-russetleaf-dev/plan.md) | Open |
 | `15i` | — | Five documents name the modules `s3-media` and others, where the module is `s3-bucket` | [Phase 1 plan](../phase-1-russetleaf-dev/plan.md) | Fixed in pull request #291 |
