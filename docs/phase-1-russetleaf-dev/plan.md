@@ -1186,6 +1186,8 @@ Spec: [step 8.3 spec](../specs/phase-1/8.3-developer-portal.md) (draft; decision
 
 **Test:** with the local spoke running, the hub shows both clusters and the ApplicationSet syncs the overlay to the spoke; deleting the spoke's registration removes its Applications with no errors left behind; the spoke's credentials cannot change anything outside the namespaces the hub manages.
 
+**Spec:** [step 8.8 spec](../specs/phase-1/8.8-fleet-management.md) (draft, decisions 1 and 2 pending).
+
 ### Step 8.9: Knowledge sharing
 
 **Do:** **engineering write-ups on russetleaf.dev** that explain the main design decisions to engineers facing the same choices, with the context, trade-offs and lessons from building and operating them (the ADRs are the source): for example, S3 rather than EFS, no service mesh, the SRA account structure, error-budget-gated promotion (and, after Phase 2, evaluation gates for LLMs). Each links to its ADRs, code and, where relevant, postmortems and drill results. Link them from the hub README.
