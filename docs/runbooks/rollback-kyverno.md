@@ -1,7 +1,7 @@
 # Runbook: roll back Kyverno when it blocks deployments
 
 > [!WARNING]
-> **Drafted on 2026-12-28; the findings of three checks by the verifier on that day are applied, the third pass's changes still go through the verifier once more, it is not yet rehearsed, and Fix 2 is for a SEV1 only, under the [step 6.1 spec](../specs/phase-1/6.1-kyverno.md)'s decision 13 (answered C on 2026-12-28).** The commands come from Kyverno's, Argo CD's and Kubernetes' documentation, read on the dates in [References](#references), and from the Kyverno manifests on the `russetleaf-gitops` branch `prep-6.1-kyverno` (step 6.1), but none has been run against a cluster for this runbook. The [rehearsal](#rehearsal) runs every fix in a local cluster first; until then, the runbook stays **Planned** in the [runbook index](../runbooks.md). Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
+> **Drafted on 2026-12-28; the findings of four checks by the verifier on that day are applied and it is ready to rehearse, though not yet rehearsed; and Fix 2 is for a SEV1 only, under the [step 6.1 spec](../specs/phase-1/6.1-kyverno.md)'s decision 13 (answered C on 2026-12-28).** The commands come from Kyverno's, Argo CD's and Kubernetes' documentation, read on the dates in [References](#references), and from the Kyverno manifests on the `russetleaf-gitops` branch `prep-6.1-kyverno` (step 6.1), but none has been run against a cluster for this runbook. The [rehearsal](#rehearsal) runs every fix in a local cluster first; until then, the runbook stays **Planned** in the [runbook index](../runbooks.md). Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
 
 ## Summary
 
@@ -257,9 +257,9 @@ kubectl get nodes
 ### Fix 2: stop Kyverno's resource webhooks (emergency)
 
 > [!IMPORTANT]
-> **A SEV1 only:** this fix changes the cluster outside GitOps, which [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md) allows only in a SEV1 (see [Impact](#impact); [step 6.1 spec](../specs/phase-1/6.1-kyverno.md) decision 13, answered C). A SEV2 is raised to a SEV1 in the incident thread before this fix starts.
+> **A SEV1 only:** this fix changes the cluster outside GitOps, which [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md) allows only in a SEV1 (see [Impact](#impact); [step 6.1 spec](../specs/phase-1/6.1-kyverno.md) decision 13, answered C). A SEV2 is raised to a SEV1 in the incident thread before this fix starts. The changes made outside GitOps are reconciled within 24 hours, as [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md) requires: Fix 1's pull request is that reconciliation (it reverts the cause in Git), and turning the syncs back on in step 5 undoes the changes made by hand. Whether the break-glass kubeconfig may be used for this fix when Dex cannot sign in is pending the operator ([step 6.1 spec](../specs/phase-1/6.1-kyverno.md) decision 14): [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md) says the change is made as `platform-admin`.
 
-Use this only in a declared incident whose severity is stated in its `#rl-critical` message, while requests are refused or time out and Fix 1 cannot wait: Kyverno down, or a policy refusing what keeps the site up. It is run as `platform-admin` (the break-glass kubeconfig only when Dex cannot sign in), and each command is posted in the incident thread as it is run. The order matters: Argo CD's self-heal would put back any change to the `kyverno` Application while `root` syncs automatically, and Kyverno recreates its webhooks as soon as an admission controller answers.
+Use this only in a declared incident whose severity is stated in its `#rl-critical` message, while requests are refused or time out and Fix 1 cannot wait: Kyverno down, or a policy refusing what keeps the site up. It is run as `platform-admin` (using the break-glass kubeconfig instead, when Dex cannot sign in, waits on the operator's answer to decision 14), and each command is posted in the incident thread as it is run. The order matters: Argo CD's self-heal would put back any change to the `kyverno` Application while `root` syncs automatically, and Kyverno recreates its webhooks as soon as an admission controller answers.
 
 1. **Stop the automated syncs,** `root` first, then `kyverno`:
 
@@ -315,6 +315,7 @@ Use this only in a declared incident whose severity is stated in its `#rl-critic
 5. **Bring Kyverno back** once the cause is fixed in Git, in this order. First merge the revert ([Fix 1](#fix-1-revert-in-git-kyverno-answers), steps 1 to 3; its checks run in CI, not in the cluster), so `main` no longer holds the bad change: `kyverno-policies` keeps its own automated sync, so as soon as Kyverno answers again it applies whatever Argo CD last fetched from `main`. Argo CD polls the repository, so first make it fetch the merged revert and check it has, read-only:
 
     ```bash
+    [ -s /dev/shm/rl-kube-ns ] || { ns="$(kubectl config view --minify -o jsonpath='{..namespace}')"; printf '%s\n' "${ns:-default}" > /dev/shm/rl-kube-ns; }
     kubectl config set-context --current --namespace=argocd
     git -C ~/GitHub/russetleaf-gitops log -1 --format=%h origin/main
     argocd app get kyverno-policies --core --refresh | grep -E '^Sync Status:'
@@ -348,6 +349,7 @@ Use this only in a declared incident whose severity is stated in its `#rl-critic
     Then turn the syncs on again, `kyverno` first, then `root`, and wait for `kyverno` rather than starting a sync by hand (the controller starts its own sync as soon as automated sync is on, and a manual sync started at the same moment can be refused as another operation in progress; this is reasoned from how Argo CD works, not from its documentation, and the [rehearsal](#rehearsal) checks it):
 
     ```bash
+    [ -s /dev/shm/rl-kube-ns ] || { ns="$(kubectl config view --minify -o jsonpath='{..namespace}')"; printf '%s\n' "${ns:-default}" > /dev/shm/rl-kube-ns; }
     kubectl config set-context --current --namespace=argocd
     argocd app set kyverno --core --sync-policy automated --auto-prune --self-heal
     argocd app wait kyverno --core --sync --health --timeout 300
