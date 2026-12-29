@@ -342,4 +342,5 @@ nav:
       - "Phase 3 step 5.5: Register EKS with the Argo CD hub": specs/phase-3/5.5-register-eks-with-the-argo-cd-hub.md
   - Templates:
       - ADR template: adr/0000-template.md
+      - Postmortem template: postmortems/TEMPLATE.md
       - Step spec template: specs/TEMPLATE.md
