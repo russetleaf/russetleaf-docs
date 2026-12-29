@@ -13,6 +13,7 @@ Bitwarden
 blackbox
 Bottlerocket
 Buildx
+[Cc]anarying
 CAs
 Ceph
 Chainguard
