@@ -104,7 +104,7 @@ GitHub's page: [installing your own GitHub App](https://docs.github.com/en/apps/
     gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-agent-push") | {repository_selection, permissions, events}'
     ```
 
-    **Expected:** one line, `{"repository_selection":"selected","permissions":{"contents":"write","metadata":"read"},"events":[]}` (the keys may come in another order). Any other permission means Part 2's form was saved with it. Fix it before going on: on the App's settings (as in Part 3, step 1), in the left sidebar, click **Permissions & events** (the label on 2026-12-24, not in GitHub's registration page; check on the screen), set each extra permission back to **No access**, and click the page's save button at its foot (**Save changes** on 2026-12-24; check on the screen). If the installation's settings page then shows a request to review the changed permissions, accept it. Run this step's command again. **Expected:** the line above.
+    **Expected:** one line, `{"repository_selection":"selected","permissions":{"contents":"write","metadata":"read"},"events":[]}` (the keys may come in another order). Any other permission means Part 2's form was saved with it. Fix it before going on: on the App's settings (as in Part 3, step 1), in the left sidebar, click **Permissions & events**, set each extra permission back to **No access**, and click **Save changes** (GitHub's [modifying a GitHub App registration](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration)). Where a change needs the installation's approval, the request comes by email: "GitHub will send an email to each organization owner or user, notifying them of the request to update the app's permissions"; approve it from that email's link. Run this step's command again. **Expected:** the line above.
 
 ## Part 5: Store the key in the keyring, and check it
 
@@ -250,6 +250,7 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
 - GitHub: ["Registering a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) and ["Installing your own GitHub App"](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), checked 2026-12-29
+- GitHub: ["Modifying a GitHub App registration"](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration) (**Permissions & events**, **Save changes**, the approval email), checked 2026-12-29
 - GitHub CLI: ["gh variable set"](https://cli.github.com/manual/gh_variable_set), checked 2026-12-29
 - Ubuntu: [secret-tool(1)](https://manpages.ubuntu.com/manpages/noble/man1/secret-tool.1.html), `libsecret-tools` 0.21.4 on Ubuntu 24.04, checked 2026-12-29
 - The JSON Web Token, the token's creation and its revocation follow the GitHub pages quoted in `tools/agent_push_token.py`'s header, checked 2026-12-29

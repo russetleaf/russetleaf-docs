@@ -41,7 +41,7 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | Internal CA root | The Secret `internal-ca-root` in `cert-manager` on `rl-onprem`; Bitwarden item `rl-onprem - internal root CA` | Issuing any certificate that the cluster's internal TLS clients trust | On events; replaced by the CA rotation runbook (step 7.2) | Internal TLS connections, until every certificate is reissued from the new root and every client has the new bundle |
 | OpenTofu state passphrase | Bitwarden item `OpenTofu russetleaf - state passphrase`; the Secrets Manager secret `rl/org/opentofu/state-passphrase` in russetleaf-shared-services, read by CI and each folder's `.envrc`; the break-glass kit | Decrypting the OpenTofu state, which holds resource attributes and secrets ([ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md)) | Yearly, and at once after a suspected leak | OpenTofu plans and applies, during the rotation |
 | Renovate app private key | Bitwarden item `GitHub russetleaf-renovate - app private key`; the `RENOVATE_APP_PRIVATE_KEY` secret of the `renovate` environment in `russetleaf-docs` | Acting as the `russetleaf-renovate` app on the four repos: contents, pull requests, issues and workflows | Yearly | Renovate's runs, until the new key is saved |
-| Slack bot token | Bitwarden item `Slack russetleaf - bot token`; the Secrets `argocd-notifications-secret` (key `slack-token`) in `argocd` and `monitoring-slack-token` (key `token`) in `monitoring` on `rl-onprem` | Posting to the Slack channels the bot was invited to | On events | Argo CD's notifications to `#rl-deploys` and Alertmanager's alerts to Slack (the heartbeat and Better Stack still alert); revoking the token also removes the bot's webhooks |
+| Slack bot token | Bitwarden item `Slack russetleaf - bot token`; the Secrets Manager secrets `rl/onprem/argocd/slack-bot-token` and, once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, `rl/onprem/monitoring/slack-bot-token` in russetleaf-onprem, from which External Secrets writes the Secrets; the Secrets `argocd-notifications-secret` (key `slack-token`) in `argocd` and `monitoring-slack-token` (key `token`) in `monitoring` on `rl-onprem` | Posting to the Slack channels the bot was invited to | On events | Argo CD's notifications to `#rl-deploys` and Alertmanager's alerts to Slack (the heartbeat and Better Stack still alert); revoking the token also removes the bot's webhooks |
 | Slack incoming webhook for `#rl-security` | Bitwarden item `Slack russetleaf #rl-security - incoming webhook`; the `SLACK_WEBHOOK_URL` secret of the `slack-security` environment in `russetleaf-docs`; the Secrets Manager secret `rl/org/slack/security-webhook` in russetleaf-shared-services, read by the `opentofu-drift` workflow in `russetleaf-infra` with its plan role | Posting to `#rl-security` | On events | The security advisory feed's posts, and `opentofu-drift`'s drift and failure reports to `#rl-security` (GitHub still emails the operator about a failed run), until the new URL is saved in both places |
 | SSH keys (`ed25519-sk`) | The key handles on the workstation (`~/.ssh/`); the keys themselves on `yubikey-primary` and `yubikey-backup` | Git over SSH to GitHub and GitLab, with a touch of the YubiKey | Yearly | Nothing, while the other YubiKey's key is still registered |
 | Talos client credentials: the `os:admin` talosconfig and the break-glass kubeconfig | The workstation (`~/.talos/config`, `~/.kube/config`); Bitwarden items `rl-onprem - talosconfig` and `rl-onprem - break-glass kubeconfig` | The Talos API and the Kubernetes API of `rl-onprem` as administrator | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2) | The cluster's API clients, during the CA rotation |
@@ -54,9 +54,9 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | *From step 2.3:* Slack incoming webhook for `#rl-onprem-alerts` | Bitwarden item `Slack russetleaf #rl-onprem-alerts - incoming webhook`; the OpenTofu state of `envs/onprem` (Cloudflare's webhook destination `rl-onprem-alerts`) | Posting to `#rl-onprem-alerts` | On events | Cloudflare's notifications, until the new URL is applied |
 | *From step 2.4:* the OpenTofu GitHub apps' private keys | Bitwarden items `GitHub russetleaf-opentofu - app private key` and `GitHub russetleaf-opentofu-read - app private key`; the Secrets Manager secrets `rl/org/github/opentofu-app` and `rl/org/github/opentofu-read-app` in russetleaf-shared-services | `russetleaf-opentofu`: changing the organization's Actions policy, rulesets and environments; `russetleaf-opentofu-read`: reading them | Yearly | `envs/github`'s plans (the read app) or applies (the write app), until the new key is in Secrets Manager |
 | Cloudflare API token `rl-onprem-opentofu` (from step 4.3) | Bitwarden item `Cloudflare russetleaf - rl-onprem-opentofu API token` (with the account ID); the operator's terminal while OpenTofu runs | In the account: its tunnels, Access applications and policies, Access organizations, identity providers and groups, and notification policies with their webhook destinations (each **Edit**), and account rulesets (**Read**); in russetleaf.dev: DNS with DNSSEC, zone settings, WAF rules and transform rules (each **Edit**) ([Cloudflare Zero Trust setup guide](../phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once), Part 3) | Yearly (it expires after a year) | OpenTofu's plans and applies for `envs/onprem`, until the new token is saved |
-| *From step 4.3:* the tunnel's token | The OpenTofu state of `envs/onprem`; the Secret `cloudflared-tunnel-token` in `cloudflared` | Running a connector for the tunnel `rl-onprem`, and so receiving russetleaf.dev's traffic | On events | The site, while cloudflared restarts with the new token |
-| Grafana admin password (from step 4.4, until Dex in step 4.7) | Bitwarden item `rl-onprem - Grafana admin login`; the Secret `monitoring-grafana-admin` (keys `admin-user` and `admin-password`) in `monitoring` on `rl-onprem` | Grafana at `monitoring.russetleaf.dev` as its administrator, behind Cloudflare Access's one-time PIN: the dashboards, and queries to Prometheus and Alertmanager | On events | Nothing: Grafana keeps no volume, so it takes the new password when it restarts |
-| Heartbeat URL (from step 4.4) | Bitwarden item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`; the Secret `monitoring-heartbeat-url` (key `url`) in `monitoring` on `rl-onprem` | Reporting the cluster alive to the healthchecks.io check `rl-onprem alertmanager`, which hides an outage while someone else pings it | On events | The dead man's switch, which alerts until the new URL is in use |
+| *From step 4.3:* the tunnel's token | The OpenTofu state of `envs/onprem`; the Secrets Manager secret `rl/onprem/cloudflared/tunnel-token` in russetleaf-onprem, which OpenTofu writes and, once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, External Secrets copies into the Secret; the Secret `cloudflared-tunnel-token` in `cloudflared` | Running a connector for the tunnel `rl-onprem`, and so receiving russetleaf.dev's traffic | On events | The site, while cloudflared restarts with the new token |
+| Grafana admin password (from step 4.4, until Dex in step 4.7) | Bitwarden item `rl-onprem - Grafana admin login`; once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, the Secrets Manager secret `rl/onprem/monitoring/grafana-admin` in russetleaf-onprem, from which External Secrets writes the Secret; the Secret `monitoring-grafana-admin` (keys `admin-user` and `admin-password`) in `monitoring` on `rl-onprem` | Grafana at `monitoring.russetleaf.dev` as its administrator, behind Cloudflare Access's one-time PIN: the dashboards, and queries to Prometheus and Alertmanager | On events | Nothing: Grafana keeps no volume, so it takes the new password when it restarts |
+| Heartbeat URL (from step 4.4) | Bitwarden item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`; once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, the Secrets Manager secret `rl/onprem/monitoring/heartbeat-url` in russetleaf-onprem, from which External Secrets writes the Secret; the Secret `monitoring-heartbeat-url` (key `url`) in `monitoring` on `rl-onprem` | Reporting the cluster alive to the healthchecks.io check `rl-onprem alertmanager`, which hides an outage while someone else pings it | On events | The dead man's switch, which alerts until the new URL is in use |
 | *From step 4.5:* MariaDB and Valkey passwords; WordPress keys and salts | The cluster | The databases; WordPress's sessions | Quarterly ([ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)) | Revoked by running the rotation job by hand |
 | *From steps 4.7 and 5.8:* Google OAuth client secrets | Secrets Manager | Google sign-in for Dex and WordPress | Yearly | Google sign-in, until the new secret is synced |
 | *From step 5.5:* the self-hosted runners' GitHub App key | Secrets Manager and the cluster | Registering runners for the organization's repos | On events | CI jobs on the self-hosted runners |
@@ -148,7 +148,11 @@ In the operator's own terminal, signed in to AWS: if `aws sts get-caller-identit
 
 ## Fixes
 
-Each fix revokes the old credential first and then replaces it. A Secret in the cluster is replaced with `kubectl replace`, never with a client-side `kubectl apply`, which would also copy the value into the Secret's `kubectl.kubernetes.io/last-applied-configuration` annotation. After any fix that changes a Bitwarden item, refresh the break-glass kit ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)).
+Each fix revokes the old credential first and then replaces it. A Secret in the cluster is replaced with `kubectl replace`, never with a client-side `kubectl apply`, which would also copy the value into the Secret's `kubectl.kubernetes.io/last-applied-configuration` annotation.
+
+**A Secret that an `ExternalSecret` writes is never replaced in the cluster:** its `ExternalSecret` rewrites it from the Secrets Manager entry at its next refresh, within the hour, so a new value written there by hand is undone and the old, leaked value comes back. The new value goes into the Secrets Manager entry instead, and the `ExternalSecret` is then synced at once with the `force-sync` annotation, as the External Secrets bootstrap key's fix does. Once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, this covers the tunnel's token, the Slack bot token's two copies, Grafana's admin password and the heartbeat URL, whose fixes below give both ways: each first checks whether the `ExternalSecret` exists (`kubectl -n <namespace> get externalsecret <name> -o name`) and follows the Secrets Manager way if it does, or the `kubectl replace` way if it does not. Writing to Secrets Manager needs an AWS session with the profile `rl-onprem-admin`: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set. Each value is piped into `aws secretsmanager put-secret-value --secret-string file:///dev/stdin`, so it never reaches a command line.
+
+After any fix that changes a Bitwarden item, refresh the break-glass kit ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)).
 
 Commands that read from Bitwarden need the CLI unlocked in the project's data folder, once per terminal. First check whether it already is:
 
@@ -337,7 +341,24 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
     ```
 
     Expected: `Apply complete!`, with the changes the plan showed.
-4. **Put the new token in the cluster,** from the state, in the same terminal, and start cloudflared again:
+4. **Put the new token in the cluster** and start cloudflared again. The apply has already written the new token to the Secrets Manager entry `rl/onprem/cloudflared/tunnel-token`. First check how the Secret is made:
+
+    ```bash
+    kubectl -n cloudflared get externalsecret cloudflared-tunnel-token -o name 2>/dev/null || echo "No ExternalSecret"
+    ```
+
+    If it prints `externalsecret.external-secrets.io/cloudflared-tunnel-token` ([improvement I1-106](../phase-1-russetleaf-dev/improvements.md) applied), sync it from the entry at once, never writing the Secret by hand:
+
+    ```bash
+    kubectl -n cloudflared annotate externalsecret cloudflared-tunnel-token force-sync="$(date +%s)" --overwrite
+    sleep 15
+    date -u +%Y-%m-%dT%H:%M:%SZ
+    kubectl -n cloudflared get externalsecret cloudflared-tunnel-token -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    kubectl -n cloudflared scale deployment/cloudflared --replicas=2
+    kubectl -n cloudflared rollout status deployment/cloudflared --timeout=120s
+    ```
+
+    Expected: `externalsecret.external-secrets.io/cloudflared-tunnel-token annotated`; the current time, then a refresh time less than a minute before it and `True`; `deployment.apps/cloudflared scaled`, then `deployment "cloudflared" successfully rolled out`. If it printed `No ExternalSecret`, put the token in the Secret from the state, in the same terminal:
 
     ```bash
     tofu output -raw tunnel_token \
@@ -347,7 +368,7 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
     kubectl -n cloudflared rollout status deployment/cloudflared --timeout=120s
     ```
 
-    Expected: `secret/cloudflared-tunnel-token replaced`, `deployment.apps/cloudflared scaled`, then `deployment "cloudflared" successfully rolled out`. Then lock Bitwarden and clear the secrets from the shell, in a block of its own, not logged, since `unset` must act on the terminal itself:
+    Expected: `secret/cloudflared-tunnel-token replaced`, `deployment.apps/cloudflared scaled`, then `deployment "cloudflared" successfully rolled out`. Either way, then lock Bitwarden and clear the secrets from the shell, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -558,7 +579,33 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
 The password is behind Cloudflare Access, so using it also needs a one-time PIN sent to the operator's address; replacing it is enough.
 
 1. **Replace:** in Bitwarden, open the item `rl-onprem - Grafana admin login`, select **Edit**, generate a new password ([account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases): 24 characters, `A-Z`, `a-z`, `0-9` and `!@#$%^&*`), and **Save**. **Check the item** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): searched by name, exactly one item is found, with **Username** `admin`, the new password, and the old one under **Password history**.
-2. **Put it in the cluster** and restart Grafana, which reads it only when it starts, piped from Bitwarden so it is never on a command line:
+2. **Put it in the cluster** and restart Grafana, which reads it only when it starts, piped from Bitwarden so it is never on a command line. First check how the Secret is made:
+
+    ```bash
+    kubectl -n monitoring get externalsecret monitoring-grafana-admin -o name 2>/dev/null || echo "No ExternalSecret"
+    ```
+
+    If it prints `externalsecret.external-secrets.io/monitoring-grafana-admin` ([improvement I1-106](../phase-1-russetleaf-dev/improvements.md) applied), write the item's user name and new password to the entry `rl/onprem/monitoring/grafana-admin` as JSON, sync the `ExternalSecret` and restart Grafana, signed in to AWS as in the introduction to these fixes:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    item="$(bw get item 'rl-onprem - Grafana admin login')" \
+      && jq -e '(.login.username // "") != "" and (.login.password // "") != ""' <<<"${item}" >/dev/null \
+      && jq -cj '{"admin-user": .login.username, "admin-password": .login.password}' <<<"${item}" \
+      | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id rl/onprem/monitoring/grafana-admin --secret-string file:///dev/stdin --query Name --output text \
+      || echo "Password NOT saved"
+    unset item
+    kubectl -n monitoring annotate externalsecret monitoring-grafana-admin force-sync="$(date +%s)" --overwrite
+    sleep 15
+    date -u +%Y-%m-%dT%H:%M:%SZ
+    kubectl -n monitoring get externalsecret monitoring-grafana-admin -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    kubectl -n monitoring rollout restart deployment/monitoring-grafana
+    kubectl -n monitoring rollout status deployment/monitoring-grafana --timeout=180s
+    ```
+
+    Expected: `Syncing complete.`; `rl/onprem/monitoring/grafana-admin` and no `NOT saved`; `externalsecret.external-secrets.io/monitoring-grafana-admin annotated`; the current time, then a refresh time less than a minute before it and `True`; `deployment.apps/monitoring-grafana restarted`, then `deployment "monitoring-grafana" successfully rolled out`. If it printed `No ExternalSecret`, put it in the Secret instead:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -582,7 +629,29 @@ The password is behind Cloudflare Access, so using it also needs a one-time PIN 
 Anyone with the URL can report the cluster alive, which would hide an outage. A check's URL cannot be changed, so a new check replaces it.
 
 1. **Replace:** in healthchecks.io, create the check again as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-6-the-heartbeat-check-rl-onprem-alertmanager), and save its URL in the item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`, checked as that guide's Part 6 checks it (found by name, and the same URL as the new check's **How To Ping**) ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)).
-2. **Put it in the cluster,** piped from Bitwarden:
+2. **Put it in the cluster,** piped from Bitwarden. First check how the Secret is made:
+
+    ```bash
+    kubectl -n monitoring get externalsecret monitoring-heartbeat-url -o name 2>/dev/null || echo "No ExternalSecret"
+    ```
+
+    If it prints `externalsecret.external-secrets.io/monitoring-heartbeat-url` ([improvement I1-106](../phase-1-russetleaf-dev/improvements.md) applied), write the new URL to the entry `rl/onprem/monitoring/heartbeat-url` and sync the `ExternalSecret`, signed in to AWS as in the introduction to these fixes:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    url="$(bw get password 'Healthchecks.io russetleaf - rl-onprem alertmanager ping URL')" && [ -n "${url}" ] \
+      && printf '%s' "${url}" | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id rl/onprem/monitoring/heartbeat-url --secret-string file:///dev/stdin --query Name --output text \
+      || echo "URL NOT saved"
+    unset url
+    kubectl -n monitoring annotate externalsecret monitoring-heartbeat-url force-sync="$(date +%s)" --overwrite
+    sleep 15
+    date -u +%Y-%m-%dT%H:%M:%SZ
+    kubectl -n monitoring get externalsecret monitoring-heartbeat-url -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    ```
+
+    Expected: `Syncing complete.`; `rl/onprem/monitoring/heartbeat-url` and no `NOT saved`; `externalsecret.external-secrets.io/monitoring-heartbeat-url annotated`; the current time, then a refresh time less than a minute before it and `True`. If it printed `No ExternalSecret`, put it in the Secret instead:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -594,7 +663,7 @@ Anyone with the URL can report the cluster alive, which would hide an outage. A 
     unset url
     ```
 
-    Expected: `secret/monitoring-heartbeat-url replaced` and `URL saved`. Alertmanager reads the file on each notification, and the kubelet updates the mounted Secret within its sync period (one minute by default) plus a short delay.
+    Expected: `secret/monitoring-heartbeat-url replaced` and `URL saved`. Either way, Alertmanager reads the file on each notification, and the kubelet updates the mounted Secret within its sync period (one minute by default) plus a short delay.
 3. **Revoke:** once the new check shows **up**, delete the old one (its page, **Danger Zone**, **Remove**, then **Remove** in the dialog); its URL then finds no check. **Check that the old URL is refused,** read from the item's password history, never printed:
 
     ```bash
@@ -713,7 +782,33 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
     ```
 
     Expected: `"ok": true` and `"revoked": true`. Revoking deactivates the bot user, removes it from every channel, and removes the app's incoming webhooks; the app itself stays installed.
-2. **Replace:** at `https://api.slack.com/apps`, select `russetleaf-bot`, reinstall it to the workspace from **Install App**, copy the new bot token (it starts with `xoxb-`) into the item `Slack russetleaf - bot token`, and add the bot to every channel again ([Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), steps 2 and 3). Then put the token in the cluster, piped from Bitwarden so it is never on a command line:
+2. **Replace:** at `https://api.slack.com/apps`, select `russetleaf-bot`, reinstall it to the workspace from **Install App**, copy the new bot token (it starts with `xoxb-`) into the item `Slack russetleaf - bot token`, and add the bot to every channel again ([Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), steps 2 and 3). Then put the token in the cluster, piped from Bitwarden so it is never on a command line. First check how the two Secrets are made:
+
+    ```bash
+    kubectl -n argocd get externalsecret argocd-notifications-secret -o name 2>/dev/null || echo "No ExternalSecret in argocd"
+    kubectl -n monitoring get externalsecret monitoring-slack-token -o name 2>/dev/null || echo "No ExternalSecret in monitoring"
+    ```
+
+    If it prints both `ExternalSecret`s' names ([improvement I1-106](../phase-1-russetleaf-dev/improvements.md) applied), write the token to both Secrets Manager entries, `rl/onprem/argocd/slack-bot-token` and `rl/onprem/monitoring/slack-bot-token`, and sync both `ExternalSecret`s, signed in to AWS as in the introduction to these fixes:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    token="$(bw get password 'Slack russetleaf - bot token')" && [ -n "${token}" ] \
+      && for id in rl/onprem/argocd/slack-bot-token rl/onprem/monitoring/slack-bot-token; do
+        printf '%s' "${token}" | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id "${id}" --secret-string file:///dev/stdin --query Name --output text || echo "${id} NOT saved"
+      done
+    unset token id
+    kubectl -n argocd annotate externalsecret argocd-notifications-secret force-sync="$(date +%s)" --overwrite
+    kubectl -n monitoring annotate externalsecret monitoring-slack-token force-sync="$(date +%s)" --overwrite
+    sleep 15
+    date -u +%Y-%m-%dT%H:%M:%SZ
+    kubectl -n argocd get externalsecret argocd-notifications-secret -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    kubectl -n monitoring get externalsecret monitoring-slack-token -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    ```
+
+    Expected: `Syncing complete.`; the two entries' names and no `NOT saved`; two `annotated` lines; the current time, then for each `ExternalSecret` a refresh time less than a minute before it and `True`. If it printed `No ExternalSecret`, put the token in the Secrets instead:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -729,7 +824,7 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
     unset token
     ```
 
-    Expected: `Token saved` twice. Alertmanager reads its copy on each notification, so it needs no restart. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token **works** with Slack's `auth.test`, and the old one, from the item's password history, is **refused**:
+    Expected: `Token saved` twice. Either way, Alertmanager reads its copy on each notification, so it needs no restart. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token **works** with Slack's `auth.test`, and the old one, from the item's password history, is **refused**:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
