@@ -271,6 +271,7 @@ nav:
       - "Phase 1 step 9.2: Documentation and polish": specs/phase-1/9.2-documentation.md
       - "Phase 1 step 9.3: Post go-live improvements": specs/phase-1/9.3-post-go-live-improvements.md
       - "Phase 1: Naming rules across providers": specs/phase-1/naming-cross-provider.md
+      - "Phase 1 project work: Agent push credential": specs/phase-1/agent-push-credential.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md
