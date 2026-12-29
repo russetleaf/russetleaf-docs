@@ -810,7 +810,7 @@ class UsageStopTest(unittest.TestCase):
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def tearDown(self):
-        for name in ('usage.json', 'usage-threshold'):
+        for name in ('usage.json', 'usage-threshold', 'usage-history.json'):
             (self.dir / name).unlink(missing_ok=True)
 
     def save(self, five=95.0, seven=40.0, saved=NOW - 60, five_reset=RESET, seven_reset=RESET + 86400):
@@ -831,8 +831,27 @@ class UsageStopTest(unittest.TestCase):
     def test_over_threshold_blocks_an_agent_turn(self):
         self.save()
         result = self.decide('', self.agent_lines())
-        self.assertIn('at or above the threshold of 90% in the five-hour window', result['reason'])
+        self.assertIn('calls for the stop in the five-hour window', result['reason'])
+        self.assertIn('at or above 90% (no burn-rate history)', result['reason'])
         self.assertIn('2026-12-28 19:21 New York, one minute after 2026-12-28 19:20', result['reason'])
+
+    def history(self, five_now, rate=0.5):
+        (self.dir / 'usage-history.json').write_text(json.dumps([
+            {'t': NOW - m * 60, 'five_hour': five_now - rate * m, 'seven_day': 40.0}
+            for m in range(15, -1, -1)]), encoding='utf-8')
+
+    def test_projected_stop_blocks_before_90(self):
+        # 89% rising 1 point a minute, an hour from the reset: 99% within ten minutes.
+        self.save(five=89.0)
+        self.history(89.0, rate=1.0)
+        result = self.decide('', self.agent_lines())
+        self.assertIn('projected 99% within 10 min', result['reason'])
+
+    def test_projection_under_98_passes_above_90(self):
+        # 92% rising 0.5 a minute: 97% in ten minutes, so no stop.
+        self.save(five=92.0)
+        self.history(92.0)
+        self.assertIsNone(self.decide('', self.agent_lines()))
 
     def test_restart_after_the_later_reset(self):
         self.save(five=95.0, seven=92.0)
@@ -847,7 +866,7 @@ class UsageStopTest(unittest.TestCase):
     def test_threshold_file_is_used(self):
         self.save(five=75.0)
         (self.dir / 'usage-threshold').write_text('70\n', encoding='utf-8')
-        self.assertIn('threshold of 70%', self.decide('', self.agent_lines())['reason'])
+        self.assertIn('the threshold of 70%', self.decide('', self.agent_lines())['reason'])
 
     def test_missing_stale_or_passed_figures_never_block(self):
         self.assertIsNone(self.decide('', self.agent_lines()))
@@ -886,7 +905,7 @@ class UsageStopTest(unittest.TestCase):
     def test_operator_turn_gets_both_reasons(self):
         self.save()
         result = self.decide('Done.', [entry('user', 'go on')])
-        self.assertTrue(result['reason'].startswith('Claude usage is at or above'))
+        self.assertTrue(result['reason'].startswith('Claude usage calls for the stop'))
         self.assertIn(hook.REASON, result['reason'])
 
     def test_never_blocks_twice_in_a_row(self):
@@ -894,8 +913,8 @@ class UsageStopTest(unittest.TestCase):
         self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': ''}, now=NOW))
 
 
-# At NOW, the five-hour window (reset in 1 hour) is 80% elapsed, a target of 68%; the seven-day
-# window (reset in 3.5 days) is 50% elapsed, a target of 42.5%.
+# At NOW, the five-hour window (reset in 1 hour) is 80% elapsed, a target of 76%; the seven-day
+# window (reset in 3.5 days) is 50% elapsed, a target of 47.5%.
 SEVEN_RESET = NOW + 84 * 3600
 SCANNER_LINE = '- No background work available: the scanner\'s run at 14:05 New York found nothing.\n'
 
@@ -924,9 +943,9 @@ class PaceTest(unittest.TestCase):
                   'seven_day_used_percentage': 20.0, 'seven_day_resets_at': SEVEN_RESET, 'saved_at': NOW}
         paces = {p[0]: p[1:] for p in hook.pace_windows(record, NOW)}
         self.assertAlmostEqual(paces['five-hour'][1], 80.0)
-        self.assertAlmostEqual(paces['five-hour'][2], 68.0)
+        self.assertAlmostEqual(paces['five-hour'][2], 76.0)
         self.assertAlmostEqual(paces['seven-day'][1], 50.0)
-        self.assertAlmostEqual(paces['seven-day'][2], 42.5)
+        self.assertAlmostEqual(paces['seven-day'][2], 47.5)
 
     def test_passed_reset_or_missing_window_left_out(self):
         record = {'five_hour_used_percentage': 30.0, 'five_hour_resets_at': NOW - 1,
@@ -937,7 +956,7 @@ class PaceTest(unittest.TestCase):
         self.save()
         result = self.decide(floor_reply(0), [OPERATOR])
         self.assertIn('behind the pace', result['reason'])
-        self.assertIn('seven-day 20% used at 50% elapsed (target 42%)', result['reason'])
+        self.assertIn('seven-day 20% used at 50% elapsed (target 48%)', result['reason'])
 
     def test_behind_with_a_launch_this_turn_accepted(self):
         self.save()
@@ -971,17 +990,17 @@ class PaceTest(unittest.TestCase):
             self.assertIn('behind the pace', result['reason'], line)
 
     def test_binding_window_ahead_accepted(self):
-        self.save(five=30.0, seven=40.0)  # the seven-day window is 2.5 points behind: binding
+        self.save(five=30.0, seven=45.0)  # the seven-day window is 2.5 points behind: binding
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
 
     def test_exactly_five_points_behind_accepted(self):
-        self.save(five=30.0, seven=37.5)
+        self.save(five=30.0, seven=42.5)
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
 
     def test_one_window_reported_alone(self):
         self.save(seven=None, seven_reset=None)
         result = self.decide(floor_reply(0), [OPERATOR])
-        self.assertIn('five-hour 30% used at 80% elapsed (target 68%)', result['reason'])
+        self.assertIn('five-hour 30% used at 80% elapsed (target 76%)', result['reason'])
 
     def test_missing_or_stale_figures_never_block(self):
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
