@@ -38,8 +38,8 @@ clone can rewrite the push address, add a header or a proxy, or run a program. T
      to https://x-access-token@github.com/russetleaf/<repo>.git, without a force, with the commit
      read in the checks; the token reaches Git only through the environment, as the password Git
      asks GIT_ASKPASS for, and GIT_ASKPASS is this same installed file, which in that mode prints
-     the token from the variable RL_AGENT_PUSH_TOKEN to Git and nothing else (pending the spec's
-     decision 9, which weighs this against a credential helper given on the command); Git is
+     the token from the variable RL_AGENT_PUSH_TOKEN to Git and nothing else (the spec's
+     decision 9, answered A on 2026-12-29); Git is
      /usr/bin/git, never found through PATH, and every Git command runs in an environment built
      from an allowlist: the empty temporary HOME, PATH=/usr/bin:/bin, LANG and LC_ALL=C.UTF-8,
      GIT_CONFIG_NOSYSTEM=1, GIT_TERMINAL_PROMPT=0 and, in the push, the askpass variables;
