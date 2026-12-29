@@ -1,5 +1,6 @@
 Actuals
 Advisera(?:'s)?
+[Aa]gentless
 AICPA(?:'s)?
 ALBs?
 Alertmanager
@@ -300,3 +301,4 @@ conntrack
 [Ss]calers?
 Uvicorn
 botocore
+[Dd]esync
