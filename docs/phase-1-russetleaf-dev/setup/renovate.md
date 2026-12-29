@@ -60,6 +60,7 @@ Later steps add the rules for what does not exist yet: Helm charts, images, Open
         | Metadata | Read-only (set by GitHub) |
         | Pull requests | Read and write |
         | Workflows | Read and write (to update the actions pinned in `.github/workflows/`) |
+
     - **Where can this GitHub App be installed?:** **Only on this account**.
 5. Select **Create GitHub App**. Nothing needs copying from the page that opens: Part 2 reads the app's Client ID from GitHub's API, where it is public.
 
