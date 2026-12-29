@@ -930,10 +930,10 @@ Every message carries a **`site=dev` or `site=aws` label** (or a `[dev]` / `[aws
 - **Alertmanager routing:**
     - `severity=critical` → `#rl-critical` **and** the site's channel
     - `severity=warning` → the site's channel
-    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`, and on to the severity routes above, so a team's critical alert also reaches `#rl-critical`
+    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`; step 4.6's branch also sends them on to the severity routes above, so a team's critical alert also reaches `#rl-critical`, pending the operator ([step 4.6 spec](../specs/phase-1/4.6-logging.md#pending-decisions-2026-12-28-the-builds-review-fixes), decision 13)
     - `env=staging` alerts → `#rl-onprem-staging` only (never `#rl-critical`)
     - grouped by alert name and site, with repeat intervals (for example, 4 hours for warnings, 1 hour for critical alerts) so ongoing problems do not spam the channel
-- **Inhibition rules:** when a site is down, its downstream warnings (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out; security warnings (`team=security`) are never suppressed this way, since an attack can be what took the site down.
+- **Inhibition rules:** when a site is down, its downstream warnings (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out. Step 4.6's branch spares security warnings (`team=security`), since an attack can be what took the site down, pending the operator ([step 4.6 spec](../specs/phase-1/4.6-logging.md#pending-decisions-2026-12-28-the-builds-review-fixes), decision 12).
 - **One Slack app for the clusters:** a custom Slack app (for example, "russetleaf-bot") with a bot token, used by Alertmanager, Argo CD Notifications, Argo Rollouts, Falcosidekick and Policy Reporter. The token lives in **Secrets Manager** and reaches each cluster through External Secrets; it is never in Git.
 
 ### Watching from outside the clusters
@@ -1273,7 +1273,7 @@ The database is protected in two ways. Against a **node failure**, MariaDB Opera
 | Bucket | `rl-onprem-db-backups-<suffix>` ([ADR 1065](adr/1065-naming-standard.md); the suffix comes from OpenTofu's outputs), created in `russetleaf-infra/envs/onprem` with the `s3-bucket` module: versioning on, **SSE-KMS with a customer-managed key** (only the backup, restore and staging-data roles and replication may use it; [ADR 1043](adr/1043-database-encryption.md)), public access blocked, objects and old versions expire after 30 days |
 | Credentials | The IAM user `rl-onprem-db-backup`'s key, allowed only to list and write the bucket (no read, no delete), in Secrets Manager as `rl/onprem/wordpress/db-backup-access-key` and synced by External Secrets; restores use `rl-onprem-db-restore`'s key, which may list and read (a keyless IAM role once keyless OIDC access, Phase 1 step 9.1, is done). The Job signs in to the database as root, over TLS |
 | Monitoring | The `Backup` runs as a Kubernetes CronJob, so kube-state-metrics reports its last success. Alertmanager alerts if the last successful backup is more than 7 hours old. |
-| Restore test | Monthly: restore the latest backup into a scratch MariaDB instance in the cluster (the operator's `Restore` resource, or a new `MariaDB` that bootstraps from the backup), check the post count, then delete it |
+| Restore test | Monthly: restore the latest backup into a scratch MariaDB instance in the cluster (the operator's `Restore` resource, or a new `MariaDB` that bootstraps from the backup), compare every `wordpress` table's row count with the source, then delete it |
 | Cost | Under $1/month (dumps of a small site are a few MB each, four a day, kept about 60 days) |
 
 The `Backup` resource, in outline (the full one, with its security contexts, is `platform/mariadb/base/backup.yaml` in `russetleaf-gitops`):
@@ -1340,7 +1340,7 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Secrets | **Real AWS Secrets Manager** + External Secrets Operator | Same | ~$2 |
 | Container images | GHCR (free) | GHCR (optional ECR pull-through cache) | $0 |
 | Monitoring | `kube-prometheus-stack` (Prometheus, Grafana, Alertmanager) | Same, or Amazon Managed Prometheus | $0 |
-| Database backups | MariaDB Operator logical backups to **S3** every 6 hours (kept about 60 days by the bucket's lifecycle rule) | RDS automated backups + final snapshot on destroy | <$1 |
+| Database backups | MariaDB Operator logical backups to **S3** every 6 hours (about 60 days' retention by the bucket's lifecycle rule: 30 days current, 30 noncurrent) | RDS automated backups + final snapshot on destroy | <$1 |
 | Progressive delivery | Argo Rollouts | Same | $0 |
 | Supply chain and policy | cosign, Syft, Trivy, Kyverno CLI in CI; Kyverno in the cluster | Same | $0 |
 | Networking and policies | Cilium (full CNI, no kube-proxy), CiliumNetworkPolicies, Hubble | Cilium (chaining with the VPC CNI), CiliumNetworkPolicies, Hubble | $0 |
