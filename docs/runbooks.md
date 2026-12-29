@@ -109,5 +109,5 @@ One runbook per alert, named after it. Each group is written in the step that ad
 | Runtime security | Falco allow-list and shell alerts, `FalcoNotRunning`, `FalcosidekickOutputErrors` | [Phase 1 step 7.1](phase-1-russetleaf-dev/plan.md#step-71-falco) |
 | Compliance | `ComplianceFailuresIncreased` | [Phase 1 step 7.2](phase-1-russetleaf-dev/plan.md#step-72-trivy-operator-kubescape-scan-and-talos-hardening-notes) |
 | Cost | `NamespaceDailyCostSpike` | [Phase 1 step 7.3](phase-1-russetleaf-dev/plan.md#step-73-opencost) |
-| AI components | Summarizer, gateway and model alerts | [Phase 2 step 5.2](phase-2-ai-mlops/plan.md#step-52-observability-and-operations-for-the-ai-components) |
+| AI components | Summarizer, gateway and model alerts: `LlamaCppDown` with its alert in [Phase 2 step 3.2](phase-2-ai-mlops/plan.md#step-32-gateway-routing-to-the-local-model), `GuardrailOutcomesSpike` in [Phase 2 step 4.5](phase-2-ai-mlops/plan.md#step-45-guardrails), the rest in step 5.2 | [Phase 2 step 5.2](phase-2-ai-mlops/plan.md#step-52-observability-and-operations-for-the-ai-components) |
 | EKS and AWS | The persistence alarms from the EKS audit log, the demo safety net | [Phase 3 step 1.4](phase-3-aws-russetleaf-dev/plan.md#step-14-eks-cluster), [Phase 3 step 5.1](phase-3-aws-russetleaf-dev/plan.md#step-51-demo-workflows) |

@@ -109,6 +109,7 @@ protectable
 Pulumi
 Pushgateway
 Pyrra
+Qwen
 RCPs?
 [Rr]ebuildable
 Rekor
