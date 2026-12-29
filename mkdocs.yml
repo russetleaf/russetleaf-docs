@@ -278,6 +278,7 @@ nav:
       - "Phase 1: Naming rules across providers": specs/phase-1/naming-cross-provider.md
       - "Phase 1 project work: Agent push credential": specs/phase-1/agent-push-credential.md
       - "Phase 2 step 1.1: The russetleaf-llm-summarizer repo": specs/phase-2/1.1-summarizer-repo.md
+      - "Phase 2 step 1.1b: Agent workspace and guardrails": specs/phase-2/1.1b-agent-workspace.md
       - "Phase 2 step 1.2: AWS resources for the AI pipeline": specs/phase-2/1.2-aws-ai-resources.md
       - "Phase 2 step 1.3: `rl-onprem-cp02` as the LLM node (memory fit)": specs/phase-2/1.3-memory-fit.md
       - "Phase 2 step 1.4: WordPress side of the pipeline": specs/phase-2/1.4-wordpress-summary-queue.md
@@ -286,10 +287,16 @@ nav:
       - "Phase 2 step 2.3: Summarizer code": specs/phase-2/2.3-summarizer-code.md
       - "Phase 2 step 2.4: Summarizer chart, release and deployment": specs/phase-2/2.4-summarizer-chart-and-release.md
       - "Phase 2 step 2.5: LLM monitoring": specs/phase-2/2.5-llm-monitoring.md
+      - "Phase 2 step 2.6: AI pipeline burst test": specs/phase-2/2.6-burst-test.md
       - "Phase 2 step 3.1: llama.cpp model server": specs/phase-2/3.1-llama-cpp.md
       - "Phase 2 step 3.2: Gateway routing to the local model": specs/phase-2/3.2-gateway-local-routing.md
       - "Phase 2 step 4.1: Evaluation set and scorers": specs/phase-2/4.1-evaluation-set.md
+      - "Phase 2 step 4.2: Runners for russetleaf-llm-summarizer": specs/phase-2/4.2-runners.md
+      - "Phase 2 step 4.3: Evaluation gate and releases": specs/phase-2/4.3-evaluation-gate.md
+      - "Phase 2 step 4.4: Experiment tracking and model registry (MLflow)": specs/phase-2/4.4-mlflow.md
       - "Phase 2 step 4.5: Guardrails": specs/phase-2/4.5-guardrails.md
+      - "Phase 2 step 5.1: Security for the AI components": specs/phase-2/5.1-ai-security.md
+      - "Phase 2 step 5.3: Documentation": specs/phase-2/5.3-documentation.md
       - "Phase 3 step 0.1: Long-lead items and guardrails": specs/phase-3/0.1-long-lead-items-and-guardrails.md
       - "Phase 3 step 0.2: Decisions to make before writing code": specs/phase-3/0.2-decisions.md
       - "Phase 3 step 0.3: Agent workspace and AWS access": specs/phase-3/0.3-agent-workspace-and-aws-access.md
