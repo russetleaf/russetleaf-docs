@@ -1,0 +1,295 @@
+# Setup guide: Google for Dex (OAuth client, service account and Workspace groups)
+
+The step-by-step procedure for the Google pieces that Dex, the cluster's OIDC provider, needs before OpenTofu and Argo CD can build it (Phase 1 [step 4.7](../plan.md#step-47-cluster-access-oidc-sign-in-roles-and-sso), [step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md)): the Google Cloud project's **exemption from the service account key constraint**, the **service account** `rl-onprem-dex` with its JSON key and **domain-wide delegation** for reading groups (decision 2A), the **OAuth client** `rl-onprem-dex`, the three **Workspace groups** the cluster's roles bind to (decision 4A), and the **dedicated Workspace user** the service account impersonates, holding only **Groups Reader**, on a free Cloud Identity licence if the impersonation test allows it (decision 11C). OpenTofu then writes the client and the key to Secrets Manager (`russetleaf-infra/envs/onprem`, `secrets.tf`), where External Secrets reads them for Dex.
+
+> [!NOTE]
+> The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
+
+> [!IMPORTANT]
+> This guide was written on 2026-12-28 from Google's documentation, as a preparation of step 4.7, and has not yet been carried out; the verifier checked it on 2026-12-28 and its findings are applied. It goes through the verifier again, as `AGENTS.md` requires, before it is handed to the operator or followed. Decision 11 of the step 4.7 spec was answered C on 2026-12-28 (a dedicated user, Part 7); the names Part 7 needs are decisions 19 (the user) and 20 (its organizational unit), pending, so the guide writes `<dex-user>` and `<service OU>` until they are answered.
+
+Part 2, Part 3 up to the service account's client ID (step 3), and Part 4 come first, in that order, since Part 4 needs the client ID: Google says domain-wide delegation "can take up to 24 hours but typically happen more quickly", so it is started at the step's first hand-off ([roadmap, lead times](../roadmap.md#lead-times)). Part 7, steps 1 to 10, can follow in the same sitting; its impersonation test (step 11) waits until the delegation has taken effect, and comes before Dex depends on it (Part 8).
+
+## Before starting
+
+Have these ready:
+
+- **The admin-only Workspace account** `<name>-admin@russetleaf.dev`, the super administrator, with a YubiKey for its sign-in; its password is in the Bitwarden item `Google Workspace russetleaf - super admin login`. The daily account, `<name>@russetleaf.dev`, holds no admin role and is used only where a step says so. Parts 1 to 7 cannot start until this account exists, with its own Business Starter licence (step 10a of the project review; [improvements list](../improvements.md), I1-127).
+- **The Google Cloud project `russetleaf`,** created in the [Cloudflare Zero Trust setup guide](cloudflare-zero-trust.md#part-5-sign-in-with-google-once), Part 5, with its consent screen **Internal**.
+- **Bitwarden:** the desktop app unlocked, and the `bw` CLI signed in to the project's data folder ([workstation Bitwarden setup guide](workstation-bitwarden.md)).
+- **A private browser window** for every Google step, so no other Google Account is signed in.
+- **Both YubiKeys,** `yubikey-primary` and `yubikey-backup`, and their FIDO2 PINs in `YubiKeys - PINs`, for Part 7's user.
+
+## Part 1: Check the accounts and the project (changes nothing)
+
+1. **Sign in as the admin-only account:** in a private window, open `https://admin.google.com` and sign in as `<name>-admin@russetleaf.dev`. Google asks, in order, for the account's password (from the Bitwarden item `Google Workspace russetleaf - super admin login`) and a touch of the YubiKey. **Expected:** the Admin console's home page, and the profile picture at the top right shows `<name>-admin@russetleaf.dev`.
+2. **Check that the groups do not exist yet:** **Menu → Directory → Groups**. **Expected:** no group named `russetleaf-platform-admin`, `russetleaf-operator` or `russetleaf-read-only`. If one exists, check its members and settings against Part 6 instead of creating it again.
+3. **Check the project:** in the same window, open `https://console.cloud.google.com/cloud-resource-manager` (**IAM & Admin → Manage resources**). **Expected:** the organization `russetleaf.dev` with the project `russetleaf` under it. Select the project in the project picker at the top.
+4. **Check that the service account does not exist yet:** **Menu → IAM & Admin → Service accounts**, with the project `russetleaf` selected. **Expected:** no service account named `rl-onprem-dex`. If it exists, do not create a second one: go on from Part 3's step that is not done yet.
+5. **Check whether key creation is blocked:** with the organization `russetleaf.dev` selected in the project picker, **Menu → IAM & Admin → Organization policies**, and in **Filter**, type `disableServiceAccountKeyCreation`. **Expected:** **Disable service account key creation** (`iam.disableServiceAccountKeyCreation`) or its managed form (`iam.managed.disableServiceAccountKeyCreation`), or both, shown as enforced. Google enforces `iam.disableServiceAccountKeyCreation` on organizations created on or after May 3, 2024 ("If your organization was created on or after May 3, 2024, this constraint is enforced by default."); the managed form is enforced only if someone set it. Note which of the two is enforced; Part 2 adds its exemption to that one.
+
+## Part 2: Exempt the project from the key constraint (once)
+
+Dex documents no keyless way to read Workspace groups from outside Google Cloud, so the service account needs a JSON key, which the constraint refuses (spec 4.7, decision 2A, an accepted departure from Google's secure-by-default baseline). The project `russetleaf` alone is exempted through a tag, and the constraint stays enforced everywhere else. Google's page lists the roles: Organization Policy Administrator and Tag Administrator at the organization, with Organization Viewer to see the tags; attaching a tag needs Tag User. The super administrator holds Organization Administrator, which grants roles but not these.
+
+1. **Grant the roles for this part:** with the organization `russetleaf.dev` selected, **Menu → IAM & Admin → IAM**; on the row of `<name>-admin@russetleaf.dev`, which already holds roles, select **Edit principal**, then **Add another role** and **Select a role** for each: **Organization Policy Administrator**, **Tag Administrator**, **Tag User** and **Organization Viewer**. Select **Save**. **Expected:** the account's row on **IAM** lists the four roles beside **Organization Administrator**. Changes can take a few minutes to apply.
+2. **Create the tag key:** **Menu → IAM & Admin → Tags**, with the organization selected in the scope picker at the top, then **Create**. **Tag key:** `disableServiceAccountKeyCreation`; **Tag key description:** `Exempts a resource from the service account key constraint (step 4.7)`; under **Tag values**, select **Predefined values**, then **Add value** twice: **Tag value** `enforced` (**Tag value description** `The constraint applies`) and **Tag value** `not_enforced` (**Tag value description** `The constraint does not apply`). Select **Create tag key**. **Expected:** the tag key listed with its two values. The names are Google's own, from its page on the constraint, not the project's naming standard, since the policy's condition names them.
+3. **Tag the project:** **Menu → IAM & Admin → Manage resources**, select the project `russetleaf`, then **Tags**. In the **Tags** panel, **Select scope**, choose the organization `russetleaf.dev` and select **Open**; then **Add tag**, **Key** `disableServiceAccountKeyCreation`, **Value** `not_enforced`. Select **Save**, then **Confirm** in the **Confirm** dialog. **Expected:** the **Tags** column on **Manage resources** shows the tag on `russetleaf`.
+4. **Add the exemption to the policy:** with the organization selected, **Menu → IAM & Admin → Organization policies**, filter for the constraint Part 1 noted as enforced, and select it. On **Policy details**, select **Manage policy**, then **Override parent's policy**. Select **Add rule**: **Enforcement** **Off**; **Add condition**, **Title** `Exempt not_enforced`, and in the **Condition editor**, `resource.matchTag('<organization ID>/disableServiceAccountKeyCreation', 'not_enforced')`, where `<organization ID>` is the number shown beside `russetleaf.dev` on **Manage resources**; select **Save** on the condition (this button is not documented by Google: it sits at the bottom of the condition panel and becomes active once **Title** and the expression are filled). Select **Add rule** again, with no condition: **Enforcement** **On**. Select **Save** (or **Set policy**, as the screen labels it). **Expected:** **Policy details** shows two rules, the conditional one not enforced and the unconditional one enforced. If both constraints were enforced in Part 1, repeat this step for the other one. For the managed form, Google's tag-policy page says "You can conditionally enforce organization policies by using tags that are attached to organization, folder, and project resources. Most constraints support these conditions", naming only `constraints/gcp.restrictEndpointUsage` and `constraints/gcp.restrictTLSCipherSuites` as exceptions; if its **Manage policy** page differs, follow the screen and record it here.
+5. **Remove the roles granted in step 1,** which no later step needs (a key rotation uses the tag, which stays): **Menu → IAM & Admin → IAM**, **Edit principal** on the row of `<name>-admin@russetleaf.dev`, **Delete** beside each of **Organization Policy Administrator**, **Tag Administrator**, **Tag User** and **Organization Viewer**, then **Save**. **Expected:** the row lists **Organization Administrator** and the roles it had before step 1.
+
+## Part 3: The service account and its key (once; the key yearly)
+
+1. **Enable the Admin SDK API:** with the project `russetleaf` selected, **Menu → APIs & Services → Library**, search for `Admin SDK API`, select it, then **Enable**. **Expected:** the API's page shows **API enabled** (or **Manage**); Google does not document this text, so the screen decides.
+2. **Create the service account:** **Menu → IAM & Admin → Service accounts**, then **Create service account**. **Service account name:** `rl-onprem-dex`; **Service account ID:** `rl-onprem-dex` (filled in from the name); **Service account description:** `Dex on rl-onprem: reads the Workspace groups through domain-wide delegation (step 4.7)`. Select **Create and continue**; grant it no role (the groups are read through delegation, not IAM), select **Continue**, then **Done**. **Expected:** `rl-onprem-dex@<project ID>.iam.gserviceaccount.com` in the list.
+3. **Note its client ID for Part 4:** select the service account; on its **Details** tab, select **Show advanced settings**; under **Domain-wide delegation**, the **Client ID** (a number of about 21 digits; copy it with **Copy**) is the number Part 4 asks for. Leave the tab open.
+4. **Create the key:** on the same service account, the **Keys** tab, **Add key → Create new key**, **Key type** **JSON**, then **Create**. **Expected:** the browser downloads `<project ID>-<12 characters>.json` to `~/Downloads`, and the **Keys** tab lists one key, user-managed. A message that key creation is disabled (Google does not document its text; it says only that with the constraint "you can't create service account keys in that project") means Part 2 did not take effect yet: wait a few minutes and try again.
+5. **Save the key in Bitwarden and delete the file,** in a terminal. Check first whether the CLI is unlocked in this terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    Only if it prints `Bitwarden LOCKED`, unlock it, in a block of its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then store the file as a **Note** item named `Google Workspace russetleaf - rl-onprem-dex service account key`, compare the stored note with the file byte for byte, and only then shred the file. The key is never shown:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    n='Google Workspace russetleaf - rl-onprem-dex service account key'
+    f="$(ls -t "${HOME}"/Downloads/*.json | head -1)"
+    jq -e '.type == "service_account" and (.client_email | startswith("rl-onprem-dex@"))' "${f}" >/dev/null \
+      && echo "Key file found: ${f##*/}" || { echo "No rl-onprem-dex key file in ~/Downloads"; f=''; }
+    [ -n "${f}" ] && bw sync >/dev/null && bw get template item \
+      | jq --rawfile notes "${f}" --arg name "${n}" \
+        '.type = 2 | .secureNote = {type: 0} | .login = null | .name = $name | .notes = $notes' \
+      | bw encode | bw create item >/dev/null && echo "Stored" || echo "Not stored"
+    bw sync >/dev/null
+    [ -n "${f}" ] && bw list items --search "${n}" | jq -j --arg n "${n}" \
+      '[.[] | select(.name == $n)] | if length == 1 then .[0].notes else error("expected exactly one item named " + $n) end' \
+      | cmp -s - "${f}" && echo "Bitwarden copy matches" && shred -u "${f}" && echo "Key file deleted"
+    unset n f
+    ```
+
+    **Expected:** `Key file found: <project ID>-<12 characters>.json`, `Stored`, `Bitwarden copy matches` and `Key file deleted`. If `Bitwarden copy matches` is missing, the file stays: delete the item (`bw delete item <id> --permanent`, so the key does not sit in the Trash for 30 days, its ID from `bw list items --search 'rl-onprem-dex service account key' | jq -r '.[].id'`) and run the block again.
+6. **Check the item is found** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    n='Google Workspace russetleaf - rl-onprem-dex service account key'
+    bw sync >/dev/null
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end); type service_account: \((.notes | fromjson | .type) == "service_account")")'
+    unset n
+    ```
+
+    **Expected:** `1 item(s) named Google Workspace russetleaf - rl-onprem-dex service account key`, then `notes: set; type service_account: true`. That it **works** is checked by Part 7's impersonation test (step 11), once the delegation has taken effect.
+
+## Part 4: Domain-wide delegation (once; started first)
+
+1. **Authorize the service account for the groups scope only:** in the Admin console, signed in as `<name>-admin@russetleaf.dev`, **Menu → Security → Access and data control → API controls**, then **Manage Domain Wide Delegation**, then **Add new**. **Client ID:** the service account's **Client ID** from Part 3; **OAuth Scopes:** `https://www.googleapis.com/auth/admin.directory.group.readonly`, and no other (Dex: "delegate the `https://www.googleapis.com/auth/admin.directory.group.readonly` scope and only this scope"). Select **Authorize**. **Expected:** the client listed with that one scope. "If you get an error, the client ID might not be registered with Google or there might be duplicate or unsupported scopes": check the number against Part 3 and that only the one scope is entered. Google: "Changes can take up to 24 hours but typically happen more quickly."
+2. **The impersonated user** is the dedicated user of Part 7, which holds only **Groups Reader** (decision 11C); Dex's `domainToAdminEmail` in `platform/dex/overlays/onprem/values.yaml` in `russetleaf-gitops` names it. Until decision 19 names it, that file holds `dex-user-name-pending@russetleaf.dev`, which matches no user, so Dex refuses every sign-in.
+
+## Part 5: The OAuth client (once; the secret yearly)
+
+Google shows the secret in full only once, so have the Bitwarden desktop app open and unlocked first.
+
+1. **Create the client:** in Google Cloud, with the project `russetleaf` selected, **Menu → Google Auth platform → Clients**, and select **Create Client**. Leave the AI agent checkbox unchecked (Google: "You can't change this setting after you create the client"). **Application type:** **Web application**; **Name:** `rl-onprem-dex`; no **Authorized JavaScript origins**; under **Authorized redirect URIs**, **Add URI**, `https://login.russetleaf.dev/callback`. Select **Create**. The consent screen is **Internal**, so Google itself refuses any account outside russetleaf.dev.
+2. **Save it in Bitwarden at once:** in the desktop app, **+ Add**, then **Login**:
+    - **Name:** `Google Workspace russetleaf - rl-onprem-dex OAuth client`
+    - **Username:** the **Client ID**, with its copy button
+    - **Password:** the **Client secret**, with its copy button
+    - **Notes:** `Google Cloud project russetleaf; Dex's Google connector on rl-onprem`
+
+    Select **Save**. Then close the dialog Google shows after **Create**, which lists **Client ID** and **Client secret** with copy buttons; Google does not document this dialog, so close it with the button at its lower right, only after the Bitwarden item is saved, since the secret is shown only once.
+3. **Check the item is found:**
+
+    In a new terminal, check Bitwarden first; hand over the unlock only if it prints `LOCKED`:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    If it prints `Bitwarden LOCKED`, unlock it in a block of its own; `bw unlock` asks for the Bitwarden master password, from memory:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    n='Google Workspace russetleaf - rl-onprem-dex OAuth client'
+    bw sync >/dev/null
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); username ends in .apps.googleusercontent.com: \((.login.username // "") | endswith(".apps.googleusercontent.com"))")'
+    unset n
+    ```
+
+    **Expected:** `1 item(s) named Google Workspace russetleaf - rl-onprem-dex OAuth client`, then `username: set; password: set; username ends in .apps.googleusercontent.com: true`. That it **works** is checked in Part 8, by the first sign-in through Dex (a delay recorded as improvement I1-125).
+
+## Part 6: The Workspace groups (once)
+
+The groups the cluster's roles bind to ([naming standard](../../standards/naming.md), "ClusterRoles for people"), named with the project code as the standard names Google groups. They hold only Workspace users, and only an administrator changes their membership, so a change of role always passes the Admin console's sign-in with a security key (decision 3B).
+
+1. **Create each group:** in the Admin console, signed in as `<name>-admin@russetleaf.dev`, **Menu → Directory → Groups**, then **Create group**, once for each row:
+
+    | Group name | Group email | Description |
+    |---|---|---|
+    | `russetleaf-platform-admin` | `russetleaf-platform-admin@russetleaf.dev` | `Cluster role platform-admin (step 4.7): joined when needed, left after` |
+    | `russetleaf-operator` | `russetleaf-operator@russetleaf.dev` | `Cluster role operator (step 4.7): the daily role` |
+    | `russetleaf-read-only` | `russetleaf-read-only@russetleaf.dev` | `Cluster role read-only (step 4.7)` |
+
+    Leave the field for group owners empty, select **Next**, leave **Security** unchecked, select **Next**; as the access type, **Restricted**, then set **Who can join the group** to **Only invited users** and **Allow external members in the group** off. Select **Next**, leave **Restrict membership** off, and select **Create Group**. **Expected:** the three groups in **Directory → Groups**, each with 0 members.
+2. **Make the daily account an operator:** select `russetleaf-operator`, then **Add members** (the add members icon). Type the first characters of `<name>@russetleaf.dev`, select it, and select **Add To Group** (new members get the Member role; the dialog offers no role choice). **Expected:** the group shows 1 member, `<name>@russetleaf.dev`. `russetleaf-platform-admin` and `russetleaf-read-only` stay empty; the daily account joins `russetleaf-platform-admin` the same way when the role is needed, and leaves it after (**Members**, the member's checkbox, **Remove member**; Google's page does not document removing a member, so follow the screen).
+3. **Sign out** of the Admin console.
+
+## Part 7: Dex's Workspace user and the impersonation test (once)
+
+Dex's service account reads groups as the Workspace user named in Dex's `domainToAdminEmail`, which Dex says must hold "a minimum of the `Groups Reader (BETA)` Role". That user is a dedicated one that holds only **Groups Reader** and that no person uses for work (spec 4.7, decision 11, answered C on 2026-12-28). Its name, written here as `<dex-user>@russetleaf.dev`, waits on decision 19, and its organizational unit's name, written `<service OU>`, on decision 20; both are filled in here when they are answered. It is given a free Cloud Identity licence first; a Business Starter licence is assigned only if the impersonation test in step 11 fails because the user has no Google Workspace licence (step 12).
+
+Google, on Cloud Identity Free in a Workspace organization: "The free edition of Cloud Identity uses site-based licensing, which means you don't need to assign licenses. When you add a new user, they automatically get a free Cloud Identity license. They also get any licenses you assign for a different service, such as Google Workspace or Cloud Identity Premium." ([How licensing works for Cloud Identity](https://docs.cloud.google.com/identity/docs/how-to/how-licensing-works-for-cloud-identity)); and "If you have automatic licensing turned on for Google Workspace, the users also automatically get a paid Google Workspace license." ([Turn off automatic Google Workspace licensing during setup](https://docs.cloud.google.com/identity/docs/how-to/turn-off-automatic-google-workspace-licensing-during-setup)). So Business Starter's automatic licensing is turned off for the user's organizational unit before the user is created. No Google page read says whether a user without a Google Workspace licence can be impersonated for the Directory API, which is why step 11 tests it before Dex depends on it.
+
+Every step is done in the Admin console, `https://admin.google.com`, signed in as `<name>-admin@russetleaf.dev` in a private window (Part 1, step 1), unless the step says otherwise. Have both YubiKeys at hand for step 9.
+
+1. **Check that the user does not exist yet (changes nothing):** **Menu → Directory → Users**, and in the search box at the top, type the first characters of `<dex-user>`. **Expected:** no user with that address. If it exists, check its organizational unit, licences and roles against steps 2 to 7 instead of creating it again.
+2. **Add Cloud Identity Free:** **Menu → Billing → Buy or upgrade**. On the left, select **Cloud Identity**; next to **Cloud Identity Free**, select **Get Started**, and follow the screens. Where the setup offers the **Switch off Auto-Assign** box, leave it checked, as Google recommends ("we recommend that you keep the Switch off Auto-Assign box checked to turn off automatic Google Workspace licensing. This way, any new users you add only receive a free Cloud Identity license."); existing users keep their licences ("The change applies to new users only. Existing licenses aren't affected."). Google says "If you aren't using a super administrator account, you can't complete these steps." The final button of the setup screens is not documented by Google: it is the one that confirms the free subscription. **Expected:** **Menu → Billing → Subscriptions** lists **Cloud Identity Free** beside **Google Workspace Business Starter** (this page is not documented in the pages read; follow the screen). If **Buy or upgrade** shows **Cloud Identity Free** as already active, go on to step 3.
+3. **Create the organizational unit:** **Menu → Directory → Organizational units**. Point to the top-level organization, `russetleaf.dev`, and select **Create new organizational unit**. **Name of organizational unit:** `<service OU>`; **Description:** `Workspace users that only a service uses; no automatic Google Workspace licence (step 4.7)`; leave **Parent organizational unit** as `russetleaf.dev`. Select **Create**. **Expected:** `<service OU>` listed under `russetleaf.dev`.
+4. **Turn off Business Starter's automatic licensing for the unit:** **Menu → Billing → License settings**. At the left, select `<service OU>`. Point to **Google Workspace Business Starter** and select **Edit**; select the down arrow, select **Off**, then select **Override**. **Expected:** on **License settings**, with `<service OU>` selected, the **Automatic licensing** field of **Google Workspace Business Starter** shows **Off**. Google allows this per unit once there is "At least one organizational unit under your top-level organizational unit" and "A subscription to more than one Google service", which steps 2 and 3 give; with "A subscription to a paid service and a free one ... You can only set automatic licensing at the organization level for the paid service", so Cloud Identity Free shows no such setting. The override keeps the unit unlicensed even if the top level's setting is turned on again later.
+5. **Create the user's Bitwarden item first,** in the desktop app: **+ Add**, then **Login**:
+    - **Name:** `Google Workspace russetleaf - Dex service user login`
+    - **Username:** `<dex-user>@russetleaf.dev`
+    - **Password:** generated as an **account password** ([generated passwords and passphrases](account-sign-in.md#generated-passwords-and-passphrases)): **Password**, **Length** 24, **A-Z**, **a-z**, **0-9** and **!@#$%^&\*** on, **Minimum numbers** 1, **Minimum special** 1
+    - **Notes:** `Dex's Workspace user on rl-onprem: holds only Groups Reader; impersonated by the service account rl-onprem-dex; never used for work (step 4.7, decision 11)`
+
+    Select **Save**.
+6. **Check the item is found:** in a terminal, check Bitwarden first; hand over the unlock only if it prints `LOCKED`:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    If it prints `Bitwarden LOCKED`, unlock it in a block of its own; `bw unlock` asks for `Master password`, the Bitwarden master password of the project's account, from memory:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    n='Google Workspace russetleaf - Dex service user login'
+    bw sync >/dev/null
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(.login.username // "empty"); password: \(if (.login.password // "") == "" then "empty" else "set" end)")'
+    unset n
+    ```
+
+    **Expected:** `1 item(s) named Google Workspace russetleaf - Dex service user login`, then `username: <dex-user>@russetleaf.dev; password: set`. That the password **works** is checked by the sign-ins of step 9.
+7. **Create the user in the unit:** **Menu → Directory → Users**, then **Add new user** at the top of the list. **First name** `Dex`, **Last name** `Service user`; **Primary email** `<dex-user>`, with `russetleaf.dev` after the `@`; no **Secondary email** and no **Phone number**. Select **Manage user's password, organizational unit, and profile photo**: beside **Organizational unit**, select **Edit**, choose `<service OU>`; for **Password**, select the option to create the password and paste it from the Bitwarden item (copy button of its **Password** field), and clear any option that asks for a password change at the next sign-in, since the password is already a generated one kept in Bitwarden (Google's page says only "Password —Select an available option"). Select **Add New User**, then **Done**, without sending the account details to anyone. **Expected:** `<dex-user>@russetleaf.dev` in **Directory → Users**, in `<service OU>`. Open its account page, scroll down and select **Licenses**. **Expected:** **Cloud Identity Free** assigned and **Google Workspace Business Starter** not assigned. If Business Starter is assigned, step 4 did not take effect: switch its **Status** off, select **Save**, and check step 4.
+8. **Assign Groups Reader:** on the user's account page, scroll down and select **Admin roles and privileges**. Next to **Groups Reader**, select **Assigned** (if **Assigned** is not shown, select anywhere under **Roles** to show the switches). Leave the role's group scope and **All organizational units** as they are: the role groups are not security groups (Part 6, **Security** unchecked). Select **Save**. **Expected:** **Admin roles and privileges** lists **Groups Reader** and no other role. Google: Groups Reader "Can read Groups information, but can't change or update it." ([prebuilt administrator roles](https://knowledge.workspace.google.com/admin/users/prebuilt-administrator-roles)).
+9. **Register the user's security keys, then sign in with each:** the organization enforces **Only security key** with no new-user enrollment period ([Google Workspace setup guide](google-workspace.md#part-3-the-accounts-sign-in), Part 3, step 3), so the first sign-in uses a backup code that the administrator generates, valid during the one-day grace period ("If you select Only security key, set the 2-Step Verification policy suspension grace period. This period lets users sign in with a backup verification code that you generate for the user").
+    1. On the user's account page, select **Security**, then **2-step verification**, then **Get Backup Verification Codes**. Copy one code into the Bitwarden item's **Notes**, on a new line after the text already there, as `First sign-in backup code: <code>`, and select **Save**; close the codes without saving the others, since the user registers keys at once.
+    2. In a new private window, open `https://accounts.google.com` and sign in as `<dex-user>@russetleaf.dev`. Google asks, in order, for the password (from the item `Google Workspace russetleaf - Dex service user login`) and for a second step: choose the backup code and enter the code from the item's **Notes**. Accept Google's terms when they are shown. **Expected:** the Google Account's home page for `<dex-user>@russetleaf.dev`.
+    3. Register `yubikey-primary`, then `yubikey-backup`, as in the [Google Workspace setup guide](google-workspace.md#part-3-the-accounts-sign-in), Part 3, step 2: **Security & sign-in**, then **Passkeys and security keys** (or `https://myaccount.google.com/signinoptions/passkeys`), **Create a passkey**, **Use another device**, then the browser's prompts: insert the key, enter its FIDO2 PIN from `YubiKeys - PINs` when Firefox asks, and touch it. **Expected:** both keys listed.
+    4. Remove the code's line from the item's **Notes** and select **Save** (the code is spent).
+    5. Close the window. Sign in again in a new private window with the password from the item and `yubikey-primary` (its touch), then in another new private window with `yubikey-backup`. **Expected:** each sign-in reaches the account's home page. These two sign-ins are the item's **works** check. Close both windows.
+
+    The user is not enrolled in Advanced Protection: decision 11 asks for its own security keys only, and no Google page read says how Advanced Protection affects a user that a service account impersonates.
+
+    If Google refuses the backup code at the first sign-in, give the unit a one-day enrollment period instead: **Menu → Security → Authentication → 2-step verification**, select `<service OU>` at the left, set **New user enrollment period** to 1 day ("During this period, users can sign in with just their passwords."), select **Override**, sign in with the password and register the keys as in sub-step 3, then set the unit back to **Inherit** and check that the main page shows no enrollment period for it.
+10. **Sign out** of the Admin console.
+11. **The impersonation test** (read-only; once Part 4's delegation has had time to take effect, "up to 24 hours"): with the service account key from Bitwarden, request a token for the groups scope as `<dex-user>@russetleaf.dev`, then list the domain's groups, as Dex's connector does. The JWT follows Google's [OAuth 2.0 for server to server applications](https://developers.google.com/identity/protocols/oauth2/service-account) page, HTTP/REST: the header `{"alg":"RS256","typ":"JWT","kid":...}`, the claims `iss` (the service account's email), `sub` ("The email address of the user for which the application is requesting delegated access"), `scope`, `aud` ("When making an access token request this value is always `https://oauth2.googleapis.com/token`"), `iat` and `exp` ("a maximum of 1 hour after the issued time"), signed with "SHA256withRSA", and exchanged with `grant_type` `urn:ietf:params:oauth:grant-type:jwt-bearer`; the call is the Directory API's [`groups.list`](https://developers.google.com/workspace/admin/directory/reference/rest/v1/groups/list), `GET https://admin.googleapis.com/admin/directory/v1/groups` with `domain`, which accepts the scope `https://www.googleapis.com/auth/admin.directory.group.readonly`. The key and the token are never shown or written to a file. Check Bitwarden first, as in step 6, then:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    sub='<dex-user>@russetleaf.dev'
+    n='Google Workspace russetleaf - rl-onprem-dex service account key'
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    bw sync >/dev/null
+    key="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | if length == 1 then .[0].notes else error("expected exactly one item named " + $n) end')"
+    now="$(date +%s)"
+    header="$(jq -cn --arg kid "$(jq -r .private_key_id <<<"${key}")" '{alg: "RS256", typ: "JWT", kid: $kid}' | b64url)"
+    claims="$(jq -cn --arg iss "$(jq -r .client_email <<<"${key}")" --arg sub "${sub}" --argjson iat "${now}" \
+      '{iss: $iss, sub: $sub, scope: "https://www.googleapis.com/auth/admin.directory.group.readonly", aud: "https://oauth2.googleapis.com/token", iat: $iat, exp: ($iat + 300)}' | b64url)"
+    sig="$(printf '%s.%s' "${header}" "${claims}" | openssl dgst -sha256 -sign <(jq -r .private_key <<<"${key}") | b64url)"
+    resp="$(curl -s https://oauth2.googleapis.com/token --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer' --data-urlencode "assertion=${header}.${claims}.${sig}")"
+    token="$(jq -r '.access_token // empty' <<<"${resp}")"
+    if [ -n "${token}" ]; then echo "Token issued for ${sub}"; else echo "Token refused for ${sub}: $(jq -r '"\(.error): \(.error_description)"' <<<"${resp}")"; fi
+    [ -n "${token}" ] && curl -s -H @<(printf 'Authorization: Bearer %s\n' "${token}") 'https://admin.googleapis.com/admin/directory/v1/groups?domain=russetleaf.dev&maxResults=200' \
+      | jq -r 'if .error then "Groups refused: \(.error.code) \(.error.message)" else "Groups listed: \(.groups // [] | length)" end'
+    unset sub n key now header claims sig resp token
+    ```
+
+    **Expected:** `Token issued for <dex-user>@russetleaf.dev`, then `Groups listed: <n>`, where `<n>` is the number of groups in **Directory → Groups** (the three role groups of Part 6 and the groups made in step 0.1). This is also the **works** check of the item `Google Workspace russetleaf - rl-onprem-dex service account key` (Part 3, step 6). The free route has passed: record the result in the step 4.7 spec, and leave the user on Cloud Identity Free.
+
+    If the output differs:
+    - `Token refused ... unauthorized_client`: the delegation (Part 4) has not taken effect yet, or its client ID or scope differs; check Part 4 and run the block again after some hours, within Google's 24.
+    - `Token refused` with another error, or `Groups refused: 403`: run the same block once with `sub='<name>-admin@russetleaf.dev'` (the super administrator, licensed; a read-only call through the same single scope) as a control. If the control lists the groups while `<dex-user>` is refused, the cause is the user, not the key or the delegation: check step 8's role, then go to step 12. If the control is refused too, the cause is the key or the delegation: check Parts 3 and 4.
+12. **Only if step 11 shows the user cannot be impersonated without a Workspace licence: assign Business Starter.** This needs a free Business Starter licence on the subscription; if none is free, buy one first (**Menu → Billing → Subscriptions**, the Business Starter subscription, then the option to add licences; at $7.00 a user a month on the Annual/Fixed-Term Plan or $8.40 on the Flexible Plan, as decision 11 records; the pages read do not give this click path, so follow the screen). Signed in as `<name>-admin@russetleaf.dev`: **Menu → Directory → Users**, open the account page of `<dex-user>@russetleaf.dev`, scroll down and select **Licenses**, select any service to show the switches, and switch **Google Workspace Business Starter** on in the **Status** column; select **Save**. **Expected:** the user's **Licenses** shows **Google Workspace Business Starter** assigned. Google says "It can take up to 24 hours for Google services to be available to the new user"; run step 11's block again. **Expected:** as step 11. Record in the step 4.7 spec and the decision log that the free route failed, with the error step 11 showed, and add the licence to the [supplier register](../../security/suppliers.md)'s Google Workspace row.
+
+## Part 8: After Dex runs (the works checks)
+
+Once OpenTofu has written the Secrets Manager entries (`envs/onprem` README, Part 1, with the three `TF_VAR_dex_*` variables) and Argo CD has synced the `dex` Application, with Part 7's impersonation test passed and decision 19's name in `domainToAdminEmail`:
+
+1. **On a fresh bootstrap only, restart Grafana once,** so it reads its client secret from the Secret the `dex` Application creates (`bootstrap/onprem/README.md` in `russetleaf-gitops`), with the WireGuard tunnel up and the admin kubeconfig:
+
+    ```bash
+    kubectl -n monitoring get secret monitoring-grafana-dex-client -o jsonpath='{.data.client-secret}' | wc -c
+    kubectl -n monitoring rollout restart deployment/monitoring-grafana
+    kubectl -n monitoring rollout status deployment/monitoring-grafana --timeout=5m
+    ```
+
+    **Expected:** a number above 40 (the encoded secret's length), `deployment.apps/monitoring-grafana restarted`, then `successfully rolled out`.
+2. **The OAuth client and the service account key work,** with kubelogin (`kubectl oidc-login`, from the docs repo's `.mise.toml`): in a terminal, run
+
+    ```bash
+    kubectl oidc-login setup --oidc-issuer-url=https://login.russetleaf.dev --oidc-client-id=kubernetes --oidc-extra-scope=email,groups,offline_access
+    ```
+
+    A browser opens on `login.russetleaf.dev`: Cloudflare Access asks for its one-time PIN (sent to the operator's address), then Google asks to sign in; sign in as the daily account `<name>@russetleaf.dev`, with its password from `Google Workspace russetleaf - operator login` and a YubiKey touch. **Expected:** the terminal prints `You got the token with the following claims:`, then the ID token's claims, with `"email": "<name>@russetleaf.dev"`, `"email_verified": true` and `"groups": ["russetleaf-operator@russetleaf.dev"]`. The Google sign-in shows the OAuth client works; the groups show the service account key and the delegation work. A Dex page saying the user is not in any of the required groups, while the daily account is in `russetleaf-operator`, means the delegation has not taken effect yet, or Part 7's user cannot read groups: run Part 7's step 11 again.
+3. **The organization Security is organization 2:** join `russetleaf-platform-admin` as in Part 6, sign in to `https://monitoring.russetleaf.dev` (Google sign-in through Dex), and open `https://monitoring.russetleaf.dev/api/orgs/2`. **Expected:** JSON with `"id":2` and `"name":"Security"`. Then leave the group again.
+4. **Whether Access logs the public paths:** run `curl -s -o /dev/null -w '%{http_code}\n' https://login.russetleaf.dev/.well-known/openid-configuration`, which prints `200`, then in the Cloudflare dashboard, **Zero Trust → Insights → Logs**, then **Access authentication logs**, filtered by the application `login.russetleaf.dev`. Record in the step 4.7 spec whether the request appears.
+
+## Checks
+
+- [ ] **Organization policies** shows the key constraint with two rules, and the project `russetleaf` carries the tag `disableServiceAccountKeyCreation: not_enforced` (Part 2); the admin-only account no longer holds the four roles of Part 2, step 1.
+- [ ] The service account `rl-onprem-dex` exists with one user-managed key, and no role (Part 3); the key file is gone from `~/Downloads`.
+- [ ] **Manage Domain Wide Delegation** lists the service account's client ID with the one scope `https://www.googleapis.com/auth/admin.directory.group.readonly` (Part 4).
+- [ ] **Google Auth platform → Clients** lists `rl-onprem-dex`, a web application with the one redirect URI `https://login.russetleaf.dev/callback` (Part 5).
+- [ ] The three groups exist, restricted, with the daily account the only member of `russetleaf-operator` (Part 6).
+- [ ] Cloud Identity Free is subscribed; `<service OU>` has Business Starter's automatic licensing **Off**; `<dex-user>@russetleaf.dev` is in it, with **Groups Reader** as its only admin role, two security keys, and Cloud Identity Free as its only licence (or Business Starter, if step 12 was needed) (Part 7).
+- [ ] The impersonation test lists the groups as `<dex-user>@russetleaf.dev` (Part 7, step 11).
+- [ ] Bitwarden has `Google Workspace russetleaf - rl-onprem-dex service account key`, `Google Workspace russetleaf - rl-onprem-dex OAuth client` and `Google Workspace russetleaf - Dex service user login`, each found once; the key works (Part 7, step 11), the user's password works (Part 7, step 9), and the client works (Part 8, step 2).
+
+## If something goes wrong
+
+- **Add another role does not offer a role:** Google renames roles; pick the one whose ID is `roles/orgpolicy.policyAdmin`, `roles/resourcemanager.tagAdmin`, `roles/resourcemanager.tagUser` or `roles/resourcemanager.organizationViewer`, and fix this guide.
+- **Create new key still says key creation is disabled after Part 2:** check which constraint the message names, and that its policy has the conditional rule with the organization's ID in the tag's name.
+- **The key or the client secret may have leaked:** follow the [credential leak runbook](../../runbooks/credential-leak.md); a service account key is deleted on its **Keys** tab and a new one created as in Part 3, and a client secret is replaced on the client's page.
+
+## References
+
+- Google Cloud: ["Troubleshoot organization policy errors for service accounts"](https://docs.cloud.google.com/iam/docs/troubleshoot-org-policies) (the constraint, the roles, the exemption by the tag `disableServiceAccountKeyCreation` and its condition), checked 2026-12-28
+- Google Cloud: ["Creating and managing tags"](https://docs.cloud.google.com/resource-manager/docs/tags/tags-creating-and-managing) (creating a tag key with predefined values, attaching a tag to a project, the roles), checked 2026-12-28
+- Google Cloud: ["Setting an organization policy with tags"](https://docs.cloud.google.com/resource-manager/docs/organization-policy/tags-organization-policy) (**Manage policy**, **Override parent's policy**, **Add rule**, **Add condition**, `resource.matchTag`), checked 2026-12-28
+- Google Workspace Admin Help: ["Control API access with domain-wide delegation"](https://knowledge.workspace.google.com/admin/apps/control-api-access-with-domain-wide-delegation) (the click path, **Add new**, **Client ID**, **OAuth Scopes**, **Authorize**, up to 24 hours), checked 2026-12-28
+- Google Workspace Admin Help: ["Create a group in your organization"](https://knowledge.workspace.google.com/admin/groups/create-a-group-in-your-organization) (the group's fields, the access types and settings, **Create Group**, **Add members**), checked 2026-12-28
+- Google Cloud: ["Add Cloud Identity licenses to your organization's Google Workspace account"](https://docs.cloud.google.com/identity/docs/how-to/add-cloud-identity-licenses) (**Billing > Buy or upgrade**, **Cloud Identity**, **Get Started**, the super administrator), checked 2026-12-28
+- Google Cloud: ["How licensing works for Cloud Identity"](https://docs.cloud.google.com/identity/docs/how-to/how-licensing-works-for-cloud-identity) (site-based licensing of the free edition), checked 2026-12-28
+- Google Cloud: ["Turn off automatic Google Workspace licensing during setup"](https://docs.cloud.google.com/identity/docs/how-to/turn-off-automatic-google-workspace-licensing-during-setup) (**Switch off Auto-Assign**, units with automatic licensing off get only Cloud Identity), checked 2026-12-28
+- Google Workspace Admin Help: ["About automatic licensing for organizational units"](https://knowledge.workspace.google.com/admin/billing/about-automatic-licensing-for-organizational-units) and ["Set automatic licensing for organizational units"](https://knowledge.workspace.google.com/admin/billing/set-automatic-licensing-for-organizational-units) (the conditions, **License settings**, **Edit**, **Off**, **Override**), checked 2026-12-28
+- Google Workspace Admin Help: ["Add an organizational unit"](https://knowledge.workspace.google.com/admin/users/advanced/add-an-organizational-unit) (**Create new organizational unit**, **Name of organizational unit**, **Create**), checked 2026-12-28
+- Google Workspace Admin Help: ["Add an account for a new user"](https://knowledge.workspace.google.com/admin/users/add-an-account-for-a-new-user) (**Add new user**, **Manage user's password, organizational unit, and profile photo**, **Add New User**, **Done**), checked 2026-12-28
+- Google Workspace Admin Help: ["Assign specific admin roles"](https://knowledge.workspace.google.com/admin/users/assign-specific-admin-roles) (**Admin roles and privileges**, **Assigned**, **Save**) and ["Assign, remove, and reassign licenses"](https://knowledge.workspace.google.com/admin/billing/assign-remove-and-reassign-licenses) (**Licenses**, the **Status** switch, **Save**), checked 2026-12-28
+- Google Workspace Admin Help: ["Deploy 2-Step Verification"](https://knowledge.workspace.google.com/admin/security/deploy-2-step-verification) (the grace period, **New user enrollment period**) and ["Recover an account protected by 2-Step Verification"](https://knowledge.workspace.google.com/admin/security/recover-an-account-protected-by-2-step-verification) (**Security**, **2-step verification**, **Get Backup Verification Codes**), checked 2026-12-28
+- Google Identity: ["Using OAuth 2.0 for server to server applications"](https://developers.google.com/identity/protocols/oauth2/service-account) (the JWT's header and claims, `sub` for domain-wide delegation, the token request) and Admin SDK: ["Method: groups.list"](https://developers.google.com/workspace/admin/directory/reference/rest/v1/groups/list) (the request, `domain`, the read-only groups scope), checked 2026-12-28
+- Dex: ["Authentication through Google"](https://dexidp.io/docs/connectors/google/) (the groups scope only, `domainToAdminEmail` and the Groups Reader role, the service account file), checked 2026-12-27 by the verifier

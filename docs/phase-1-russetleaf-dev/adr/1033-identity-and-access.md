@@ -9,6 +9,8 @@
 
 > **Update ([ADR 1059](1059-google-workspace-identity.md), 2026-11-10):** Dex's Google connector accepts only russetleaf.dev accounts and reads the user's groups from Google Workspace, so the cluster roles bind to Workspace groups.
 
+> **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md), 2026-12-27):** the API server's structured authentication trusts Dex without a `certificateAuthority`, since Dex is reached through Cloudflare at `https://login.russetleaf.dev` and presents Cloudflare's public certificate, not one from the internal CA; Talos renders the configuration as `apiserver.config.k8s.io/v1beta1`.
+
 ## Context
 
 Workload identity was well covered (projected service-account tokens off by default, Pod Identity on EKS, scoped keys on premises), and the admin UIs sat behind Cloudflare Access with Google. But for **people**:

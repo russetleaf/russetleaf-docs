@@ -41,7 +41,7 @@ All paths below are in `russetleaf-gitops` unless stated otherwise.
 
 | Runbook | Use it when | Sites | Written in | Rehearsed | Status |
 |---|---|---|---|---|---|
-| `docs/runbooks/lost-access.md` | Sign-in fails (Dex, Google or Cloudflare Access down): using break-glass, and what to rotate afterwards | On-premises | [Phase 1 step 4.7](phase-1-russetleaf-dev/plan.md#step-47-cluster-access-oidc-sign-in-roles-and-sso) | Step 4.7, then with the break-glass kit check every 6 months | Planned |
+| [`docs/runbooks/lost-access.md`](runbooks/lost-access.md) (in this repo) | Sign-in fails (Dex, Google or Cloudflare Access down): using break-glass, and what to rotate afterwards | On-premises | [Phase 1 step 4.7](phase-1-russetleaf-dev/plan.md#step-47-cluster-access-oidc-sign-in-roles-and-sso) | Step 4.7, then with the break-glass kit check every 6 months | Written (drafted 2026-12-28, not yet checked by the verifier); not yet rehearsed, first in step 4.7's acceptance tests |
 | `docs/runbooks/wordpress-admin-access.md` | No one can sign in to WordPress's admin area: recover access with a one-off `wp-cli` Job, without passwords | Both | [Phase 1 step 5.8](phase-1-russetleaf-dev/plan.md#step-58-google-sign-in-for-admins) | Step 5.8 | Planned |
 | `docs/runbooks/rotate-cluster-ca.md` | The Talos or Kubernetes CAs, the service-account key or the internal CA must be replaced (including after a break-glass credential leaks) | On-premises | [Phase 1 step 7.2](phase-1-russetleaf-dev/plan.md#step-72-trivy-operator-kubescape-scan-and-talos-hardening-notes) | Locally, then once on the real cluster | Planned |
 

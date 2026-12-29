@@ -77,6 +77,7 @@ nav:
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
+      - Sign-in to the cluster is lost: runbooks/lost-access.md
   - Exercise program: exercises.md
   - Security:
       - Security policy: security/policy.md
@@ -116,6 +117,7 @@ nav:
           - Server network and WireGuard: phase-1-russetleaf-dev/setup/server-network.md
           - Preparing the Talos nodes: phase-1-russetleaf-dev/setup/talos-nodes.md
           - Cloudflare Zero Trust and the OpenTofu API token: phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md
+          - Google for Dex (OAuth client, service account and groups): phase-1-russetleaf-dev/setup/google-dex.md
       - Decisions:
           - "1001 No service mesh (Istio not used)": phase-1-russetleaf-dev/adr/1001-no-service-mesh.md
           - "1002 Media on S3, code in the image (not EFS)": phase-1-russetleaf-dev/adr/1002-s3-media-not-efs.md
