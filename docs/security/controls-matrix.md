@@ -5,6 +5,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 - **Status:** **Planned** (a later step or document implements it), **Partly implemented** (some of it is built), **Implemented** (built, with evidence still to be linked) or **Not applicable** (with the reason). Step 8.5 adds **Evidenced**.
 - **ISO/IEC 27001:2022 controls:** the standard is sold, so it is cited through free pages that were read, listed in the [references](#references). The control numbers are checked against the free NIST mapping of SP 800-53 Rev. 5 to ISO/IEC 27001:2022, which covers 91 of the 93 controls (it maps nothing to 7.6 or 8.34); the titles, and those two numbers, come from ISMS.online's list of Annex A, written in sentence case, and the standard's own wording may differ slightly. No control's wording is quoted here.
 - **NIST CSF 2.0 categories** are as NIST publishes them.
+- **Appendices,** each its own page, with the statuses **Met**, **Partly met**, **Not met** and **Not applicable**: the [NIST SP 800-190 checklist](controls-matrix-sp800-190.md) (container security) and the [NIST SP 800-218 (SSDF) checklist](controls-matrix-ssdf.md) (secure software development), written in step 8.5; the CIS Controls and OWASP ASVS mappings follow once the step's spec settles their scope. `tools/check_controls_evidence.py` checks every row's status, evidence link and reason, here and in the appendices, in pre-commit and CI.
 
 ## ISO/IEC 27001:2022 controls
 

@@ -82,6 +82,8 @@ nav:
       - Security policy: security/policy.md
       - Risk register: security/risk-register.md
       - Statement of applicability: security/controls-matrix.md
+      - "Appendix: NIST SP 800-190 checklist": security/controls-matrix-sp800-190.md
+      - "Appendix: NIST SP 800-218 (SSDF) checklist": security/controls-matrix-ssdf.md
       - Threat model: security/threat-model.md
       - Supplier register: security/suppliers.md
       - Cryptography inventory: security/cryptography.md
