@@ -1130,7 +1130,7 @@ Then run two **tabletop exercises** (talking a scenario through against the runb
 
 **Test:** a test aggregate report with a failing source from an unknown address, processed by parsedmarc, raises the DMARC alert in `#rl-security`; stopping parsedmarc for three days (or lowering the threshold in staging) raises the no-reports alert; a sign-in to the Workspace account in a private window appears in Grafana within 30 minutes; granting and removing an admin role on a test user raises the alert; a write call with the job's token is refused.
 
-**Spec:** [step 7.16 spec](../specs/phase-1/7.16-mail-and-identity-monitoring.md) (draft, its decisions pending).
+**Spec:** [step 7.16 spec](../specs/phase-1/7.16-mail-and-identity-monitoring.md) (draft; decisions 1 to 4 answered on 2026-12-29, decision 5 pending). Step by step: the [DMARC reports OAuth client setup guide](setup/dmarc-reports-oauth-client.md) (the OAuth client, its consent and the token in Secrets Manager).
 
 ## Stage 8: Engineering practices
 
