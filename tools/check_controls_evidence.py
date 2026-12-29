@@ -6,7 +6,8 @@ Reads every Markdown table that has a Status column in docs/security/controls-ma
 appendices (docs/security/controls-matrix-*.md), as the Phase 1 step 8.5 spec asks, and fails
 (exit 1) when:
 
-- a row has no status, or one outside the file's list: the statement and the CIS appendix use
+- a row has no status, or one outside the file's list (a caveat in brackets may follow the
+  status, as in "Implemented (in force once the rulesets are applied)"): the statement and the CIS appendix use
   Planned, Partly implemented, Implemented, Evidenced and Not applicable; the other appendices
   use Met, Partly met, Not met and Not applicable;
 - an Evidenced or Met row has no link in its Evidence cell (or the table has no Evidence column);
@@ -74,8 +75,9 @@ def parse_tables(text):
 
 
 def status_of(cell):
-    """The status written in a cell, without bold markers."""
-    return cell.replace('**', '').strip()
+    """The status written in a cell, without bold markers or a caveat in brackets after it
+    (such as "Implemented (in force once the rulesets are applied)")."""
+    return cell.replace('**', '').split('(', 1)[0].strip()
 
 
 def allowed_statuses(path):

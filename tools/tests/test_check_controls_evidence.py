@@ -48,6 +48,10 @@ class ParseTest(unittest.TestCase):
     def test_bold_is_removed_from_the_status(self):
         self.assertEqual(cce.status_of('**Partly met**'), 'Partly met')
 
+    def test_a_caveat_in_brackets_after_the_status_is_allowed(self):
+        self.assertEqual(cce.status_of('Implemented (in force once the rulesets are applied)'), 'Implemented')
+        self.assertEqual(cce.status_of('**Met** (see row 4.3.4)'), 'Met')
+
 
 class CheckTextTest(unittest.TestCase):
     def setUp(self):
@@ -74,6 +78,12 @@ class CheckTextTest(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn('line 6', problems[0])
         self.assertIn('no status', problems[0])
+
+    def test_a_status_with_a_caveat_passes_and_an_unknown_one_with_a_caveat_fails(self):
+        caveat = '| Implemented (in force once the rulesets are applied) |\n'
+        self.assertEqual(self.check(STATEMENT.replace('| Implemented |\n', caveat)), [])
+        problems = self.check(STATEMENT.replace('| Implemented |\n', '| Done (mostly) |\n'))
+        self.assertIn("status 'Done' is not one of", problems[0])
 
     def test_a_status_outside_the_list_fails(self):
         problems = self.check(STATEMENT.replace('| Implemented |\n', '| Done |\n'))
