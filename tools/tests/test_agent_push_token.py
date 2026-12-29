@@ -81,8 +81,13 @@ def secret_tool(lookup_out=PEM, search_out=None, returncode=0):
     search_out = search_output((APP, INSTALLATION)) if search_out is None else search_out
 
     def run(command, **kwargs):
-        out = lookup_out if command[1] == "lookup" else search_out
-        return subprocess.CompletedProcess(command, returncode, out, b"")
+        if command[1] == "lookup":
+            return subprocess.CompletedProcess(command, returncode, lookup_out, b"")
+        # As the real secret-tool does: the attribute lines go to standard error.
+        lines = search_out.splitlines(keepends=True)
+        err = b"".join(line for line in lines if line.startswith(b"attribute."))
+        out = b"".join(line for line in lines if not line.startswith(b"attribute."))
+        return subprocess.CompletedProcess(command, returncode, out, err)
     return mock.Mock(side_effect=run)
 
 

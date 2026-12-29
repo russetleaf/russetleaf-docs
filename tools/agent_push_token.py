@@ -158,8 +158,11 @@ def secret_tool_env(environ=None):
     return env
 
 
-def run_secret_tool(action, run=None, environ=None):
-    """Run secret-tool on the App's item; return its standard output (bytes)."""
+def run_secret_tool(action, run=None, environ=None, with_stderr=False):
+    """Run secret-tool on the App's item; return its standard output (bytes), followed by its
+    standard error when with_stderr is set: `secret-tool search` writes each item's
+    `attribute.<name> = <value>` lines to standard error and the rest to standard output
+    (checked with secret-tool on Ubuntu 24.04)."""
     run = subprocess.run if run is None else run
     try:
         result = run(keyring_command(action), env=secret_tool_env(environ), stdin=subprocess.DEVNULL,
@@ -171,6 +174,8 @@ def run_secret_tool(action, run=None, environ=None):
     if result.returncode != 0 or not result.stdout.strip():
         raise TokenError(f"no keyring item with the attributes {format_attributes()} "
                          f"(secret-tool {action[0]} exit {result.returncode})")
+    if with_stderr:
+        return result.stdout + b"\n" + (result.stderr or b"")
     return result.stdout
 
 
@@ -188,7 +193,7 @@ def read_private_key(run=None):
 
 def read_app_ids(run=None):
     """Return (App ID, installation ID), the item's two attributes that are not secret."""
-    text = run_secret_tool(["search", "--all"], run).decode("utf-8", "replace")
+    text = run_secret_tool(["search", "--all"], run, with_stderr=True).decode("utf-8", "replace")
     items = len(re.findall(r"^\[/", text, re.M))
     if items != 1:
         raise TokenError(f"{items} keyring items with the attributes {format_attributes()}, expected 1")
