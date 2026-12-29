@@ -96,6 +96,7 @@ Omada
 OPcache
 Opengrep
 OPNsense
+openSUSE(?:'s)?
 OUs?
 Palo
 PCI
