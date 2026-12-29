@@ -286,6 +286,7 @@ EDPB
 Isovalent
 Nygard
 Akismet
+Akuity
 Automattic
 Lindqvist
 Soriano
