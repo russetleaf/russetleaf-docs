@@ -9,6 +9,9 @@
       "Read(~/.config/gh/hosts.yml)",
       "Read(~/.config/Bitwarden CLI/**)",
       "Read(**/.env)",
+      "Read(~/.config/argocd/config)",
+      "Read(~/.git-credentials)",
+      "Read(~/.config/git/credentials)",
       "Edit(~/.aws/cli/cache/**)",
       "Edit(~/.aws/sso/cache/**)",
       "Edit(~/.aws/credentials)",
@@ -16,7 +19,10 @@
       "Edit(~/.talos/**)",
       "Edit(~/.config/gh/hosts.yml)",
       "Edit(~/.config/Bitwarden CLI/**)",
-      "Edit(**/.env)"
+      "Edit(**/.env)",
+      "Edit(~/.config/argocd/config)",
+      "Edit(~/.git-credentials)",
+      "Edit(~/.config/git/credentials)"
     ]
   },
   "hooks": {
