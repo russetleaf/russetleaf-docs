@@ -114,7 +114,7 @@ Every control of ISO/IEC 27001:2022 Annex A and every category of the NIST Cyber
 | 8.26 Application security requirements | Yes | The design's security sections; the OWASP ASVS mapping (step 8.5) | Planned |
 | 8.27 Secure system architecture and engineering principles | Yes | Defense in depth ([ADR 1032](../phase-1-russetleaf-dev/adr/1032-defense-in-depth.md)) | Implemented |
 | 8.28 Secure coding | Yes | The bash script standard ([ADR 1048](../phase-1-russetleaf-dev/adr/1048-bash-script-standard.md)), linters and Opengrep | Partly implemented |
-| 8.29 Security testing in development and acceptance | Yes | Scanners in CI, ZAP in the promotion gate (step 5.7) | Planned |
+| 8.29 Security testing in development and acceptance | Yes | Scanners in CI, ZAP in the promotion gate (step 5.7); proposed: CI's `network-policies` job, which runs each changed Cilium policy's allowed and denied connections against Cilium in a kind cluster ([`russetleaf-gitops` #56](https://github.com/russetleaf/russetleaf-gitops/pull/56), I1-53, a draft for the operator's merge). Whether the job is recorded here, under 8.22, or under both is the [step 6.3 spec](../specs/phase-1/6.3-network-policies.md#decisions)'s decision 9, pending the operator | Planned |
 | 8.30 Outsourced development | Yes | AI assistance under review ([ADR 2004](../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md)) | Implemented |
 | 8.31 Separation of development, test and production environments | Yes | Local, ci, staging and production environments ([ADR 1029](../phase-1-russetleaf-dev/adr/1029-on-demand-staging.md), step 5.4) | Planned |
 | 8.32 Change management | Yes | [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md) | Implemented |
