@@ -7,8 +7,8 @@ What comes after the work in progress, in what order, and why. The [ADRs](../ove
 
 ## Recommendations
 
-1. **Finish Phase 1 in its roadmap's order before starting another phase:** the Core tier first, then step 9.3's review of the improvements list after go-live, then the other Extended steps, then the Advanced steps.
-2. **Phase 2 next, then Phase 3,** as the phases' provisional roadmaps already date them, subject to the Phase 2 roadmap's pending decision 1 on whether Phase 2 waits for all of Phase 1.
+1. **Finish Phase 1 in its roadmap's order before starting another phase:** the Core tier first, then step 9.3's review of the improvements list after go-live, then the other Extended steps, then the Advanced steps. The one exception is the operator's decision of 2026-12-29 to start Phase 2 step 1.1 early, the summarizer repository only and private first, recorded in the Phase 2 decision log by [pull request #645](https://github.com/russetleaf/russetleaf-docs/pull/645); setting up one repository ahead of its phase leaves no Phase 1 step waiting and moves no milestone.
+2. **Phase 2 next, then Phase 3,** as the phases' roadmaps date them: the Phase 2 roadmap's decision 1, answered A on 2026-12-29, starts Phase 2 after all of Phase 1.
 3. **Bring end-of-support components back into support before adding features,** starting with Talos (community support for 1.14 ended on 2026-12-23), and use step 7.6's version-age report to find the rest once it exists.
 4. **Work the improvements list by its Due column:** the **Deferred** rows by the step or date each names, go-live blockers first, and the **Improvement** rows only at the reviews the list sets (step 9.3 and each quarter), grouped by theme so related rows are done in one change.
 5. **Plan Phases 2 and 3 with the lessons of Phase 1's re-baselines:** each step's estimate checked against its spec when the spec is written, every hour tracked (including `pm`) counted in the performance factor, and the factor applied once three of the phase's steps are finished.
@@ -20,11 +20,11 @@ What comes after the work in progress, in what order, and why. The [ADRs](../ove
 
 - [ADR 1037](../phase-1-russetleaf-dev/adr/1037-project-phases.md): "Phase 1 stands alone: nothing in it waits for AI or EKS", and "Phases 2 and 3 can be skipped, reordered or done years apart without leaving half-built work." Phase 1 is the only phase that delivers a live site, and both later phases list it under **Needs**.
 - The [Phase 1 roadmap](../phase-1-russetleaf-dev/roadmap.md#assumptions-re-baselined-2026-12-28-at-about-58-hours-a-week) sets the order ("the Core tier first (in plan order), then step 9.3 (the post go-live review of the improvements list), then the other Extended steps, then the Advanced steps") and, at the baseline of 2026-12-28, forecasts the Core tier complete (M5) on Fri, Jan 22, 2027 (latest Thu, Jan 28) and Phase 1 complete (M7) on Wed, Mar 3, 2027 (latest Thu, Mar 18).
-- Step 9.3 comes straight after the Core tier because the [improvements list](../phase-1-russetleaf-dev/improvements.md) holds the work deliberately put off before go-live; reviewing it while the site is new keeps those rows from ageing past their triggers.
+- Step 9.3 comes straight after the Core tier because the [improvements list](../phase-1-russetleaf-dev/improvements.md) holds the work deliberately put off before go-live; reviewing it while the site is new keeps those rows from aging past their triggers.
 
 ### 2. Phase 2, then Phase 3
 
-- The [Phase 2 roadmap](../phase-2-ai-mlops/roadmap.md#milestones) starts on Thu, Mar 4, 2027, the first working day after Phase 1's M7 target, and ends (M5) on Mon, Mar 29, 2027 (latest Wed, Mar 31), about 147–244 hours. Its [pending decisions](../phase-2-ai-mlops/roadmap.md#pending-decisions) include whether Phase 2 starts after all of Phase 1 (option A, the recommended one) or after Phase 1's Core tier (options B and C, which move Phase 1's M6 and M7 later); this document follows the roadmap as it stands and does not answer that decision.
+- The [Phase 2 roadmap](../phase-2-ai-mlops/roadmap.md#milestones) starts on Thu, Mar 4, 2027, the first working day after Phase 1's M7 target, and ends (M5) on Mon, Mar 29, 2027 (latest Wed, Mar 31), about 147–244 hours. Its [decision 1](../phase-2-ai-mlops/roadmap.md#pending-decisions), whether Phase 2 starts after all of Phase 1 (option A) or after Phase 1's Core tier (options B and C, which would move Phase 1's M6 and M7 later), was answered A on 2026-12-29 ([Phase 2 decision log](../phase-2-ai-mlops/plan.md#decision-log)), and these dates follow from it. The early start of step 1.1's repository (recommendation 1) is a set-up ahead of the phase, not a start of its milestones.
 - The [Phase 3 roadmap](../phase-3-aws-russetleaf-dev/roadmap.md#milestones) is provisional and follows Phase 2: it starts on Tue, Mar 30, 2027, and ends (M3) on Fri, Apr 16, 2027, about 106–173 hours.
 - Phase 2 before Phase 3 costs less to run: Phase 2's running costs are about $3–7 a month ([Phase 2 design](../phase-2-ai-mlops/design.md#running-costs)), while the Phase 3 demo stack is about $510–$555 a month if left running and about $0.70 an hour during demos ([Phase 3 design](../phase-3-aws-russetleaf-dev/design.md#estimated-monthly-aws-costs)), so the phase whose costs depend on demo hours comes last and is run in short sessions.
 - Phase 3 has lead times that start before its first step: the Phase 3 roadmap's [lead times](../phase-3-aws-russetleaf-dev/roadmap.md#lead-times) show the EC2 vCPU quota increase not fitting at the current pace, with starting step 0.1 before the phase pending the operator. The order here does not change that decision; it only places it before Phase 3's start.
@@ -77,7 +77,7 @@ Doing a theme's rows in one change reduces the overhead each change carries (a p
 ## When to revisit
 
 - The weekly progress review is off track and a phase's roadmap is re-baselined.
-- The operator answers the Phase 2 roadmap's decision 1 or 2, or the step 8.7 spec's decision 1 or 2.
+- The operator answers the Phase 2 roadmap's decision 2 or 3, or the step 8.7 spec's decision 1 or 2.
 - Step 7.6's version-age report is first produced (recommendation 3), and then at each quarterly review of the improvements list.
 - [ADR 1037](../phase-1-russetleaf-dev/adr/1037-project-phases.md)'s "When to revisit" is met: the EKS site's requirements become more pressing than the AI pipeline's, or a phase turns out too large to finish.
 - Phase 1 step 9.3 closes, since its review reorders the improvements list.
