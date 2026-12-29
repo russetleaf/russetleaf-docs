@@ -6,7 +6,7 @@
 #
 # Tests for setup-ubuntu.sh's options, its checks before changing anything, the
 # repository key checks, the firewall, the netplan file modes, the print spool,
-# the screen lock, ClamAV and the Bitwarden desktop step. They use an isolated
+# the screen lock, the power settings, ClamAV and the Bitwarden desktop step. They use an isolated
 # PATH in which sudo, apt-get, snap and the other commands that change the
 # machine are stubs, and test files in place of the system files the script
 # reads, so a failing test cannot install anything. The installation itself is tested by fresh-ubuntu-test.sh, in
@@ -68,6 +68,10 @@ exit 0'
 [[ \"\$1\" == :yes || -e '${BATS_TEST_TMPDIR}/timew-db' ]] && touch '${BATS_TEST_TMPDIR}/timew-db' && exit 0
 exit 255"
   stub_script systemctl 'exit 0'
+  # gsettings: GNOME's power schema is installed unless NO_POWER_SCHEMA is set; each
+  # call is recorded in gsettings.log
+  stub_script gsettings "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/gsettings.log'
+[[ \"\$1\" != list-keys || -z \"\${NO_POWER_SCHEMA:-}\" ]]"
   # snap: the Docker snap is not installed; Bitwarden is when BW_SNAP is set
   stub_script snap '[[ "$1 $2" == "list bitwarden" && -n "${BW_SNAP:-}" ]]'
   export HOME="${BATS_TEST_TMPDIR}"
@@ -308,6 +312,23 @@ exit 0'
   grep -qx 'lock-delay=uint32 0' "${tee}/db/local.d/00-russetleaf-screen-lock"
   [ "$(cat "${tee}/db/local.d/locks/00-russetleaf-screen-lock")" == $'/org/gnome/desktop/session/idle-delay\n/org/gnome/desktop/screensaver/lock-enabled\n/org/gnome/desktop/screensaver/lock-delay' ]
   grep -qx 'dconf update' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "the workstation never suspends on idle on AC power, set for the user without sudo" {
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -qx "set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-timeout 0" "${BATS_TEST_TMPDIR}/gsettings.log"
+  grep -qx "set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'" "${BATS_TEST_TMPDIR}/gsettings.log"
+  run ! grep -q gsettings "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "without GNOME's power schema the power step warns and sets nothing" {
+  stub_full_run
+  NO_POWER_SCHEMA=1 run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"org.gnome.settings-daemon.plugins.power) are not installed: skipped"* ]]
+  run ! grep -q '^set ' "${BATS_TEST_TMPDIR}/gsettings.log"
 }
 
 @test "an existing dconf user profile gets the system database added, once" {
