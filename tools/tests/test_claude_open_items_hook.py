@@ -16,6 +16,7 @@ import claude_open_items_hook as hook  # noqa: E402
 
 HOOK = Path(__file__).resolve().parents[1] / 'claude_open_items_hook.py'
 FULL = '- Full list: `~/.local/state/russetleaf/open-items.md`'
+PACE = '- Pace: five-hour 50% at 60% elapsed, seven-day 40% at 50% elapsed; none started.\n'
 
 
 def entry(kind, content):
@@ -46,7 +47,7 @@ class ActionItemsTest(unittest.TestCase):
 
     def section(self, items, full=FULL):
         return ('Done.\n\n## Open items\n\n' + items +
-                '\n- Independent background work: 10 running\n' + full + '\n\nReply: **next**')
+                '\n- Independent background work: 10 running\n' + PACE + '' + full + '\n\nReply: **next**')
 
     def test_one_to_three_items_accepted(self):
         for items in ['1. None', '1. Decision 5.6 decision 6 (unblocks 4 h).',
@@ -64,7 +65,7 @@ class ActionItemsTest(unittest.TestCase):
         self.assertIn('has 4 action items', result['reason'])
 
     def test_no_item_refused(self):
-        reply = ('Done.\n\n## Open items\n\n- Independent background work: 10 running\n'
+        reply = ('Done.\n\n## Open items\n\n- Independent background work: 10 running\n' + PACE + ''
                  + FULL + '\n')
         result = hook.decide({'last_assistant_message': reply})
         self.assertIn('has 0 action items', result['reason'])
@@ -97,7 +98,7 @@ class ActionItemsTest(unittest.TestCase):
 
     def test_status_file_pointer_on_the_background_line_allowed(self):
         reply = ('Done.\n\n## Open items\n\n1. None\n- Independent background work: '
-                 '10 running (see `~/.local/state/russetleaf/agents-status.md`)\n' + FULL + '\n')
+                 '10 running (see `~/.local/state/russetleaf/agents-status.md`)\n' + PACE + FULL + '\n')
         self.assertIsNone(hook.decide({'last_assistant_message': reply}))
 
     def test_no_decisions_section_needed(self):
@@ -110,7 +111,7 @@ class BackgroundLineTest(unittest.TestCase):
         self.assertEqual(hook.decide({'last_assistant_message': reply})['reason'],
                          hook.BACKGROUND_REASON)
         self.assertIsNone(hook.decide(
-            {'last_assistant_message': reply + '\n- Independent background work: 10 running\n' + FULL}))
+            {'last_assistant_message': reply + '\n- Independent background work: 10 running\n' + PACE + '' + FULL}))
 
     def test_line_before_open_items_does_not_count(self):
         reply = 'Independent background work: 10 running\n\n## Open items\n\nNone'
@@ -129,7 +130,7 @@ class DecisionsHeadingTest(unittest.TestCase):
 class DecideTest(unittest.TestCase):
     def test_last_assistant_message_used(self):
         self.assertEqual(hook.decide({'last_assistant_message': 'Reply: next'})['decision'], 'block')
-        self.assertIsNone(hook.decide({'last_assistant_message': 'x\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + FULL}))
+        self.assertIsNone(hook.decide({'last_assistant_message': 'x\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + PACE + '' + FULL}))
 
     def test_never_blocks_twice(self):
         self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': 'x'}))
@@ -147,7 +148,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(hook.decide({'transcript_path': path})['decision'], 'block')
         path = transcript(TEN + [
             entry('user', 'prompt'),
-            entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Independent background work: 10 running\n' + FULL}]),
+            entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Independent background work: 10 running\n' + PACE + '' + FULL}]),
         ])
         self.assertIsNone(hook.decide({'transcript_path': path}))
 
@@ -156,7 +157,7 @@ class DecideTest(unittest.TestCase):
         self.assertIsNone(hook.decide({}))
 
 
-END = '\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + FULL + '\n\nReply: **next**'
+END = '\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + PACE + '' + FULL + '\n\nReply: **next**'
 LOG = '2>&1 | tee ~/.local/state/russetleaf/handoff/step-2.log'
 SSH_TEXT = '{ git log --oneline -1; } ' + LOG + '\nssh -T git@github.com'
 SSH_BLOCK = '```bash\n' + SSH_TEXT + '\n```'
@@ -491,6 +492,7 @@ GOOD_BRIEF = """**Decision 1 of 2: CoreDNS sync mode**
 
 - Decisions: None
 - Independent background work: 10 running
+- Pace: five-hour 50% at 60% elapsed, seven-day 40% at 50% elapsed; none started.
 - Full list: `~/.local/state/russetleaf/open-items.md`
 """
 
@@ -555,7 +557,7 @@ class ReplyAnswerTest(unittest.TestCase):
 
     def test_answer_without_any_brief_refused(self):
         reply = ('Done.\n\n## Open items\n\n- Decisions:\n    1. 5.6 decision 6: A recommended.\n'
-                 '- Independent background work: 10 running\n\nReply: **5.6: A**\n')
+                 '- Independent background work: 10 running\n' + PACE + '\nReply: **5.6: A**\n')
         problems = hook.answer_problems(reply)
         self.assertEqual(len(problems), 1)
         self.assertIn('No heading containing "Decision" names step 5.6', problems[0])
@@ -604,67 +606,47 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['decision'], 'block')
 
     def test_silent_when_listed_or_bad_input(self):
-        for stdin in [json.dumps({'last_assistant_message': 'a\n\n**Open items:**\n1. None\n- Independent background work: 10 running\n' + FULL}), 'not json']:
+        for stdin in [json.dumps({'last_assistant_message': 'a\n\n**Open items:**\n1. None\n- Independent background work: 10 running\n' + PACE + '' + FULL}), 'not json']:
             result = self.run_hook(stdin)
             self.assertEqual((result.returncode, result.stdout), (0, ''))
 
 
-def floor_reply(count, extra=''):
+def floor_reply(count, extra='', pace=PACE):
     return ('Done.\n\n## Open items\n\n1. None\n'
-            f'- Independent background work: {count} running\n' + FULL + '\n' + extra)
+            f'- Independent background work: {count} running\n' + pace + FULL + '\n' + extra)
 
 
-NO_WORK_ALL = ('- No background work available: the decision queue\'s agent-settleable rows are all '
-               'settled; the improvements list has no open row an agent can do; the project review\'s '
-               'findings are all closed; the buildable-steps scan found nothing buildable; no draft PR '
-               'awaits review.\n')
+class CountLineTest(unittest.TestCase):
+    """The count line stays; the fixed agent counts are gone (decision log, 2026-12-29)."""
 
-
-class FloorTest(unittest.TestCase):
-    def test_zero_running_without_the_line_refused(self):
-        result = hook.decide({'last_assistant_message': floor_reply(0)})
-        self.assertEqual(result['decision'], 'block')
-        self.assertIn('Fewer than 3', result['reason'])
-        self.assertIn('Background capacity is kept full', result['reason'])
-
-    def test_zero_running_with_every_queue_named_accepted(self):
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(0, NO_WORK_ALL)}))
-
-    def test_zero_running_with_a_queue_left_out_refused(self):
-        partial = '- No background work available: the improvements list and the project review are empty.\n'
-        result = hook.decide({'last_assistant_message': floor_reply(0, partial)})
-        self.assertIn('leaves out', result['reason'])
-        self.assertIn('buildable-steps scan', result['reason'])
-
-    def test_zero_running_with_only_next_batch_refused(self):
-        result = hook.decide({'last_assistant_message': floor_reply(1, '- Next batch: 4.7 prep.\n')})
-        self.assertIn('Fewer than 3', result['reason'])
-
-    def test_five_running_without_next_batch_refused(self):
-        result = hook.decide({'last_assistant_message': floor_reply(5)})
-        self.assertIn('Fewer than 10', result['reason'])
-
-    def test_five_running_with_next_batch_accepted(self):
-        reply = floor_reply(5, '- **Next batch:** the 6.3 prep build and two reviews, as agents finish.\n')
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
-
-    def test_five_running_with_every_queue_named_accepted(self):
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(5, NO_WORK_ALL)}))
-
-    def test_ten_running_accepted(self):
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(10)}))
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(12)}))
+    def test_any_count_accepted_without_usage_figures(self):
+        for count in (0, 1, 5, 10, 12):
+            self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(count)}), count)
 
     def test_count_without_a_number_refused(self):
         reply = ('Done.\n\n## Open items\n\n1. None\n'
-                 '- Independent background work: several running\n' + FULL + '\n')
+                 '- Independent background work: several running\n' + PACE + FULL + '\n')
         result = hook.decide({'last_assistant_message': reply})
         self.assertIn('has no number', result['reason'])
 
     def test_bold_count_parsed(self):
         reply = ('Done.\n\n## Open items\n\n1. None\n'
-                 '- Independent background work: **10** running\n' + FULL + '\n')
+                 '- Independent background work: **10** running\n' + PACE + FULL + '\n')
         self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+
+    def test_pace_line_required(self):
+        result = hook.decide({'last_assistant_message': floor_reply(4, pace='')})
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('no "Pace:" line', result['reason'])
+
+    def test_bold_pace_line_accepted_and_not_an_item(self):
+        reply = floor_reply(4, pace='- **Pace:** five-hour 50% at 60% elapsed; none started.\n')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+        self.assertEqual(len(hook.action_items(reply)), 1)
+
+    def test_pace_line_outside_the_section_does_not_count(self):
+        reply = 'Pace: five-hour 50%.\n\n' + floor_reply(4, pace='')
+        self.assertIn('no "Pace:" line', hook.decide({'last_assistant_message': reply})['reason'])
 
 
 def launch(agent):
@@ -713,10 +695,10 @@ class RealCountTest(unittest.TestCase):
                           [entry('assistant', [{'type': 'text', 'text': floor_reply(10)}])])
         self.assertIsNone(hook.decide({'transcript_path': path}))
 
-    def test_understated_count_judged_as_written(self):
+    def test_understated_count_accepted(self):
         path = transcript([entry('user', 'prompt')] + [launch(a) for a in AGENTS[:12]] +
                           [entry('assistant', [{'type': 'text', 'text': floor_reply(5)}])])
-        self.assertIn('Fewer than 10', hook.decide({'transcript_path': path})['reason'])
+        self.assertIsNone(hook.decide({'transcript_path': path}))
 
 
 def tagged(content, origin=None, turn_origin=None, meta=None):
@@ -910,3 +892,104 @@ class UsageStopTest(unittest.TestCase):
     def test_never_blocks_twice_in_a_row(self):
         self.save()
         self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': ''}, now=NOW))
+
+
+# At NOW, the five-hour window (reset in 1 hour) is 80% elapsed, a target of 68%; the seven-day
+# window (reset in 3.5 days) is 50% elapsed, a target of 42.5%.
+SEVEN_RESET = NOW + 84 * 3600
+SCANNER_LINE = '- No background work available: the scanner\'s run at 14:05 New York found nothing.\n'
+
+
+class PaceTest(unittest.TestCase):
+    """Background work paced to the usage windows (decision log, 2026-12-29)."""
+
+    def setUp(self):
+        self.dir = Path(STATE_HOME) / 'russetleaf'
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        (self.dir / 'usage.json').unlink(missing_ok=True)
+
+    def save(self, five=30.0, seven=20.0, saved=NOW - 60, five_reset=RESET, seven_reset=SEVEN_RESET):
+        (self.dir / 'usage.json').write_text(json.dumps({
+            'five_hour_used_percentage': five, 'five_hour_resets_at': five_reset,
+            'seven_day_used_percentage': seven, 'seven_day_resets_at': seven_reset,
+            'saved_at': saved}), encoding='utf-8')
+
+    def decide(self, reply, lines):
+        return hook.decide({'last_assistant_message': reply, 'transcript_path': transcript(lines)}, now=NOW)
+
+    def test_elapsed_share_and_target(self):
+        record = {'five_hour_used_percentage': 30.0, 'five_hour_resets_at': RESET,
+                  'seven_day_used_percentage': 20.0, 'seven_day_resets_at': SEVEN_RESET, 'saved_at': NOW}
+        paces = {p[0]: p[1:] for p in hook.pace_windows(record, NOW)}
+        self.assertAlmostEqual(paces['five-hour'][1], 80.0)
+        self.assertAlmostEqual(paces['five-hour'][2], 68.0)
+        self.assertAlmostEqual(paces['seven-day'][1], 50.0)
+        self.assertAlmostEqual(paces['seven-day'][2], 42.5)
+
+    def test_passed_reset_or_missing_window_left_out(self):
+        record = {'five_hour_used_percentage': 30.0, 'five_hour_resets_at': NOW - 1,
+                  'seven_day_used_percentage': None, 'seven_day_resets_at': None, 'saved_at': NOW}
+        self.assertEqual(hook.pace_windows(record, NOW), [])
+
+    def test_behind_without_a_launch_refused(self):
+        self.save()
+        result = self.decide(floor_reply(0), [OPERATOR])
+        self.assertIn('behind the pace', result['reason'])
+        self.assertIn('seven-day 20% used at 50% elapsed (target 42%)', result['reason'])
+
+    def test_behind_with_a_launch_this_turn_accepted(self):
+        self.save()
+        self.assertIsNone(self.decide(floor_reply(1), [OPERATOR, launch(AGENTS[0])]))
+
+    def test_behind_with_a_resume_this_turn_accepted(self):
+        self.save()
+        resumed = entry('user', [{'type': 'tool_result', 'tool_use_id': 'r',
+                                  'content': '{"success":true,"resumedAgentId":"' + AGENTS[0] + '"}'}])
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR, resumed]))
+
+    def test_launch_before_the_operator_message_does_not_count(self):
+        self.save()
+        lines = [launch(AGENTS[0]), reply_entry('x' + END), OPERATOR]
+        self.assertIn('behind the pace', self.decide(floor_reply(1), lines)['reason'])
+
+    def test_hook_feedback_keeps_the_turn_launch(self):
+        self.save()
+        lines = [OPERATOR, launch(AGENTS[0]), reply_entry('Done.'), HOOK_FEEDBACK]
+        self.assertIsNone(self.decide(floor_reply(1), lines))
+
+    def test_behind_with_the_scanner_line_accepted(self):
+        self.save()
+        self.assertIsNone(self.decide(floor_reply(0, SCANNER_LINE), [OPERATOR]))
+
+    def test_no_work_line_without_the_scanner_time_refused(self):
+        self.save()
+        for line in ('- No background work available: every queue is empty.\n',
+                     '- No background work available: the scanner found nothing.\n'):
+            result = self.decide(floor_reply(0, line), [OPERATOR])
+            self.assertIn('behind the pace', result['reason'], line)
+
+    def test_binding_window_ahead_accepted(self):
+        self.save(five=30.0, seven=40.0)  # the seven-day window is 2.5 points behind: binding
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+
+    def test_exactly_five_points_behind_accepted(self):
+        self.save(five=30.0, seven=37.5)
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+
+    def test_one_window_reported_alone(self):
+        self.save(seven=None, seven_reset=None)
+        result = self.decide(floor_reply(0), [OPERATOR])
+        self.assertIn('five-hour 30% used at 80% elapsed (target 68%)', result['reason'])
+
+    def test_missing_or_stale_figures_never_block(self):
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+        self.save(saved=NOW - 6 * 3600 - 1)
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+        (self.dir / 'usage.json').write_text('not json', encoding='utf-8')
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+
+    def test_agent_turn_not_paced(self):
+        self.save()
+        self.assertIsNone(self.decide('Merged.', [OPERATOR, reply_entry('x' + END), DONE_NOTE]))
