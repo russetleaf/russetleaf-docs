@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** WPScan's exception now covers queries **weekly and on pull requests that change the plugin lock file**, one call for WordPress and one per plugin from WordPress's directory, about six a scan, within the free daily limit of 25 ([step 5.1 spec](../../specs/phase-1/5.1-wordpress-image.md#decisions), decision 4; [decision log](../plan.md#decision-log)).
 
+> **Update ([Phase 2 decision log](../../phase-2-ai-mlops/plan.md#decision-log), 2026-12-29):** the rule covers **model weights the project downloads and runs**, such as Phase 2's self-hosted model, which therefore runs under an OSI-approved licence (SmolLM3-3B, Apache-2.0, with Qwen3-4B-Instruct-2507 and Granite 3.3 2B Instruct as the alternatives). Hosted models reached through an API (Claude, Amazon Bedrock) stay in the exceptions below ([Phase 2 step 1.1 spec](../../specs/phase-2/1.1-summarizer-repo.md#decisions), decision 2, answered A by the operator).
+
 ## Context
 
 The project's own code and documentation are GPL v3.0 ([ADR 1049](1049-licensing.md)), and it is published so others can read and reuse how the platform is built. Most of its tools are open source, but a review on 2026-11-06 found some that are not, or that have moved away from open source:

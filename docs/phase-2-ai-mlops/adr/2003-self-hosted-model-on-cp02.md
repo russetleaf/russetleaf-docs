@@ -5,6 +5,8 @@
 - **Applies to:** the on-premises cluster's `rl-onprem-cp02`, the LLM gateway, the model mirror bucket
 - **Phase:** 2
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-29):** the self-hosted model runs under an OSI-approved licence, since [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s rule now covers downloaded model weights; the Decision's examples (Qwen2.5-3B, under a research-only licence, and Llama 3.2 3B, under Meta's community licence) are replaced. The starting model is **SmolLM3-3B** (Apache-2.0), with **Qwen3-4B-Instruct-2507** and **Granite 3.3 2B Instruct** (both Apache-2.0) as the alternatives, among which the agent may switch on step 3.1's or step 4.1's measurements, recording each switch in the decision log. Whether the model fits `rl-onprem-cp02`, and with which KV cache, is still decided by the Phase 2 step 1.3 spec (pull request #499): at a 4k context with an f16 KV cache, SmolLM3-3B needs about 2.07 GiB against that spec's 1.8 GiB budget ([step 1.1 spec](../../specs/phase-2/1.1-summarizer-repo.md#decisions), decision 2).
+
 ## Context
 
 The gateway ([ADR 2002](2002-summary-pipeline-architecture.md)) needs a fallback that does not depend on Bedrock, and the project should show model serving on Kubernetes, not only API calls. The on-premises environment has no GPU. `rl-onprem-cp02` (a Dell OptiPlex 3050 with a 4-core i5-6500T and 8 GB) is an etcd member and control-plane node, so anything heavy on it risks the cluster's stability.
