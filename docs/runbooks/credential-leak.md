@@ -190,7 +190,7 @@ The key is kept only in the break-glass kit, never in the vault (decision log, 2
     bw status | jq -r .status
     ```
 
-    Expected: `You have logged out.`, then `unauthenticated`. Then, in a block of its own, since it prompts: `bw login --apikey` asks `? client_id:`, then `? client_secret:`; paste each from the **View API key** dialog:
+    Expected: `You have logged out.`, then `unauthenticated`. Then, in a block of its own, since it prompts: `bw login --apikey` asks `? client_id:`, then `? client_secret:` (the CLI's own text, its prompts `client_id:` and `client_secret:` in [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts), shown with the `?` its prompt library adds); paste each from the **View API key** dialog:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -226,11 +226,11 @@ The key is kept only in the break-glass kit, never in the vault (decision log, 2
     ```
 
     Expected: `Old client_secret read`; `Old key: login refused: client_id or client_secret is incorrect. Try again.`; `Old key: unauthenticated`; then `No such file or directory`. If it prints `login accepted`, the old key still signs in: rotate again (step 2). Bitwarden may email the account about a log-in from a new device: expected.
-5. **Put the new key in the kit:** refresh the break-glass kit, pasting the new `client_id` and `client_secret` from the **View API key** dialog at Part 2, step 2, which also checks the kit's copy ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)); the refreshed kit replaces the old printed pages, which are shredded, and both cloud copies.
+5. **Put the new key in the kit:** refresh the break-glass kit, pasting the new `client_id` and `client_secret` from the **View API key** dialog at Part 2, step 2 of the [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#part-2-the-kit-file-and-the-printed-copy) ("Add Bitwarden's own recovery details"), as that guide's [keeping the kit current](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current) sets out, which also checks the kit's copy; the refreshed kit replaces the old printed pages, which are shredded, and both cloud copies.
 
 ### Cloudflare API token `rl-onprem-opentofu`
 
-1. **Revoke:** in the Cloudflare dashboard, **Manage account → Access management → Account API tokens**; in the token's **⋯** menu, select **Roll**, then **Confirm**, which invalidates the old value, or **Delete** to revoke it. Cloudflare documents these labels for user tokens; if the account token list differs, use the API's Roll Token or Delete Token for account tokens.
+1. **Revoke:** in the Cloudflare dashboard, **Manage account → Settings**, then, under **Account settings**, **Access management → Account API tokens** (Cloudflare's "Account API tokens" page: "Go to Manage account > Settings", then "go to Access management > Account API tokens"); next to the token, select the three-dot icon, then **Roll**, then **Confirm**, which "generate[s] a new API token" and invalidates the old value, or **Delete** to revoke it. Cloudflare documents **Roll** and **Confirm** only on its page for user tokens (**My Profile → API Tokens**); if the account token list differs, use the API's Roll Token or Delete Token for account tokens. **Expected:** after **Roll**, the new value shown once; after **Delete**, the token gone from the list.
 2. **Replace:** after a roll, save the new value in the item; after a delete, create a new token as in the [Cloudflare Zero Trust setup guide](../phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once) (Parts 3 and 4).
 3. **Check:** run Part 4 of that guide, which finds the item and shows the new token **works** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)); then check that the **old token is refused**, read from the item's password history and sent in a header, never printed:
 
@@ -247,7 +247,7 @@ The key is kept only in the break-glass kit, never in the vault (decision log, 2
     unset n item old account_id
     ```
 
-    Expected: `"success": false`, or an error; never `"success": true`. After a delete and a new item, the old token is not in the new item's history: Cloudflare's token list no longer shows it. Then search the account's audit log (**Manage Account → Audit Logs**) for actions by the token since the leak: actor type `account`, with the token's ID.
+    Expected: `"success": false`, or an error; never `"success": true`. After a delete and a new item, the old token is not in the new item's history: Cloudflare's token list no longer shows it. Then search the account's audit log (**Manage account → Audit Logs**) for actions by the token since the leak: actor type `account`, with the token's ID.
 4. **Move the reminder:** set `rl-reminder-renew-cloudflare-token` to a month before the new token's expiry date, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
 
 ### The tunnel's token
@@ -610,13 +610,88 @@ Anyone with the URL can report the cluster alive, which would hide an outage. A 
 
 ### Git signing key
 
-1. **Revoke:** on GitHub, the avatar, then **Settings → SSH and GPG keys**, and **Delete** the signing key in its list of keys. GitHub keeps the **Verified** mark on commits it verified before, including any signed with the leaked key before the deletion, so check the commits made since the leak. On GitLab, the avatar, then **Edit profile → Access → SSH keys**, select **Revoke** next to the key, then **Revoke** in the dialog: GitLab then marks every commit the key signed as **Unverified**, which is the point after a leak (**Remove** would leave them verified).
-2. **Replace:** create a new key and register it ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md)), and delete the old key file from `~/.ssh/`.
+The key file is `~/.ssh/id_ed25519_russetleaf_git_signing`, its passphrase in the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`, registered as a signing key on GitHub and GitLab ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md), Part 1, step 5).
+
+1. **Keep the old public key** in memory, for the check in step 5 that it is refused, and remove the old key from the SSH agent (public keys only; nothing secret is copied):
+
+    ```bash
+    cp ~/.ssh/id_ed25519_russetleaf_git_signing.pub /dev/shm/rl-old-signing-key.pub
+    ssh-add -d ~/.ssh/id_ed25519_russetleaf_git_signing.pub 2>&1
+    cut -d' ' -f1,3- /dev/shm/rl-old-signing-key.pub
+    ```
+
+    **Expected:** `Identity removed: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing.pub (<hostname> russetleaf git signing)` (or `Could not remove identity`, when it was not loaded), then `ssh-ed25519 <hostname> russetleaf git signing`.
+2. **Revoke:** on GitHub, the avatar, then **Settings → SSH and GPG keys**, and **Delete** the signing key in its list of keys (under **Signing keys**). GitHub keeps the **Verified** mark on commits it verified before, including any signed with the leaked key before the deletion, so check the commits made since the leak. On GitLab, the avatar, then **Edit profile → Access → SSH keys**, select **Revoke** next to the key, then **Revoke** in the dialog: GitLab then marks every commit the key signed as **Unverified**, which is the point after a leak (**Remove** would leave them verified). **Expected:** GitHub lists no key under **Signing keys**, and GitLab's **SSH keys** page no longer lists `<hostname> russetleaf git signing`.
+3. **Replace the passphrase in Bitwarden, then create the new key:** in the Bitwarden desktop app, open the item `rl-onprem-ws01 - RussetLeaf Git signing key`, select **Edit**, generate a new [passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) in its **Password** (six words, separated by `-`, capitalized, with a number), and **Save**; the old one stays under **Password history**. Then check that the item is **found** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)), with the CLI unlocked as at the top of [Fixes](#fixes):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    n='rl-onprem-ws01 - RussetLeaf Git signing key'
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "password: \(if (.login.password // "") == "" then "empty" else "set" end); password history: \((.passwordHistory // []) | length)")'
+    ```
+
+    **Expected:** `Syncing complete.`, `1 item(s) named rl-onprem-ws01 - RussetLeaf Git signing key`, then `password: set; password history: ` and a number of at least `1`. Then delete the old key and create the new one; `ssh-keygen` asks `Enter passphrase (empty for no passphrase):` and `Enter same passphrase again:`: the new passphrase, copied from the item's **Password**:
+
+    ```bash
+    rm ~/.ssh/id_ed25519_russetleaf_git_signing ~/.ssh/id_ed25519_russetleaf_git_signing.pub
+    ssh-keygen -t ed25519 -C "$(hostname) russetleaf git signing" -f ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Your identification has been saved in /home/<user>/.ssh/id_ed25519_russetleaf_git_signing`, and the public key saved beside it. The passphrase **works** when the key unlocks with it, copied from the item:
+
+    ```bash
+    ssh-keygen -y -f ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** it asks `Enter passphrase:`, then prints a line starting `ssh-ed25519`.
+4. **Register the new key and trust it locally:** print it with `cat ~/.ssh/id_ed25519_russetleaf_git_signing.pub` and copy the whole line. On GitHub, the avatar, **Settings → SSH and GPG keys → New SSH key**, the **Title** `<hostname> russetleaf git signing`, the key type for **signing**, the line in **Key**, then **Add SSH key**. On GitLab, the avatar, **Edit profile → Access → SSH keys → Add new key**, the line in **Key**, the same **Title**, **Usage type** **Signing**, the **Expiration date** cleared, then **Add key**. **Expected:** GitHub lists the new key under **Signing keys**, and GitLab lists it with the usage type **Signing** and no expiry date. Then replace the old key's line in `~/.config/git/allowed_signers` with the new key, and load the new key into the agent; `ssh-add` asks `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`: the new passphrase, from the same item:
+
+    ```bash
+    old="$(cut -d' ' -f2 /dev/shm/rl-old-signing-key.pub)"
+    new="$(cut -d' ' -f1,2 ~/.ssh/id_ed25519_russetleaf_git_signing.pub)"
+    email="$(git config --file ~/.config/git/russetleaf.gitconfig user.email)"
+    grep -v -F "${old}" ~/.config/git/allowed_signers > /dev/shm/rl-allowed-signers && printf '%s namespaces="git" %s\n' "${email}" "${new}" >> /dev/shm/rl-allowed-signers && mv /dev/shm/rl-allowed-signers ~/.config/git/allowed_signers
+    echo "old key lines: $(grep -c -F "${old}" ~/.config/git/allowed_signers), new key lines: $(grep -c -F "${new#* }" ~/.config/git/allowed_signers)"
+    ```
+
+    **Expected:** `old key lines: 0, new key lines: 1`. Then, on its own, since it prompts:
+
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`.
+5. **Check that the new key works and the old one is refused:** in a RussetLeaf repo, sign an empty test commit on a throwaway branch, verify it, and compare the keys GitHub holds with the old and new keys; the branch is deleted, never pushed:
+
+    ```bash
+    cd ~/GitHub/russetleaf-docs
+    start="$(git branch --show-current)"
+    git switch -c pm-signing-key-check >/dev/null 2>&1 && git commit --allow-empty -S -m "Signing key check (not pushed)" >/dev/null && git verify-commit HEAD 2>&1 | grep -E 'Good|BAD|No principal'
+    git switch "${start}" >/dev/null 2>&1 && git branch -D pm-signing-key-check
+    keys="$(gh api user/ssh_signing_keys --jq '.[].key')"
+    echo "GitHub signing keys: $(grep -c . <<<"${keys}"), new key: $(grep -c -F "$(cut -d' ' -f2 ~/.ssh/id_ed25519_russetleaf_git_signing.pub)" <<<"${keys}"), old key: $(grep -c -F "$(cut -d' ' -f2 /dev/shm/rl-old-signing-key.pub)" <<<"${keys}")"
+    rm /dev/shm/rl-old-signing-key.pub
+    ```
+
+    **Expected:** a line starting `Good` and naming the Workspace address and `ED25519 key SHA256:<fingerprint>`, which shows the new key **works**; `Deleted branch pm-signing-key-check`; then `GitHub signing keys: 1, new key: 1, old key: 0`: GitHub no longer holds the old key, so a commit it signs is not shown as **Verified**, and the local `allowed_signers` no longer trusts it, so the old key is **refused**. The `gh api` call needs the `read:ssh_signing_key` scope ([workstation configuration](../phase-1-russetleaf-dev/plan.md#4-configuration)).
 
 ### GitHub CLI token
 
-1. **Revoke:** on GitHub, the avatar, then **Settings → Applications → Authorized OAuth Apps**; next to **GitHub CLI**, select the **…** menu, then **Revoke**.
-2. **Replace:** on the workstation, `gh auth login`, and check with `gh auth status`.
+1. **Revoke:** on GitHub, the avatar, then **Settings → Applications → Authorized OAuth Apps**; next to **GitHub CLI**, select the **…** menu, then **Revoke**. **Expected:** **GitHub CLI** is gone from **Authorized OAuth Apps**, and on the workstation `gh auth status` now reports the token as invalid (its line for `github.com` shows a failed login, with `The token in <where it is stored> is invalid.`), which shows the old token is **refused**.
+2. **Replace:** on the workstation, sign `gh` in again as the [workstation configuration](../phase-1-russetleaf-dev/plan.md#4-configuration) does, in a block of its own, since it prompts:
+
+    ```bash
+    gh auth login --hostname github.com --git-protocol ssh --web --scopes read:public_key,read:ssh_signing_key,project
+    ```
+
+    Answer **Skip** when it offers to upload an SSH key (the keys are already registered), copy the one-time code it shows, and sign in to GitHub in the browser with a YubiKey (if the browser is not signed in, GitHub first asks for the password, from the Bitwarden item `GitHub personal - operator login`). **Expected:** `✓ Authentication complete.` and `✓ Logged in as <user>`. Then check it:
+
+    ```bash
+    gh auth status
+    ```
+
+    **Expected:** `github.com`, then `✓ Logged in to github.com account <user>` with where the token is stored (`keyring`, or `/home/<user>/.config/gh/hosts.yml` when there is no keyring), `Git operations protocol: ssh`, and the **Token scopes** granted, which include `project`, `read:public_key` and `read:ssh_signing_key`; the token itself is shown masked. The new token **works**.
 
 ### GitLab personal access tokens
 
@@ -667,7 +742,57 @@ The root cannot be revoked: internal clients trust it until their bundle no long
 
     Then restart the workloads that read those Secrets only at start-up.
 
-3. **Replace the Bitwarden item** with the new root, with the **A new root** commands in the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#bootstrap-order-from-zero).
+3. **Replace the Bitwarden item** with the new root, with the **A new root** commands of the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#bootstrap-order-from-zero), written out here. Check the Bitwarden CLI first, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    **Expected:** `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` (the CLI's own text, [`apps/cli/src/utils.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then save the cluster's new root as a new item and only then move the old one to the trash, where Bitwarden keeps it for 30 days; nothing prints the key:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync      # without it, a stale copy of the vault can miss the old item
+    old_id="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .id')"
+    crt="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.crt}' | base64 -d)"
+    key="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.key}' | base64 -d)"
+    fp="$(printf '%s\n' "${crt}" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)"
+    notes="$(umask 077 && mktemp -p /dev/shm)"
+    printf '%s\n%s' "${crt}" "${key}" >"${notes}"
+    created=no
+    [ -n "${crt}" ] && [ -n "${key}" ] && [ -n "${fp}" ] && bw get template item \
+      | jq --rawfile notes "${notes}" --arg fp "${fp}" \
+        '.type = 2 | .secureNote = {type: 0} | .name = "rl-onprem - internal root CA"
+         | .notes = $notes | .fields = [{name: "SHA-256 fingerprint", value: $fp, type: 0}] | .login = null' \
+      | bw encode | bw create item >/dev/null && created=yes
+    shred -u "${notes}"
+    echo "Item created: ${created}"
+    [ "${created}" = yes ] && for id in ${old_id}; do bw delete item "${id}" && echo "Old item deleted"; done
+    bw sync
+    n='rl-onprem - internal root CA'
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+    [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .fields[]? | select(.name == "SHA-256 fingerprint") | .value')" = "${fp}" ] \
+      && echo "Fingerprint matches the cluster's root" || echo "Fingerprint differs from the cluster's root"
+    unset old_id id crt key fp n notes created
+    ```
+
+    **Expected:** `Syncing complete.`, `Item created: yes`, then `Old item deleted` (`Item created: no` keeps the old item and its key, and the block is run again once the cause is fixed), then `Syncing complete.`; the check of the new item ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): `1 item(s) named rl-onprem - internal root CA`, `notes: set` and `fields: SHA-256 fingerprint`, then `Fingerprint matches the cluster's root`, which shows the saved root **works** as the one in use. The key reaches `jq` from a file in `/dev/shm` (`--rawfile`), never on a command line, and the file is shredded at once; `bw create item` prints the item, key included, so its output goes to `/dev/null`. The old root is **refused** once its item is in the trash and step 1's fingerprint differs: no certificate is issued from it any more. Then lock Bitwarden, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    **Expected:** `Your vault is locked.`
 
 ### OpenTofu GitHub apps' private keys
 
@@ -786,7 +911,14 @@ Create a new webhook and replace the Bitwarden item, as in the [Slack and monito
 
 ### SSH keys
 
-A key handle alone is useless without its YubiKey. A lost or stolen YubiKey is handled by the [break-glass kit compromise runbook](break-glass-kit-compromise.md) (its YubiKey steps), which removes the key from GitHub and GitLab.
+A key handle alone is useless without its YubiKey. A lost or stolen YubiKey is handled by the [break-glass kit compromise runbook](break-glass-kit-compromise.md) (its YubiKey steps), which removes the key from GitHub and GitLab. Then check, with the remaining YubiKey plugged in:
+
+```bash
+gh ssh-key list
+ssh -T git@github.com
+```
+
+**Expected:** `gh ssh-key list` shows no key whose title names the lost YubiKey (`<hostname> yubikey-primary <year>` or `<hostname> yubikey-backup <year>`), which shows its key is **refused**; `ssh -T git@github.com` asks for a touch of the remaining YubiKey and answers `Hi <user>! You've successfully authenticated, but GitHub does not provide shell access.`, which shows the remaining key **works**. GitLab's **SSH keys** page (the avatar, then **Edit profile → Access → SSH keys**) likewise lists no key of the lost YubiKey.
 
 ### Talos client credentials and the secrets bundle
 
@@ -794,8 +926,8 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 
 ### WireGuard key of the workstation
 
-1. **Revoke:** on the router `rl-onprem-rt01`, remove the workstation's peer, or replace its public key ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
-2. **Replace:** on the workstation, generate a new key pair as in that guide, give the router the new public key, and check the tunnel with `nmcli connection up rl-onprem-vpn` and `ping -c 3 10.10.0.1`; then add a new preshared key (the guide's Part 4, step 8). A leaked preshared key alone is replaced the same way: the fallback of step 8 removes it from both ends, then step 8 adds a new one.
+1. **Revoke:** on the router `rl-onprem-rt01`, remove the workstation's peer, or replace its public key ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)). **Expected:** under **VPN → Site-to-Site VPN**, the tunnel `rl_onprem_vpn` lists no peer `rl_onprem_ws01` with the old public key; on the workstation, `nmcli connection up rl-onprem-vpn` followed by `ping -c 3 10.10.0.1` gets `100% packet loss`, and `sudo wg show rl-onprem-vpn` (a YubiKey touch, then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`) shows no new `latest handshake`: the old key is **refused**.
+2. **Replace:** on the workstation, generate a new key pair as in that guide, give the router the new public key, and check the tunnel with `nmcli connection up rl-onprem-vpn` and `ping -c 3 10.10.0.1`; then add a new preshared key (the guide's Part 4, step 8). A leaked preshared key alone is replaced the same way: the fallback of step 8 removes it from both ends, then step 8 adds a new one. **Expected:** `Connection successfully activated (D-Bus active path: ...)`, then three replies from `10.10.0.1`, which shows the new key **works**; after step 8, `sudo wg show rl-onprem-vpn` shows `preshared key: (hidden)` with a `latest handshake` a few seconds ago.
 
 ## Escalation
 
@@ -813,7 +945,8 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 
 ## References
 
-- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-27
+- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-27; the CLI's source, [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts) (the prompts `client_id:` and `client_secret:`), checked 2026-12-29
+- Cloudflare: ["Account API tokens"](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) ("Go to Manage account > Settings", then "go to Access management > Account API tokens") and ["Roll API token"](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/) (the three-dot icon, **Roll** and **Confirm**, for user tokens), checked 2026-12-29
 - GitHub: ["Reviewing your authorized OAuth apps"](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps), checked 2026-12-17
 - GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), checked 2026-12-17
 - GitHub: ["Reviewing the audit log for your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/reviewing-the-audit-log-for-your-organization), checked 2026-12-17
