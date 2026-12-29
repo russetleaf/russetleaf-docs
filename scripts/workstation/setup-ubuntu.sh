@@ -42,6 +42,7 @@ function init_script() {
     python3 python3-venv shellcheck shfmt bats direnv wireguard-tools procps vim timewarrior
     ufw dconf-cli
     clamav clamav-daemon clamdscan libnotify-bin wl-clipboard
+    libsecret-tools python3-cryptography
   )
   readonly DOCKER_PACKAGES=(
     docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
