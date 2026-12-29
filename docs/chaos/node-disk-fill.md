@@ -7,7 +7,7 @@ The experiment card for filling a node's ephemeral storage until the kubelet rep
 
 - **Name:** `node-disk-fill`, and the Job `node-disk-fill-test`, by the spec's proposed `<target>-<fault>` rule and the [naming standard](../standards/naming.md)'s temporary test pod rule, **PENDING** the spec's decision 5.
 - **Fault:** a node's ephemeral storage filled from inside one pod.
-- **Node:** `rl-onprem-cp01`, which holds no MariaDB primary and no Prometheus.
+- **Node:** `rl-onprem-cp01`, which holds no Prometheus. It is chosen as the node expected to hold no MariaDB primary, but the primary can move to any node that runs a replica (a failover, a drain or a restart of the node that held it), so it may be on `rl-onprem-cp01` on the day of a run; the check before every run (below) confirms that it is not.
 - **Method:** the spec's decision 3, A: a Job with no privilege, at the `restricted` Pod Security level, writing to an `emptyDir` (below).
 
 ## Why this method
@@ -71,6 +71,16 @@ Then check that the node's partition returns below the threshold and the taint i
 - **Production:** in the monthly maintenance window (the first Saturday, 09:00–13:00 New York time), noted in `#rl-onprem-alerts` before it starts, the Job in `wordpress`.
 - **Attended or scheduled:** **PENDING** the spec's decision 2. Under its options B and C, this experiment always runs attended, since it acts on a whole node; under A, it also runs on a schedule.
 - **Before every run:** step 7.11's read-only checks: three nodes `Ready`, one MariaDB primary and a replicating replica, three CoreDNS pods on three nodes, Argo CD `Synced`; the run does not start if any fails.
+- **No MariaDB primary on the node:** before every run, the node of each MariaDB primary (the operator's `status.currentPrimary`, as `platform/mariadb/README.md` in `russetleaf-gitops` reads it) is listed, and the run does not start if any primary is on `rl-onprem-cp01`; running on another node, or moving the primary first, is then a change to this card, reviewed in a pull request.
+
+    ```bash
+    kubectl get mariadb -A -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.status.currentPrimary}{"\n"}{end}' |
+      while read -r ns pod; do
+        kubectl -n "${ns}" get pod "${pod}" -o jsonpath='{.metadata.namespace}/{.metadata.name} {.spec.nodeName}{"\n"}'
+      done
+    ```
+
+    **Expected:** one line for each MariaDB primary (`wordpress/mariadb-<n>`, and the staging database's when it exists), none of them ending in `rl-onprem-cp01`.
 
 ## The filler's manifest
 
