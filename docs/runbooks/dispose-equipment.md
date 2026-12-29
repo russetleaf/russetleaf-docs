@@ -112,7 +112,118 @@ These are read-only; nothing changes until Part 1.
 
     **Expected:** a line starting `Connection successfully activated (D-Bus active path:`, then three replies from `10.10.0.1`. Open `https://10.10.0.1` in the browser, accept the self-signed certificate warning for this address only, and log in with the Bitwarden item `rl-onprem-rt01 - admin login`. Go to **Network → LAN → Address Reservation**; in the node's row (its hostname in the description, its address `10.10.0.11`, `10.10.0.12` or `10.10.0.13`), select the delete icon in the **Operation** column, then confirm the dialog with its **Yes** or **OK** button (the dialog is not documented by TP-Link; it is the button that confirms the deletion). **Expected:** the node's row is gone from the list.
 
-5. **Remove the node from the configuration** in `russetleaf-infra`, through a pull request: its entry in `envs/onprem/locals.tf` (the map of nodes) and its address from the talosconfig's endpoints. **Expected:** the pull request's `tofu plan` (step 2.2's apply procedure) shows only that node's resources removed.
+5. **Remove the node from the configuration** in `russetleaf-infra`, through a pull request: its entry in the map `nodes` in `envs/onprem/locals.tf`. The talosconfig's endpoints are built from that map (`envs/onprem/talos.tf`: `endpoints = [for node in local.nodes : node.address]`), so its address leaves them too. CI does not plan `envs/onprem`, so the plan is run and checked here, before the merge, and applied from `main` after it (the `envs/onprem` README's Parts 4 to 6).
+
+    First, read-only, the clone's state and the commit-signing key:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-infra branch --show-current
+    git -C ~/GitHub/russetleaf-infra status --short --untracked-files=no
+    ssh-add -l | grep -c 'russetleaf git signing'
+    ```
+
+    **Expected:** a branch name, no `status` output, and `1`. If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. If the count is `0`, load the key with the next block, on its own and not logged, since `ssh-add` prompts `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`; the answer is the passphrase in the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
+
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. Then bring `main` up to date and start a branch named for the node (here `rl-onprem-cp02`; the name follows the [naming standard](../standards/naming.md)'s rule for work outside a plan step); `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra
+    git switch main && git pull --ff-only
+    git switch -c pm-remove-rl-onprem-cp02
+    ```
+
+    **Expected:** `Already up to date.` or a fast-forward, then `Switched to a new branch 'pm-remove-rl-onprem-cp02'`. Then open the file with `vim envs/onprem/locals.tf` and delete the node's whole entry in `nodes`, from its line `"rl-onprem-cp02" = {` to its closing `}`; save with `:wq`. Then check the change and commit it:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra
+    tofu fmt -check envs/onprem && echo "format ok"
+    git diff --stat
+    git diff envs/onprem/locals.tf | grep -c '^-.*"rl-onprem-cp02"'
+    git add envs/onprem/locals.tf
+    git commit -S -m "envs/onprem: remove rl-onprem-cp02, which leaves the project"
+    ```
+
+    **Expected:** `format ok`; `envs/onprem/locals.tf | 6 ------` and `1 file changed, 6 deletions(-)` (one file, only the node's six lines deleted); `1`; then the commit, signed through the SSH agent with no prompt.
+
+    Then plan it, in the operator's own terminal, with the WireGuard tunnel up (`nmcli connection up rl-onprem-vpn`) and signed in to AWS: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set, which the AWS provider uses. Change to the folder, on a line of its own, so that direnv loads its `.envrc` (the state passphrase) when the prompt returns:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra/envs/onprem
+    ```
+
+    Then check whether the Bitwarden CLI is already unlocked in this terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    **Expected:** `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked` or `Bitwarden LOCKED`. Unlock it only if it prints `Bitwarden LOCKED`, in a block of its own, not logged, since `bw unlock` asks `Master password:` (the CLI's own text, [`apps/cli/src/utils.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then load the Cloudflare token, the Cloudflare account's and zone's IDs, the operator's address, the Google OAuth client and the Slack webhook, without showing them. The exports must last in the terminal for the plan and the apply, so this block is copied on its own and not logged (a logged block runs in a child shell); it prints only `Syncing complete.`:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+    export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
+    export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+    export TF_VAR_cloudflare_zone_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Zone ID") | .value')"
+    export TF_VAR_operator_email="$(bw get username 'Google Workspace russetleaf - operator login')"
+    export TF_VAR_google_oauth_client_id="$(bw get username 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_google_oauth_client_secret="$(bw get password 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_slack_onprem_alerts_webhook_url="$(bw get notes 'Slack russetleaf #rl-onprem-alerts - incoming webhook')"
+    unset cf_item
+    ```
+
+    Then check that each is set, initialize, plan, save the plan as text for review, and check it with `tools/check_plan.py`, whose JSON input holds sensitive values in clear, so it is written to memory, never shown, and deleted at once:
+
+    ```bash
+    for v in TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url; do
+      [ -n "${!v}" ] && echo "${v} set" || echo "${v} EMPTY"
+    done
+    tofu init
+    tofu plan -out=onprem.tfplan
+    tofu show -no-color onprem.tfplan > /dev/shm/onprem-plan.txt
+    tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
+    AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
+    ```
+
+    **Expected:** each of the eight names followed by `set`; `OpenTofu has been successfully initialized!`; in the saved plan (`/dev/shm/onprem-plan.txt`, read in the session), only the resources keyed by `rl-onprem-cp02` destroyed (its machine configuration and its apply) and the client configuration updated in place to the two remaining endpoints, nothing else; then `0 problem(s)`. Anything else: stop, delete the plan (`rm onprem.tfplan /dev/shm/onprem-plan.txt`), and bring it to the session. Otherwise push the branch and open the pull request from the repository's template; the push asks for a touch of the YubiKey plugged in:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra
+    git push -u origin pm-remove-rl-onprem-cp02
+    gh pr create --title "envs/onprem: remove rl-onprem-cp02, which leaves the project" --body-file .github/pull_request_template.md
+    ```
+
+    **Expected:** the push ending `set up to track 'origin/pm-remove-rl-onprem-cp02'`, then the pull request's address. Fill in its body on GitHub (the summary, and the Change section, since this is a production change), then merge it once its checks pass (`gh pr checks --watch && gh pr merge --squash`, from the clone). Then apply the saved plan, which matches the merged change, from `main`, in the same terminal:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-infra switch main && git -C ~/GitHub/russetleaf-infra pull --ff-only
+    tofu apply onprem.tfplan
+    rm onprem.tfplan /dev/shm/onprem-plan.txt
+    talosctl config info
+    ```
+
+    **Expected:** `Switched to branch 'main'` and a fast-forward to the merged change; `Apply complete!`, with the changes the plan showed; then `talosctl config info` listing the two remaining nodes' addresses as endpoints. If the apply refuses the plan as stale, plan again from `main` with the block above. Then lock Bitwarden and clear the secrets from the shell, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+    ```
+
+    **Expected:** `Your vault is locked.`
 
 Talos's reset is the operating system's own wipe. The disk was encrypted and sealed to the node's TPM (step 2.2), so the data left on it cannot be read without that TPM; the drive's own purge (Part 3) still follows, because the drive may keep copies of old blocks that neither Talos nor the encryption ever overwrote.
 
@@ -206,7 +317,12 @@ Before purging its drive (Part 3), on a second computer that already reaches the
 1. **Delete its keys on GitHub and GitLab:** on GitHub, the profile picture, **Settings → SSH and GPG keys**; under **SSH keys** (authentication and signing), select **Delete** next to each `rl-onprem-ws01 ...` key. On GitLab, the avatar, **Edit profile → Access → SSH keys**; next to each `rl-onprem-ws01 ...` key, select **Remove**, then **Delete**. **Expected:** each account lists only the keys of machines in use.
 2. **Remove its WireGuard peer** from the router: from a computer plugged into the server network's switch, open `https://10.10.0.1`, log in with the Bitwarden item `rl-onprem-rt01 - admin login`, go to **VPN → Site-to-Site VPN**, select **Edit** next to the tunnel `rl_onprem_vpn` (underscores, because the ER605 refuses hyphens; [naming standard](../standards/naming.md#systems-that-refuse-hyphens)), then the delete icon next to the peer `rl_onprem_ws01`, and **OK** on the tunnel's form (the delete control's label is not documented by TP-Link; record it at the first use). **Expected:** the tunnel lists no peer `rl_onprem_ws01`.
 3. **Sign out of its sessions:**
-    - **Bitwarden:** Bitwarden documents no per-device sign-out. In the web app, **Settings → Security → Devices** lists each device with **Recently active** and **First login**; check that `rl-onprem-ws01`'s entry is there, then end its session with the account-wide action the screen offers (not documented on Bitwarden's page; record its label at the first use). **Expected:** after the action, `rl-onprem-ws01` no longer shows as recently active.
+    - **Bitwarden:** Bitwarden documents no per-device sign-out; its sign-out is account-wide: "deauthorize sessions from the Account settings page of your web vault to force logout on all devices" ([Bitwarden security FAQs](https://bitwarden.com/help/security-faqs/)). First, read-only, in the web app, **Settings → Security → Devices** lists each device with **Recently active** and **First login**: check that `rl-onprem-ws01`'s entry is there. Then, on the account settings page of the web app, select the button that ends every session (Bitwarden's words: "deauthorize sessions"); it asks for the master password of the project's account, typed from memory, before it confirms. The page's place in the menu, its section and the labels of the dialog are Not documented on Bitwarden's page: record them at the first use.
+
+        > [!WARNING]
+        > Ending the sessions logs out **every** device of the account, not only the workstation: the desktop app and the web app on the second computer, and the Bitwarden CLI, which then needs `bw login --apikey` again with the API key from the break-glass kit ([workstation Bitwarden setup guide](../phase-1-russetleaf-dev/setup/workstation-bitwarden.md#part-2-the-cli), Part 2, step 2), and each app a new two-step login with a YubiKey. Have the kit and a YubiKey at hand before selecting it.
+
+        **Expected:** the web app returns to the login screen; after logging in again on the second computer, **Settings → Security → Devices** shows `rl-onprem-ws01` no longer recently active.
     - **Google Workspace:** in the Admin console, **Menu → Directory → Users**, select the operator's account, then **Security**; **Sign-in cookies → Reset**, then **Done**. The account is signed out of every device and browser; sign in again on the second computer. **Expected:** the workstation's browser is signed out.
     - **The personal Google Account:** **Security & sign-in**, then **Manage all devices** under "**Your devices**"; select the workstation and **Sign out**. **Expected:** the workstation is no longer listed as signed in.
     - **GitHub:** **Settings → Sessions**; for the workstation's web session, select **See more**, then **Revoke session**. **Expected:** the session is gone from the list.
@@ -240,7 +356,109 @@ Before purging its drive (Part 3), on a second computer that already reaches the
     **Expected:** `Encrypted copy verified`. Keep the `.gpg` file for the new router, then delete `/dev/shm/rl-router`.
 
 2. **Restore the factory defaults:** on **System Tools → Management → Factory Default Restore**, select **Factory Restore**, and confirm the dialog with its **OK** or **Yes** button (TP-Link's configuration guide documents the page and the button, not the dialog; it is the button that confirms the restore). This removes the admin login, the WireGuard keys and the network's configuration. **Expected:** the router restarts, the browser loses the page, and afterwards the router answers only at its factory address, `http://192.168.0.1`, with the first-login page.
-3. **Replace the WireGuard keys** on the new router and the workstation, rather than importing the old private keys, since the old router held them: on the workstation, generate a new key pair, and on the new router replace the peer's **Public Key**, as in the [server network setup guide, Part 4](../phase-1-russetleaf-dev/setup/server-network.md#part-4-wireguard-for-the-workstation), steps 1 to 3 and 8. **Expected:** with the tunnel up, `ping -c 3 10.10.0.1` answers.
+3. **Replace the WireGuard keys** on the new router and the workstation, rather than importing the old private keys, since the old router held them. The steps are those of the [server network setup guide, Part 4](../phase-1-russetleaf-dev/setup/server-network.md#part-4-wireguard-for-the-workstation), steps 1 to 5 and 8, written out here; the new router has its own key pair, so the workstation's profile is replaced too.
+    1. **Remove the old profile and make a new key pair** on the workstation. First, read-only, what exists:
+
+        ```bash
+        nmcli -f NAME,TYPE connection show | grep -E '^rl-onprem-vpn ' || echo "no rl-onprem-vpn profile"
+        ls -l ~/.config/wireguard/ 2>&1
+        ```
+
+        **Expected:** one line, `rl-onprem-vpn` with the type `wireguard`, and `No such file or directory` for the folder (the guide's step 6 deleted the files). Then delete the profile, which also deletes its netplan file, and generate the new keys:
+
+        ```bash
+        nmcli connection delete rl-onprem-vpn
+        mkdir -p ~/.config/wireguard && chmod 700 ~/.config/wireguard
+        wg genkey | tee ~/.config/wireguard/rl-onprem-vpn.key | wg pubkey > ~/.config/wireguard/rl-onprem-vpn.pub
+        chmod 600 ~/.config/wireguard/rl-onprem-vpn.key
+        cat ~/.config/wireguard/rl-onprem-vpn.pub
+        ```
+
+        **Expected:** `Connection 'rl-onprem-vpn' (<uuid>) successfully deleted.`, then the new public key, 44 characters ending in `=`: it is not secret, and goes to the router in the next step.
+    2. **The tunnel and the peer on the new router,** from a computer plugged into the server network's switch, signed in at `https://10.10.0.1` with the new router's admin login: **VPN → Site-to-Site VPN**, then **Add**, with **WireGuard** as the type. The tunnel: **Name** `rl_onprem_vpn`, **Status** Enabled, **Interface** **WAN1** (if the screen shows it), **Listen on Port** (or **Port**) `51820`, **Local IP Address** `10.10.99.1`, and the router's own **Private Key** and **Public Key** left as generated. The peer, in the same form: **Name** `rl_onprem_ws01`, **Public Key** the workstation's new public key from step 3.1, **Endpoint** and **Endpoint Port** empty, **Allowed Address** `10.10.99.2/32`, **Pre-Shared Key** (or **Preshared Key**) empty for now, **Persistent Keepalive** empty, **Status** Enabled. **Save** the peer, then **OK** on the tunnel's form. **Expected:** the tunnel `rl_onprem_vpn` listed, **Enabled**, with the peer `rl_onprem_ws01`. Note the tunnel's **Public Key** and the router's WAN address (**Status → System Status → System Status**), both public, for the next step.
+    3. **Write the client profile and import it** on the workstation, with the router's public key and WAN address from step 3.2 in the first two lines; the private key is read from its file, never shown or typed:
+
+        ```bash
+        router_public_key='<the new router tunnel public key>'
+        wan_address='<the new router WAN address>'
+        (
+          umask 077
+          cat > ~/.config/wireguard/rl-onprem-vpn.conf <<EOF
+        [Interface]
+        PrivateKey = $(cat ~/.config/wireguard/rl-onprem-vpn.key)
+        Address = 10.10.99.2/24
+
+        [Peer]
+        PublicKey = ${router_public_key}
+        Endpoint = ${wan_address}:51820
+        AllowedIPs = 10.10.0.0/24
+        PersistentKeepalive = 25
+        EOF
+        )
+        grep -v PrivateKey ~/.config/wireguard/rl-onprem-vpn.conf
+        nmcli connection import type wireguard file ~/.config/wireguard/rl-onprem-vpn.conf
+        nmcli connection modify rl-onprem-vpn connection.autoconnect no
+        nmcli connection up rl-onprem-vpn
+        ping -c 3 10.10.0.1
+        rm ~/.config/wireguard/rl-onprem-vpn.*
+        ```
+
+        **Expected:** the profile without its key line, showing the router's public key and `Endpoint = <WAN address>:51820`; `Connection 'rl-onprem-vpn' (<uuid>) successfully added.`; a line starting `Connection successfully activated (D-Bus active path:`; three replies from `10.10.0.1`; and the key files deleted (NetworkManager keeps its own copy, readable only by root). If the ping gets no reply, run `sudo wg show` (a YubiKey touch, then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`): no `latest handshake` line under the peer means the tunnel is not reaching the router's WAN address.
+    4. **Add the preshared key,** generated on the workstation and pasted into the router through the tunnel, never typed or copied to another computer, with `tools/wireguard_psk.py` from the `russetleaf-docs` clone on `main`. Refresh `sudo` first, on its own, since it prompts: `sudo -v`, which asks for a YubiKey touch (the key blinks; no PIN), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`. **Expected:** the prompt returns with no message. Then check, read-only apart from the tunnel already up:
+
+        ```bash
+        r=~/GitHub/russetleaf-docs
+        echo "clone: $(git -C "${r}" branch --show-current), tool: $([ -f "${r}/tools/wireguard_psk.py" ] && echo present || echo MISSING), local changes: $(git -C "${r}" status --porcelain tools/wireguard_psk.py | wc -l)"
+        sudo wg show rl-onprem-vpn | grep -E '^peer|latest handshake|preshared key' | sed -E 's/^peer: .*/peer: (the router)/'
+        f="$(sudo grep -l '^ *name: "rl-onprem-vpn"$' /etc/netplan/*.yaml)"
+        sudo stat -c '%U %a %n' ${f}
+        echo "public keys: $(sudo grep -c '^ *public: ' ${f}), shared keys: $(sudo grep -c '^ *shared: ' ${f}), passthrough keys: $(sudo grep -c 'preshared-key' ${f})"
+        sudo netplan get >/dev/null && echo "netplan reads the files"
+        ```
+
+        **Expected:** `clone: main, tool: present, local changes: 0`; `peer: (the router)` with a `latest handshake` line and no `preshared key` line; one netplan file `root 600 /etc/netplan/90-NM-<uuid>.yaml`; `public keys: 1, shared keys: 0, passthrough keys: 0`; `netplan reads the files`. If any differs, stop. Then generate the key, add it to the netplan file, and regenerate the profile:
+
+        ```bash
+        (umask 077; wg genpsk > /dev/shm/rl-onprem-vpn.psk)
+        if sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py add; then
+          p="$(nmcli -f NAME,FILENAME connection show | awk '$1 == "rl-onprem-vpn" {print $2}')"
+          if sudo netplan generate && sudo nmcli connection reload && [ "$(sudo grep -c '^preshared-key=' "${p}")" = 1 ]; then
+            echo "profile regenerated, preshared-key lines in the profile: 1"
+            wl-copy -n < /dev/shm/rl-onprem-vpn.psk >/dev/null 2>&1 && echo "key on the clipboard"
+          else
+            echo "PROFILE NOT REGENERATED WITH THE KEY: run the fallback below"
+          fi
+        else
+          shred -u /dev/shm/rl-onprem-vpn.psk && echo "REFUSED: key file shredded, nothing changed"
+        fi
+        ```
+
+        **Expected:** `/etc/netplan/90-NM-<uuid>.yaml updated: the peer's shared key added`, `profile regenerated, preshared-key lines in the profile: 1`, and `key on the clipboard`; copy nothing else until the key is pasted. A refusal prints the tool's reason, then `REFUSED: key file shredded, nothing changed`: stop there. Then, with the tunnel still up, sign in at `https://10.10.0.1` from the workstation, open **VPN → Site-to-Site VPN**, **Edit** next to `rl_onprem_vpn`, **Edit** next to the peer `rl_onprem_ws01`, paste the key into **Pre-Shared Key** (or **Preshared Key**), then **Save** on the peer and **OK** on the tunnel's form. **Expected:** the peer saved with its key field filled; the page may stop answering as the tunnel loses its session. Then reconnect and check:
+
+        ```bash
+        wl-copy --clear && echo "clipboard cleared"
+        nmcli connection down rl-onprem-vpn >/dev/null; nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
+        ping -c 3 10.10.0.1 | tail -2
+        sudo wg show rl-onprem-vpn | grep -E 'latest handshake|preshared key'
+        shred -u /dev/shm/rl-onprem-vpn.psk && echo "key file shredded"
+        ```
+
+        **Expected:** `clipboard cleared`, `tunnel: up`, three packets received, `preshared key: (hidden)` with a `latest handshake` a few seconds ago, and `key file shredded`.
+
+        **Fallback,** if there is no handshake: remove the key from both ends. From a computer plugged into the server network's switch, sign in at `https://10.10.0.1` and clear the peer's **Pre-Shared Key** (**Save**, then **OK**); then, on the workstation, after `sudo -v`:
+
+        ```bash
+        wl-copy --clear && echo "clipboard cleared"
+        sudo python3 -I ~/GitHub/russetleaf-docs/tools/wireguard_psk.py remove
+        sudo netplan generate && sudo nmcli connection reload && echo "profile regenerated"
+        nmcli connection down rl-onprem-vpn >/dev/null; nmcli connection up rl-onprem-vpn >/dev/null && echo "tunnel: up"
+        ping -c 3 10.10.0.1 | tail -2
+        rm -f /dev/shm/rl-onprem-vpn.psk; [ -e /dev/shm/rl-onprem-vpn.psk ] && echo "KEY FILE LEFT" || echo "no key file left"
+        ```
+
+        **Expected:** `clipboard cleared`, the tool's line that the preshared key was removed, `profile regenerated`, `tunnel: up`, three packets received, and `no key file left`; then bring the failure to the session before trying again.
+
+    **Expected,** at the end: with the tunnel up, `ping -c 3 10.10.0.1` answers, and `sudo wg show rl-onprem-vpn` shows `preshared key: (hidden)`.
 4. **Archive its Bitwarden items** (`rl-onprem-rt01 - admin login` and any other `rl-onprem-rt01 - ...` item), as in Part 4, step 4, and delete the old configuration backups from the kit folders on Google Drive and OneDrive once the new router's backup is made. **Expected:** the items are under **Archive**, and each kit folder holds only the new router's backup.
 
 ### Part 6: Reset a YubiKey
@@ -322,6 +540,6 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - util-linux: ["lsblk(8)"](https://man7.org/linux/man-pages/man8/lsblk.8.html), ["blkid(8)"](https://man7.org/linux/man-pages/man8/blkid.8.html) and ["blockdev(8)"](https://man7.org/linux/man-pages/man8/blockdev.8.html), checked 2026-12-28
 - Ubuntu: ["Try Ubuntu Desktop"](https://ubuntu.com/desktop/docs/en/24.04/tutorial/try-ubuntu-desktop/), checked 2026-12-28
 - Yubico: ["FIDO commands"](https://docs.yubico.com/software/yubikey/tools/ykman/FIDO_Commands.html), ["OATH commands"](https://docs.yubico.com/software/yubikey/tools/ykman/OATH_Commands.html), ["OpenPGP commands"](https://docs.yubico.com/software/yubikey/tools/ykman/OpenPGP_Commands.html), ["PIV commands"](https://docs.yubico.com/software/yubikey/tools/ykman/PIV_Commands.html) and ["OTP commands"](https://docs.yubico.com/software/yubikey/tools/ykman/OTP_Commands.html), checked 2026-12-28
-- Bitwarden: ["Manage devices"](https://bitwarden.com/help/manage-devices/) and ["Keep your vault tidy with item archiving"](https://bitwarden.com/blog/keep-your-vault-tidy-with-item-archiving/), checked 2026-12-28
+- Bitwarden: ["Manage devices"](https://bitwarden.com/help/manage-devices/) and ["Keep your vault tidy with item archiving"](https://bitwarden.com/blog/keep-your-vault-tidy-with-item-archiving/), checked 2026-12-28; ["Security FAQs"](https://bitwarden.com/help/security-faqs/) ("deauthorize sessions from the Account settings page of your web vault to force logout on all devices"), checked 2026-12-29
 - TP-Link: ["ER605 User Guide"](https://static.tp-link.com/upload/manual/2024/202407/20240724/1910013755_ER605(UN)_UG.pdf) (revision 2.20.0, 2024: System Tools, Management and Time Settings), checked 2026-12-01; the ["System Tools" configuration guide](https://www.tp-link.com/us/configuration-guides/system_tools) (**Factory Default Restore**, **Factory Restore**; its model list does not include the ER605), checked 2026-12-28
 - NIST: ["800-53-Rev5-to-ISO 27001-2022 Informative Reference Details"](https://csrc.nist.gov/projects/olir/informative-reference-catalog/details?referenceId=155) and its [crosswalk spreadsheet](https://csrc.nist.gov/csrc/media/Projects/olir/documents/submissions/sp800-53r5-to-iso-27001-mapping-2022-OLIR-2023-10-12-UPDATED.xlsx) (the free NIST mapping of SP 800-53 Rev. 5 to ISO/IEC 27001:2022, version 1.0.0; Annex A control 7.14 by number; ISO/IEC 27001 itself is sold and was not read), checked 2026-12-27
