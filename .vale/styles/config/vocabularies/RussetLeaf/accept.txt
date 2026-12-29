@@ -32,6 +32,7 @@ Crossplane
 Danby
 Deepfence
 Dex
+DoiT(?:'s)?
 DORA(?:'s)?
 EFS
 EKS
@@ -45,6 +46,7 @@ Falcosidekick
 Fastmail(?:'s)?
 Firefox
 Firehose
+Flexsave
 fmt
 Forgejo
 forma
@@ -308,3 +310,10 @@ conntrack
 Uvicorn
 botocore
 [Dd]esync
+CUDA(?:'s)?
+DVC(?:'s)?
+Evidently's
+[Dd]escriptor(?:'s)?
+Radeon
+ROCm(?:'s)?
+SSM(?:'s)?
