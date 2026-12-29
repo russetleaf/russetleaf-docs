@@ -43,7 +43,7 @@ Have these ready:
     unset id
     ```
 
-    Expected, in order: `russetleaf-aws`; one line with the distribution's ID and `Deployed`; `rl-aws-edge`; one line `/hostedzone/<zone ID>	False`. Any other account name: stop, the profile is wrong. A missing resource, or a distribution `InProgress`: stop, and wait for `envs/aws-edge`'s apply to finish. `Token has expired` or `Error loading SSO Token`: repeat step 1.
+    Expected, in order: `russetleaf-aws`; one line with the distribution's ID and `Deployed`; `rl-aws-edge`; one line `/hostedzone/<zone ID>  False` (the CLI's text output separates columns with tabs, shown as two spaces in every expected output of this guide). Any other account name: stop, the profile is wrong. A missing resource, or a distribution `InProgress`: stop, and wait for `envs/aws-edge`'s apply to finish. `Token has expired` or `Error loading SSO Token`: repeat step 1.
 
 ## Part 2: Subscribe the distribution to the flat-rate plan
 
@@ -57,7 +57,7 @@ Have these ready:
       --query 'subscriptionSummaries[].[planFamily, planTier, status]' --output text
     ```
 
-    Expected: `not in OpenTofu`, then nothing. If OpenTofu has a subscription resource, skip to step 3: its apply made the subscription. If a line shows `CloudFront	FREE	ACTIVE`, the subscription exists: skip to step 3. Any other tier: stop, and bring it to the operator, since a paid tier is a cost decision.
+    Expected: `not in OpenTofu`, then nothing. If OpenTofu has a subscription resource, skip to step 3: its apply made the subscription. If a line shows `CloudFront  FREE  ACTIVE`, the subscription exists: skip to step 3. Any other tier: stop, and bring it to the operator, since a paid tier is a cost decision.
 
 2. **Subscribe:** the block looks up the three ARNs by name and passes them on; `--client-token` makes a repeated run return the first result rather than a second subscription.
 
@@ -78,7 +78,7 @@ Have these ready:
     unset dist acl zone
     ```
 
-    Expected: `CloudFront	FREE	ACTIVE` or `CloudFront	FREE	SYNC_IN_PROGRESS` (AWS: "This typically takes 2–5 minutes"). `ValidationException` means the distribution uses a feature the plan does not support, or the zone holds more than 50 records: stop, and bring the message to the operator. `a resource is missing: stop` means Part 1's check no longer holds.
+    Expected: `CloudFront  FREE  ACTIVE` or `CloudFront  FREE  SYNC_IN_PROGRESS` (AWS: "This typically takes 2–5 minutes"). `ValidationException` means the distribution uses a feature the plan does not support, or the zone holds more than 50 records: stop, and bring the message to the operator. `a resource is missing: stop` means Part 1's check no longer holds.
 
 3. **Check it:**
 
@@ -87,7 +87,7 @@ Have these ready:
       --query 'subscriptionSummaries[].[planFamily, planTier, status, length(resourceArns)]' --output text
     ```
 
-    Expected: `CloudFront	FREE	ACTIVE	3`. While it shows `SYNC_IN_PROGRESS`, wait five minutes and run it again. `FAILED`: AWS says to "Review the `statusReason` field" and to cancel the failed subscription and create it again; stop, and bring the reason to the operator.
+    Expected: `CloudFront  FREE  ACTIVE  3`. While it shows `SYNC_IN_PROGRESS`, wait five minutes and run it again. `FAILED`: AWS says to "Review the `statusReason` field" and to cancel the failed subscription and create it again; stop, and bring the reason to the operator.
 
 The coding agent then records the method (the CLI, and why: the provider version that lacked the resource) in the Phase 3 plan's decision log, as the step asks.
 
@@ -105,7 +105,7 @@ The coding agent then records the method (the CLI, and why: the provider version
     unset zone
     ```
 
-    Expected: `SIGNING`, then one line `rl_aws_ksk	ACTIVE	<key tag>	<key tag> 13 2 <digest>` (algorithm 13, ECDSAP256SHA256; digest type 2, SHA-256, as AWS's page names them). Note the key tag and the last 8 characters of the digest for step 2; they are public values. Anything else: stop, the DS record must not be relied on.
+    Expected: `SIGNING`, then one line `rl_aws_ksk  ACTIVE  <key tag>  <key tag> 13 2 <digest>` (algorithm 13, ECDSAP256SHA256; digest type 2, SHA-256, as AWS's page names them). Note the key tag and the last 8 characters of the digest for step 2; they are public values. Anything else: stop, the DS record must not be relied on.
 
 2. **Check the record Cloudflare serves:**
 
@@ -144,7 +144,7 @@ A new account's SES is in the sandbox, which sends only to verified addresses, a
       --query '[ProductionAccessEnabled, Details.ReviewDetails.Status]' --output text
     ```
 
-    Expected: `True	SUCCESS`, then `False	None`. `False	<something other than SUCCESS>` on the first line: the identity is not verified yet (AWS searches for the records "for up to 72 hours"); wait and run it again. `True` first on the second line: production access is already granted; skip to the [Checks](#checks). `PENDING` on the second line: the request is already under review; skip to step 3.
+    Expected: `True  SUCCESS`, then `False  None`. `False  <something other than SUCCESS>` on the first line: the identity is not verified yet (AWS searches for the records "for up to 72 hours"); wait and run it again. `True` first on the second line: production access is already granted; skip to the [Checks](#checks). `PENDING` on the second line: the request is already under review; skip to step 3.
 
 2. **Request it:** the contact address is read from the Organization and passed on without being shown.
 
@@ -171,7 +171,7 @@ A new account's SES is in the sandbox, which sends only to verified addresses, a
       --query '[ProductionAccessEnabled, Details.MailType, Details.ReviewDetails.Status, Details.ReviewDetails.CaseId]' --output text
     ```
 
-    Expected: `False	TRANSACTIONAL	PENDING	<case ID or None>`. The coding agent records the date and the status in the **Status** column of the SES row of the Phase 3 roadmap's [lead times](../roadmap.md#lead-times). At each weekly review, the same command is run until it shows `True	TRANSACTIONAL	GRANTED`. AWS's statuses: `PENDING`, `GRANTED`, `DENIED` (bring AWS's answer, from the Support Center case, to the operator), and `FAILED` ("An internal error occurred and we didn't receive your appeal. You can submit your appeal again": repeat step 2).
+    Expected: `False  TRANSACTIONAL  PENDING  <case ID or None>`. The coding agent records the date and the status in the **Status** column of the SES row of the Phase 3 roadmap's [lead times](../roadmap.md#lead-times). At each weekly review, the same command is run until it shows `True  TRANSACTIONAL  GRANTED`. AWS's statuses: `PENDING`, `GRANTED`, `DENIED` (bring AWS's answer, from the Support Center case, to the operator), and `FAILED` ("An internal error occurred and we didn't receive your appeal. You can submit your appeal again": repeat step 2).
 
 The request names the root email group as a contact: AWS's correspondence about the review goes there and to the account's own address, which already reach the operator, so nothing on that address needs confirming.
 

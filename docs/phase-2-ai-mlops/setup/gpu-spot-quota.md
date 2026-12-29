@@ -49,7 +49,7 @@ Have these ready:
       --query 'Quota.[QuotaName, Value, Adjustable]' --output text
     ```
 
-    Expected: `All G and VT Spot Instance Requests	0.0	True`. AWS says that "If the applied quota value is not available for a quota, the quota is not retrieved": if the command reports `NoSuchResourceException` instead, the account has only AWS's default, which the same command with `get-aws-default-service-quota` in place of `get-service-quota` shows as `0.0`. A value of `4.0` or more means the quota is already in place: skip Part 3, go to the [Checks](#checks), and record the value in the roadmap row (step 4 of Part 4).
+    Expected: `All G and VT Spot Instance Requests  0.0  True` (the CLI's text output separates the columns with tabs, shown here as two spaces, as in every expected output of this guide). AWS says that "If the applied quota value is not available for a quota, the quota is not retrieved": if the command reports `NoSuchResourceException` instead, the account has only AWS's default, which the same command with `get-aws-default-service-quota` in place of `get-service-quota` shows as `0.0`. A value of `4.0` or more means the quota is already in place: skip Part 3, go to the [Checks](#checks), and record the value in the roadmap row (step 4 of Part 4).
 
 3. **Check that no request is already open:**
 
