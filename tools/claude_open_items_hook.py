@@ -4,9 +4,13 @@
 
 AGENTS.md (hand-offs), checked on every reply:
 
-- **Open items:** the reply ends with an **Open items** list of the things the agent has
-  said it is going to do and has not finished, or "None" (decision log, 2026-12-18).
-- **Idle capacity:** that list carries the line "Independent background work: <n
+- **Open items:** the reply ends with an **Open items** section (decision log, 2026-12-18,
+  2026-12-29): the next one to three action items for the operator, as numbered or bulleted
+  lines (decisions first, then hand-offs; "1. None" when there are none), and a line naming
+  the full list's file, `open-items.md` (`~/.local/state/russetleaf/open-items.md`, or its
+  page in `russetleaf-agent-state` once that repository exists), which holds every item the
+  agent has said it is going to do and has not finished.
+- **Idle capacity:** that section carries the line "Independent background work: <n
   running>", so whether a new batch of background work is due is visible on every reply
   (decision log, 2026-12-27 and 2026-12-28).
 - **Background capacity is kept full:** the count on that line is enforced. Under 3, the
@@ -19,13 +23,12 @@ AGENTS.md (hand-offs), checked on every reply:
   agent's launch and end: a count above the transcript's is refused, and the floor is judged
   on the lower of the two. Claude Code's Stop input has no list of running agents, so the
   transcript is the only source; if its message formats change, the count reads low.
-- **Open items in full:** the list is found by its last heading anywhere in the reply, so a
-  long list passes; only list lines may follow it; and a list that points elsewhere ("the
-  rest", "as in my earlier reply", "see the full list") instead of listing its items is
-  sent back (decision log, 2026-12-28).
-- **Decisions first:** that list has a **Decisions** section (which may say "None"):
-  the operator's pending decisions, ranked by the agent work each unblocks (decision log,
-  2026-12-28).
+- **The full list in its file:** the section is found by its last heading anywhere in the
+  reply; only list lines may follow it; the only pointer allowed is to `open-items.md`: a
+  line that points to another reply ("the rest", "as in my earlier reply") instead of
+  naming the file is sent back (decision log, 2026-12-28, 2026-12-29). Whether the items
+  are ranked (decisions first, by what they unblock) is not checked; the rule is in
+  AGENTS.md.
 - **The SSH connection:** a reply that asks for `ssh -T git@github.com` gives it as the
   last line of a code block, never only in prose (decision log, 2026-12-21).
 - **Copied one step at a time:** a reply that gives a step (a bold **Step N** label) with
@@ -59,16 +62,24 @@ import sys
 
 # The heading may be Markdown (## Open items), bold (**Open items**) or plain, with a colon.
 HEADING = re.compile(r'^\s*(#{1,6}\s*)?(\*\*|__)?open items\b', re.IGNORECASE | re.MULTILINE)
-# The next reply must be near the end: within this many characters. The Open items list
-# itself may be any length (it is given in full, decision log, 2026-12-28), so it is found by
-# its last heading anywhere in the reply, never by a fixed tail.
+# The next reply must be near the end: within this many characters. The Open items section
+# is found by its last heading anywhere in the reply, never by a fixed tail.
 TAIL = 4000
-# After the last Open items heading, only the list may follow: list items, their indented
-# continuation lines, blank lines, labels and sub-headings, and the written next reply.
+# After the last Open items heading, only the section may follow: list items, their indented
+# continuation lines, blank lines, labels and sub-headings, the line naming the full list's
+# file, and the written next reply.
 LIST_LINE = re.compile(r'^(\s+\S|\s*([-*+]|\d+[.)])\s|\s*#{1,6}\s|\s*(\*\*|__)|\s*(none|reply:)|'
                        r'\s*independent background work:|\s*no background work available:|'
-                       r'\s*next batch:)', re.IGNORECASE)
-# Pointers that stand in for items instead of listing them (decision log, 2026-12-28).
+                       r'\s*next batch:|.*open-items\.md)', re.IGNORECASE)
+# The full list's file, which the section must name (decision log, 2026-12-29).
+FULL_LIST = re.compile(r'open-items\.md', re.IGNORECASE)
+# An action item: a top-level numbered or bulleted line, other than the background, batch and
+# no-work lines and the line naming the full list's file. At most three (2026-12-29).
+ACTION_ITEM = re.compile(r'^([-*+]|\d+[.)])\s+(?!(\*\*|__)?\s*(independent background work:|'
+                         r'next batch:|no background work available:))', re.IGNORECASE)
+MAX_ITEMS = 3
+# Pointers to another reply that stand in for items; a line naming open-items.md, the full
+# list's file, may point to it (decision log, 2026-12-28, 2026-12-29).
 POINTER = re.compile(
     r'\bthe rest\b|\bas in my (earlier|last|previous|other)\b|\bsee the full list\b|'
     r'\bin the order of the full list\b|\bas listed in (the|my)\b|\bfull list in (the|my)\b|'
@@ -94,9 +105,6 @@ QUEUES = (
     ('the buildable-steps scan', re.compile(r'buildable', re.IGNORECASE)),
     ('draft PRs awaiting review', re.compile(r'draft (PR|pull request)', re.IGNORECASE)),
 )
-# The Open items list's Decisions section: "- **Decisions**", "Decisions:", "### Decisions".
-DECISIONS = re.compile(r'^\s*([-*]\s*|\d+\.\s*)?(#{1,6}\s*)?(\*\*|__)?Decisions\b',
-                       re.IGNORECASE | re.MULTILINE)
 # A decision put to the operator: "**Decision ...", "## Decision ...", "Decision 2 of 4" (never
 # "Decisions", as in the Open items list's "Decisions waiting").
 DECISION = re.compile(r'^\s*(#{1,6}\s*)?(\*\*|__)?Decision(?!s)\b', re.MULTILINE)
@@ -120,25 +128,37 @@ def option_label(letter):
 
 OPTION_A, OPTION_B = option_label('A'), option_label('B')
 
-REASON = (
-    'The reply does not end with its open items. AGENTS.md (hand-offs): end every reply '
-    'with an "Open items" list of what you have said you are going to do and have not '
-    'finished, or "None". Add it now, as the end of the reply, in full: every item, '
-    'never shortened or replaced by a pointer to another reply.'
+RULE_OPEN = (
+    'AGENTS.md (hand-offs, "Open items are listed until they are done"): every reply ends with '
+    'an "Open items" section holding the next three action items for the operator, as numbered '
+    'or bulleted lines (decisions first, ranked by what they unblock, then hand-offs; "1. None" '
+    'when there are none), the line "Independent background work: <n running>", a "Next batch:" '
+    'line where the floor needs it, and the path or link to the full list, '
+    '~/.local/state/russetleaf/open-items.md, which holds every item and is rewritten whenever '
+    'one is added, changed or done.'
+)
+REASON = 'The reply does not end with its Open items section. ' + RULE_OPEN + ' Add it now, as the end of the reply.'
+FULL_LIST_REASON = (
+    'The Open items section has no line naming the full list\'s file, open-items.md. ' + RULE_OPEN +
+    ' Rewrite the file if it is out of date, and add the line, for example "Full list: '
+    '`~/.local/state/russetleaf/open-items.md`".'
+)
+ITEMS_REASON = (
+    'The Open items section has {count} action items; it holds one to three, as numbered or '
+    'bulleted lines. ' + RULE_OPEN + ' Keep the next three in order (decisions first), "1. None" '
+    'when there are none, and leave the rest to the file.'
 )
 POINTER_REASON = (
-    'The Open items list points elsewhere instead of listing its items ("the rest", "as in '
-    'my earlier reply", "see the full list" or similar). AGENTS.md (hand-offs, "Open items '
-    'are listed until they are done"): the list is given in full in every reply, never '
-    'shortened, summarized or replaced by a pointer to another reply or file; an item '
-    'leaves it only when it is done, and the reply that removes it says so. Give the whole '
-    'list now.'
+    'The Open items section points to another reply instead of the full list\'s file ("the '
+    'rest", "as in my earlier reply" or similar). ' + RULE_OPEN + ' The only pointer allowed is '
+    'to open-items.md, and the file itself is complete; an item leaves it only when it is done, '
+    'and the reply that removes it says so.'
 )
 BACKGROUND_REASON = (
-    'The Open items list has no "Independent background work: <n running>" line. '
+    'The Open items section has no "Independent background work: <n running>" line. '
     'AGENTS.md (hand-offs, "Agents are limited by decisions, not by number"): count the '
     'substantive background agents running (watchers and timers do not count), write the '
-    'line in the Open items list, and when fewer than 3 run, start a new batch inside the '
+    'line in the Open items section, and when fewer than 3 run, start a new batch inside the '
     'plan, or propose it when it is outside the plan, in this reply.'
 )
 RULE = (
@@ -167,13 +187,6 @@ OVERSTATED_REASON = (
     'The reply says {written} background agents are running, but the session\'s transcript '
     'shows {real} (launched and not yet finished, stopped or handed back). ' + RULE +
     ' Write the real count, and start agents until it meets the rule.'
-)
-DECISIONS_REASON = (
-    'The Open items list has no "Decisions" section. AGENTS.md (hand-offs, "Decisions '
-    'are ranked by what they unblock"): start the Open items list with a Decisions '
-    'section listing each pending operator decision with the agent work (hours) and the '
-    'hand-off steps it unblocks, most work unblocked first; write "Decisions: None" when '
-    'there are none.'
 )
 SSH_REASON = (
     'The reply mentions `ssh -T git@github.com` but no code block ends with it. AGENTS.md '
@@ -211,7 +224,7 @@ ANSWER_REASON = (
 NEXT_REASON = (
     'The reply gives a step but does not end with the next reply written out. AGENTS.md '
     '(hand-offs, "Copied one step at a time"): every message ends with that next reply '
-    'written out (for example "Reply: **next**"), after the Open items list.'
+    'written out (for example "Reply: **next**"), after the Open items section.'
 )
 
 
@@ -323,7 +336,7 @@ def reply_from_transcript(path):
 
 
 def open_items(reply):
-    """The Open items list, from its last heading to the end, or None.
+    """The Open items section, from its last heading to the end, or None.
 
     None when there is no heading, or when prose follows the list (the list does not end the
     reply)."""
@@ -348,16 +361,23 @@ def has_background_line(reply):
     return bool(section and BACKGROUND.search(section))
 
 
-def has_decisions_section(reply):
+def has_full_list_line(reply):
     section = open_items(reply)
-    if not section:
-        return False
-    return bool(DECISIONS.search(section[HEADING.search(section).end():]))
+    return bool(section and FULL_LIST.search(section))
+
+
+def action_items(reply):
+    """The section's action items: top-level list lines other than the status lines."""
+    section = open_items(reply) or ''
+    return [line for line in section.splitlines()[1:]
+            if ACTION_ITEM.match(line) and not FULL_LIST.search(line)]
 
 
 def has_pointer(reply):
-    section = open_items(reply)
-    return bool(section and POINTER.search(section))
+    """True when a line of the section, other than one naming open-items.md, is a pointer."""
+    section = open_items(reply) or ''
+    return any(POINTER.search(line) for line in section.splitlines()
+               if not FULL_LIST.search(line))
 
 
 def missing_queues(reply):
@@ -487,8 +507,10 @@ def decide(data):
         problems = [REASON]
     elif not has_background_line(reply):
         problems = [BACKGROUND_REASON]
-    elif not has_decisions_section(reply):
-        problems = [DECISIONS_REASON]
+    elif not has_full_list_line(reply):
+        problems = [FULL_LIST_REASON]
+    elif not 1 <= len(action_items(reply)) <= MAX_ITEMS:
+        problems = [ITEMS_REASON.format(count=len(action_items(reply)))]
     elif has_pointer(reply):
         problems = [POINTER_REASON]
     else:

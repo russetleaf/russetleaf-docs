@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import claude_open_items_hook as hook  # noqa: E402
 
 HOOK = Path(__file__).resolve().parents[1] / 'claude_open_items_hook.py'
+FULL = '- Full list: `~/.local/state/russetleaf/open-items.md`'
 
 
 def entry(kind, content):
@@ -36,39 +37,67 @@ class HeadingTest(unittest.TestCase):
         self.assertFalse(hook.has_open_items('There are no open items mentioned in passing? no'))
 
 
-class FullListTest(unittest.TestCase):
-    """The list is given in full, so a long list passes and a pointer does not (2026-12-28)."""
+class ActionItemsTest(unittest.TestCase):
+    """One to three action items and the full list's file; no pointer elsewhere (2026-12-29)."""
 
-    def long_list(self, n=100):
-        items = '\n'.join(f'- item {i}: something still to do, with its detail' for i in range(n))
-        return ('Done.\n\n## Open items\n\n- **Decisions:**\n    1. 5.6: A recommended.\n'
-                + items + '\n- Independent background work: 10 running\n\nReply: **next**')
+    def section(self, items, full=FULL):
+        return ('Done.\n\n## Open items\n\n' + items +
+                '\n- Independent background work: 10 running\n' + full + '\n\nReply: **next**')
 
-    def test_hundred_line_list_accepted(self):
-        reply = self.long_list()
-        self.assertGreater(len(reply), hook.TAIL)
-        self.assertTrue(hook.has_open_items(reply))
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+    def test_one_to_three_items_accepted(self):
+        for items in ['1. None', '1. Decision 5.6 decision 6 (unblocks 4 h).',
+                      '1. Decision 5.6 decision 6.\n2. Decision 4.7 decision 11.\n3. Hand-off: step 4.3.']:
+            self.assertIsNone(hook.decide({'last_assistant_message': self.section(items)}), items)
 
-    def test_prose_after_the_list_refused(self):
-        reply = 'Done.\n\n## Open items\n\n- a\n\nAnd then a paragraph of prose.'
-        self.assertFalse(hook.has_open_items(reply))
+    def test_nested_lines_do_not_count(self):
+        items = '1. Decision 5.6 decision 6.\n    - unblocks the 5.6 build (6 h)\n    - and step 5.7'
+        self.assertEqual(len(hook.action_items(self.section(items))), 1)
+        self.assertIsNone(hook.decide({'last_assistant_message': self.section(items)}))
 
-    def test_pointers_refused(self):
-        for pointer in ['- The rest, as in my earlier reply.',
-                        '- Everything else: see the full list above.',
-                        '- Others in the order of the full list in that reply.',
-                        '- The remaining items, as listed in my 5.6 reply.']:
-            reply = ('Done.\n\n## Open items\n\n- Decisions: None\n' + pointer +
-                     '\n- Independent background work: 10 running\n')
-            result = hook.decide({'last_assistant_message': reply})
+    def test_four_items_refused(self):
+        items = '\n'.join(f'{n}. item {n}' for n in range(1, 5))
+        result = hook.decide({'last_assistant_message': self.section(items)})
+        self.assertIn('has 4 action items', result['reason'])
+
+    def test_no_item_refused(self):
+        reply = ('Done.\n\n## Open items\n\n- Independent background work: 10 running\n'
+                 + FULL + '\n')
+        result = hook.decide({'last_assistant_message': reply})
+        self.assertIn('has 0 action items', result['reason'])
+
+    def test_status_lines_are_not_items(self):
+        items = '1. None\n- **Next batch:** the 6.3 prep build.\n- No background work available: x'
+        self.assertEqual(len(hook.action_items(self.section(items))), 1)
+
+    def test_full_list_line_required(self):
+        result = hook.decide({'last_assistant_message': self.section('1. None', full='')})
+        self.assertEqual(result['reason'], hook.FULL_LIST_REASON)
+
+    def test_full_list_as_plain_line_or_link_accepted(self):
+        for full in ['Full list: `~/.local/state/russetleaf/open-items.md`',
+                     '- Full list: [open-items.md](https://github.com/russetleaf/russetleaf-agent-state'
+                     '/blob/main/open-items.md)']:
+            self.assertIsNone(hook.decide({'last_assistant_message': self.section('1. None', full)}), full)
+
+    def test_pointer_to_the_file_allowed(self):
+        full = '- The rest: see the full list in `~/.local/state/russetleaf/open-items.md`.'
+        self.assertIsNone(hook.decide({'last_assistant_message': self.section('1. None', full)}))
+
+    def test_pointers_to_another_reply_refused(self):
+        for pointer in ['1. The rest, as in my earlier reply.',
+                        '1. Everything else: see the full list above.',
+                        '1. The remaining items, as listed in my 5.6 reply.']:
+            result = hook.decide({'last_assistant_message': self.section(pointer)})
             self.assertIsNotNone(result, pointer)
-            self.assertIn('given in full', result['reason'], pointer)
+            self.assertIn('only pointer allowed', result['reason'], pointer)
 
     def test_status_file_pointer_on_the_background_line_allowed(self):
-        reply = ('Done.\n\n## Open items\n\n- Decisions: None\n- Independent background work: '
-                 '10 running (see `~/.local/state/russetleaf/agents-status.md`)\n')
+        reply = ('Done.\n\n## Open items\n\n1. None\n- Independent background work: '
+                 '10 running (see `~/.local/state/russetleaf/agents-status.md`)\n' + FULL + '\n')
         self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+
+    def test_no_decisions_section_needed(self):
+        self.assertIsNone(hook.decide({'last_assistant_message': self.section('1. Hand-off: step 4.3.')}))
 
 
 class BackgroundLineTest(unittest.TestCase):
@@ -77,7 +106,7 @@ class BackgroundLineTest(unittest.TestCase):
         self.assertEqual(hook.decide({'last_assistant_message': reply})['reason'],
                          hook.BACKGROUND_REASON)
         self.assertIsNone(hook.decide(
-            {'last_assistant_message': reply + '\n- Decisions: None\n- Independent background work: 10 running'}))
+            {'last_assistant_message': reply + '\n- Independent background work: 10 running\n' + FULL}))
 
     def test_line_before_open_items_does_not_count(self):
         reply = 'Independent background work: 10 running\n\n## Open items\n\nNone'
@@ -87,30 +116,16 @@ class BackgroundLineTest(unittest.TestCase):
         self.assertEqual(hook.decide({'last_assistant_message': 'Done.'})['reason'], hook.REASON)
 
 
-class DecisionsSectionTest(unittest.TestCase):
-    def test_section_required_in_open_items(self):
-        reply = 'Done.\n\n## Open items\n\n- Independent background work: 10 running'
-        self.assertEqual(hook.decide({'last_assistant_message': reply})['reason'],
-                         hook.DECISIONS_REASON)
-        for section in ['- **Decisions,** ranked:\n    1. rule', '- Decisions: None', '### Decisions\n\nNone']:
-            self.assertIsNone(hook.decide(
-                {'last_assistant_message': 'Done.\n\n## Open items\n\n' + section +
-                 '\n- Independent background work: 10 running'}), section)
-
-    def test_section_before_open_items_does_not_count(self):
-        reply = '**Decisions** are below.\n\n## Open items\n\n- Independent background work: 10 running'
-        self.assertFalse(hook.has_decisions_section(reply))
-
+class DecisionsHeadingTest(unittest.TestCase):
     def test_decisions_heading_is_not_a_brief(self):
         reply = 'x\n\n## Open items\n\n- **Decisions:** None\n- Independent background work: 10 running'
         self.assertEqual(hook.decision_problems(reply), [])
 
 
-
 class DecideTest(unittest.TestCase):
     def test_last_assistant_message_used(self):
         self.assertEqual(hook.decide({'last_assistant_message': 'Reply: next'})['decision'], 'block')
-        self.assertIsNone(hook.decide({'last_assistant_message': 'x\n\n## Open items\n\nNone\n- Decisions: None\n- Independent background work: 10 running'}))
+        self.assertIsNone(hook.decide({'last_assistant_message': 'x\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + FULL}))
 
     def test_never_blocks_twice(self):
         self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': 'x'}))
@@ -128,7 +143,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(hook.decide({'transcript_path': path})['decision'], 'block')
         path = transcript(TEN + [
             entry('user', 'prompt'),
-            entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Decisions: None\n- Independent background work: 10 running'}]),
+            entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Independent background work: 10 running\n' + FULL}]),
         ])
         self.assertIsNone(hook.decide({'transcript_path': path}))
 
@@ -137,7 +152,7 @@ class DecideTest(unittest.TestCase):
         self.assertIsNone(hook.decide({}))
 
 
-END = '\n\n## Open items\n\nNone\n- Decisions: None\n- Independent background work: 10 running\n\nReply: **next**'
+END = '\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + FULL + '\n\nReply: **next**'
 SSH_BLOCK = '```bash\ngit log --oneline -1\nssh -T git@github.com\n```'
 STEP_BLOCK = '**Step 2. Plan.**\n\n```bash\ntofu plan\n```\n\nExpected: no changes.'
 COPY = json.dumps({'command': 'printf x | timeout 10 wl-copy'})
@@ -214,6 +229,7 @@ GOOD_BRIEF = """**Decision 1 of 2: CoreDNS sync mode**
 
 - Decisions: None
 - Independent background work: 10 running
+- Full list: `~/.local/state/russetleaf/open-items.md`
 """
 
 
@@ -326,14 +342,14 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['decision'], 'block')
 
     def test_silent_when_listed_or_bad_input(self):
-        for stdin in [json.dumps({'last_assistant_message': 'a\n\n**Open items:** none\n- Decisions: None\n- Independent background work: 10 running'}), 'not json']:
+        for stdin in [json.dumps({'last_assistant_message': 'a\n\n**Open items:**\n1. None\n- Independent background work: 10 running\n' + FULL}), 'not json']:
             result = self.run_hook(stdin)
             self.assertEqual((result.returncode, result.stdout), (0, ''))
 
 
 def floor_reply(count, extra=''):
-    return ('Done.\n\n## Open items\n\n- Decisions: None\n'
-            f'- Independent background work: {count} running\n' + extra)
+    return ('Done.\n\n## Open items\n\n1. None\n'
+            f'- Independent background work: {count} running\n' + FULL + '\n' + extra)
 
 
 NO_WORK_ALL = ('- No background work available: the decision queue\'s agent-settleable rows are all '
@@ -378,14 +394,14 @@ class FloorTest(unittest.TestCase):
         self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(12)}))
 
     def test_count_without_a_number_refused(self):
-        reply = ('Done.\n\n## Open items\n\n- Decisions: None\n'
-                 '- Independent background work: several running\n')
+        reply = ('Done.\n\n## Open items\n\n1. None\n'
+                 '- Independent background work: several running\n' + FULL + '\n')
         result = hook.decide({'last_assistant_message': reply})
         self.assertIn('has no number', result['reason'])
 
     def test_bold_count_parsed(self):
-        reply = ('Done.\n\n## Open items\n\n- Decisions: None\n'
-                 '- Independent background work: **10** running\n')
+        reply = ('Done.\n\n## Open items\n\n1. None\n'
+                 '- Independent background work: **10** running\n' + FULL + '\n')
         self.assertIsNone(hook.decide({'last_assistant_message': reply}))
 
 
