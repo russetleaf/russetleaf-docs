@@ -114,7 +114,7 @@ REFUSED = [
     'cat ~/.git-credentials',
     "gh alias import - <<'EOF'\nt: '!gh auth token'\nEOF",
     "gh alias import - <<'EOF'\nx: '!cat ~/.kube/config'\nEOF",
-    # HTTPS with user information, or plain HTTP (no agent push route yet; see the TODO):
+    # HTTPS with user information, or plain HTTP:
     'git push https://oauth2:x@gitlab.com/a/b.git main',
     'git push http://github.com/a/b.git main',
     'git remote set-url --push origin https://x-access-token@github.com/a/b.git',
