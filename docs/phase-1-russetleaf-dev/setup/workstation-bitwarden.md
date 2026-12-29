@@ -26,12 +26,15 @@ Have these ready:
     sudo snap connect bitwarden:password-manager-service
     ```
 
-2. **Log in:** open **Bitwarden** with the Super key. On the login screen, check that the server shown is `bitwarden.com`, enter the Workspace address, select **Continue**, and enter the master password. For the two-step login, select the security key method if another is offered, then plug in `yubikey-primary`, enter its PIN and touch it.
+    Expected: `snap list bitwarden` prints a header line and one row, `bitwarden`, its version and revision, the channel `latest/stable` and the publisher `bitwarden✓`; `snap connections bitwarden | grep password-manager-service` prints one line whose slot column shows `:password-manager-service` (a `-` there means it is not connected: run the `sudo snap connect` line). Each `sudo` line, when needed, asks for a touch of a YubiKey (once the [workstation YubiKey setup guide](workstation-yubikey.md#part-2-sudo-with-a-yubikey-and-the-password), Part 2, is done), then `[sudo] password for <user>`: the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`.
+
+2. **Log in:** open **Bitwarden** with the Super key. On the login screen, check that the server shown is `bitwarden.com`, enter the Workspace address, select **Continue**, and enter the master password, typed from memory. For the two-step login, select the security key method if another is offered, then plug in `yubikey-primary`, enter its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, and touch it. Expected: the app opens the vault, listing the project's items, with the Workspace address in the account menu at the top right.
 3. **Settings:** in the menu bar, select **File → Settings**:
-    - Under **Preferences**, set **Clear clipboard** to **2 minutes**, so a copied password does not stay on the clipboard ([account sign-in setup guide](account-sign-in.md#the-rule)).
-    - Under **Security**, set the session timeout (the setting above **Timeout action**) to **15 minutes**, so the vault locks after 15 minutes without use in the app, and **Timeout action** to **Lock**, so a timed-out vault stays signed in but needs the master password again, rather than logging out.
-4. **A personal Bitwarden account, if the operator has one** (optional): select the account in the top-right of the app, then **Add account**, and log in to it. The app keeps both signed in and switches between them; the `Shared accounts` items appear in both.
-5. **Test the second key:** select the account in the top-right, then **Log out**; log in again with only `yubikey-backup` plugged in.
+    - Under **Preferences**, set **Clear clipboard** to **2 minutes**, so a copied password does not stay on the clipboard ([account sign-in setup guide](account-sign-in.md#the-rule)). Bitwarden's documentation names the setting but not its values (Not documented); if **2 minutes** is not offered, choose the nearest shorter value the list shows, and correct this step.
+    - Under **Security**, set the **Session timeout** (Bitwarden's page also calls it the vault timeout) to **Custom**, with **Hours** `0` and **Minutes** `15`, so the vault locks after 15 minutes without use in the app; Bitwarden documents **Custom** as "After the amount of time entered in **Hours** and **Minutes**", and gives **Time passed** only for preset intervals "like **5 minutes** or **1 hour**". Set the **Session timeout action** (the screen may show it as **Timeout action**) to **Lock**, so a timed-out vault stays signed in but needs the master password again, rather than logging out.
+    - Whether these settings save on their own or need a save button is Not documented: if a **Save** button is shown, select it. Expected: after closing **Settings** and opening **File → Settings** again, **Clear clipboard** shows **2 minutes**, the timeout **Custom** with `0` hours and `15` minutes, and the action **Lock**; a setting that reverted needs its save button.
+4. **A personal Bitwarden account, if the operator has one** (optional): select the account in the top-right of the app, then **Add account**, and log in to it, with that account's own master password and two-step login. The app keeps both signed in and switches between them; the `Shared accounts` items appear in both. Expected: the account menu at the top right lists both addresses.
+5. **Test the second key:** select the account in the top-right, then **Log out**; log in again with only `yubikey-backup` plugged in, with the master password typed from memory, then the backup key's FIDO2 PIN and a touch. Expected: the logout returns the app to the login screen, and the second login opens the vault as in step 2. Put `yubikey-backup` back in the safe.
 
 ## Part 2: The CLI
 
@@ -56,7 +59,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     bw login --apikey            # asks for client_id, then client_secret
     ```
 
-    Expected: `You are logged in!`, then the CLI's lines on how to unlock. If it prints `You are already logged in as <email>.` instead, the folder is already signed in: sign it out, in a block of its own, not logged, since `unset` must act on the terminal itself:
+    Expected: `You are logged in!`, then the CLI's lines on how to unlock. If it prints `You are already logged in as <email>.` instead (Not documented in Bitwarden's help pages; the text is the CLI's own, in [`apps/cli/src/base-program.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/base-program.ts)), the folder is already signed in: sign it out, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -103,7 +106,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 - [ ] `snap list bitwarden` shows the snap, published by `bitwarden✓` (`bitwarden**` when not printed to a terminal), and `snap connections bitwarden` shows `password-manager-service` connected.
 - [ ] The desktop app is signed in to the project's account, and a log-in with each YubiKey on its own succeeded.
 - [ ] **File → Settings → Preferences** shows **Clear clipboard** at **2 minutes**; a copied password is gone from the clipboard after 2 minutes.
-- [ ] **File → Settings → Security** shows the session timeout at **15 minutes** and **Timeout action** at **Lock**.
+- [ ] **File → Settings → Security** shows the session timeout at **Custom**, `0` hours and `15` minutes, and the timeout action at **Lock**.
 - [ ] With `BITWARDENCLI_APPDATA_DIR` set, `bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)"'` prints `project vault: yes` (the address itself is never printed); after `bw unlock` and `bw sync`, `bw get item 'YubiKeys - PINs' >/dev/null && echo found` prints `found` (without the redirection, the command would print both PINs).
 - [ ] Without `BITWARDENCLI_APPDATA_DIR` set, `bw status` shows `unauthenticated` (or the personal account, if one is signed in there), so the project's sign-in stays in its own folder.
 
@@ -118,8 +121,9 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
 - Bitwarden: ["Password Manager desktop apps"](https://bitwarden.com/help/getting-started-desktop/) (Snap's `password-manager-service` connection, **File → Settings**, adding an account), checked 2026-11-27
-- Bitwarden: ["Client app settings"](https://bitwarden.com/help/app-settings/) (**Clear clipboard**), checked 2026-11-27
-- Bitwarden: ["Session timeout"](https://bitwarden.com/help/vault-timeout/) (the timeout and its action on the desktop app), checked 2026-11-27
+- Bitwarden: ["Client app settings"](https://bitwarden.com/help/app-settings/) (**Clear clipboard**, with no values listed), checked 2026-12-29
+- Bitwarden: ["Session timeout"](https://bitwarden.com/help/vault-timeout/) (the timeout, **Custom** in **Hours** and **Minutes**, and its action on the desktop app), checked 2026-12-29
+- Bitwarden CLI source: [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts) (the `client_id:` and `client_secret:` prompts) and [`apps/cli/src/base-program.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/base-program.ts) (`You are already logged in as`), checked 2026-12-29
 - Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/) (**Settings → Security → Keys → View API key**, and `bw login --apikey`, which prompts for the `client_id` and `client_secret`), checked 2026-12-27
 - Bitwarden: ["Password Manager CLI"](https://bitwarden.com/help/cli/) (`login --apikey`, `BITWARDENCLI_APPDATA_DIR`, `config server`, `unlock`, `sync`, `status`, `lock`), checked 2026-11-27
 - Bitwarden: ["Two-step login via FIDO2 WebAuthn"](https://bitwarden.com/help/setup-two-step-login-fido/) (supported on the Linux desktop app), checked 2026-11-27
