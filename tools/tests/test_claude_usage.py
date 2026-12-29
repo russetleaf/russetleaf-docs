@@ -36,7 +36,7 @@ class UsageTest(unittest.TestCase):
         record = self.mod.save(payload(), 1798500000)
         self.assertEqual(self.mod.load(), record)
         line = self.mod.status_line(record, 90)
-        self.assertEqual(line, '5h 42% (resets 23:20) · 7d 12% (resets 2026-12-29 23:20) · stop agents at 90%')
+        self.assertEqual(line, '5h 42% (resets 23:20) · 7d 12% (resets 2026-12-29 23:20) · stop at 90%')
 
     def test_no_rate_limits_keeps_last_record(self):
         self.mod.save(payload(), 1798500000)
@@ -70,7 +70,8 @@ class UsageTest(unittest.TestCase):
     def test_prompt_and_status_line_without_override_show_the_projection(self):
         record = self.mod.save(payload(pct=50), 1798500000)
         self.assertIn('stop projected at 98%', self.mod.prompt_context(record, None, 1798500000))
-        self.assertTrue(self.mod.status_line(record, None).endswith('stop agents at projected 98%'))
+        # Without now, no burn rate can be read: the status line shows the 90% fallback.
+        self.assertTrue(self.mod.status_line(record, None).endswith('stop at 90% (no history)'))
         # No burn rate over the last 15 minutes (both samples at one time), so the 90% fallback applies.
         at = self.mod.save(payload(pct=91), 1798500000)
         self.assertIn('STOP DUE (five-hour)', self.mod.prompt_context(at, None, 1798500000))
@@ -83,7 +84,7 @@ class UsageTest(unittest.TestCase):
         self.assertIn('five-hour not reported', text)
         self.assertIn('STOP DUE (seven-day)', text)
         self.assertIn('one minute after 2026-12-29 23:20 New York', text)
-        self.assertEqual(self.mod.status_line(record, 90), '7d 91% (resets 2026-12-29 23:20) · stop agents at 90%')
+        self.assertEqual(self.mod.status_line(record, 90), '7d 91% (resets 2026-12-29 23:20) · stop at 90%')
 
     def test_weekly_below_five_hour_absent(self):
         record = self.mod.save({'rate_limits': {'seven_day': {'used_percentage': 40, 'resets_at': RESET}}}, 0)
@@ -114,7 +115,7 @@ class UsageTest(unittest.TestCase):
         self.assertEqual(self.mod.pace_segment(record, RESET - 3600), 'Pace 5h U42%/T80% ▼ · 7d U12%/T85% ▼')
         line = self.mod.status_line(record, 90, RESET - 3600)
         self.assertEqual(line, '5h 42% (resets 23:20) · 7d 12% (resets 2026-12-29 23:20) · '
-                               'Pace 5h U42%/T80% ▼ · 7d U12%/T85% ▼ · stop agents at 90%')
+                               'Pace 5h U42%/T80% ▼ · 7d U12%/T85% ▼ · stop at 90%')
 
     def test_pace_segment_t_is_elapsed_and_arrow_uses_target(self):
         # T shows the elapsed share (80%); the arrow compares usage with 95% of it (76%).
@@ -229,6 +230,35 @@ class ProjectedStopTest(unittest.TestCase):
         self.assertEqual([s['t'] for s in history], [self.NOW - 600, self.NOW])
         self.assertEqual(history[-1], {'t': self.NOW, 'five_hour': 25.0, 'seven_day': 2.5})
         self.assertAlmostEqual(self.mod.burn_rate('five_hour', self.NOW), 0.5)
+
+    def test_stop_segment_shows_the_projection(self):
+        # 50 + 10 x 1.1 = 61, against the 98% line.
+        segment = self.mod.stop_segment(self.record(50.0, 30), self.history(50.0, rate=1.1), self.NOW, None)
+        self.assertEqual(segment, 'stop: proj 61%/98%')
+
+    def test_stop_segment_takes_the_highest_window(self):
+        history = [{'t': self.NOW - m * 60, 'five_hour': 20.0, 'seven_day': 70.0 - 0.2 * m}
+                   for m in range(15, -1, -1)]
+        segment = self.mod.stop_segment(self.record(20.0, 30, seven=70.0), history, self.NOW, None)
+        self.assertEqual(segment, 'stop: proj 72%/98%')
+
+    def test_stop_segment_projects_only_to_the_reset(self):
+        # 95 + 2 x 0.5 = 96 by the reset two minutes away.
+        segment = self.mod.stop_segment(self.record(95.0, 2), self.history(95.0), self.NOW, None)
+        self.assertEqual(segment, 'stop: proj 96%/98%')
+
+    def test_stop_segment_without_history_and_with_override(self):
+        self.assertEqual(self.mod.stop_segment(self.record(50.0, 30), [], self.NOW, None),
+                         'stop at 90% (no history)')
+        self.assertEqual(self.mod.stop_segment(None, [], self.NOW, None), 'stop at 90% (no history)')
+        self.assertEqual(self.mod.stop_segment(self.record(50.0, 30), self.history(50.0), self.NOW, 70),
+                         'stop at 70%')
+
+    def test_status_line_ends_with_the_stop_segment(self):
+        line = self.mod.status_line(self.record(50.0, 30), None, self.NOW, self.history(50.0, rate=1.1))
+        self.assertTrue(line.endswith(' · stop: proj 61%/98%'), line)
+        self.assertTrue(self.mod.status_line(None, None).endswith('stop at 90% (no history)'))
+        self.assertTrue(self.mod.status_line(None, 70).endswith('stop at 70%'))
 
     def test_pace_aims_at_95(self):
         self.assertEqual(self.mod.PACE_AIM, 0.95)

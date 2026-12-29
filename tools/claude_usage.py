@@ -15,7 +15,10 @@ Two modes:
               the five-hour use, its reset time in New York time, the seven-day use, the
               pacing segment ("Pace 5h U53%/T78% ▼ · 7d U27%/T70% ▼": each window's usage U,
               its elapsed share T, and an arrow against the target, T x 0.95: ▼ behind by
-              more than 5 points, ▲ ahead by more than 5, = on pace) and the stop rule. Each
+              more than 5 points, ▲ ahead by more than 5, = on pace) and the stop segment
+              ("stop: proj 61%/98%", the highest window's use plus ten minutes at its burn
+              rate against the 98% line; "stop at 90% (no history)" with no burn rate yet;
+              "stop at 70%" with the operator's override). Each
               save also adds a sample to ~/.local/state/russetleaf/usage-history.json, which
               keeps the last hour.
   prompt      (UserPromptSubmit hook) Adds one line to Claude's context with the saved figures,
@@ -162,8 +165,7 @@ def should_stop(record, history, now, threshold_override=None):
                 stop = pct >= DEFAULT_THRESHOLD
                 basis = f'{pct:.0f}% used, at or above {DEFAULT_THRESHOLD}% (no burn-rate history)'
             else:
-                lead = STOP_LEAD if reset is None else min(STOP_LEAD, (reset - now) / 60)
-                projected = pct + max(rate, 0.0) * lead
+                projected, lead = projection(pct, reset, rate, now)
                 stop = projected >= PROJECTED_LIMIT
                 basis = (f'projected {projected:.0f}% within {lead:.0f} min at {rate:.2f} points a minute, '
                          f'at or above {PROJECTED_LIMIT:.0f}%')
@@ -172,9 +174,41 @@ def should_stop(record, history, now, threshold_override=None):
     return due
 
 
+def projection(pct, reset, rate, now):
+    """(projected per cent, lead in minutes): the used share plus STOP_LEAD minutes, or the
+    minutes to the reset when fewer, at the burn rate (a falling rate counts as none)."""
+    lead = STOP_LEAD if reset is None else min(STOP_LEAD, (reset - now) / 60)
+    return pct + max(rate, 0.0) * lead, lead
+
+
 def stop_label(override):
     """The stop rule for messages: the override's per cent, else the projected limit."""
     return f'{override}%' if override is not None else f'projected {PROJECTED_LIMIT:.0f}%'
+
+
+def stop_segment(record, history, now, override):
+    """The status bar's stop segment: "stop at <n>%" with the override; otherwise the highest
+    window's projection against the line, such as "stop: proj 61%/98%", or "stop at 90% (no
+    history)" when no window has a burn rate (or now is not known)."""
+    if override is not None:
+        return f'stop at {override}%'
+    highest = None
+    if isinstance(record, dict) and now is not None:
+        for key, _, _ in WINDOWS:
+            pct, reset = record.get(f'{key}_used_percentage'), record.get(f'{key}_resets_at')
+            if not isinstance(pct, (int, float)):
+                continue
+            reset = reset if isinstance(reset, (int, float)) else None
+            if reset is not None and reset <= now:
+                continue
+            rate = burn_rate(key, now, history or [])
+            if rate is None:
+                continue
+            projected = projection(pct, reset, rate, now)[0]
+            highest = projected if highest is None else max(highest, projected)
+    if highest is None:
+        return f'stop at {DEFAULT_THRESHOLD}% (no history)'
+    return f'stop: proj {highest:.0f}%/{PROJECTED_LIMIT:.0f}%'
 
 
 def ny_time(seconds, with_date=False):
@@ -248,11 +282,12 @@ def pace_segment(record, now):
     return 'Pace ' + ' · '.join(parts) if parts else ''
 
 
-def status_line(record, limit, now=None):
-    """Return the status bar's line; with now, it includes the pacing segment. limit is the
-    override, or None for the projected stop."""
+def status_line(record, limit, now=None, history=None):
+    """Return the status bar's line; with now, it includes the pacing segment and the projected
+    stop (stop_segment(), from history, or the saved history when None). limit is the override,
+    or None for the projected stop."""
     if not record:
-        return f'usage: not yet reported · stop agents at {stop_label(limit)}'
+        return f'usage: not yet reported · {stop_segment(None, [], now, limit)}'
     parts = []
     pct, reset = record.get('five_hour_used_percentage'), record.get('five_hour_resets_at')
     if pct is not None:
@@ -263,7 +298,9 @@ def status_line(record, limit, now=None):
     segment = pace_segment(record, now) if now is not None else ''
     if segment:
         parts.append(segment)
-    parts.append(f'stop agents at {stop_label(limit)}')
+    if limit is None and now is not None and history is None:
+        history = load_history()
+    parts.append(stop_segment(record, history, now, limit))
     return ' · '.join(parts)
 
 

@@ -238,7 +238,7 @@ sudo grep eicar-test /var/log/clamav/clamonacc.log
 sudo find /root/quarantine -name 'eicar-test.txt*' -print -delete
 ```
 
-**After Claude Code's first reply** in the clone (step 0.1), once the trust dialog is accepted: the status bar shows the use, starting `5h` or `7d` (for example `5h 12% (resets 18:20) · 7d 30% (resets 2027-01-04 18:20) · stop agents at 90%`; before the first reply it shows `usage: not yet reported`), and the status line has saved its file:
+**After Claude Code's first reply** in the clone (step 0.1), once the trust dialog is accepted: the status bar shows the use, starting `5h` or `7d` (for example `5h 12% (resets 18:20) · 7d 30% (resets 2027-01-04 18:20) · stop at 90% (no history)`, and `stop: proj 18%/98%` once it has a burn rate; before the first reply it shows `usage: not yet reported`), and the status line has saved its file:
 
 ```bash
 ls -la ~/.local/state/russetleaf/usage.json
