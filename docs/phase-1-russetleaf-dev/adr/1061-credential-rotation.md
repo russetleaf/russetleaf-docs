@@ -50,7 +50,7 @@ Current guidance has moved away from scheduled password changes. NIST SP 800-63B
 ## Alternatives considered
 
 - **Changing every password on a schedule (for example every 90 days):** the long-standing practice. With random, unique passwords from a password manager, a change adds no strength, and every account already needs a second factor that a stolen password does not give; it would also make the kit stale every quarter and multiply the chances of a mistake in a recovery path. NIST and the NCSC now advise against it.
-- **No rotation at all, machine credentials included:** the least work, but a leaked token, key or client secret has no second factor behind it, and a long-lived one can be used for as long as the leak goes unnoticed. Expiry limits that window, and a regular rotation keeps the procedure practised for the day it is needed after a leak.
+- **No rotation at all, machine credentials included:** the least work, but a leaked token, key or client secret has no second factor behind it, and a long-lived one can be used for as long as the leak goes unnoticed. Expiry limits that window, and a regular rotation keeps the procedure practiced for the day it is needed after a leak.
 - **Rotating machine credentials only on events too:** consistent with the rule for passwords, but the events that reveal a machine credential's leak (a token in a CI log, a copied secret) are often not noticed at all.
 
 ## Consequences

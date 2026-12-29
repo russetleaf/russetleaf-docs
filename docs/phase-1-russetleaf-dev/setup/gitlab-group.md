@@ -15,12 +15,13 @@ Have these ready:
 
 ## Part 1: Create the group (once)
 
-1. In GitLab's upper-right corner, select **Create new** (**+**), then **New group**, then **Create group**.
-2. Fill in:
+1. **Check first** (read-only), signed in to GitLab as the operator: open `https://gitlab.com/russetleaf`. Expected: GitLab's **Page not found** page, since the group does not exist yet (or exists and belongs to another account, which GitLab does not reveal; then choose a free group URL with the operator, which this guide does not cover). If the page shows the `russetleaf` group with the operator as its owner, the group exists: skip to Part 2, after checking that its overview shows it as **Private** (step 4).
+2. In GitLab's upper-right corner, select **Create new** (**+**), then **New group**, then **Create group**.
+3. Fill in:
     - **Group name:** `russetleaf`
     - **Group URL:** `russetleaf`
     - **Visibility level:** **Private**, so only the group's members can see or clone the mirrors. A private group can hold only private projects.
-3. Skip the optional questions and invitations, and select **Create group**.
+4. Skip the optional questions and invitations, and select **Create group**. Expected (a check on the screen; GitLab's page does not describe what opens): the new group's page at `https://gitlab.com/russetleaf`, named `russetleaf`; in the group's left sidebar, **Settings → General**, expand **Naming, description, visibility**: **Visibility level** shows **Private** (GitLab's [project and group visibility](https://docs.gitlab.com/user/public_access/) page names the section and the field).
 
 ## Part 2: Notifications to the Workspace address (once)
 
@@ -34,15 +35,16 @@ Notifications about the group's projects (failed pushes, security notices) go to
 
 ## Part 3: Create the mirror project (for each repo)
 
-1. Select **Create new** (**+**), then **New project/repository**, then **Create blank project**.
-2. Fill in:
+1. **Check first** (read-only): open `https://gitlab.com/russetleaf/<repo>`, with the repo's name in place of `<repo>` (for example `https://gitlab.com/russetleaf/russetleaf-docs`). Expected: GitLab's **Page not found** page, so the project does not exist yet. If the project opens, it exists: skip to Part 4, after checking that it is **Private** and empty or holding only commits from GitHub (a README, or a commit adding `.gitlab-ci.yml`, makes the first sync fail; see "If something goes wrong").
+2. Select **Create new** (**+**), then **New project/repository**, then **Create blank project**.
+3. Fill in:
     - **Project name:** the GitHub repo's name, for example `russetleaf-docs`
-    - **Project URL:** choose the `russetleaf` group from the namespace list; the **Project slug** next to it stays the same as the name
+    - **Project URL:** choose the `russetleaf` group from the namespace list; the **Project slug** next to it stays the same as the name (a check on the screen: GitLab's page names the field, not how its namespace list looks)
     - **Project deployment target (optional):** **No deployment planned**, or left empty; the mirror is a backup and nothing deploys from it
     - **Visibility Level:** **Private**
     - **Initialize repository with a README:** cleared, so the project starts empty and the first sync pushes the full history
     - **Enable Static Application Security Testing (SAST)** and **Enable Secret Detection:** both cleared. Either adds a commit with a `.gitlab-ci.yml` file to the project, so the mirror would hold a commit GitHub does not have, and every sync would then be refused as not a fast-forward (the workflow never force-pushes). The repos' scans run on GitHub
-3. Select **Create project**.
+4. Select **Create project**. Expected (a check on the screen): the new project's page at `https://gitlab.com/russetleaf/<repo>`, showing an empty repository with instructions for pushing to it, and no files.
 
 ## Part 4: Create the token (for each repo)
 
@@ -56,10 +58,10 @@ The workflow pushes with a **fine-grained personal access token** of the operato
     - **Expiration date:** one year from today (GitLab's maximum, and its default when the field is left empty); the token expires at midnight UTC on that date
     <!-- vale off -->
     <!-- The option's label on GitLab's screen uses "I". -->
-4. Under **Group and project access**, select **Only specific groups or projects I have access to**, and add the mirror project only, for example `russetleaf/russetleaf-docs`.
+4. Under **Group and project access**, select **Only specific groups or projects I have access to**, and add the mirror project only, for example `russetleaf/russetleaf-docs` (a check on the screen: the labels are those the screen showed on 2026-11-29, which GitLab's [fine-grained personal access tokens](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens/) page may word differently; where they differ, follow the screen and fix this step).
     <!-- vale on -->
-5. Under **Add resource permissions**, on the **Group and project** tab, select the **Repository** checkbox; the **Code** permission then appears under it: choose **Push** for it. Select nothing else: pushing over HTTPS needs only this permission.
-6. Select **Generate token**, and copy the token at once into a new Bitwarden item named `GitLab russetleaf/<repo> - personal access token` (for example `GitLab russetleaf/russetleaf-gitops - personal access token`): GitLab does not show it again. Record its expiry date in the item's notes; the credential inventory (step 4.2) lists it for renewal.
+5. Under **Add resource permissions**, on the **Group and project** tab, select the **Repository** checkbox; the **Code** permission then appears under it: choose **Push** for it. Select nothing else: pushing over HTTPS needs only this permission. (A check on the screen, as in step 4.)
+6. Select **Generate token**, and copy the token at once into a new Bitwarden **Login** item named `GitLab russetleaf/<repo> - personal access token` (for example `GitLab russetleaf/russetleaf-gitops - personal access token`): GitLab does not show it again. Paste the token in the item's **Password** field, leave **Username** empty, and write the token's expiry date (step 3's **Expiration date**, as `YYYY-MM-DD`) in its **Notes**; the credential inventory (step 4.2) lists it for renewal. Select **Save**.
 7. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)) in a terminal. First check the CLI, read-only, in the project's data folder:
 
     ```bash
@@ -170,7 +172,7 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
 
 ## Part 6: Test the mirror
 
-1. In the GitHub repo, open **Actions**, select the `gitlab-sync` workflow, then **Run workflow** (on `main`).
+1. On the GitHub repo's main page (for example `https://github.com/russetleaf/russetleaf-docs`), select **Actions** under the repository's name; in the left sidebar, select the `gitlab-sync` workflow; above the list of runs, select **Run workflow**; in the **Branch** dropdown, choose `main`; then select the **Run workflow** button below it (steps from GitHub's [manually running a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)). Expected: a new run of `gitlab-sync` appears at the top of the list, and ends with a green check.
 2. When the run succeeds, open the GitLab project: its `main` branch shows the same latest commit as GitHub.
 3. **Check that `main` refuses force-pushes.** GitLab protects a project's default branch when it is created, with no force-pushes allowed. In the GitLab project, select **Settings → Repository**, expand **Branch rules**, and select **View details** next to `main`. Under **Protect branch**, **Allowed to merge** and **Allowed to push and merge** both show **Maintainers**, and **Allowed to force push** is off. Leave it off. Together with the workflow, which never force-pushes (the `gitlab-sync` action's `force_push` input stays at its default, `false`), this keeps a rewrite of `main` on GitHub, by mistake or by an attacker, from overwriting the mirror's history: the sync fails instead, and the failed run is the alert.
 
@@ -200,7 +202,8 @@ The mirror part of the step 1.1 test:
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
 - GitLab: ["Groups"](https://docs.gitlab.com/user/group/), checked 2026-11-13
-- GitLab: ["Project and group visibility"](https://docs.gitlab.com/user/public_access/), checked 2026-11-13
+- GitLab: ["Project and group visibility"](https://docs.gitlab.com/user/public_access/) (**Naming, description, visibility**, **Visibility level**), checked 2026-12-29
+- GitHub: ["Manually running a workflow"](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) (**Actions**, **Run workflow**, the **Branch** dropdown), checked 2026-12-29
 - GitLab: ["User account"](https://docs.gitlab.com/user/profile/) (adding a secondary email), checked 2026-11-13
 - GitLab: ["Notification emails"](https://docs.gitlab.com/user/profile/notifications/) (an email address per group), checked 2026-11-13
 - GitLab: ["Notification settings API"](https://docs.gitlab.com/api/notification_settings/) (`notification_email` is global only; the group endpoints take a level), checked 2026-11-13

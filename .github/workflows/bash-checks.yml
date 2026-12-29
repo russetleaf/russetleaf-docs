@@ -30,11 +30,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Check out the standard (russetleaf-docs)
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: russetleaf/russetleaf-docs
           ref: ${{ inputs.standard-ref }}
@@ -66,8 +66,10 @@ jobs:
             echo "::error file=${file}::${file} is missing or differs from russetleaf-docs; copy it from there"
             exit 1
           fi
-          if ! jq -e '.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[] | select(.command | test("claude_guard_hook\\.py"))' .claude/settings.json >/dev/null; then
-            echo "::error file=.claude/settings.json::.claude/settings.json has no PreToolUse entry on Bash for tools/claude_guard_hook.py (risk R18)"
+          # The matcher may be "Bash" alone or an alternation that names Bash
+          # (russetleaf-docs uses "Bash|Read|Edit|..."); "BashOutput" does not count.
+          if ! jq -e '.hooks.PreToolUse[]? | select((.matcher // "") | split("|") | any(. == "Bash")) | .hooks[] | select((.command // "") | test("claude_guard_hook\\.py"))' .claude/settings.json >/dev/null; then
+            echo "::error file=.claude/settings.json::.claude/settings.json has no PreToolUse entry whose matcher includes Bash for tools/claude_guard_hook.py (risk R18)"
             exit 1
           fi
       - name: bats tests

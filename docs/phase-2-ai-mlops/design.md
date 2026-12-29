@@ -45,15 +45,15 @@ flowchart LR
 4. Failed messages are retried and, after several attempts, moved to an **SQS dead-letter queue**, which has an alert on it.
 5. A daily **CronJob sweep** re-queues any posts still missing a summary, as a backstop.
 
-The summarizer authenticates to WordPress with an **application password** stored in **Secrets Manager** and synced by External Secrets. It reaches SQS with a scoped IAM key, or an IAM role once Phase 1 step 9.1 (keyless AWS access) is done. **Bedrock access:** in commercial Regions, access to most models "is enabled on first use", given the AWS Marketplace permissions and a payment method; Anthropic models earlier than Claude Opus 4.7, Claude Haiku among them, need first-time use case details, submitted once from the management account for the whole Organization ([Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)).
+The summarizer authenticates to WordPress with an **application password** stored in **Secrets Manager** and synced by External Secrets. It reaches SQS with a scoped IAM key, or an IAM role once Phase 1 step 9.1 (keyless AWS access) is done. **Bedrock access:** in commercial Regions, access to most models "is enabled on first use", given the AWS Marketplace permissions and a payment method; only Anthropic models earlier than Claude Opus 4.7 need first-time use case details, so Claude Haiku 5.5 needs none ([Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)).
 
 ### LLM gateway and model serving
 
 - **LiteLLM** runs in the cluster as the single entry point for all model calls. It gives the summarizer one OpenAI-compatible API, whichever model answers.
 - Models behind the gateway:
-    - **Amazon Bedrock: Claude Haiku** (default)
-    - **Amazon Bedrock: Amazon Nova Lite** (lower-cost alternative)
-    - **Self-hosted model** served by **llama.cpp** (OpenAI-compatible server), for example, a 3B model such as Qwen2.5-3B or Llama 3.2 3B, 4-bit quantized
+    - **Amazon Bedrock: Claude Haiku 5.5** (default), through the United States geographic inference profile `us.anthropic.claude-haiku-5-5`, which may process requests in `us-east-1`, `us-east-2` or `us-west-2` under the Region SCP's one exception for it ([decision log](plan.md#decision-log), 2026-12-29)
+    - **Amazon Bedrock: Amazon Nova Lite** (lower-cost alternative), in-Region in `us-east-1`
+    - **Self-hosted model** served by **llama.cpp** (OpenAI-compatible server), 4-bit quantized, under an Apache-2.0 license ([ADR 1053](../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s Update of 2026-12-29): SmolLM3-3B to start, with Qwen3-4B-Instruct-2507 and Granite 3.3 2B Instruct as the alternatives; whether it fits `rl-onprem-cp02`'s memory is decided by step 1.3
 - The gateway handles:
     - **routing and fallback** (for example, Bedrock first, the self-hosted model if Bedrock fails or is throttled)
     - **canary splits** for model changes (for example, send 10% of requests to a new model, then compare quality scores and cost before switching)
@@ -112,8 +112,10 @@ flowchart LR
 - **MLflow** runs on the on-premises cluster (on `rl-onprem-cp03`), with its metadata in MariaDB and its artifacts in an S3 bucket.
 - **Every evaluation run is an MLflow run:** the CI evaluation gate, the online evaluation and every fine-tuning run log their **parameters** (Git commit, prompt version, model and its registry version, dataset version), **metrics** (rule-check pass rate, judge scores, latency, cost per summary) and **artifacts** (reports, sample outputs).
 - **Registered models**, with lineage back to the runs that produced them:
-    - `summarizer-config`: the prompt, model choice and generation settings as one versioned unit
-    - `local-summarizer`: the self-hosted model's file (base or fine-tuned, in llama.cpp's GGUF format)
+    - `rl-summarizer-config`: the prompt, model choice and generation settings as one versioned unit
+    - `rl-local-summarizer`: the self-hosted model's file (base or fine-tuned, in llama.cpp's GGUF format)
+
+    Registered models are named `rl-<purpose>`, as the [naming standard](../standards/naming.md#phase-2) requires.
 - **Aliases** mark the roles: `champion` (production) and `challenger` (in the gateway canary). Promotion is a reviewed change: the pipeline proposes it, a pull request on `russetleaf-gitops` changes the gateway's routing to the registered version, and the MLflow alias is updated when it merges.
 - The model mirror bucket keeps serving files to llama.cpp; it is fed **from the registry**, so every file in use has a registry entry.
 
@@ -121,7 +123,7 @@ flowchart LR
 
 Post content is untrusted input, so the summarizer treats it as data:
 
-- **Prompt-injection defences:** post text is clearly delimited and labeled as content to summarize, never instructions; the system prompt says so and is never echoed back.
+- **Prompt-injection defenses:** post text is clearly delimited and labeled as content to summarize, never instructions; the system prompt says so and is never echoed back.
 - **Output validation** before anything is saved: length limits, plain text only, no URLs, no instructions or role-play, no text from the system prompt; a failing summary is retried once and then left unsaved with an alert.
 - **Personal-data redaction:** email addresses, phone numbers and similar patterns are removed from post text before it leaves the cluster for Bedrock.
 - **Adversarial evaluation cases:** the evaluation set includes posts containing injection attempts and personal data; the CI gate fails if any guardrail is bypassed.
@@ -139,7 +141,7 @@ Post content is untrusted input, so the summarizer treats it as data:
 - **Goal:** improve the small self-hosted model by **fine-tuning** it (LoRA) on high-quality example summaries, then compare it with the base model ([ADR 2005](adr/2005-fine-tuning-on-a-rented-gpu.md)).
 - **Where it runs:** the on-premises environment has no GPU, so each run uses **one rented spot GPU instance** in the russetleaf-onprem account, started from a OpenTofu-managed launch template by the `train` workflow and terminated when the run ends (a few dollars per run). Its instance profile can only read the training data and write to the MLflow artifact bucket.
 - **Training data:** curated summaries from the feedback loop and the evaluation set, plus summaries from a stronger **teacher** model. **Check the teacher's terms first:** some model providers' terms restrict using their outputs to train other models. An **open-weights teacher** avoids the question.
-- **The pipeline** (`russetleaf-llm-summarizer/training/`, one container): fetch the versioned dataset (DVC) → fine-tune (LoRA) → **evaluate against the base model** on the evaluation set (including the adversarial cases) → convert to GGUF → **register** in MLflow as a `local-summarizer` version with its scores → if it beats the champion, propose it as the **challenger**.
+- **The pipeline** (`russetleaf-llm-summarizer/training/`, one container): fetch the versioned dataset (DVC) → fine-tune (LoRA) → **evaluate against the base model** on the evaluation set (including the adversarial cases) → convert to GGUF → **register** in MLflow as an `rl-local-summarizer` version with its scores → if it beats the champion, propose it as the **challenger**.
 - **Deployment:** the challenger enters the gateway **canary** on premises; online evaluation compares it with the champion; promotion to champion is a reviewed pull request.
 - **Drift-triggered retraining:** sustained drift or quality alerts (drift reports from **Evidently**), or enough new feedback, open a **retraining pull request** with the report and the proposed dataset version; merging it starts a training run. A person always decides.
 
@@ -262,6 +264,7 @@ These parts of Phase 1's shared platform sections exist only once the AI pipelin
 | Summarizer | Prometheus | WordPress REST API (layer 7: `GET`/`POST` on `/wp-json/*` only), the LiteLLM gateway, `sqs.<region>.amazonaws.com` |
 | LiteLLM gateway | Summarizer, staging summarizer, ARC runners (evaluation), kagent (step 5.2b), the knowledge base's embedding job (Argo Workflows, step 5.2c), Prometheus | llama.cpp, `bedrock-runtime.<region>.amazonaws.com` |
 | llama.cpp (the LLM node) | LiteLLM gateway, Prometheus | The model mirror bucket's S3 endpoint only (init container); nothing else |
+| kagent (step 5.2b) | Alertmanager (the webhook receiver that sends alerts for triage) | The Kubernetes API server, Prometheus, Loki, Argo CD, the LiteLLM gateway, and Slack's API (`slack.com`) for the triage notes; nothing else (plan step 5.2b; step 5.2c adds what its agents reach) |
 
 ### Site design
 
@@ -330,7 +333,32 @@ One trace then shows: a post is published → queued → picked up by the summar
 
 **Protecting etcd:** etcd is sensitive to CPU starvation and disk latency. llama.cpp on `rl-onprem-cp02` gets a **CPU limit that leaves about one core free**, every node sets Talos's **system and kubelet reservations**, and every node uses an NVMe or SSD disk.
 
-**The model:** `rl-onprem-cp02` has about **5–5.5 GB** free for the model once its control-plane components are running. A **3B model** (4-bit) is the best fit: about 2.5–3.5 GB of RAM, and roughly a minute per summary on its 4-core i5-6500T (measured in step 3.1). That is fine for a queue handling 10–20 posts a month. A 7–8B model would be tight on `rl-onprem-cp02`; moving the model to `rl-onprem-cp03` (6 cores, more memory) is a possible later experiment.
+**The model:** the design assumed that `rl-onprem-cp02` has about **5–5.5 GB** free for the model once its control-plane components are running; Phase 1 step 4.4's measurement leaves less, and whether the model fits waits for step 1.3's measurement and a pending decision (the [memory budget](#memory-budget) below). A **3B model** (4-bit) is the best fit: SmolLM3-3B, the starting model (Phase 2 step 1.1, decision 2), needs about 2.07 GiB for its weights and key-value cache at a 4k context (the [memory budget](#memory-budget) gives each candidate's figure), and roughly a minute per summary on its 4-core i5-6500T (measured in step 3.1). That is fine for a queue handling 10–20 posts a month. A 7–8B model would be tight on `rl-onprem-cp02`; moving the model to `rl-onprem-cp03` (6 cores, more memory) is a possible later experiment.
+
+### Memory budget
+
+Each node's memory, as `kubectl top nodes` reported it after the last Phase 1 step that recorded it, against what Phase 2 places there. `kubectl top nodes` gives memory in use as a share of the node's **allocatable** memory unless `--show-capacity` is passed ("Print node resources based on Capacity instead of Allocatable(default) of the nodes", [kubectl top node](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/kubectl_top_node/), read 2026-12-29; step 4.4 did not record the flag). Kubernetes defines allocatable memory as "the amount of compute resources that are available for pods" and calculates "by subtracting `kubeReserved`, `systemReserved`, and the eviction thresholds from the node's `Capacity`" ([Reserve Compute Resources for System Daemons](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/), read 2026-12-29). Every node reserves 512 MiB for `systemReserved`, 512 MiB for `kubeReserved` and 300 MiB for the memory eviction threshold (`russetleaf-infra/envs/onprem/talos.tf`). Assuming the kernel reports about 7.7 GiB of an 8 GiB node's memory and about 15.5 GiB of a 16 GiB node's, an 8 GiB node has about 6.4 GiB allocatable and a 16 GiB node about 14.2 GiB; these are estimates, and step 1.3 replaces them with each node's Allocatable figure from `kubectl describe node`. The [Phase 1 design](../phase-1-russetleaf-dev/design.md)'s memory table gives the Phase 1 estimates this table measures against.
+
+| Node | Memory | Measured (Phase 1 step 4.4, 2026-12-18) | Phase 2 places there | Budget |
+|---|---|---|---|---|
+| `rl-onprem-cp01` | 8 GiB | 50% (about 3.2 GiB of about 6.4 GiB) | kagent (step 5.2b); the pgvector database, about 0.3 GiB, and the knowledge-base search server (step 5.2c); MLflow, if `rl-onprem-cp03` passes its budget (step 4.4) | No figure set; steps 5.2b and 5.2c record the result here |
+| `rl-onprem-cp02` (the LLM node) | 8 GiB | 58% (about 3.7 GiB of about 6.4 GiB, about 2.7 GiB unused) | llama.cpp with SmolLM3-3B at Q4_K_M, about 2.07 GiB for its weights and key-value cache at a 4k context ([model memory](#model-memory) below), from step 3.1; the ARC runners (step 4.2) | llama.cpp's memory limit leaves about 0.9 GiB free ("about 1 GB", [ADR 2003](adr/2003-self-hosted-model-on-cp02.md)); node total about 6.1–6.5 GiB ("about 6.5–7 GB", the same ADR) |
+| `rl-onprem-cp03` | 16 GiB | 25% (about 3.5 GiB of about 14.2 GiB) | MLflow (step 4.4), Argo Workflows and the online evaluation (step 4.6) | Under about 85%, past which MLflow or Backstage moves to `rl-onprem-cp01` ([ADR 1020](../phase-1-russetleaf-dev/adr/1020-three-node-ha-onprem-cluster.md); the [Phase 1 design](../phase-1-russetleaf-dev/design.md)'s memory rule) |
+
+**`rl-onprem-cp02` against the design:** on step 4.4's figure and the estimated allocatable memory, about 2.7 GiB is unused; keeping about 0.9 GiB free, as [ADR 2003](adr/2003-self-hosted-model-on-cp02.md) asks, leaves about 1.8 GiB for llama.cpp and the runners, below the 2.07 GiB SmolLM3-3B needs at a 4k context ([model memory](#model-memory) below). That premise differs from the design's "about 5–5.5 GB free" (about 4.7–5.1 GiB) in [model placement](#model-placement-on-rl-onprem-cp02), which step 1.3 corrects with its measurement. The figure was taken while `rl-onprem-cp02` was an ordinary node, so it includes Phase 1 workloads that step 1.3 moves off, and it predates the agents later Phase 1 steps add to every node (Alloy in step 4.6, Falco in step 7.1, CrowdSec in step 7.9). Whether the model still fits is a pending decision for the operator, set out in the [step 1.3 spec](../specs/phase-2/1.3-memory-fit.md#decisions); [ADR 2003](adr/2003-self-hosted-model-on-cp02.md) is unchanged until it is answered.
+
+#### Model memory
+
+The starting model is SmolLM3-3B, with Qwen3-4B-Instruct-2507 and Granite 3.3 2B Instruct as the alternatives (Phase 2 step 1.1, decision 2, [plan](plan.md#decision-log)); Qwen2.5-3B, the model this design first assumed, stays as the baseline. Each figure is the 4-bit (Q4_K_M) GGUF file plus the key-value (KV) cache for a 4k context (`--ctx-size 4096`, `--parallel 1`) at llama.cpp's default f16 cache type, computed by the verifier on 2026-12-29 from each model's `config.json` on Hugging Face (its layers, key-value heads and head size) and the file sizes the Hugging Face tree API gives for its GGUF repository. llama.cpp's working buffers come on top and are measured in step 3.1.
+
+| Model | GGUF files (Hugging Face account) | Q4_K_M file | KV cache (4k, f16) | Total |
+|---|---|---|---|---|
+| Granite 3.3 2B Instruct | [`ibm-granite`](https://huggingface.co/ibm-granite/granite-3.3-2b-instruct-GGUF) | 1.44 GiB | 320 MiB | 1.75 GiB |
+| Qwen2.5-3B-Instruct (baseline) | [`Qwen`](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF) | 1.96 GiB | 144 MiB | 2.10 GiB |
+| Qwen3-4B-Instruct-2507 | [`unsloth`](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) | 2.33 GiB | 576 MiB | 2.89 GiB |
+| SmolLM3-3B (starting model) | [`ggml-org`](https://huggingface.co/ggml-org/SmolLM3-3B-GGUF) | 1.78 GiB (1,915,305,312 bytes) | 288 MiB | 2.07 GiB |
+
+Against the about 1.8 GiB left for llama.cpp and the runners, only Granite 3.3 2B Instruct fits, and on paper only, with about 0.05 GiB left for the runners and none for the working buffers. SmolLM3-3B is no lighter than the Qwen2.5-3B baseline. A `q8_0` KV cache (`--cache-type-k q8_0 --cache-type-v q8_0`) roughly halves the KV part, which brings SmolLM3-3B to about 1.93 GiB, still above 1.8 GiB. These figures are premises for the [step 1.3 spec](../specs/phase-2/1.3-memory-fit.md#decisions)'s pending decision; they choose neither a model nor a cache type.
 
 ### SLOs
 
@@ -348,3 +376,4 @@ One trace then shows: a post is published → queued → picked up by the summar
 | Self-hosted model | llama.cpp (CPU build) on `rl-onprem-cp02`, CPU-limited to protect etcd | — (not on aws.russetleaf.dev) | ~$2–$4 (electricity for `rl-onprem-cp02`) |
 | Prompt evaluation | GitHub Actions on ARC runners in the cluster | — (not on aws.russetleaf.dev) | (included above) |
 | MLOps lifecycle | MLflow, Argo Workflows, online evaluation with Evidently, feedback, DVC (on-premises cluster); fine-tuning on a rented spot GPU | — (not on aws.russetleaf.dev) | ~$0 always on; a few $ per fine-tuning run |
+| Queue metrics (pending) | The queue's depth, oldest-message age and dead-letter metrics read from CloudWatch, if the [step 2.5 spec](../specs/phase-2/2.5-llm-monitoring.md#decisions)'s decision 2 is answered A (YACE) | — (not on aws.russetleaf.dev) | ~$1.04 under option A (`GetMetricData`), $0 under B or C; pending, not counted until the decision is answered |

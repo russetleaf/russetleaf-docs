@@ -31,13 +31,20 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status | grep -E 'KubeProxyReplacement|Encryption|Cluster health'
     ```
 
+    **Expected,** on a healthy cluster: the three nodes `Ready`; one `cilium` pod per node, `Running` and `1/1` `READY`; then `KubeProxyReplacement:` `True`, the `Encryption:` line, and `Cluster health:` `3/3 reachable`. A broken change shows nodes `NotReady`, pods in `CrashLoopBackOff` or not `Ready`, or `Cluster health` below `3/3`; an `exec` that fails means the agent pod it picked is not running, which is itself the symptom.
+
 2. **What changed:** the last syncs of the `cilium` Application and the commit they applied:
 
     ```bash
+    kubectl config view --minify -o jsonpath='{..namespace}'; echo
     kubectl config set-context --current --namespace=argocd
     argocd app history cilium --core
     git -C ~/GitHub/russetleaf-gitops log --oneline -5 -- platform/cilium bootstrap/onprem/cilium.yaml
+    kubectl -n kube-system rollout history daemonset/cilium
+    kubectl -n kube-system rollout history deployment/cilium-operator
     ```
+
+    **Expected:** the current namespace first (note it: `set-context` changes the kubeconfig itself, not only this terminal, and [Checks after a fix](#checks-after-a-fix) restores it; an empty line means `default`); `Context "admin@rl-onprem" modified.`; the Application's sync history, with the revision of each sync; the last commits that touched Cilium; the DaemonSet's and the operator Deployment's revisions. Note the commit that broke Cilium; Fix 1 reads it by number, and Fix 2 uses the revisions. A change that touched the operator's pod template shows as a new operator revision at the time of the sync; a change to `cilium-config` alone shows as no new revision of either.
 
 3. **Whether Argo CD can sync:** its pods running, and the `cilium` Application showing a sync status rather than an error:
 
@@ -46,7 +53,7 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     kubectl -n argocd get application cilium
     ```
 
-    If Argo CD's pods run and the Application answers, use Fix 1; otherwise Fix 2.
+    **Expected:** every Argo CD pod `Running` and `Ready`; the Application `cilium` with a `SYNC STATUS` (`Synced` or `OutOfSync`) and a `HEALTH STATUS`. If Argo CD's pods run and the Application answers, use Fix 1; otherwise Fix 2.
 
 ## Likely causes
 
@@ -58,15 +65,97 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
 
 ### Fix 1: revert in Git and sync (Argo CD can sync)
 
-1. **Revert the change** in `russetleaf-gitops`: a revert of the commit found in Checks, step 2, through a pull request as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), merged once its checks pass:
+1. **Revert the change** in `russetleaf-gitops`: a revert of the commit found in Checks, step 2, through a pull request as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), merged once its checks pass. The blocks are those of the [CoreDNS rollback runbook](rollback-coredns.md#fix-1-revert-in-git-and-sync-names-still-resolve)'s Fix 1, step 1, with Cilium's paths. First, read-only, the clone's state:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops branch --show-current
+    git -C ~/GitHub/russetleaf-gitops status --short --untracked-files=no
+    ssh-add -l | grep -c 'russetleaf git signing'
+    ```
+
+    **Expected:** a branch name, no `status` output, and `1`: the commit-signing key is loaded in the SSH agent (commits are signed with the key file `~/.ssh/id_ed25519_russetleaf_git_signing` through `ssh-agent`, not with a YubiKey; [workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md), Part 1, step 5, which gives the key's comment, `<hostname> russetleaf git signing`). If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. If the count is `0`, load the key with the next block, on its own and not logged, since `ssh-add` prompts; the prompt is `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`, and the answer is the passphrase in the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
+
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. Then bring `main` up to date and list the newest commits that touched Cilium; this changes nothing in the cluster or on GitHub. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
-    git switch main && git pull
-    git switch -c revert-cilium-<short-sha>
-    git revert --no-edit <sha>
-    git push -u origin revert-cilium-<short-sha>
+    git switch main && git pull --ff-only
+    git log -5 --format='%h %s' -- platform/cilium bootstrap/onprem/cilium.yaml | cat -n
     ```
+
+    **Expected:** `Already up to date.` or a fast-forward, then up to five commits, numbered from 1 (the newest). Find the broken one, the commit Checks, step 2, found (usually `1`). Then enter its number, in a block of its own, not logged, since `read` waits for the answer and the next pasted line would become it; the prompt is `Number of the broken commit (1-5):`, and the answer is the number from the list, typed:
+
+    ```bash
+    read -r -p 'Number of the broken commit (1-5): ' n && printf '%s\n' "${n}" >/dev/shm/rl-cilium-revert-n
+    ```
+
+    **Expected:** no output. Then show the chosen commit, read-only, reading the number back from `/dev/shm`:
+
+    ```bash
+    n="$(cat /dev/shm/rl-cilium-revert-n 2>/dev/null)"
+    if [[ "${n}" =~ ^[1-5]$ ]]; then git -C ~/GitHub/russetleaf-gitops log -1 --skip=$((n - 1)) --format='%h %s' -- platform/cilium bootstrap/onprem/cilium.yaml; else echo "number: ${n:-NONE}, not 1 to 5"; fi
+    ```
+
+    **Expected:** the chosen commit's one-line summary; nothing is created yet. If it is not the broken commit, or the line says `not 1 to 5`, enter the number again (the `read` block) and show it again.
+
+    Then create the revert. The block reads the number back from `/dev/shm`, since a logged block's variables do not reach the next one, and creates nothing unless the number is 1 to 5 and names a commit. The revert commit is signed through the SSH agent with no prompt (the signing key loaded above); only the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    for _ in 1; do
+      n="$(cat /dev/shm/rl-cilium-revert-n 2>/dev/null)"
+      [[ "${n}" =~ ^[1-5]$ ]] || { echo "number: ${n:-NONE}, not 1 to 5: nothing created"; break; }
+      bad="$(git log -1 --skip=$((n - 1)) --format=%H -- platform/cilium bootstrap/onprem/cilium.yaml)"
+      [ -n "${bad}" ] || { echo "no commit at number ${n}: nothing created"; break; }
+      git log -1 --oneline "${bad}"
+      git switch -c "pm-revert-cilium-${bad:0:7}" &&
+        git revert --no-edit "${bad}" &&
+        git push -u origin "pm-revert-cilium-${bad:0:7}"
+    done
+    rm -f /dev/shm/rl-cilium-revert-n
+    ```
+
+    **Expected:** the chosen commit's one-line summary; `Switched to a new branch 'pm-revert-cilium-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-cilium-<short-sha>'`. If the summary is not the broken commit, stop, and undo the branch (the push asks for a touch of the YubiKey):
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    short="$(git branch --show-current | sed -n 's/^pm-revert-cilium-//p')"
+    if [ -n "${short}" ]; then
+      git switch main
+      git branch -D "pm-revert-cilium-${short}"
+      git push origin --delete "pm-revert-cilium-${short}"
+    else
+      echo "not on a pm-revert-cilium branch: nothing undone"
+    fi
+    ```
+
+    **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-cilium-<short-sha>`, and the remote branch deleted. Then go back to the list above, enter the right number, and create the revert again.
+
+    Then open the pull request from the repository's template; the block reads the short hash back from the branch's name:
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    short="$(git branch --show-current | sed -n 's/^pm-revert-cilium-//p')"
+    [ -n "${short}" ] && gh pr create --title "Revert the Cilium change ${short} (emergency change)" --body-file .github/pull_request_template.md || echo "not on a pm-revert-cilium branch: stop"
+    ```
+
+    **Expected:** the pull request's address. Fill in the pull request's body on GitHub now (the Change section for an emergency change). Then wait for its checks and merge it; the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    for _ in $(seq 1 30); do
+      [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
+      sleep 10
+    done
+    gh pr checks --watch && gh pr merge --squash
+    git switch main && git pull --ff-only
+    ```
+
+    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`; the merge; `Switched to branch 'main'`, then `main` fast-forwarded to the squashed revert. The merge is run without `--delete-branch`, since the repository deletes a merged branch on GitHub itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8); the local branch `pm-revert-cilium-…` stays and does no harm. If a check fails, nothing is merged: fix the cause before running the block again.
 
 2. **Sync Cilium by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 
@@ -76,21 +165,69 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     kubectl -n kube-system rollout status ds/cilium --timeout=300s
     ```
 
-    Expected: `Phase: Succeeded`, the rollout status reporting the DaemonSet rolled out, and the `cilium` Application `Synced` and `Healthy`.
+    **Expected:** `Phase: Succeeded`, the rollout status reporting that the DaemonSet `cilium` `successfully rolled out`, and the `cilium` Application `Synced` and `Healthy`. If the refresh or the sync fails because Argo CD cannot reach Git or its own components, use Fix 2.
+
+3. **Check** with [Checks after a fix](#checks-after-a-fix).
 
 ### Fix 2: roll back Cilium's workloads from the workstation (Argo CD cannot sync)
 
-1. **Roll back the DaemonSet,** and the operator's Deployment if the change touched it, to their previous revision ([Cilium's upgrade guide](https://docs.cilium.io/en/stable/operations/upgrade/)):
+1. **Roll back the DaemonSet** to its previous revision ([Cilium's upgrade guide](https://docs.cilium.io/en/stable/operations/upgrade/)):
 
     ```bash
     kubectl -n kube-system rollout undo daemonset/cilium
     kubectl -n kube-system rollout status ds/cilium --timeout=300s
-    kubectl -n kube-system rollout undo deployment/cilium-operator
     ```
 
-    This reverts only the workloads' pod templates, not ConfigMaps such as `cilium-config`. A broken value in `cilium-config` stays until Fix 1 applies the reverted values.
-2. **Revert in Git** as in Fix 1, step 1, so that Argo CD does not apply the broken change again; until then the `cilium` Application shows `OutOfSync`, which is expected.
-3. **Sync once Argo CD works again,** as in Fix 1, step 2, so the ConfigMaps match the reverted values too.
+    **Expected:** `daemonset.apps/cilium rolled back`, then the rollout status reporting that the DaemonSet `cilium` `successfully rolled out`. This reverts only the workloads' pod templates, not ConfigMaps such as `cilium-config`. A broken value in `cilium-config` stays until Fix 1 applies the reverted values.
+
+2. **The operator's Deployment, only if the change touched it.** First, read-only, its state and revisions:
+
+    ```bash
+    kubectl -n kube-system get deployment cilium-operator
+    kubectl -n kube-system rollout history deployment/cilium-operator
+    ```
+
+    **Expected:** the Deployment with its `READY` count, then its revisions. Roll it back only if the broken change touched it: its newest revision dates from the broken sync (Checks, step 2, listed its revisions before the change), or it is not fully `READY`. Otherwise leave it, since an undo would move it to an older revision the change never replaced. To roll it back:
+
+    ```bash
+    kubectl -n kube-system rollout undo deployment/cilium-operator
+    kubectl -n kube-system rollout status deployment/cilium-operator --timeout=300s
+    ```
+
+    **Expected:** `deployment.apps/cilium-operator rolled back`, then the rollout status reporting that the Deployment `cilium-operator` `successfully rolled out`.
+
+3. **Revert in Git:** run every block of Fix 1, step 1, in order (the read-only check of the clone, the signing key, the list of commits, the number, the summary, the revert, the pull request and the merge, with the undo block only if the summary is wrong), with the same **Expected**, so that Argo CD does not apply the broken change again. Until the merge, the `cilium` Application shows `OutOfSync`, which is expected.
+4. **Sync once Argo CD works again,** so the ConfigMaps match the reverted values too:
+
+    ```bash
+    argocd app get cilium --core --hard-refresh
+    argocd app sync cilium --core --timeout 300
+    kubectl -n kube-system rollout status ds/cilium --timeout=300s
+    ```
+
+    **Expected:** `Phase: Succeeded`; the DaemonSet `cilium` `successfully rolled out`; the Application `Synced` and `Healthy`.
+5. **Check** with [Checks after a fix](#checks-after-a-fix).
+
+### Checks after a fix
+
+1. **The nodes and Cilium,** the commands of Checks, step 1:
+
+    ```bash
+    kubectl get nodes
+    kubectl -n kube-system get pods -l k8s-app=cilium -o wide
+    kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status | grep -E 'KubeProxyReplacement|Encryption|Cluster health'
+    ```
+
+    **Expected:** the three nodes `Ready`; one `cilium` pod per node, `Running` and `Ready`; `Cluster health:` `3/3 reachable`.
+
+2. **The cluster recovers,** and the kubeconfig's namespace is restored, since Checks, step 2, changed it:
+
+    ```bash
+    kubectl -n argocd get applications
+    kubectl config set-context --current --namespace=default
+    ```
+
+    **Expected:** every Application `Synced` and `Healthy` (an Application left `OutOfSync` by the incident syncs by hand); `Context "admin@rl-onprem" modified.` (use the namespace noted in Checks, step 2, if it was not `default`); the alerts in [Symptoms](#symptoms) resolve.
 
 ## Escalation
 
