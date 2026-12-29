@@ -90,6 +90,7 @@ nav:
       - Documentation: standards/documentation.md
       - Naming: standards/naming.md
   - Reviews:
+      - "AWS security review checklist (draft)": reviews/aws-security-review-draft.md
       - "Project review, 2026-12-27": reviews/project-review-2026-12-27.md
   - "Phase 1: russetleaf.dev":
       - Design: phase-1-russetleaf-dev/design.md
