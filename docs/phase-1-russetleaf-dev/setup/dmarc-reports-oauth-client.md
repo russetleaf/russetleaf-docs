@@ -24,9 +24,9 @@ Every terminal block below sets the variables it needs itself. The blocks that o
 ## Part 1: Check the reports mailbox (read-only)
 
 1. **Open the Admin console as the super administrator:** open a new private window in Firefox (**☰ → New private window**), go to `https://admin.google.com` and sign in as `<name>-admin@russetleaf.dev`. Google asks, in order, for the address, the password (the **Password** of the Bitwarden item `Google Workspace russetleaf - super admin login`, copied from the desktop app), then a touch of `yubikey-primary` and, if Firefox asks for the security key's PIN, the primary YubiKey's FIDO2 PIN from the Bitwarden item `YubiKeys - PINs`. **Expected:** the Admin console's home page, with `<name>-admin@russetleaf.dev` behind the profile picture at the top right.
-2. **The account and its role:** **Menu → Directory → Users**, then select `russetleaf-dmarc-reports@russetleaf.dev` in the list. On its account page, open **Admin roles and privileges**. **Expected:** exactly one role, a custom role, and, opened from **Menu → Account → Admin roles** → that role → **Privileges**, only **Reports** ticked under **Admin console privileges** and nothing under **Admin API privileges**. If the account is missing, has no role or has more than **Reports**, stop: the reports mailbox is set up first (step 7.16's Workspace task).
+2. **The account and its role:** **Menu → Directory → Users**, then select `russetleaf-dmarc-reports@russetleaf.dev` in the list. On its account page, open **Admin roles and privileges**. **Expected:** exactly one role, a custom role, and, opened from **Menu → Account → Admin roles** → that role → **Privileges**, only **Reports** under **Admin settings privileges** and nothing else. If the account is missing, has no role or has more than **Reports**, stop: the reports mailbox is set up first (step 7.16's Workspace task).
 3. **The group:** **Menu → Directory → Groups** → `dmarc-reports` → **Members**. **Expected:** `russetleaf-dmarc-reports@russetleaf.dev` listed. If not, stop as in step 2.
-4. **Trusted internal apps** (the setting [Cloudflare Zero Trust setup guide](cloudflare-zero-trust.md), Part 5, step 9, turned on): **Menu → Security → Access and data control → API controls**, select **Settings**, then **Internal apps**. **Expected:** **Trust internal apps** checked. If it is not, check it and select **Save**; the screen shows the box checked once saved.
+4. **Trusted internal apps** (the setting [Cloudflare Zero Trust setup guide](cloudflare-zero-trust.md), Part 5, step 9, turned on): **Menu → Security → Access and data control → API controls**, click **Settings** to expand the settings group. **Expected:** under **Internal apps**, the box **Trust internal apps** checked ("This allows internal apps built by your organization to access restricted Google Workspace APIs"). If it is not, check it and click **Save**; the box shows checked once saved, and Google says "Changes can take up to 24 hours but typically happen more quickly."
 
 Keep this window open for Part 3.
 
@@ -34,7 +34,7 @@ Keep this window open for Part 3.
 
 1. **Open the Google Cloud console in the same window:** go to `https://console.cloud.google.com`, still signed in as `<name>-admin@russetleaf.dev`. In the project picker at the top, select `russetleaf`. **Expected:** `russetleaf` shown in the picker. If the picker does not list it, stop: the project is created by the [Cloudflare Zero Trust setup guide](cloudflare-zero-trust.md), Part 5, step 5.
 2. **Enable the two APIs:** **Menu → APIs & Services → Library**. Search for `Gmail API`, select it, and select **Enable**. Return to **Library**, search for `Admin SDK API`, select it, and select **Enable**. Google documents only the **Enable** button; once an API is enabled, its page shows that it is enabled and offers **Manage** in place of **Enable**. **Expected:** both APIs listed under **Menu → APIs & Services → Enabled APIs & services**. An API already enabled shows **Manage** at once; leave it.
-3. **Check the consent screen's audience:** **Menu → Google Auth platform → Audience**. **Expected:** **User type** **Internal**, set when the consent screen was branded (Cloudflare Zero Trust setup guide, Part 5, step 6). Internal limits the client to the organization's own accounts; if it shows **External**, stop and bring it to the operator.
+3. **Check the consent screen's audience:** **Menu → Google Auth platform → Audience**. **Expected:** **User Type** **Internal**, set when the consent screen was branded (Cloudflare Zero Trust setup guide, Part 5, step 6). Internal limits the client to the organization's own accounts; if it shows **External**, stop and bring it to the operator.
 4. **Create the client:** **Menu → Google Auth platform → Clients**, then **Create Client**. Set **Application type** to **Desktop app** and **Name** to `rl-onprem-dmarc-reports` ([naming standard](../../standards/naming.md#google-workspace): OAuth clients are `rl-<site>-<app>`). Leave **Use this client for an AI-powered agent** cleared. Select **Create**. **Expected:** a dialog showing the **Client ID** and the **Client secret**, each with a copy button. Google shows the full secret only "once, at the time of its creation", so do not close the dialog before the next step; do not download the JSON file, since Part 4 builds the file it needs from Bitwarden.
 5. **Save the client in Bitwarden at once:** in the desktop app, **+ Add**, then **Login**:
     - **Name:** `Google Workspace russetleaf - rl-onprem-dmarc-reports OAuth client`
@@ -42,7 +42,7 @@ Keep this window open for Part 3.
     - **Password:** the **Client secret**, with its copy button
     - **Notes:** `Google Cloud project russetleaf; Desktop app client for parsedmarc and the Workspace audit job (step 7.16); refresh token in the field "refresh token"`
 
-    Select **Save**, then close Google's dialog. **Expected:** the client `rl-onprem-dmarc-reports` listed under **OAuth 2.0 Client IDs**, of type **Desktop**.
+    Select **Save** in Bitwarden, then close Google's dialog. Google does not document this dialog or its buttons; its close button is the one at the bottom right of the dialog, below the secret, labeled **OK** or **Close** on the screen (not **Download JSON**). **Expected:** the client `rl-onprem-dmarc-reports` listed under **OAuth 2.0 Client IDs**, of type **Desktop**.
 6. **Check the item is found** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). In a terminal, check the CLI first, read-only, in the project's data folder:
 
     ```bash
@@ -66,18 +66,20 @@ Keep this window open for Part 3.
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end)")'
     ```
 
-    Expected: `Syncing complete.`, `1 item(s) named Google Workspace russetleaf - rl-onprem-dmarc-reports OAuth client`, then `username: set; password: set; notes: set`. `0 item(s)` means the name differs or the item was saved in another account; `2 item(s)` means a duplicate: fix it in the desktop app before going on. Part 5 shows the item **works**.
+    Expected: `Syncing complete.`, `1 item(s) named Google Workspace russetleaf - rl-onprem-dmarc-reports OAuth client`, then `username: set; password: set; notes: set`. `0 item(s)` means the name differs or the item was saved in another account; `2 item(s)` means a duplicate: fix it in the desktop app before going on. The item **works** when Part 4's consent, which reads the client ID and secret from it, succeeds; Part 5 then checks the whole item, refresh token included.
 
 ## Part 3: Trust the client under the API controls
 
-Back in the Admin console tab of the same private window, still signed in as the super administrator. The path is Google's ([control which third-party and internal apps access Google Workspace data](https://knowledge.workspace.google.com/admin/apps/control-which-third-party-and-internal-apps-access-google-workspace-data)):
+Back in the Admin console tab of the same private window, still signed in as the super administrator. The path is Google's ([control which apps access Google Workspace data](https://knowledge.workspace.google.com/admin/apps/control-which-apps-access-google-workspace-data), "Configure a new app"):
 
-1. **Menu → Security → Access and data control → API controls**, then **Manage Third-Party App Access**. **Configured apps** are shown by default.
-2. Under **Configured apps**, select **Add app**, then **OAuth App Name or Client ID**.
-3. Enter the client ID (copy it from the **Username** of the Bitwarden item `Google Workspace russetleaf - rl-onprem-dmarc-reports OAuth client`) and select **Search**.
-4. Point to the app `russetleaf` in the results and click **Select**. Tick the box of the client ID and click **Select** again.
-5. Select **Trusted**, then **Configure**. **Expected:** the app listed under **Configured apps** with **Access** **Trusted**, and its **ID** ending with `.apps.googleusercontent.com`.
-6. **Restricted services (read-only):** on the **API controls** page, select **Manage Google Services**. Note whether **Gmail** and any reporting or Admin SDK service show **Restricted** or **Unrestricted**; a trusted app reaches both, so nothing changes here. Google does not document whether the Reports API is one of these services; Part 5's test call to `activities.list` shows the client reaches it, and the result is recorded in the [step 7.16 spec](../../specs/phase-1/7.16-mail-and-identity-monitoring.md)'s Outcome.
+1. **Menu → Security → Access and data control → API controls**, then **Manage App Access**.
+2. For **Configured apps**, click **Configure new app**.
+3. "Enter the app's name or client ID, then click **Search**": the client ID, copied from the **Username** of the Bitwarden item `Google Workspace russetleaf - rl-onprem-dmarc-reports OAuth client`.
+4. "Click the app in the search results list": `russetleaf`.
+5. For **Scope**, leave the top organizational unit selected ("Leave this selected to set access for all users in your organization"), and click **Continue**.
+6. For **Access to Google data**, choose **Trusted** ("Can access all Google services (both restricted and unrestricted)"), leave the Context-Aware Access exemption cleared, and click **Continue**.
+7. "Review settings for the new app, then click **Finish**." **Expected:** the app listed under **Configured apps** with its access **Trusted**, and its ID ending with `.apps.googleusercontent.com`. Google says changes "can take up to 24 hours but typically happen more quickly."
+8. **Restricted services (read-only):** on the **API controls** page, select **Manage Google Services**. Note whether **Gmail** and any reporting or Admin SDK service show **Restricted** or **Unrestricted**; a trusted app reaches both, so nothing changes here. Google does not document whether the Reports API is one of these services; Part 5's test call to `activities.list` shows the client reaches it, and the result is recorded in the [step 7.16 spec](../../specs/phase-1/7.16-mail-and-identity-monitoring.md)'s Outcome.
 
 Close the private window when done: the consent in Part 4 needs a window signed in as the reports mailbox only.
 
@@ -108,13 +110,13 @@ The consent runs the OAuth 2.0 authorization code flow for an installed applicat
     ```
 
     Expected: a line `Please visit this URL to authorize this application:` followed by an address starting `https://accounts.google.com/o/oauth2/auth?`, and the command waiting.
-4. **Consent:** select the whole address in the terminal, copy it, paste it into the private window's address bar from step 2, and press Enter. Google's consent screen names the app `russetleaf` and the account `russetleaf-dmarc-reports@russetleaf.dev`, and lists two permissions, one for Gmail and one for the audit reports; Google does not document their wording or the screen's buttons. If each permission has a checkbox, tick both (or **Select all**). Select the button that continues (labeled **Continue** or **Allow**, at the bottom right). **Expected:** the private window shows "The authentication flow has completed. You may close this window.", and the terminal prints `credentials saved: /dev/shm/rl-dmarc-reports-token.json` and returns to the prompt. If Google shows `Error 400: admin_policy_enforced`, Part 3's trust did not apply: wait 10 minutes and repeat steps 3 and 4. If it shows `org_internal`, the window is signed in as an account outside russetleaf.dev.
+4. **Consent:** select the whole address in the terminal, copy it, paste it into the private window's address bar from step 2, and press Enter. Google's consent screen names the app `russetleaf` and the account `russetleaf-dmarc-reports@russetleaf.dev`, and lists two permissions, one for Gmail and one for the audit reports; Google does not document their wording or the screen's buttons. If each permission has a checkbox, tick both (or **Select all**). Select the button that continues (labeled **Continue** or **Allow**, at the bottom right). **Expected:** the private window shows "The authentication flow has completed. You may close this window.", and the terminal prints `credentials saved: /dev/shm/rl-dmarc-reports-token.json` and returns to the prompt. If Google shows `Error 400: admin_policy_enforced`, Part 3's trust has not applied yet (Google: "Changes can take up to 24 hours but typically happen more quickly."): wait, then repeat steps 3 and 4. If it shows `org_internal`, the window is signed in as an account outside russetleaf.dev.
 5. **Save the refresh token in the Bitwarden item** as a hidden field, `refresh token`, read from the file and never shown, then delete both files:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     n='Google Workspace russetleaf - rl-onprem-dmarc-reports OAuth client'
-    jq -r '"refresh token: \(if (.refresh_token // "") == "" then "MISSING" else "present" end); scopes: \(.scopes | sort | join(" "))"' /dev/shm/rl-dmarc-reports-token.json
+    jq -r '"refresh token: \(if (.refresh_token // "") == "" then "MISSING" else "set" end); scopes: \(.scopes | sort | join(" "))"' /dev/shm/rl-dmarc-reports-token.json
     id="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | if length == 1 then .[0].id else empty end')"
     [ -n "${id}" ] && jq -e '(.refresh_token // "") != ""' /dev/shm/rl-dmarc-reports-token.json >/dev/null \
       && bw get item "${id}" \
@@ -123,7 +125,7 @@ The consent runs the OAuth 2.0 authorization code flow for an installed applicat
     shred -u /dev/shm/rl-dmarc-reports-client.json /dev/shm/rl-dmarc-reports-token.json && echo "files deleted"
     ```
 
-    Expected: `refresh token: present; scopes: https://www.googleapis.com/auth/admin.reports.audit.readonly https://www.googleapis.com/auth/gmail.modify`, then `saved: Google Workspace russetleaf - rl-onprem-dmarc-reports OAuth client; fields: refresh token`, then `files deleted`. A missing refresh token means Google did not issue one: revoke the app's access as in [If something goes wrong](#if-something-goes-wrong) and repeat this part. Close the private window.
+    Expected: `refresh token: set; scopes: https://www.googleapis.com/auth/admin.reports.audit.readonly https://www.googleapis.com/auth/gmail.modify`, then `saved: Google Workspace russetleaf - rl-onprem-dmarc-reports OAuth client; fields: refresh token`, then `files deleted`. A missing refresh token means Google did not issue one: revoke the app's access as in [If something goes wrong](#if-something-goes-wrong) and repeat this part. Close the private window. Part 5 is the item's **works** check, with the refresh token read back from Bitwarden.
 
 ## Part 5: Check the item works
 
@@ -166,7 +168,7 @@ Skip this part if `aws sts get-caller-identity --profile rl-onprem-admin --query
 aws sso login --sso-session russetleaf
 ```
 
-The command opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). The profile `rl-onprem-admin` is the account russetleaf-onprem with the `admin` permission set. **Expected:** the terminal prints `Successfully logged into Start URL:` and the portal's address.
+The command opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of `yubikey-primary` and, if Firefox asks for the security key's PIN, the primary YubiKey's FIDO2 PIN from the Bitwarden item `YubiKeys - PINs`, then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). The profile `rl-onprem-admin` is the account russetleaf-onprem with the `admin` permission set. **Expected:** the terminal prints `Successfully logged into Start URL:` and the portal's address.
 
 ## Part 7: Put the token in Secrets Manager
 
@@ -207,7 +209,7 @@ Once the Applications `dmarc` and `workspace-audit` are synced, External Secrets
 
 - **`invalid_grant` when refreshing:** the token was revoked, went unused for six months, or the reports mailbox's password changed (Google: a refresh token stops working when "The user changed passwords and the refresh token contains Gmail scopes"). Repeat Parts 4, 5 and 7; the new token replaces the field `refresh token`, and the old one is refused, which Part 5 shows if run with the old value.
 - **Revoking the token** (a leak, or before a new consent when Google issues no refresh token): in a private window signed in as `russetleaf-dmarc-reports@russetleaf.dev` (as in Part 4, step 2), open the Google Account's linked apps page, `https://myaccount.google.com/linkedapps`, select **Access to your Google Account**, select `russetleaf`, then **See details**, **Remove access** and **Confirm** (Google Account Help's page on linked apps, under [References](#references)). **Expected:** `russetleaf` no longer listed. Changing the reports mailbox's password also ends tokens with Gmail scopes. Then repeat Parts 4, 5 and 7, and the credential leak runbook's steps for the cluster. The menu label **Access to your Google Account** is Google's own. <!-- style: allow -->
-- **`Error 400: admin_policy_enforced` at the consent:** the client is not trusted, or the API controls block it: check Part 3 and the **Settings → Unconfigured third-party apps** setting under **API controls**.
+- **`Error 400: admin_policy_enforced` at the consent:** the client is not trusted yet, or the API controls block it: check Part 3 and the **Settings → Unconfigured third-party apps** setting under **API controls**. A change there is not immediate: "Changes can take up to 24 hours but typically happen more quickly."
 - **`access_denied` or `org_internal`:** the window was signed in as another account; repeat Part 4 from step 2 in a new private window.
 - **The port is in use:** stop the program listening on 8080 (`ss -ltnp 'sport = :8080'` names it) and repeat Part 4 from step 3.
 
@@ -217,12 +219,12 @@ The official pages these steps follow, each checked on the date shown. When a pa
 
 - Google: ["Create access credentials"](https://developers.google.com/workspace/guides/create-credentials) (a Desktop app client), checked 2026-12-29
 - Google: ["Enable Google Workspace APIs"](https://developers.google.com/workspace/guides/enable-apis), checked 2026-12-29
-- Google: ["Control which third-party & internal apps access Google Workspace data"](https://knowledge.workspace.google.com/admin/apps/control-which-third-party-and-internal-apps-access-google-workspace-data), checked 2026-12-29
+- Google: ["Control which apps access Google Workspace data"](https://knowledge.workspace.google.com/admin/apps/control-which-apps-access-google-workspace-data) (configuring a new app, the **Internal apps** setting), checked 2026-12-29
 - Google: ["Using OAuth 2.0 to Access Google APIs" (refresh token expiration)](https://developers.google.com/identity/protocols/oauth2#expiration), checked 2026-12-29
 - Google: ["Activities: list" (Reports API)](https://developers.google.com/workspace/admin/reports/reference/rest/v1/activities/list), checked 2026-12-27; its method and parameters checked against the Reports API's discovery document (`https://admin.googleapis.com/$discovery/rest?version=reports_v1`) on 2026-12-29
 - Google: ["Method: users.labels.list" (Gmail API)](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.labels/list), checked 2026-12-29
 - Google: ["Create, edit, and delete custom admin roles"](https://knowledge.workspace.google.com/admin/users/create-edit-and-delete-custom-admin-roles), checked 2026-12-27
 - Google: ["Administrator privilege definitions"](https://knowledge.workspace.google.com/admin/users/administrator-privilege-definitions), checked 2026-12-27
 - Google: ["Manage links between your Google Account & apps from other developers"](https://support.google.com/accounts/answer/13533235), checked 2026-12-29
-- Google: ["google-auth-oauthlib" on PyPI](https://pypi.org/project/google-auth-oauthlib/) (the `google-oauthlib-tool` command, read in the package's source), checked 2026-12-29
+- Google: [`google-auth-oauthlib`'s source, now in the `google-cloud-python` repository](https://github.com/googleapis/google-cloud-python/tree/main/packages/google-auth-oauthlib) (the `google-oauthlib-tool` command; version 1.5.0 on [PyPI](https://pypi.org/project/google-auth-oauthlib/1.5.0/) provides the `tool` extra), checked 2026-12-29
 - parsedmarc: ["Using parsedmarc" (the `gmail_api` section)](https://domainaware.github.io/parsedmarc/usage.html), checked 2026-12-29
