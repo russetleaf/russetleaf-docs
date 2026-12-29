@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened when the operator answers the decisions below
 - **Plan:** outside the plan steps; the operator's answer C on overnight pushes ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-28, "Agents push overnight with a push credential of their own, pending its design")
 - **Tier / estimate:** project work (`pm`) / 14–22 hours, pending the answers below
-- **Status:** Draft; decisions 1 to 6 pending the operator. The quoted passages were read on 2026-12-29 by the agent that wrote this spec, checked by the verifier the same night, and corrected from its findings
+- **Status:** Decisions 1 to 9 answered by the operator on 2026-12-29, each A, recorded in [pull request #487](https://github.com/russetleaf/russetleaf-docs/pull/487) (decision 8 in [pull request #488](https://github.com/russetleaf/russetleaf-docs/pull/488)); this copy records decision 9 and the Approach's item 4.3 as answered. The quoted passages were read on 2026-12-29 by the agent that wrote this spec, checked by the verifier the same night, and corrected from its findings
 - **Dates:** started 2026-12-29
 
 ## Goal
@@ -43,7 +43,13 @@ The design as recommended below; each choice marked with a decision number is pe
 4. **One command is the agents' only route** (decision 5): `rl-agent-push <branch>`, a Python program kept in `tools/agent_push.py` and installed by `scripts/workstation/setup-ubuntu.sh` to `~/.local/bin/rl-agent-push`, outside every worktree, so an agent cannot run a changed copy through the allowed path. Run inside a clone, it:
     1. refuses unless the branch is `agent/<name>` (or `main` in `russetleaf-agent-state`), the checked-out commit is the branch's, and the clone's `origin` is an SSH address of a repository in the installation;
     2. reads the key from the keyring, signs a JSON Web Token (JWT), and asks GitHub for an installation token limited to that one repository and to `contents: write`, with the `repositories` and `permissions` body parameters;
-    3. runs `git push` to the repository's HTTPS address with the user name `x-access-token`, an address the global rewrite does not match, since it starts with `https://x-access-token@github.com/` rather than `https://github.com/`; the token reaches Git through a credential helper given only on that one `git` command (an empty helper first, which resets the list, then a helper that prints the token from the program's own environment), with `GIT_TERMINAL_PROMPT=0`; nothing is written to any Git configuration file;
+    3. runs `git push` to the repository's HTTPS address with the user name `x-access-token`, an address the global rewrite does not match, since it starts with `https://x-access-token@github.com/` rather than `https://github.com/`; the token reaches Git through `GIT_ASKPASS` (decision 9, answered A): Git asks the installed command itself, run as its `GIT_ASKPASS` program, for the password, and it prints the token from a variable in Git's environment and nothing else, with `GIT_TERMINAL_PROMPT=0`. Git uses `GIT_ASKPASS` only when no credential helper is defined, and three measures keep any helper away, so none can be asked for, or told, the token:
+
+        - an empty temporary `HOME`, so no global configuration is read;
+        - `GIT_CONFIG_NOSYSTEM=1`, so no system configuration is read;
+        - an allowlist of the settings the clone's own configuration may hold, which refuses any credential setting and any other key not on it.
+
+        Nothing is written to any Git configuration file;
     4. revokes the token at once (`DELETE /installation/token`), whatever the push's result, and appends a line (time, repository, branch, commit, result) to `~/.local/state/russetleaf/agent-push.log`.
 
     The token never appears in a command line, the agent's context or a file. The guard hook keeps every rule it has, and adds refusals for: `secret-tool` naming `russetleaf-agent-push`; running `tools/agent_push.py` or a copy of it rather than the installed command; and the file tools on `~/.local/bin/rl-agent-push`. `rl-agent-push agent/<name>` names no refused text, so it needs no exception.
@@ -180,9 +186,9 @@ Six decisions, in the order the build needs them. Each is put to the operator on
 
     **Recommendation: A.** AU-6 a. asks for review at a set frequency for defined unusual activity, which a daily, automatic comparison gives without the noise of B, and IA-5 d. asks for a written revocation procedure, which the runbook is; the dead man's switch covers the check's own failure.
 
-## Pending decisions (2026-12-29): the build
+## Decisions raised by the build (2026-12-29)
 
-The build ([pull request #486](https://github.com/russetleaf/russetleaf-docs/pull/486)) raised this decision. It waits for the operator.
+The build ([pull request #486](https://github.com/russetleaf/russetleaf-docs/pull/486)) raised this decision. The operator answered it on 2026-12-29 (A).
 
 **Decision 9: how the token reaches Git (C D9).**
 
@@ -226,6 +232,8 @@ The reason is the guard hook. Its Write and Edit content check refuses any file 
     - Departure: none from the spec. With the exception, the hook's design changes.
 
 **Recommendation: A.** Both options keep the token temporary, out of any output and limited in scope, as CICD-SEC-6 asks, and both keep it off the command line and out of files. B's one added protection, independence from the allowlist, covers a case that the empty `HOME`, `GIT_CONFIG_NOSYSTEM=1` and the allowlist already close, and each of those is tested. B would cost either a hook exception or the operator's own code. A keeps the hook as it is and changes only the spec's wording.
+
+**Answer (the operator, 2026-12-29): A,** keep `GIT_ASKPASS` as built. The Approach, item 4.3, is changed to describe it and the three measures that keep any credential helper away.
 
 ## Governance updates, in the build's pull request
 
