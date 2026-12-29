@@ -15,7 +15,7 @@ Scan, in each repo where the source exists:
 3. Every phase's improvements list: the open and **Deferred** rows.
 4. The project review in `docs/reviews/`: its open findings.
 5. The decision queue: the **Decisions** section of `~/.local/state/russetleaf/open-items.md`, for rows an agent may settle under AGENTS.md ("The agent decides the rest").
-6. Open pull requests and drafts in all five repos (`gh pr list --repo russetleaf/<repo> --state open --json number,title,isDraft,headRefName,reviewDecision,statusCheckRollup`): failing checks, drafts awaiting review, conflicts.
+6. Open pull requests and drafts in all five repos (`gh pr list --repo russetleaf/<repo> --state open --json number,title,isDraft,headRefName,reviewDecision,statusCheckRollup`): failing checks, drafts awaiting review, conflicts, and pull requests ready to merge (not a draft, every required check passing, no conflict, and no pending decision in them), with the work each merge unblocks: dependent pull requests, rebases, and builds that need its code on `main`.
 7. The code: `TODO` and `FIXME` comments (`git grep -n -E 'TODO|FIXME' origin/main`), the latest runs on `main` that failed (`gh run list --repo russetleaf/<repo> --branch main --limit 10`), and scripts without the bats test the [bash script standard](../../docs/standards/bash.md) requires (`<dir>/tests/<name>.bats` next to each `*.sh`).
 
 For each item, decide whether it needs any of the following, checking AGENTS.md's "The operator decides" with its five categories, including the cases most easily missed (what is published, a "when to revisit" trigger judged as met, a departure from a vendor's "must", making work block go-live or moving a milestone):
@@ -30,6 +30,7 @@ Report, as the Markdown file the coding agent saves, in this form:
 
 - a first line `Scanner run: <YYYY-MM-DD HH:MM> America/New_York`, then the commit of `origin/main` read in each repo;
 - **Independent work:** a table with the columns Repo, Task, Source (a step, a row, a finding, a pull request, or a `path:line`), Agent (`prep`, `reviewer`, `verifier` or the general-purpose agent) and Hours (an estimate), the most work unblocked first; or `None found`;
+- **Merge-ready:** on every run, a table with the columns Repo, Pull request (number and title), Unblocks (the dependent pull requests, rebases and builds) and Hours (the agent hours the merge unblocks, an estimate), the most hours first, for the coding agent to hand over as one batched merge step; or `None`. A waiting pull request with a failing check or a conflict goes under **Independent work** as a fix instead (AGENTS.md, "Decisions are ranked by what they unblock");
 - **Blocked:** each item left out, one line each, with what it waits on (the decision, the hand-off or the cluster);
 - **Not scanned:** any source that could not be read, and why.
 
