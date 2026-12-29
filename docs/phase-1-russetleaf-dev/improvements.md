@@ -13,7 +13,7 @@ Every piece of Phase 1 work that was deliberately put off, in one place: what it
     - **Done:** finished, with the date.
     - **Dropped:** no longer worth doing, with the reason.
 - **Rows are not deleted:** a finished or dropped item keeps its row, so the list also records what was decided.
-- **Later phases** keep their own list in their phase folder, started when the phase begins.
+- **Later phases** keep their own list in their phase folder, which may be started before the phase begins: [Phase 2's](../phase-2-ai-mlops/improvements.md) was started on 2026-12-29 with the items its plan and design already leave for later ([Phase 2 decision log](../phase-2-ai-mlops/plan.md#decision-log), 2026-12-29).
 
 ## The list
 
