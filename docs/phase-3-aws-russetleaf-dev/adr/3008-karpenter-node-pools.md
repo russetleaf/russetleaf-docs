@@ -5,6 +5,8 @@
 - **Applies to:** the EKS cluster's nodes
 - **Phase:** 3
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-29):** the node operating system is **Bottlerocket**, not AL2023 (the operator's answer to decision 5 of the [step 0.2 spec](../../specs/phase-3/0.2-decisions.md#decisions)), confirmed by a spike at the start of step 1.4; if the spike fails, AL2023 stays. The `EC2NodeClass` below takes Bottlerocket's AMI family, a pinned Bottlerocket AMI version tracked by Renovate, and the kubelet limits in Bottlerocket's TOML user data where the `EC2NodeClass`'s kubelet settings do not cover them.
+
 ## Context
 
 EKS nodes cost money by the hour, demos are short, and traffic during a load test varies widely. Fixed managed node groups would sit partly idle and cannot pick cheaper instance types or spot capacity flexibly.
@@ -14,7 +16,7 @@ EKS nodes cost money by the hour, demos are short, and traffic during a load tes
 - **A small managed node group** (two nodes) runs Karpenter itself, CoreDNS and other system pods.
 - **Karpenter** creates all other nodes from a **general NodePool** (spot and on-demand, several instance families) for WordPress and platform services, with **consolidation** to remove idle or underused nodes and a disruption budget.
 - **Spot interruption handling** through an SQS queue fed by EventBridge, so pods move before AWS reclaims a node.
-- **Node settings** in the `EC2NodeClass`: AL2023 with a pinned AMI version tracked by Renovate, IMDSv2 with hop limit 1, encrypted root volumes, kubelet limits ([ADR 3004](3004-eks-component-hardening.md)), and the Cilium startup taint ([ADR 3003](3003-cilium-chaining-on-eks.md)).
+- **Node settings** in the `EC2NodeClass`: Bottlerocket (AL2023 if step 1.4's spike fails; see the Update above) with a pinned AMI version tracked by Renovate, IMDSv2 with hop limit 1, encrypted root volumes, kubelet limits ([ADR 3004](3004-eks-component-hardening.md)), and the Cilium startup taint ([ADR 3003](3003-cilium-chaining-on-eks.md)).
 
 ## Alternatives considered
 

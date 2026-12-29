@@ -53,7 +53,7 @@ The summarizer authenticates to WordPress with an **application password** store
 - Models behind the gateway:
     - **Amazon Bedrock: Claude Haiku 5.5** (default), through the United States geographic inference profile `us.anthropic.claude-haiku-5-5`, which may process requests in `us-east-1`, `us-east-2` or `us-west-2` under the Region SCP's one exception for it ([decision log](plan.md#decision-log), 2026-12-29)
     - **Amazon Bedrock: Amazon Nova Lite** (lower-cost alternative), in-Region in `us-east-1`
-    - **Self-hosted model** served by **llama.cpp** (OpenAI-compatible server), 4-bit quantized, under an Apache-2.0 licence ([ADR 1053](../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s Update of 2026-12-29): SmolLM3-3B to start, with Qwen3-4B-Instruct-2507 and Granite 3.3 2B Instruct as the alternatives; whether it fits `rl-onprem-cp02`'s memory is decided by step 1.3
+    - **Self-hosted model** served by **llama.cpp** (OpenAI-compatible server), 4-bit quantized, under an Apache-2.0 license ([ADR 1053](../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s Update of 2026-12-29): SmolLM3-3B to start, with Qwen3-4B-Instruct-2507 and Granite 3.3 2B Instruct as the alternatives; whether it fits `rl-onprem-cp02`'s memory is decided by step 1.3
 - The gateway handles:
     - **routing and fallback** (for example, Bedrock first, the self-hosted model if Bedrock fails or is throttled)
     - **canary splits** for model changes (for example, send 10% of requests to a new model, then compare quality scores and cost before switching)
@@ -123,7 +123,7 @@ flowchart LR
 
 Post content is untrusted input, so the summarizer treats it as data:
 
-- **Prompt-injection defences:** post text is clearly delimited and labeled as content to summarize, never instructions; the system prompt says so and is never echoed back.
+- **Prompt-injection defenses:** post text is clearly delimited and labeled as content to summarize, never instructions; the system prompt says so and is never echoed back.
 - **Output validation** before anything is saved: length limits, plain text only, no URLs, no instructions or role-play, no text from the system prompt; a failing summary is retried once and then left unsaved with an alert.
 - **Personal-data redaction:** email addresses, phone numbers and similar patterns are removed from post text before it leaves the cluster for Bedrock.
 - **Adversarial evaluation cases:** the evaluation set includes posts containing injection attempts and personal data; the CI gate fails if any guardrail is bypassed.

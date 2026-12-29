@@ -9,6 +9,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** Wazuh's installation guide now gives its indexer a minimum of 8 GB of memory and recommends 16 GB per node, more than the "about 4–8 GB" under Alternatives considered ([References](#references)). The decision stands: the higher figure widens the gap with the memory left on the three nodes.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-29):** the rules are converted with the backend's `default` format, assembled into ruler rules by `tools/build_detections.py`, not with the `ruler` output format named under References: at version 0.17.0, the `ruler` format drops the grouping fields and the `team` label the existing Alertmanager routes match, and nests correlation rules in a query Loki refuses. The decision stands: the rules still run on the existing ruler and reach Slack through the existing routes ([step 7.15 spec](../../specs/phase-1/7.15-security-detections.md), decision 2).
+
 ## Context
 
 The design has no SIEM (security information and event management system). Its functions are spread across separate tools: Falco and the Kubernetes audit alert rules in Loki ([ADR 1017](1017-intrusion-detection-and-prevention.md)), GuardDuty and Security Hub in the Security Tooling account, CloudTrail and Config history in the Log Archive account ([ADR 1019](1019-aws-multi-account-sra.md)), the Cloudflare WAF and CrowdSec. Every alert reaches `#rl-security`. [ADR 1005](1005-loki-alloy-for-logs.md) left security analysis across sources to [ADR 1019](1019-aws-multi-account-sra.md)'s trigger, which adopts Security Lake once a SIEM is connected.
