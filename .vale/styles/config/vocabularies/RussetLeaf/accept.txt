@@ -298,4 +298,3 @@ conntrack
 [Ss]calers?
 Uvicorn
 botocore
-[Rr]edrive
