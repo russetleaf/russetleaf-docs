@@ -67,7 +67,7 @@ Then check that the node's partition returns below the threshold and the taint i
 
 ## Where and when
 
-- **Staging first:** **PENDING** the spec's decision 1. Under its options A and B, the first run is in `wordpress-staging` on `rl-onprem-cp01`; under C, in production only.
+- **Staging first:** **PENDING** the spec's decision 1. Under its options A and B, the first run is in `wordpress-staging` on `rl-onprem-cp01`; under C, in production only. Under every option, the run fills the disk that production shares (blast radius, above), so none is a non-production run in the sense of AWS REL12-BP04; the spec's decision 1 puts that departure, and the controls that prove the abort and the alert before the first run, to the operator.
 - **Production:** in the monthly maintenance window (the first Saturday, 09:00–13:00 New York time), noted in `#rl-onprem-alerts` before it starts, the Job in `wordpress`.
 - **Attended or scheduled:** **PENDING** the spec's decision 2. Under its options B and C, this experiment always runs attended, since it acts on a whole node; under A, it also runs on a schedule.
 - **Before every run:** step 7.11's read-only checks: three nodes `Ready`, one MariaDB primary and a replicating replica, three CoreDNS pods on three nodes, Argo CD `Synced`; the run does not start if any fails.
