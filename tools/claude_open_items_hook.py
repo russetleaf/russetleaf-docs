@@ -10,6 +10,13 @@ AGENTS.md (hand-offs), checked on every reply:
   the full list's file, `open-items.md` (`~/.local/state/russetleaf/open-items.md`, or its
   page in `russetleaf-agent-state` once that repository exists), which holds every item the
   agent has said it is going to do and has not finished.
+- **Agent-only turns are quiet:** on a turn with no operator message since the last reply
+  (only a task notification or an agent's hand-back or message), the Open items section, the
+  background line and its count are not asked for, and an empty or one-line reply passes;
+  the other checks below still apply to whatever the reply says. Decisions an agent's result
+  raises go to the decision log, the spec and open-items.md, and the next reply to the
+  operator lists them (decision log, 2026-12-28). The turn's kind is read from the
+  transcript's source fields; when they are missing or unknown, it is an operator turn.
 - **Idle capacity:** that section carries the line "Independent background work: <n
   running>", so whether a new batch of background work is due is visible on every reply
   (decision log, 2026-12-27 and 2026-12-28).
@@ -302,6 +309,77 @@ def running_agents(path):
     return {agent for agent, alive in running.items() if alive}
 
 
+# Which input started the turn (decision log, 2026-12-28: a reply on every finished agent made
+# the operator scroll hundreds of lines). Claude Code records each user entry's source:
+# `origin.kind` is "human" for the operator's typed, queued or accepted prompts,
+# "task-notification" for a background task's notice and "peer" for an agent's hand-back or
+# message, and `turnOrigin` ("human", "task_notification", "peer") names what started the turn.
+# Tool results, Stop hook feedback, usage-limit notices and system reminders (`isMeta`, no
+# origin) are no input of their own. A reply ends with an assistant entry whose stop_reason is
+# end_turn; the turn is every input since the last such reply. It is an agent turn only when
+# every one of its inputs is shown to come from a notice or an agent; anything else, or a
+# transcript that cannot be read, is an operator turn, so a change to these formats makes the
+# hook ask for the Open items section rather than skip it.
+AGENT_ORIGINS = {'task-notification', 'peer'}
+AGENT_TURN_ORIGINS = {'task_notification', 'peer'}
+AGENT_PREFIX = re.compile(r'\s*<(task-notification|agent-message)\b')
+REPLY_ENDS = {'end_turn', 'stop_sequence'}
+
+
+def input_kind(entry):
+    """'operator' or 'agent' for an entry that is input to the turn, otherwise None."""
+    if not is_prompt(entry):
+        return None
+    origin = entry.get('origin')
+    kind = origin.get('kind') if isinstance(origin, dict) else None
+    if kind == 'human':
+        return 'operator'
+    if kind in AGENT_ORIGINS:
+        return 'agent'
+    if kind is not None:
+        return 'operator'
+    if entry.get('turnOrigin') in AGENT_TURN_ORIGINS:
+        return 'agent'
+    if any(AGENT_PREFIX.match(text) for text in entry_texts((entry.get('message') or {}).get('content'))):
+        return 'agent'
+    if entry.get('isMeta') is True:
+        return None
+    return 'operator'
+
+
+def turn_inputs(path):
+    """The kinds of input since the last reply ended, or None when the transcript cannot be read."""
+    inputs, ended = [], False
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get('type') == 'assistant':
+                    if (entry.get('message') or {}).get('stop_reason') in REPLY_ENDS:
+                        ended = True
+                    continue
+                kind = input_kind(entry)
+                if kind is None:
+                    continue
+                if ended:
+                    inputs, ended = [], False
+                inputs.append(kind)
+    except OSError:
+        return None
+    return inputs
+
+
+def agent_turn(path):
+    """True only when every input since the last reply came from a notice or an agent."""
+    inputs = turn_inputs(path) if path else None
+    return bool(inputs) and all(kind == 'agent' for kind in inputs)
+
+
 def read_turn(path):
     """(text, calls): what Claude wrote and called after the operator's last prompt.
 
@@ -503,7 +581,10 @@ def decide(data):
         reply = last
     if not reply:
         return None
-    if not has_open_items(reply):
+    if agent_turn(path):
+        # No operator message since the last reply: the Open items section is not asked for.
+        problems = []
+    elif not has_open_items(reply):
         problems = [REASON]
     elif not has_background_line(reply):
         problems = [BACKGROUND_REASON]
