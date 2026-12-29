@@ -39,7 +39,7 @@ Each post gets a short AI-generated summary. Summaries must not slow down publis
 
 ## Open items
 
-- Phase 2 steps 2.1–2.5: build and deploy the pipeline; step 2.6: set KEDA and gateway limits from the burst test.
+- Phase 2 steps 1.2 and 1.4: the queues and the WordPress side of the pipeline; steps 2.1–2.5: build and deploy the pipeline; step 2.6: set KEDA and gateway limits from the burst test.
 
 ## References
 

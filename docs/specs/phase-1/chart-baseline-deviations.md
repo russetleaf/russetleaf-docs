@@ -148,6 +148,41 @@ This decision covers 4 rows (F2, F4, F6 and F9): 10 Checkov findings, and F9's t
 
 **Recommendation: B.** The CIS items ask to restrict root and `NET_RAW` where a workload does not need them, and Falco's own page lists only four capabilities as needed, so dropping the rest and adding the runtime's seccomp profile follows both, provided the test on one node shows the probe still loads; root stays, since nothing read documents Falco without it, and the tokens are accepted with their narrow grants. For F9, the Pod Security baseline asks that the default AppArmor profile not be disabled, and nothing read says the modern probe needs `unconfined`, so B tests the default profile; the socket mount stays, since unix(7) makes write permission the condition for connecting.
 
+## Pending decisions (2026-12-29): the kind of improvements I1-151 to I1-156
+
+The values fixes listed as improvements I1-151 to I1-156 (Argo CD, Cilium, the two webhooks, `kube-prometheus-stack`, the render tool with Valkey's exporter, and metrics-server) carry the Kind "Pending the operator: Improvement or Deferred" in the [improvements list](../../phase-1-russetleaf-dev/improvements.md). `AGENTS.md` ("Record deferred work") makes a row **Improvement** when go-live does not need it, and **Deferred** when it is required work, with the step it is due by; whether these fixes are required before go-live adds work to the plan's path to go-live, which is the operator's decision (scope and schedule).
+
+1. **Decision 1 of 1: whether the chart values fixes are required before go-live.**
+
+    **The problem.** Each fix removes Checkov findings that the statement of applicability's [third-party charts' deviations](../../security/controls-matrix.md#accepted-configuration-deviations-third-party-charts) record as "Fixable by a values change" or "Fixable by another change", on Argo CD (52 findings), Cilium (31), the charts rendered without their namespace and Valkey (25), External Secrets, MariaDB Operator, the monitoring stack and metrics-server, among them Dex's RoleBinding that can read Secrets (A4) and the admission webhook's ClusterRole and patch jobs (K1). Each is a values change to a running component, tested on the cluster in its own pull request, 11.5–17 hours in all. Until it is made, each row stays in the table as a deviation without a requirement.
+
+    **The standard:**
+    - NIST SP 800-53 Rev. 5 ([NIST's OSCAL catalog](https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json)), CA-5 Plan of Action and Milestones: "Develop a plan of action and milestones for the system to document the planned remediation actions of the organization to correct weaknesses or deficiencies noted during the assessment of the controls and to reduce or eliminate known vulnerabilities in the system".
+    - The same catalog, CM-6 Configuration Settings: "Establish and document configuration settings for components employed within the system that reflect the most restrictive mode consistent with operational requirements" and "Identify, document, and approve any deviations from established configuration settings".
+    - Comparable production systems: no source found on how other teams class chart-hardening work against a launch; CA-5's plan with milestones is the closest practice.
+
+    **Options:**
+    - **A: all six Deferred, due by step 8.5 (threat model and control matrix), blocking go-live.**
+        - What gets built: the six fixes, each in its own pull request, before step 8.5 reviews the statement of applicability; each row's Kind becomes **Deferred** with that due step.
+        - Cost: 11.5–17 hours, $0, on the path to go-live.
+        - Risk: a values change can break a running component; each is tested on the cluster first.
+        - Work later: none for these rows.
+        - Departure: adds work to the plan's path to go-live, recorded in the plan and the roadmap.
+    - **B: all six Improvement, done at each chart's next upgrade or by the step 9.3 review.**
+        - What gets built: nothing before go-live; each row's Kind becomes **Improvement**, and its rows stay deviations without a requirement until then.
+        - Cost: none before go-live.
+        - Risk: the deviations, including A4's Secrets read and K1's ClusterRole, run in production until the fixes are made.
+        - Work later: the six fixes after go-live.
+        - Departure: from CM-6's "most restrictive mode consistent with operational requirements", since no operational requirement keeps these settings, until the fixes land.
+    - **C: split by what the finding exposes.**
+        - What gets built: I1-151 (Argo CD, with A4) and I1-154 (`kube-prometheus-stack`, with K1) **Deferred**, due by step 8.5 and blocking go-live; I1-152, I1-153, I1-155 and I1-156 **Improvement**.
+        - Cost: 5–7 hours before go-live; 6.5–10 after.
+        - Risk: the remaining rows (resources, probes, image digests, UIDs) run in production as deviations until fixed.
+        - Work later: four fixes after go-live.
+        - Departure: as B, for the four rows left.
+
+    **Recommendation: A.** CA-5 asks for a plan with milestones to correct the weaknesses an assessment finds, and CM-6 for the most restrictive settings that operations allow; every one of these rows is fixable with no operational cost, so each gets a due step rather than an open date, and step 8.5, which reviews the statement of applicability, is the natural milestone.
+
 ## Tasks
 
 - [ ] Record the six answers in the decision log and rewrite the 29 rows: the 22 first drafted, CoreDNS's N3, Trivy Operator's Q2 and Falco's F2, F4, F6, F8 and F9.
