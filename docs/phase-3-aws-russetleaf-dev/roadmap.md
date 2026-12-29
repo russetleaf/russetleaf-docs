@@ -20,12 +20,12 @@ The start is decided: Phase 3 starts after the whole of Phase 1 and after Phase 
 
 | Milestone | Steps | Est. hours | Start | Target | Latest | Actual | Actual hours |
 |---|---|---|---|---|---|---|---|
-| **M1 aws.russetleaf.dev end to end** | 0.1–2.4, 3.1, 3.2, 5.1, 5.2, 5.3 | 74–123 | Tue, Mar 30, 2027 | Sun, Apr 11, 2027 | Tue, Apr 13, 2027 | | |
+| **M1 aws.russetleaf.dev end to end** | 0.1–2.4, 3.1, 3.2, 5.1, 5.2, 5.3 | 76–126 | Tue, Mar 30, 2027 | Sun, Apr 11, 2027 | Wed, Apr 14, 2027 | | |
 | **M2 Reviews and drills on EKS** | 2.5, 4.1, 4.2, 5.1b, 5.1c | 14–22 | Mon, Apr 12, 2027 | Tue, Apr 13, 2027 | Wed, Apr 14, 2027 | | |
 | **M3 Experiments and capacity data; Phase 3 complete** | 4.3, 4.4, 5.4, 5.5 | 16–25 | Wed, Apr 14, 2027 | Fri, Apr 16, 2027 | Fri, Apr 16, 2027 | | |
-| **Total** | | **104–170** | | | | | |
+| **Total** | | **106–173** | | | | | |
 
-The whole of Phase 3 is ~104–170 hours ([plan](plan.md#priorities-and-time-estimates)). **Est. hours** are the plan's raw ranges for the milestone's steps; with a factor of 1.0, the forecast hours are the same.
+The whole of Phase 3 is ~106–173 hours, with step 1.4's 2–3 hour Bottlerocket spike added on 2026-12-29 (the [step 0.2 spec](../specs/phase-3/0.2-decisions.md#decisions), decision 5: B), which moves M1's latest date by one day and no target date ([plan](plan.md#priorities-and-time-estimates)). **Est. hours** are the plan's raw ranges for the milestone's steps; with a factor of 1.0, the forecast hours are the same.
 
 What each milestone shows when it is done:
 
