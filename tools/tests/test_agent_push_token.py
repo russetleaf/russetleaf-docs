@@ -241,6 +241,36 @@ class Mint(unittest.TestCase):
         self.assertNotIn("it was revoked", str(caught.exception))
         self.assertNotIn(github.token, str(caught.exception))
 
+    def test_read_permissions_are_asked_for_and_checked_for_the_daily_audit(self):
+        read = {"contents": "read", "metadata": "read"}
+        github = FakeGitHub(fake_token(), grant=dict(read))
+        token = apt.mint(APP, INSTALLATION, REPO, private_key=KEY, request=github, now=NOW,
+                         permissions=read)
+        self.assertEqual(token.value, github.token)
+        self.assertEqual(github.calls[0][3], {"repositories": [REPO], "permissions": read})
+        self.assertEqual(len(github.calls), 1)
+
+    def test_a_read_token_granted_write_or_missing_a_permission_is_revoked(self):
+        read = {"contents": "read", "metadata": "read"}
+        for grant in ({"contents": "write", "metadata": "read"}, {"metadata": "read"},
+                      {"contents": "read", "metadata": "read", "workflows": "write"}):
+            github = FakeGitHub(fake_token(), grant=grant)
+            with self.subTest(grant=grant):
+                with self.assertRaisesRegex(apt.TokenError, "it was revoked"):
+                    apt.mint(APP, INSTALLATION, REPO, private_key=KEY, request=github, now=NOW,
+                             permissions=read)
+                self.assertEqual(github.calls[-1][0], "DELETE")
+
+    def test_only_the_push_and_the_audit_permissions_may_be_asked_for(self):
+        github = FakeGitHub(fake_token())
+        for permissions in ({"contents": "write", "workflows": "write"}, {"administration": "write"},
+                            {}):
+            with self.subTest(permissions=permissions):
+                with self.assertRaises(apt.TokenError):
+                    apt.mint(APP, INSTALLATION, REPO, private_key=KEY, request=github, now=NOW,
+                             permissions=permissions)
+        self.assertEqual(github.calls, [])
+
     def test_reads_the_key_from_the_keyring_when_none_is_given(self):
         github = FakeGitHub(fake_token())
         with mock.patch.object(apt.subprocess, "run", secret_tool()) as run:
