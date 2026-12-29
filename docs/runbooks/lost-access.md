@@ -124,4 +124,3 @@ Step 4.7's acceptance test: with Dex scaled to zero (`kubectl -n dex scale deplo
 ## Related
 
 [ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md); `KubeBreakGlassAdminUsed.md` in `russetleaf-gitops`; the [credential leak runbook](credential-leak.md); the [break-glass kit compromise runbook](break-glass-kit-compromise.md).
-
