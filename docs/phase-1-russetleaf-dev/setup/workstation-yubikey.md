@@ -20,7 +20,7 @@ Have these ready:
 - **Both YubiKeys**, each with a FIDO2 [PIN](account-sign-in.md#generated-passwords-and-passphrases) (8 digits, `0-9` only; set with `ykman fido access change-pin`).
 - **The setup script run** ([`setup-ubuntu.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh)), which installs `libpam-u2f` and `pamu2fcfg`; OpenSSH and `libfido2`, which security-key SSH keys need, come with Ubuntu.
 - **Bitwarden open**, for the signing key's passphrase ([workstation Bitwarden setup guide](workstation-bitwarden.md)).
-- For Part 2, **a second terminal with a root shell** (`sudo -i`), kept open until the checks pass, so a mistake in the PAM files can be undone.
+- For Part 2, **a second terminal with a root shell** (`sudo -i`, which asks `[sudo] password for <user>`: the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`), kept open until the checks pass, so a mistake in the PAM files can be undone.
 
 ## Part 1: SSH keys on the YubiKeys
 
@@ -37,10 +37,20 @@ Have these ready:
     ```
 
     `ssh-keygen` asks for a touch but not for the FIDO2 PIN: a key that is not resident (no `-O resident`) and not created with `-O verify-required` needs only proof that someone is present at the YubiKey, both to create it and to use it. Press Enter at the passphrase prompts: the files hold only a handle that is useless without its YubiKey. (A key that does not support Ed25519 fails with `invalid format` or `feature not supported`; the Security Key NFC supports it.)
+
+    Expected, for each command: `Generating public/private ed25519-sk key pair.`, then `You may need to touch your authenticator to authorize key generation.`, the two passphrase prompts, then `Your identification has been saved in /home/<user>/.ssh/id_ed25519_sk_<primary or backup>_<year>` and `Your public key has been saved in` the same path with `.pub`, followed by the key's fingerprint and its comment. Then `ls ~/.ssh/id_ed25519_sk_*_"$(date +%Y)"*` lists four files: the primary and the backup key, each with its `.pub`.
 2. **Register both public keys** on GitHub and on GitLab, each with its comment as the title (for example `rl-onprem-ws01 yubikey-primary 2026` and `rl-onprem-ws01 yubikey-backup 2026`). Print a key with `cat ~/.ssh/id_ed25519_sk_primary_<year>.pub`, triple-click the line to select all of it, and copy the whole line: the key type `sk-ssh-ed25519@openssh.com` (an OpenSSH type name, not an email address), the key itself, and the comment, separated by spaces.
     - **GitHub:** profile picture → **Settings** → in the **Access** section of the sidebar, **SSH and GPG keys** → **New SSH key**. Fill in the **Title**, choose the key type for **authentication** (GitHub offers authentication or signing), paste the line into **Key**, select **Add SSH key**. GitHub asks for a YubiKey before the first key is added (its **sudo mode**) and not again for the second while the session stays in sudo mode.
     - **GitLab:** avatar → **Edit profile** → in the left sidebar, **Access → SSH keys** → **Add new key**. Paste the line into **Key**, fill in the **Title**, set **Usage type** to **Authentication** (the default is **Authentication & Signing**), keep the default **Expiration date** (one year from the day the key is added), and select **Add key**. The date is optional on GitLab.com; it is kept so that the [yearly renewal](#renewing-the-keys-every-year) happens, which also proves that the YubiKeys and a restore from GitLab still work. Record the date in Bitwarden: open the GitLab login item, select **Edit**, and under **Custom fields** select **New custom field**, with the type **Text**, the **Name** `SSH keys expire (workstation)` and the date as the **Value**; then **Save**. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `GitLab personal - operator login`; exactly one item is found, and it shows the custom field `SSH keys expire (workstation)` with the same date as GitLab's **SSH keys** page. GitLab emails a warning seven days before the date; renew the keys before it ([Renewing the keys every year](#renewing-the-keys-every-year)).
-3. **Point SSH at them** in `~/.ssh/config`, readable only by the operator, and let one touch serve a burst of pushes. A new Ubuntu install has no `~/.ssh/config`; this creates it, with the year filled in:
+
+    Expected: on GitHub's **SSH and GPG keys** page, both titles under **Authentication keys**, each with its `SHA256:` fingerprint; on GitLab's **SSH keys** page, both titles, each with the usage type **Authentication** and the expiry date a year from today. `ssh-keygen -lf ~/.ssh/id_ed25519_sk_primary_"$(date +%Y)".pub` (and the same for `backup`) prints the same `SHA256:` fingerprint that GitHub shows for that title.
+3. **Point SSH at them** in `~/.ssh/config`, readable only by the operator, and let one touch serve a burst of pushes. A new Ubuntu install has no `~/.ssh/config`; the block below creates it, with the year filled in, and replaces any file already there, so first check, read-only, that there is none:
+
+    ```bash
+    ls -l ~/.ssh/config 2>&1
+    ```
+
+    Expected: `ls: cannot access '/home/<user>/.ssh/config': No such file or directory`. If the file exists, do not run the block below: show it with `cat ~/.ssh/config` (it holds settings, not keys), and add the `Host github.com gitlab.com` section below to it with `vim ~/.ssh/config` instead, keeping the lines already there. Otherwise create it:
 
     ```bash
     cat >~/.ssh/config <<EOF
@@ -85,7 +95,16 @@ Have these ready:
 
         Expected: it asks for the passphrase, then prints a line starting `ssh-ed25519`.
 
-    2. **Write the project's Git settings** to their own file, replacing `<name>@russetleaf.dev` with the operator's Workspace address, and run the whole block:
+    2. **Write the project's Git settings** to their own file. The block replaces `~/.config/git/russetleaf.gitconfig` and appends a line to `~/.config/git/allowed_signers`, so first check, read-only, what is there:
+
+        ```bash
+        ls -l ~/.config/git/russetleaf.gitconfig ~/.config/git/allowed_signers 2>&1
+        [ -f ~/.config/git/allowed_signers ] && cat ~/.config/git/allowed_signers
+        ```
+
+        Expected on a new workstation: `No such file or directory` for both files, and nothing more. If `allowed_signers` exists, it lists public keys only: when it already has a line for the Workspace address with the key of `~/.ssh/id_ed25519_russetleaf_git_signing.pub` (`cut -d' ' -f2 ~/.ssh/id_ed25519_russetleaf_git_signing.pub` prints the key to compare), leave out the block's last line (`printf ... >>`), so the line is not added twice; a line for the address with another key, an old signing key, is removed with `vim ~/.config/git/allowed_signers`, so the old key no longer verifies as the project's. If `russetleaf.gitconfig` exists, the block replaces it, which is intended.
+
+        Then, replacing `<name>@russetleaf.dev` with the operator's Workspace address, run the whole block:
 
         ```bash
         email="<name>@russetleaf.dev"
@@ -129,7 +148,7 @@ Have these ready:
         - **GitLab:** as in step 2, with the **Usage type** **Signing** and the **Expiration date** cleared, so the key does not expire. GitLab shows commits signed with it as **Verified** when the Workspace address is a verified email of the account ([GitLab group setup guide](gitlab-group.md#part-2-notifications-to-the-workspace-address-once)), which matters if work moves to GitLab ([disaster recovery plan](../disaster-recovery.md)).
 
         The key is replaced only with the workstation, or at once if it may be compromised.
-    6. **Unlock it once per session** with `ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing` (the passphrase from Bitwarden). Git signs through the SSH agent, so commits made without a terminal, such as a coding agent's, also work while the key is unlocked; `ssh-add -D` clears it, for example before leaving the workstation unlocked. This relies on **one agent for the whole desktop session**: Ubuntu's session starts one and points every terminal at it (`SSH_AUTH_SOCK`, shown by `systemctl --user show-environment`). A shell startup file such as `~/.bashrc` must not start its own (`eval "$(ssh-agent -s)"`): each terminal would then get a separate agent, a key unlocked in one would be missing in the others and for programs started from them, and the extra agents keep running after their terminals close.
+    6. **Unlock it once per session** with `ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing`, which asks `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`: the passphrase, copied from the **Password** of the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`. Expected: `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. Git signs through the SSH agent, so commits made without a terminal, such as a coding agent's, also work while the key is unlocked; `ssh-add -D` clears it, for example before leaving the workstation unlocked. This relies on **one agent for the whole desktop session**: Ubuntu's session starts one and points every terminal at it (`SSH_AUTH_SOCK`, shown by `systemctl --user show-environment`). A shell startup file such as `~/.bashrc` must not start its own (`eval "$(ssh-agent -s)"`): each terminal would then get a separate agent, a key unlocked in one would be missing in the others and for programs started from them, and the extra agents keep running after their terminals close.
     7. **Test,** inside a RussetLeaf repo: `git config user.email` shows the Workspace address and `git config user.signingkey` the new key; after the next commit, `git log --show-signature -1` reports a good signature for the Workspace address, and the commit shows **Verified** on GitHub once pushed. Outside a RussetLeaf repo, `git config user.email` shows the global value.
 6. **Put `yubikey-backup` back in the safe.**
 
@@ -137,7 +156,9 @@ Have these ready:
 
 The registered keys go in a **root-owned file** (`/etc/u2f_mappings`), not in the home folder, so a program running as the operator cannot add a key of its own. A fixed **origin** (`pam://russetleaf-workstation`) keeps the registration valid if the hostname changes.
 
-1. **Open a root shell in a second terminal** (`sudo -i`) and leave it open until the checks below pass.
+Until step 4 adds the YubiKey, `sudo` asks only `[sudo] password for <user>`: the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`. From step 4 on, it asks for a touch of a YubiKey first ("Please touch the device."), then that same password.
+
+1. **Open a root shell in a second terminal** (`sudo -i`, which asks `[sudo] password for <user>`: the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`) and leave it open until the checks below pass.
 2. **Check for a `NOPASSWD` rule, and remove it if there is one.** A sudoers rule with `NOPASSWD` makes `sudo` skip authentication entirely, so neither the password nor the `pam_u2f` line added in step 4 is ever checked, and any program running as the operator becomes root without a prompt. In the root shell:
 
     ```bash
@@ -148,28 +169,28 @@ The registered keys go in a **root-owned file** (`/etc/u2f_mappings`), not in th
     1. Open the file: `EDITOR=vim visudo` for `/etc/sudoers`, or `EDITOR=vim visudo -f /etc/sudoers.d/<file>` for a drop-in file.
     2. In vim, type `:<line>` and Enter to go to the rule's line, check that it is the `NOPASSWD` rule, type `dd` to delete it, then `:wq` and Enter to save.
     3. Run `visudo -c`: every file reports `parsed OK`. Run the `grep` again: it prints nothing for the operator.
-    4. In the other terminal, `sudo -k; sudo true` asks for the password.
+    4. In the other terminal, `sudo -k; sudo true` asks `[sudo] password for <user>`: the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`.
 
-3. **Register both keys,** one command per key, each complete on its own line so that the YubiKey can be swapped between them. Run them in the **operator's own terminal, not the root shell**: there `${USER}` is `root`, so the keys would be registered for root, and once step 4 makes the key `required`, every `sudo` by the operator would be refused. With only `yubikey-primary` plugged in, start the file with its registration (touch it when it blinks; `sudo` asks for the password):
+3. **Register both keys,** one command per key, each complete on its own line so that the YubiKey can be swapped between them. Run them in the **operator's own terminal, not the root shell**: there `${USER}` is `root`, so the keys would be registered for root, and once step 4 makes the key `required`, every `sudo` by the operator would be refused. With only `yubikey-primary` plugged in, start the file with its registration (touch it when it blinks; `sudo` asks `[sudo] password for <user>`: the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`, unless its 15-minute timestamp is still valid):
 
     ```bash
     pamu2fcfg -u "${USER}" -o pam://russetleaf-workstation -i pam://russetleaf-workstation | sudo tee /etc/u2f_mappings >/dev/null
     ```
 
-    `sudo tee` writes the registration to the root-owned file and also prints it, so `>/dev/null` hides the copy on screen. Then swap to `yubikey-backup` and append its registration to the end of the same line (`-n` leaves out the user name); `sed -i` edits the file in place and prints nothing, so it needs no redirect:
+    `sudo tee` writes the registration to the root-owned file and also prints it, so `>/dev/null` hides the copy on screen. Then swap to `yubikey-backup` and append its registration to the end of the same line (`-n` leaves out the user name); `sed -i` edits the file in place and prints nothing, so it needs no redirect (touch the YubiKey when it blinks; if more than 15 minutes have passed, `sudo` asks again for the workstation login password, from `rl-onprem-ws01 - login`):
 
     ```bash
     sudo sed -i "1s|\$|$(pamu2fcfg -n -o pam://russetleaf-workstation -i pam://russetleaf-workstation)|" /etc/u2f_mappings
     ```
 
-    Check the result:
+    Check the result (any `sudo` prompt here is the same workstation login password, from `rl-onprem-ws01 - login`):
 
     ```bash
     sudo chown root:root /etc/u2f_mappings && sudo chmod 644 /etc/u2f_mappings && ls -l /etc/u2f_mappings && sudo awk -F: '{print NR": user "$1", "NF-1" keys"}' /etc/u2f_mappings
     ```
 
     It shows `-rw-r--r-- 1 root root` and a single line, `1: user <user>, 2 keys`, where `<user>` is the operator's own user name (`echo "${USER}"` in the operator's terminal), never `root`. If it shows `root`, correct the name before step 4: `sudo sed -i '1s/^root:/<user>:/' /etc/u2f_mappings`. The file holds `<user>:<primary-key>:<backup-key>`, public data only.
-4. **Require the key for `sudo` and `sudo -i`:** add the `pam_u2f` line directly **above** `@include common-auth` in **both** `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i`, then show the result:
+4. **Require the key for `sudo` and `sudo -i`:** add the `pam_u2f` line directly **above** `@include common-auth` in **both** `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i`, then show the result (any `sudo` prompt here is still the password alone, from `rl-onprem-ws01 - login`, since the line takes effect only once written):
 
     ```bash
     sudo sed -i '/^@include common-auth$/i auth       required   pam_u2f.so authfile=/etc/u2f_mappings origin=pam://russetleaf-workstation appid=pam://russetleaf-workstation cue' /etc/pam.d/sudo /etc/pam.d/sudo-i && grep -n -B1 '^@include common-auth$' /etc/pam.d/sudo /etc/pam.d/sudo-i
@@ -177,9 +198,9 @@ The registered keys go in a **root-owned file** (`/etc/u2f_mappings`), not in th
 
     Each file shows the `pam_u2f.so` line once, directly above `@include common-auth`; run the command only once. `required` means the touch must succeed and the password (from `common-auth`) is still asked for; `cue` prints "Please touch the device".
 5. **Test in a new terminal** (not the root shell), each command for `sudo` (`/etc/pam.d/sudo`) and `sudo -i` (`/etc/pam.d/sudo-i`). `sudo -k` clears `sudo`'s timestamp, so each test asks again:
-    1. With only `yubikey-primary` plugged in, `sudo -k; sudo true && echo PASS` and `sudo -k; sudo -i true && echo PASS` each show "Please touch the device.", then ask for the password, and print `PASS`.
+    1. With only `yubikey-primary` plugged in, `sudo -k; sudo true && echo PASS` and `sudo -k; sudo -i true && echo PASS` each show "Please touch the device.", then ask `[sudo] password for <user>` (the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`), and print `PASS`.
     2. The same two commands with only `yubikey-backup` plugged in.
-    3. With no YubiKey plugged in, `sudo -k; sudo true || echo REFUSED` and `sudo -k; sudo -i true || echo REFUSED` each fail, even with the right password, and print `REFUSED`.
+    3. With no YubiKey plugged in, `sudo -k; sudo true || echo REFUSED` and `sudo -k; sudo -i true || echo REFUSED` each fail, even with the right password (from `rl-onprem-ws01 - login`, if asked), and print `REFUSED`.
 
     Only then close the root shell.
 6. **Put `yubikey-backup` back in the safe.**
@@ -225,11 +246,11 @@ Nothing in this guide is stored on the YubiKeys themselves: the SSH keys are not
 ## Checks
 
 - [ ] `ssh -T git@github.com` and `ssh -T git@gitlab.com` work with each YubiKey and fail with none plugged in.
-- [ ] `gh ssh-key list` shows only the current year's two `ed25519-sk` authentication keys and `<hostname> russetleaf git signing` (one set per workstation in use); GitHub lists the current year's two `ed25519-sk` keys, and no older ones, under **Authentication keys** (a subheading of **SSH keys** on the **SSH and GPG keys** page) and `workstation russetleaf git signing` only under **Signing keys**; GitLab lists the two as **Authentication** and `workstation russetleaf git signing` as **Signing**, with no expiry date; a new commit shows **Verified** on GitHub.
+- [ ] `gh ssh-key list` shows only the current year's two `ed25519-sk` authentication keys and `<hostname> russetleaf git signing` (one set per workstation in use); GitHub lists the current year's two `ed25519-sk` keys, and no older ones, under **Authentication keys** (a subheading of **SSH keys** on the **SSH and GPG keys** page) and `<hostname> russetleaf git signing` (for example `rl-onprem-ws01 russetleaf git signing`) only under **Signing keys**; GitLab lists the two as **Authentication** and `<hostname> russetleaf git signing` as **Signing**, with no expiry date; a new commit shows **Verified** on GitHub.
 - [ ] `ssh-keygen -y -P "" -f ~/.ssh/id_ed25519_russetleaf_git_signing` fails (the signing key has a passphrase), and the passphrase is in Bitwarden.
 - [ ] Inside a RussetLeaf repo, `git config user.email` shows the Workspace address, and `git log --show-signature -1` reports a good signature for it.
 - [ ] `sudo -l` lists no `NOPASSWD` entry for the operator.
-- [ ] `sudo -k; sudo true` and `sudo -k; sudo -i true` each need a touch of either key and the password, and fail without a key.
+- [ ] `sudo -k; sudo true` and `sudo -k; sudo -i true` each need a touch of either key and the workstation login password (from `rl-onprem-ws01 - login`), and fail without a key.
 - [ ] `/etc/u2f_mappings` is owned by root and holds both keys.
 
 ## If something goes wrong
