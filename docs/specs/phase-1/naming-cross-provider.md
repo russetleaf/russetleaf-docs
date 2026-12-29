@@ -100,7 +100,7 @@ All eight are pending.
 
 - Cloudflare, [create an API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/): "Add a token name to describe why or how the token is used."
 - GitHub, [managing personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens): for a fine-grained token, "Under Token name, enter a name for the token."; for a classic token, the name goes in the **Note** field, as "a descriptive name".
-- GitLab, [fine-grained access tokens](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens/), the kind the mirrors use: "Complete the **Name** and **Description** fields." No vendor guidance found on the name's form on that page.
+- GitLab, [Fine-grained personal access tokens](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens/), the kind the mirrors use: "Complete the **Name** and **Description** fields." No vendor guidance found on the name's form on that page.
 - Length: no vendor documents a limit on a token's name (GitHub limits only the `name` parameter of a pre-filled creation link to 40 characters).
 
 **Options:**
