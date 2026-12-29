@@ -81,6 +81,7 @@ Kyverno
 Lenovo
 Linkerd
 LLMOps
+Luhn
 Macie
 Mattermost
 Midjourney
@@ -109,6 +110,7 @@ protectable
 Pulumi
 Pushgateway
 Pyrra
+Qwen
 RCPs?
 [Rr]ebuildable
 Rekor
