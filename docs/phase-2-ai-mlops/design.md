@@ -376,3 +376,4 @@ Against the about 1.8 GiB left for llama.cpp and the runners, only Granite 3.3 2
 | Self-hosted model | llama.cpp (CPU build) on `rl-onprem-cp02`, CPU-limited to protect etcd | — (not on aws.russetleaf.dev) | ~$2–$4 (electricity for `rl-onprem-cp02`) |
 | Prompt evaluation | GitHub Actions on ARC runners in the cluster | — (not on aws.russetleaf.dev) | (included above) |
 | MLOps lifecycle | MLflow, Argo Workflows, online evaluation with Evidently, feedback, DVC (on-premises cluster); fine-tuning on a rented spot GPU | — (not on aws.russetleaf.dev) | ~$0 always on; a few $ per fine-tuning run |
+| Queue metrics (pending) | The queue's depth, oldest-message age and dead-letter metrics read from CloudWatch, if the [step 2.5 spec](../specs/phase-2/2.5-llm-monitoring.md#decisions)'s decision 2 is answered A (YACE) | — (not on aws.russetleaf.dev) | ~$1.04 under option A (`GetMetricData`), $0 under B or C; pending, not counted until the decision is answered |
