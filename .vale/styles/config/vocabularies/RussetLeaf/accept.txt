@@ -32,6 +32,7 @@ Crossplane
 Danby
 Deepfence
 Dex
+DoiT(?:'s)?
 DORA(?:'s)?
 EFS
 EKS
@@ -45,6 +46,7 @@ Falcosidekick
 Fastmail(?:'s)?
 Firefox
 Firehose
+Flexsave
 fmt
 Forgejo
 forma
@@ -68,6 +70,7 @@ Instatus
 JMeter
 JFrog
 kagent
+khook
 Kargo
 Karpenter
 Kasten
@@ -126,6 +129,7 @@ Rekor
 Reloader
 Renovate
 [Rr]eplatform(?:ing)?
+Robusta
 Rootly
 schedulable
 scriptable
@@ -147,6 +151,7 @@ Suricata
 Syft
 Talos
 talosconfigs?
+tcpdump
 teardowns?
 Tekton
 Tetragon
@@ -169,6 +174,7 @@ VLANs?
 WAFs?
 waypoints?
 WCUs?
+ztunnel
 Wolfi
 Wordfence
 wordmark
@@ -306,3 +312,10 @@ conntrack
 Uvicorn
 botocore
 [Dd]esync
+CUDA(?:'s)?
+DVC(?:'s)?
+Evidently's
+[Dd]escriptor(?:'s)?
+Radeon
+ROCm(?:'s)?
+SSM(?:'s)?
