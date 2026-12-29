@@ -37,7 +37,7 @@ function stub_full_run() {
 
   make_isolated_bin
   fake_os_release ubuntu 24.04
-  for util in awk touch mkdir install ln; do
+  for util in awk touch mkdir install; do
     ln -s "$(command -v "${util}")" "${BIN}/${util}"
   done
   stub_script sudo "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/sudo.log'
@@ -180,17 +180,18 @@ exit 255"
   grep -qx -- "--user enable --now${timers}" "${BATS_TEST_TMPDIR}/systemctl.log"
 }
 
-@test "rl-agent-push is installed read-only outside the clone, with its token module and a link" {
+@test "rl-agent-push is installed read-only in ~/.local/bin, with its token module beside it" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run
   run_isolated "${SETUP}"
   [ "${status}" -eq 0 ]
-  local dir="${BATS_TEST_TMPDIR}/.local/libexec/russetleaf" tools="${SCRIPTS_DIR}/../../tools"
+  local dir="${BATS_TEST_TMPDIR}/.local/bin" tools="${SCRIPTS_DIR}/../../tools"
   cmp -s "${tools}/agent_push.py" "${dir}/rl-agent-push"
   cmp -s "${tools}/agent_push_token.py" "${dir}/agent_push_token.py"
   [ "$(stat -c %a "${dir}/rl-agent-push")" = 555 ]
   [ "$(stat -c %a "${dir}/agent_push_token.py")" = 444 ]
-  [ "$(readlink "${BATS_TEST_TMPDIR}/.local/bin/rl-agent-push")" = "${dir}/rl-agent-push" ]
+  [ ! -L "${dir}/rl-agent-push" ]
+  [ ! -e "${BATS_TEST_TMPDIR}/.local/libexec" ]
 }
 
 @test "a second run replaces rl-agent-push with the repo's copy" {
@@ -198,7 +199,7 @@ exit 255"
   stub_full_run
   run_isolated "${SETUP}"
   [ "${status}" -eq 0 ]
-  local dir="${BATS_TEST_TMPDIR}/.local/libexec/russetleaf"
+  local dir="${BATS_TEST_TMPDIR}/.local/bin"
   run_isolated "${SETUP}"
   [ "${status}" -eq 0 ]
   cmp -s "${SCRIPTS_DIR}/../../tools/agent_push.py" "${dir}/rl-agent-push"

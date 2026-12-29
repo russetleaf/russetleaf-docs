@@ -15,7 +15,7 @@ set -Eeuo pipefail
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
 # reminders kept in reminders/, and rl-agent-push, the background agents' push
-# command, in ~/.local/libexec/russetleaf/ with a link in ~/.local/bin. Safe to
+# command, in ~/.local/bin with its token module beside it. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
 # rerun also upgrades the packages it installs, if newer versions exist.
 #
@@ -84,8 +84,7 @@ function init_script() {
   readonly SOURCES_DIR="/etc/apt/sources.list.d"
   readonly BASHRC="${HOME}/.bashrc"
   readonly SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
-  # rl-agent-push and its token module, outside every clone, and its link on the PATH
-  readonly AGENT_PUSH_DIR="${HOME}/.local/libexec/russetleaf"
+  # rl-agent-push and its token module, outside every clone (agent push credential spec, item 4)
   readonly LOCAL_BIN_DIR="${HOME}/.local/bin"
   # The tests point this at a test file, to check the print-spool setting
   readonly CUPSD_CONF="${RL_CUPSD_CONF:-/etc/cups/cupsd.conf}"
@@ -716,24 +715,24 @@ function install_reminders() {
 
 ########################################
 # Install rl-agent-push, the background agents' one push route (agent push
-# credential spec, decision 5 A): tools/agent_push.py as rl-agent-push (mode 0555)
-# and tools/agent_push_token.py beside it (mode 0444) in AGENT_PUSH_DIR, outside
-# every clone, so an agent runs the reviewed copy rather than one it can edit in a
-# worktree, and a link to it in ~/.local/bin. A rerun replaces both files, so a
-# change merged in the repo reaches the workstation.
+# credential spec, decision 5 A and item 4): tools/agent_push.py as
+# ~/.local/bin/rl-agent-push (mode 0555), outside every clone, so an agent runs
+# the reviewed copy rather than one it can edit in a worktree, and
+# tools/agent_push_token.py beside it (mode 0444), which the command loads from
+# its own folder by path. A rerun replaces both files, so a change merged in the
+# repo reaches the workstation.
 # Globals:
-#   AGENT_PUSH_DIR, LOCAL_BIN_DIR, SCRIPT_DIR (read)
+#   LOCAL_BIN_DIR, SCRIPT_DIR (read)
 # Arguments:
 #   None
 ########################################
 function install_agent_push() {
   local tools_dir="${SCRIPT_DIR}/../../tools"
 
-  log_step "rl-agent-push (${AGENT_PUSH_DIR})"
-  mkdir -p "${AGENT_PUSH_DIR}" "${LOCAL_BIN_DIR}"
-  install -m 0555 "${tools_dir}/agent_push.py" "${AGENT_PUSH_DIR}/rl-agent-push"
-  install -m 0444 "${tools_dir}/agent_push_token.py" "${AGENT_PUSH_DIR}/agent_push_token.py"
-  ln -sfn "${AGENT_PUSH_DIR}/rl-agent-push" "${LOCAL_BIN_DIR}/rl-agent-push"
+  log_step "rl-agent-push (${LOCAL_BIN_DIR})"
+  mkdir -p "${LOCAL_BIN_DIR}"
+  install -m 0555 "${tools_dir}/agent_push.py" "${LOCAL_BIN_DIR}/rl-agent-push"
+  install -m 0444 "${tools_dir}/agent_push_token.py" "${LOCAL_BIN_DIR}/agent_push_token.py"
 }
 
 ########################################
