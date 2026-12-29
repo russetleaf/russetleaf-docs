@@ -77,6 +77,7 @@ nav:
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
+      - Rollback drill on EKS: runbooks/rollback-drill-eks.md
   - Exercise program: exercises.md
   - Security:
       - Security policy: security/policy.md
