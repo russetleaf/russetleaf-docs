@@ -71,7 +71,7 @@ Have these ready:
 
     Expected: `bw unlock` asks for the Bitwarden master password, from memory, and returns to the prompt with nothing printed.
 
-4. **Set the OpenTofu variables for this terminal:**
+4. **Set the OpenTofu variables for this terminal.** This block is copied on its own and not logged: it sets variables with `$(...)` for the rest of the session, which a logged block, run in a child shell, would lose.
 
     ```bash
     export AWS_PROFILE=rl-aws-admin
@@ -92,15 +92,20 @@ Have these ready:
 
     Expected: six names, `AWS_PROFILE`, `KUBECONFIG`, `TF_VAR_aws_account_id`, `TF_VAR_organization_id`, `TF_VAR_public_access_cidrs` and `TF_VAR_state_passphrase`. If one is missing, repeat step 4.
 
-6. **Trust the folder's tool file, install the Cilium CLI, and stay in the folder:**
+6. **Go to the spike's folder and stay there, then trust its tool file and install the Cilium CLI.** The `cd` is copied on its own and not logged, so the terminal stays in the folder:
 
     ```bash
     cd ~/GitHub/russetleaf-infra/spikes/bottlerocket
+    ```
+
+    Expected: the prompt returns in `~/GitHub/russetleaf-infra/spikes/bottlerocket`. Then, in the same terminal:
+
+    ```bash
     mise trust .mise.toml
     mise install
     ```
 
-    Expected: `mise trust` reports the file trusted, and `mise install` installs `cilium-cli@0.20.3` (or reports it already installed). The terminal stays in the folder; mise puts `cilium` on the path when the prompt returns.
+    Expected: `mise trust` reports the file trusted, and `mise install` installs `cilium-cli@0.20.3` (or reports it already installed). When the prompt returns, mise puts `cilium` on the path.
 
 7. **Check the tools:**
 
@@ -189,13 +194,25 @@ Have these ready:
 
     Expected: one `falco` pod per node, `2/2` `Running` (Falco and falcoctl's follower); in each pod's log, a line naming the modern BPF probe as the event source and no line with `error`. If the pods are in `CrashLoopBackOff` or the log shows a driver error, record the error's line, then go to step 3.
 
-2. **Start a shell in a test pod and look for the alert:**
+2. **Start a shell in a test pod and look for the alert.** First create the test pod:
 
     ```bash
     kubectl create namespace falco-shell-test
     kubectl apply -f manifests/falco-shell-test.yaml
     kubectl -n falco-shell-test wait --for=condition=Ready pod/falco-shell-test --timeout=120s
+    ```
+
+    Expected: `namespace/falco-shell-test created`, `pod/falco-shell-test created`, `pod/falco-shell-test condition met`.
+
+    Then start the shell, in a block of its own, since `-it` attaches the terminal and would take any line pasted after it as its input:
+
+    ```bash
     kubectl -n falco-shell-test exec -it falco-shell-test -- sh -c 'exit 0'
+    ```
+
+    Expected: the prompt returns with nothing printed. Then look for the alert and delete the test namespace:
+
+    ```bash
     sleep 10
     node="$(kubectl -n falco-shell-test get pod falco-shell-test -o jsonpath='{.spec.nodeName}')"
     fp="$(kubectl -n falco get pods -l app.kubernetes.io/name=falco \
@@ -205,7 +222,7 @@ Have these ready:
     kubectl delete namespace falco-shell-test
     ```
 
-    Expected: `namespace/falco-shell-test created`, `pod/falco-shell-test created`, `pod/falco-shell-test condition met`; then at least one line with `Notice A shell was spawned in a container with an attached terminal`, with `process=sh` (the output of the "Terminal shell in container" rule); then the message that the test namespace is deleted.
+    Expected: at least one line with `Notice A shell was spawned in a container with an attached terminal`, with `process=sh` (the output of the "Terminal shell in container" rule); then the message that the test namespace is deleted.
 
     **Pass** when step 1 shows no driver error and this step shows the alert.
 
@@ -238,7 +255,7 @@ Have these ready:
     kubectl delete namespace kube-bench
     ```
 
-    Expected: `job.batch/kube-bench condition met`; then the worker-node section's heading, `[INFO] 3 Worker Node Security Configuration`, a `== Summary ... ==` heading for each target, and counts of `checks PASS`, `checks FAIL`, `checks WARN` and `checks INFO`; then `namespace "kube-bench" deleted`. The full report stays in the saved file, which the agent reads: each `[FAIL]` or `[WARN]` caused by Bottlerocket (a file or a service that does not exist there) is listed, with the reason, for step 2.5's accepted findings.
+    Expected: `job.batch/kube-bench condition met`; then the worker-node section's heading, `[INFO] 3 Worker Node Security Configuration`, the heading of the benchmark `eks-1.5.0` that `manifests/kube-bench-job.yaml` passes with `--benchmark` (kube-bench's `cfg/` folder also holds `eks-1.7.0` and `eks-1.8.0`, which its platform table does not yet list; under `eks-1.8.0` the heading reads `[INFO] 3 Worker Nodes`), a `== Summary ... ==` heading for each target, and counts of `checks PASS`, `checks FAIL`, `checks WARN` and `checks INFO`; then `namespace "kube-bench" deleted`. The full report stays in the saved file, which the agent reads: each `[FAIL]` or `[WARN]` caused by Bottlerocket (a file or a service that does not exist there) is listed, with the reason, for step 2.5's accepted findings.
 
     **Pass** when the Job completes and the report has the worker-node section. **Fail** when the Job fails or the section is missing.
 
@@ -255,7 +272,7 @@ Have these ready:
     done
     ```
 
-    Expected: `cilium status` shows `Cilium: OK`, `Operator: OK`, `Hubble Relay: OK` and `DaemonSet cilium Desired: 2, Ready: 2/2`; `cilium encrypt status` shows WireGuard encryption enabled; for each Cilium pod, `Encryption: Wireguard [cilium_wg0 (Pubkey: <...>, Port: 51871, Peers: 1)]` (Cilium's WireGuard page: the number of peers "should correspond to a number of nodes subtracted by one"), then the `cilium_wg0` interface with its `RX` and `TX` byte counters, which step 3 compares.
+    Expected: `cilium status` shows `Cilium: OK`, `Operator: OK`, `Hubble Relay: OK` and `DaemonSet cilium Desired: 2, Ready: 2/2`; `cilium encrypt status` (a command of the Cilium CLI, `cilium-cli`, not of the agent's `cilium-dbg`) shows WireGuard encryption enabled; for each Cilium pod, `Encryption: Wireguard [cilium_wg0 (Pubkey: <...>, Port: 51871, Peers: 1)]` (Cilium's WireGuard page: the number of peers "should correspond to a number of nodes subtracted by one"), then the `cilium_wg0` interface with its `RX` and `TX` byte counters, which step 3 compares.
 
 2. **Run the connectivity test:**
 
@@ -280,7 +297,7 @@ Have these ready:
 
 ## Part 7: The AVML check (recorded, not a pass criterion)
 
-Step 5.1c captures a node's memory with AVML from Bottlerocket's admin container, reached through the control container, which runs the SSM agent. This part checks whether Bottlerocket's kernel lockdown lets AVML read memory. It uses SSM Run Command (`AWS-RunShellScript`, run by the control container), so no Session Manager plugin is needed on the workstation. The capture is written to the node's data volume and deleted at once; only its size and the result are kept.
+Step 5.1c captures a node's memory with AVML from Bottlerocket's admin container, reached through the control container, which runs the SSM agent. This part checks whether Bottlerocket's kernel lockdown lets AVML read memory. It uses SSM Run Command (`AWS-RunShellScript`, run by the control container), so no Session Manager plugin is needed on the workstation. The capture is written to the node's data volume and deleted at once; only its size and the result are kept. The path of the data volume inside the admin container, `/.bottlerocket/rootfs/local`, is not documented by Bottlerocket: the admin container's page and the README name `/.bottlerocket/rootfs` as the host's root file system, but not its `local` folder, so step 2 prints the folder's free space before writing to it, and a missing folder is recorded as the result.
 
 1. **Find a node and check that SSM sees it:**
 
@@ -412,9 +429,9 @@ Step 5.1c captures a node's memory with AVML from Bottlerocket's admin container
 - AWS, [Retrieve recommended Bottlerocket AMI IDs](https://docs.aws.amazon.com/eks/latest/userguide/retrieve-ami-id-bottlerocket.html): the parameter path `/aws/service/bottlerocket/aws-k8s-<version>/<architecture>/latest/image_id`; the page shows `image_id` only, and this guide reads its sibling `image_version` for the node group's release, checked 2026-12-29.
 - AWS, [Amazon EBS pricing](https://aws.amazon.com/ebs/pricing/): gp3 storage at $0.08 per GB-month in US East (N. Virginia), from the page's price data published 2026-12-29, checked 2026-12-29.
 - Bottlerocket, [README](https://github.com/bottlerocket-os/bottlerocket/blob/develop/README.md), "Control container" and "Admin container": `apiclient set host-containers.admin.enabled=true`, `apiclient exec admin bash` and `enter-admin-container`, checked 2026-12-29.
-- Bottlerocket, [host-containers settings](https://bottlerocket.dev/en/os/1.44.x/api/settings/host-containers/): `enabled`, "If `true` the container starts automatically at boot", and `superpowered`, which "effectively grants the container root access to the host", checked 2026-12-29.
+- Bottlerocket, [host-containers settings](https://bottlerocket.dev/en/os/1.70.x/api/settings/host-containers/): `enabled`, "If `true` the container starts automatically at boot", and `superpowered`, which "effectively grants the container root access to the host", checked 2026-12-29.
 - Bottlerocket, [admin container](https://github.com/bottlerocket-os/bottlerocket-admin-container): "The admin container is disabled by default in Bottlerocket.", checked 2026-12-29.
 - Cilium 1.20, [WireGuard transparent encryption](https://docs.cilium.io/en/v1.20/security/network/encryption-wireguard/): `cilium-dbg status | grep Encryption`, with the sample `Encryption: Wireguard [cilium_wg0 (Pubkey: <..>, Port: 51871, Peers: 2)]`, checked 2026-12-29.
 - Falco, the `falco` chart 9.2.2's [values](https://github.com/falcosecurity/charts/blob/falco-9.2.2/charts/falco/values.yaml) (`tty`, `driver.kind`, `driver.modernEbpf.leastPrivileged`) and the [default rules](https://github.com/falcosecurity/rules/blob/main/rules/falco_rules.yaml) ("Terminal shell in container", output "A shell was spawned in a container with an attached terminal"), checked 2026-12-29.
-- kube-bench, [Running kube-bench](https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md) (the EKS Job, `job-eks.yaml`, and its report in the pod's log) and its [platforms](https://github.com/aquasecurity/kube-bench/blob/main/docs/platforms.md) (`eks-1.0.1` to `eks-1.5.0`), at release v0.17.0, checked 2026-12-29.
+- kube-bench, [Running kube-bench](https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md) (the EKS Job, `job-eks.yaml`, and its report in the pod's log) and its [platforms](https://github.com/aquasecurity/kube-bench/blob/main/docs/platforms.md) (`eks-1.0.1` to `eks-1.5.0`; the [`cfg/`](https://github.com/aquasecurity/kube-bench/tree/main/cfg) folder also holds `eks-1.7.0` and `eks-1.8.0`), at release v0.17.0, checked 2026-12-29.
 - Microsoft, [AVML](https://github.com/microsoft/avml) release [v0.21.0](https://github.com/microsoft/avml/releases/tag/v0.21.0): the `avml` binary's SHA-256 digest `e75597dcdcaaa8475fdc61643effb050f72aaa9cff677c7271386a9781bf4460`; release v0.22.0 publishes no binaries, checked 2026-12-29.

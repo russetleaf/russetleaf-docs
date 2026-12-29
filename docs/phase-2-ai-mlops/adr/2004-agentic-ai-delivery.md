@@ -61,9 +61,9 @@ Agents speed up work that has fast, objective checks (code, OpenTofu, manifests,
 
 ## Open items
 
-- Phase 2 step 1.1b: also install the Claude Code GitHub Action in the Phase 2 repos, with the same read-only defaults and pull-request-only output.
-- Phase 2 step 1.1b: agent workspace, identities and `AGENTS.md`; step 5.3: the write-up.
-- Phase 3 step 0.3: the plan-only AWS role for agents.
+- Phase 2 step 1.1b: also install the Claude Code GitHub Action in `russetleaf-llm-summarizer` and `russetleaf-gitops`, pinned by commit SHA, with job-level permissions limited to `contents`, `pull-requests` and `issues` write, branches under `agent/claude/`, and pull-request-only output. Which GitHub App it runs as, and what stops it merging, is decision 1 of the [step 1.1b spec](../../specs/phase-2/1.1b-agent-workspace.md#decisions) ([project review](../../reviews/project-review-2026-12-27.md) finding `14b`), pending the operator; "it can never merge" holds only once that is answered.
+- Phase 2 step 1.1b: agent workspace, identities and `AGENTS.md`, starting with the [I1-56](../../phase-1-russetleaf-dev/improvements.md#the-list) check of whether every place Claude Code runs reads `AGENTS.md` without a `CLAUDE.md`; step 5.3: the write-up.
+- Phase 3 step 0.3: how agents see an OpenTofu plan without holding the state passphrase or writing the state's lock, which may replace the plan-only AWS role (decision 1 of the [step 0.3 spec](../../specs/phase-3/0.3-agent-workspace-and-aws-access.md#decisions), [project review](../../reviews/project-review-2026-12-27.md) finding `14e`), and whether agents read the EKS cluster (its decision 2); both pending the operator.
 - The wording "one step at a time" in the plans and this ADR: a decision pending the operator, below ([project review](../../reviews/project-review-2026-12-27.md) finding `13b`).
 
 ### Pending decision: agents working in parallel
