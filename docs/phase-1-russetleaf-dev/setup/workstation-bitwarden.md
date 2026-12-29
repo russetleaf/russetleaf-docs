@@ -122,4 +122,4 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Bitwarden: ["Session timeout"](https://bitwarden.com/help/vault-timeout/) (the timeout and its action on the desktop app), checked 2026-11-27
 - Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/) (**Settings → Security → Keys → View API key**, and `bw login --apikey`, which prompts for the `client_id` and `client_secret`), checked 2026-12-27
 - Bitwarden: ["Password Manager CLI"](https://bitwarden.com/help/cli/) (`login --apikey`, `BITWARDENCLI_APPDATA_DIR`, `config server`, `unlock`, `sync`, `status`, `lock`), checked 2026-11-27
-- Bitwarden: ["Two-step login via FIDO2 WebAuthn"](https://bitwarden.com/help/setup-two-step-login-fido/) (supported on the Linux desktop app), checked 2026-11-27
+- Bitwarden: ["Passkey Two-Step Login"](https://bitwarden.com/help/setup-two-step-login-fido/) (supported on the Linux desktop app), checked 2026-11-27
