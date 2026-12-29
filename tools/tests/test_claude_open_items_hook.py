@@ -38,7 +38,7 @@ class HeadingTest(unittest.TestCase):
 
 
 class ActionItemsTest(unittest.TestCase):
-    """One to three action items and the full list's file; no pointer elsewhere (2026-12-29)."""
+    """One to three action items and the full list's file; no pointer elsewhere (2026-12-28)."""
 
     def section(self, items, full=FULL):
         return ('Done.\n\n## Open items\n\n' + items +
