@@ -59,6 +59,40 @@ class CheckTest(unittest.TestCase):
         problems = self.check('<!--\nnote\n-->\nADR 1037 here.\n')
         self.assertEqual([n for n, _ in problems], [4])
 
+    def test_text_after_a_comment_closed_on_its_line_is_checked(self):
+        problems = self.check('<!--\nnote\n--> ADR 1038 here.\n<!-- a --> ADR 1039 too.\n')
+        self.assertEqual([n for n, _ in problems], [3, 4])
+
+    def test_text_before_a_comment_is_checked(self):
+        problems = self.check('ADR 1040 here. <!-- note -->\nADR 1041 again <!--\nADR 1042\n-->\n')
+        self.assertEqual([n for n, _ in problems], [1, 2])
+
+    def test_text_between_two_comments_on_a_line_is_checked(self):
+        problems = self.check('<!-- a --> ADR 1043 <!-- ADR 1044 -->\n')
+        self.assertEqual(len(problems), 1)
+        self.assertIn('"ADR 1043"', problems[0][1])
+
+    def test_a_fence_inside_a_comment_is_not_a_fence(self):
+        problems = self.check('<!--\n```\n-->\nADR 1045 here.\n')
+        self.assertEqual([n for n, _ in problems], [4])
+
+    def test_tilde_fences_are_skipped(self):
+        text = '~~~text\nADR 1046\n~~~\nPlain text.\n  ~~~~bash\nADR 1047\n  ~~~~\n'
+        self.assertEqual(self.check(text), [])
+
+    def test_text_after_a_tilde_fence_is_checked(self):
+        problems = self.check('~~~text\nADR 1046\n~~~\nADR 1048 here.\n')
+        self.assertEqual([n for n, _ in problems], [4])
+
+    def test_a_fence_closes_only_with_its_own_kind_and_length(self):
+        text = ('~~~text\n```\nADR 1049\n~~~\nADR 1050 here.\n'
+                '````text\n```\nADR 1051\n````\nADR 1052 here.\n')
+        self.assertEqual([n for n, _ in self.check(text)], [5, 10])
+
+    def test_a_fence_line_with_text_after_it_does_not_close(self):
+        problems = self.check('```text\n```bash\nADR 1053\n```\nADR 1054 here.\n')
+        self.assertEqual([n for n, _ in problems], [5])
+
     def test_an_adr_may_name_its_own_number(self):
         self.assertEqual(self.check('# ADR 1032: Title\n\nADR 1032 decides this.\n', 'docs/adr/1032-title.md'), [])
 

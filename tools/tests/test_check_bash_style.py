@@ -189,5 +189,18 @@ class MainTest(unittest.TestCase):
         self.assertIn('helpers.bash:1: the file header must name the file', out.getvalue())
 
 
+class ToolLicenseHeaderTest(unittest.TestCase):
+    """Every Python tool and test in tools/ carries the GPL v3.0 line in its header (AGENTS.md,
+    "License"), as a comment in its first two lines, not only somewhere in its text."""
+
+    def test_every_tool_has_the_license_line_in_its_header(self):
+        tools = Path(__file__).resolve().parents[1]
+        files = sorted(tools.glob('*.py')) + sorted(tools.glob('tests/*.py'))
+        self.assertTrue(files)
+        missing = [str(f.relative_to(tools)) for f in files
+                   if LICENSE not in f.read_text().splitlines()[:2]]
+        self.assertEqual(missing, [])
+
+
 if __name__ == '__main__':
     unittest.main()

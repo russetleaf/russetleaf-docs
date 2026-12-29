@@ -41,7 +41,7 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | Internal CA root | The Secret `internal-ca-root` in `cert-manager` on `rl-onprem`; Bitwarden item `rl-onprem - internal root CA` | Issuing any certificate that the cluster's internal TLS clients trust | On events; replaced by the CA rotation runbook (step 7.2) | Internal TLS connections, until every certificate is reissued from the new root and every client has the new bundle |
 | OpenTofu state passphrase | Bitwarden item `OpenTofu russetleaf - state passphrase`; the Secrets Manager secret `rl/org/opentofu/state-passphrase` in russetleaf-shared-services, read by CI and each folder's `.envrc`; the break-glass kit | Decrypting the OpenTofu state, which holds resource attributes and secrets ([ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md)) | Yearly, and at once after a suspected leak | OpenTofu plans and applies, during the rotation |
 | Renovate app private key | Bitwarden item `GitHub russetleaf-renovate - app private key`; the `RENOVATE_APP_PRIVATE_KEY` secret of the `renovate` environment in `russetleaf-docs` | Acting as the `russetleaf-renovate` app on the four repos: contents, pull requests, issues and workflows | Yearly | Renovate's runs, until the new key is saved |
-| Slack bot token | Bitwarden item `Slack russetleaf - bot token`; the Secrets `argocd-notifications-secret` (key `slack-token`) in `argocd` and `monitoring-slack-token` (key `token`) in `monitoring` on `rl-onprem` | Posting to the Slack channels the bot was invited to | On events | Argo CD's notifications to `#rl-deploys` and Alertmanager's alerts to Slack (the heartbeat and Better Stack still alert); revoking the token also removes the bot's webhooks |
+| Slack bot token | Bitwarden item `Slack russetleaf - bot token`; the Secrets Manager secrets `rl/onprem/argocd/slack-bot-token` and, once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, `rl/onprem/monitoring/slack-bot-token` in russetleaf-onprem, from which External Secrets writes the Secrets; the Secrets `argocd-notifications-secret` (key `slack-token`) in `argocd` and `monitoring-slack-token` (key `token`) in `monitoring` on `rl-onprem` | Posting to the Slack channels the bot was invited to | On events | Argo CD's notifications to `#rl-deploys` and Alertmanager's alerts to Slack (the heartbeat and Better Stack still alert); revoking the token also removes the bot's webhooks |
 | Slack incoming webhook for `#rl-security` | Bitwarden item `Slack russetleaf #rl-security - incoming webhook`; the `SLACK_WEBHOOK_URL` secret of the `slack-security` environment in `russetleaf-docs`; the Secrets Manager secret `rl/org/slack/security-webhook` in russetleaf-shared-services, read by the `opentofu-drift` workflow in `russetleaf-infra` with its plan role | Posting to `#rl-security` | On events | The security advisory feed's posts, and `opentofu-drift`'s drift and failure reports to `#rl-security` (GitHub still emails the operator about a failed run), until the new URL is saved in both places |
 | SSH keys (`ed25519-sk`) | The key handles on the workstation (`~/.ssh/`); the keys themselves on `yubikey-primary` and `yubikey-backup` | Git over SSH to GitHub and GitLab, with a touch of the YubiKey | Yearly | Nothing, while the other YubiKey's key is still registered |
 | Talos client credentials: the `os:admin` talosconfig and the break-glass kubeconfig | The workstation (`~/.talos/config`, `~/.kube/config`); Bitwarden items `rl-onprem - talosconfig` and `rl-onprem - break-glass kubeconfig` | The Talos API and the Kubernetes API of `rl-onprem` as administrator | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2) | The cluster's API clients, during the CA rotation |
@@ -54,9 +54,9 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | *From step 2.3:* Slack incoming webhook for `#rl-onprem-alerts` | Bitwarden item `Slack russetleaf #rl-onprem-alerts - incoming webhook`; the OpenTofu state of `envs/onprem` (Cloudflare's webhook destination `rl-onprem-alerts`) | Posting to `#rl-onprem-alerts` | On events | Cloudflare's notifications, until the new URL is applied |
 | *From step 2.4:* the OpenTofu GitHub apps' private keys | Bitwarden items `GitHub russetleaf-opentofu - app private key` and `GitHub russetleaf-opentofu-read - app private key`; the Secrets Manager secrets `rl/org/github/opentofu-app` and `rl/org/github/opentofu-read-app` in russetleaf-shared-services | `russetleaf-opentofu`: changing the organization's Actions policy, rulesets and environments; `russetleaf-opentofu-read`: reading them | Yearly | `envs/github`'s plans (the read app) or applies (the write app), until the new key is in Secrets Manager |
 | Cloudflare API token `rl-onprem-opentofu` (from step 4.3) | Bitwarden item `Cloudflare russetleaf - rl-onprem-opentofu API token` (with the account ID); the operator's terminal while OpenTofu runs | In the account: its tunnels, Access applications and policies, Access organizations, identity providers and groups, and notification policies with their webhook destinations (each **Edit**), and account rulesets (**Read**); in russetleaf.dev: DNS with DNSSEC, zone settings, WAF rules and transform rules (each **Edit**) ([Cloudflare Zero Trust setup guide](../phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once), Part 3) | Yearly (it expires after a year) | OpenTofu's plans and applies for `envs/onprem`, until the new token is saved |
-| *From step 4.3:* the tunnel's token | The OpenTofu state of `envs/onprem`; the Secret `cloudflared-tunnel-token` in `cloudflared` | Running a connector for the tunnel `rl-onprem`, and so receiving russetleaf.dev's traffic | On events | The site, while cloudflared restarts with the new token |
-| Grafana admin password (from step 4.4, until Dex in step 4.7) | Bitwarden item `rl-onprem - Grafana admin login`; the Secret `monitoring-grafana-admin` (keys `admin-user` and `admin-password`) in `monitoring` on `rl-onprem` | Grafana at `monitoring.russetleaf.dev` as its administrator, behind Cloudflare Access's one-time PIN: the dashboards, and queries to Prometheus and Alertmanager | On events | Nothing: Grafana keeps no volume, so it takes the new password when it restarts |
-| Heartbeat URL (from step 4.4) | Bitwarden item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`; the Secret `monitoring-heartbeat-url` (key `url`) in `monitoring` on `rl-onprem` | Reporting the cluster alive to the healthchecks.io check `rl-onprem alertmanager`, which hides an outage while someone else pings it | On events | The dead man's switch, which alerts until the new URL is in use |
+| *From step 4.3:* the tunnel's token | The OpenTofu state of `envs/onprem`; the Secrets Manager secret `rl/onprem/cloudflared/tunnel-token` in russetleaf-onprem, which OpenTofu writes and, once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, External Secrets copies into the Secret; the Secret `cloudflared-tunnel-token` in `cloudflared` | Running a connector for the tunnel `rl-onprem`, and so receiving russetleaf.dev's traffic | On events | The site, while cloudflared restarts with the new token |
+| Grafana admin password (from step 4.4, until Dex in step 4.7) | Bitwarden item `rl-onprem - Grafana admin login`; once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, the Secrets Manager secret `rl/onprem/monitoring/grafana-admin` in russetleaf-onprem, from which External Secrets writes the Secret; the Secret `monitoring-grafana-admin` (keys `admin-user` and `admin-password`) in `monitoring` on `rl-onprem` | Grafana at `monitoring.russetleaf.dev` as its administrator, behind Cloudflare Access's one-time PIN: the dashboards, and queries to Prometheus and Alertmanager | On events | Nothing: Grafana keeps no volume, so it takes the new password when it restarts |
+| Heartbeat URL (from step 4.4) | Bitwarden item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`; once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, the Secrets Manager secret `rl/onprem/monitoring/heartbeat-url` in russetleaf-onprem, from which External Secrets writes the Secret; the Secret `monitoring-heartbeat-url` (key `url`) in `monitoring` on `rl-onprem` | Reporting the cluster alive to the healthchecks.io check `rl-onprem alertmanager`, which hides an outage while someone else pings it | On events | The dead man's switch, which alerts until the new URL is in use |
 | *From step 4.5:* MariaDB and Valkey passwords; WordPress keys and salts | The cluster | The databases; WordPress's sessions | Quarterly ([ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)) | Revoked by running the rotation job by hand |
 | *From steps 4.7 and 5.8:* Google OAuth client secrets | Secrets Manager | Google sign-in for Dex and WordPress | Yearly | Google sign-in, until the new secret is synced |
 | *From step 5.5:* the self-hosted runners' GitHub App key | Secrets Manager and the cluster | Registering runners for the organization's repos | On events | CI jobs on the self-hosted runners |
@@ -148,7 +148,11 @@ In the operator's own terminal, signed in to AWS: if `aws sts get-caller-identit
 
 ## Fixes
 
-Each fix revokes the old credential first and then replaces it. A Secret in the cluster is replaced with `kubectl replace`, never with a client-side `kubectl apply`, which would also copy the value into the Secret's `kubectl.kubernetes.io/last-applied-configuration` annotation. After any fix that changes a Bitwarden item, refresh the break-glass kit ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)).
+Each fix revokes the old credential first and then replaces it. A Secret in the cluster is replaced with `kubectl replace`, never with a client-side `kubectl apply`, which would also copy the value into the Secret's `kubectl.kubernetes.io/last-applied-configuration` annotation.
+
+**A Secret that an `ExternalSecret` writes is never replaced in the cluster:** its `ExternalSecret` rewrites it from the Secrets Manager entry at its next refresh, within the hour, so a new value written there by hand is undone and the old, leaked value comes back. The new value goes into the Secrets Manager entry instead, and the `ExternalSecret` is then synced at once with the `force-sync` annotation, as the External Secrets bootstrap key's fix does. Once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, this covers the tunnel's token, the Slack bot token's two copies, Grafana's admin password and the heartbeat URL, whose fixes below give both ways: each first checks whether the `ExternalSecret` exists (`kubectl -n <namespace> get externalsecret <name> -o name`) and follows the Secrets Manager way if it does, or the `kubectl replace` way if it does not. Writing to Secrets Manager needs an AWS session with the profile `rl-onprem-admin`: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set. Each value is piped into `aws secretsmanager put-secret-value --secret-string file:///dev/stdin`, so it never reaches a command line.
+
+After any fix that changes a Bitwarden item, refresh the break-glass kit ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)).
 
 Commands that read from Bitwarden need the CLI unlocked in the project's data folder, once per terminal. First check whether it already is:
 
@@ -190,7 +194,7 @@ The key is kept only in the break-glass kit, never in the vault (decision log, 2
     bw status | jq -r .status
     ```
 
-    Expected: `You have logged out.`, then `unauthenticated`. Then, in a block of its own, since it prompts: `bw login --apikey` asks `? client_id:`, then `? client_secret:`; paste each from the **View API key** dialog:
+    Expected: `You have logged out.`, then `unauthenticated`. Then, in a block of its own, since it prompts: `bw login --apikey` asks `? client_id:`, then `? client_secret:` (the CLI's own text, its prompts `client_id:` and `client_secret:` in [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts), shown with the `?` its prompt library adds); paste each from the **View API key** dialog:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -226,11 +230,11 @@ The key is kept only in the break-glass kit, never in the vault (decision log, 2
     ```
 
     Expected: `Old client_secret read`; `Old key: login refused: client_id or client_secret is incorrect. Try again.`; `Old key: unauthenticated`; then `No such file or directory`. If it prints `login accepted`, the old key still signs in: rotate again (step 2). Bitwarden may email the account about a log-in from a new device: expected.
-5. **Put the new key in the kit:** refresh the break-glass kit, pasting the new `client_id` and `client_secret` from the **View API key** dialog at Part 2, step 2, which also checks the kit's copy ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)); the refreshed kit replaces the old printed pages, which are shredded, and both cloud copies.
+5. **Put the new key in the kit:** refresh the break-glass kit, pasting the new `client_id` and `client_secret` from the **View API key** dialog at Part 2, step 2 of the [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#part-2-the-kit-file-and-the-printed-copy) ("Add Bitwarden's own recovery details"), as that guide's [keeping the kit current](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current) sets out, which also checks the kit's copy; the refreshed kit replaces the old printed pages, which are shredded, and both cloud copies.
 
 ### Cloudflare API token `rl-onprem-opentofu`
 
-1. **Revoke:** in the Cloudflare dashboard, **Manage account → Access management → Account API tokens**; in the token's **⋯** menu, select **Roll**, then **Confirm**, which invalidates the old value, or **Delete** to revoke it. Cloudflare documents these labels for user tokens; if the account token list differs, use the API's Roll Token or Delete Token for account tokens.
+1. **Revoke:** in the Cloudflare dashboard, **Manage account → Settings**, then, under **Account settings**, **Access management → Account API tokens** (Cloudflare's "Account API tokens" page: "Go to Manage account > Settings", then "go to Access management > Account API tokens"); next to the token, select the three-dot icon, then **Roll**, then **Confirm**, which "generate[s] a new API token" and invalidates the old value, or **Delete** to revoke it. Cloudflare documents **Roll** and **Confirm** only on its page for user tokens (**My Profile → API Tokens**); if the account token list differs, use the API's Roll Token or Delete Token for account tokens. **Expected:** after **Roll**, the new value shown once; after **Delete**, the token gone from the list.
 2. **Replace:** after a roll, save the new value in the item; after a delete, create a new token as in the [Cloudflare Zero Trust setup guide](../phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once) (Parts 3 and 4).
 3. **Check:** run Part 4 of that guide, which finds the item and shows the new token **works** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)); then check that the **old token is refused**, read from the item's password history and sent in a header, never printed:
 
@@ -247,7 +251,7 @@ The key is kept only in the break-glass kit, never in the vault (decision log, 2
     unset n item old account_id
     ```
 
-    Expected: `"success": false`, or an error; never `"success": true`. After a delete and a new item, the old token is not in the new item's history: Cloudflare's token list no longer shows it. Then search the account's audit log (**Manage Account → Audit Logs**) for actions by the token since the leak: actor type `account`, with the token's ID.
+    Expected: `"success": false`, or an error; never `"success": true`. After a delete and a new item, the old token is not in the new item's history: Cloudflare's token list no longer shows it. Then search the account's audit log (**Manage account → Audit Logs**) for actions by the token since the leak: actor type `account`, with the token's ID.
 4. **Move the reminder:** set `rl-reminder-renew-cloudflare-token` to a month before the new token's expiry date, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
 
 ### The tunnel's token
@@ -337,7 +341,24 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
     ```
 
     Expected: `Apply complete!`, with the changes the plan showed.
-4. **Put the new token in the cluster,** from the state, in the same terminal, and start cloudflared again:
+4. **Put the new token in the cluster** and start cloudflared again. The apply has already written the new token to the Secrets Manager entry `rl/onprem/cloudflared/tunnel-token`. First check how the Secret is made:
+
+    ```bash
+    kubectl -n cloudflared get externalsecret cloudflared-tunnel-token -o name 2>/dev/null || echo "No ExternalSecret"
+    ```
+
+    If it prints `externalsecret.external-secrets.io/cloudflared-tunnel-token` ([improvement I1-106](../phase-1-russetleaf-dev/improvements.md) applied), sync it from the entry at once, never writing the Secret by hand:
+
+    ```bash
+    kubectl -n cloudflared annotate externalsecret cloudflared-tunnel-token force-sync="$(date +%s)" --overwrite
+    sleep 15
+    date -u +%Y-%m-%dT%H:%M:%SZ
+    kubectl -n cloudflared get externalsecret cloudflared-tunnel-token -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    kubectl -n cloudflared scale deployment/cloudflared --replicas=2
+    kubectl -n cloudflared rollout status deployment/cloudflared --timeout=120s
+    ```
+
+    Expected: `externalsecret.external-secrets.io/cloudflared-tunnel-token annotated`; the current time, then a refresh time less than a minute before it and `True`; `deployment.apps/cloudflared scaled`, then `deployment "cloudflared" successfully rolled out`. If it printed `No ExternalSecret`, put the token in the Secret from the state, in the same terminal:
 
     ```bash
     tofu output -raw tunnel_token \
@@ -347,7 +368,7 @@ The token lets anyone run a connector for the tunnel `rl-onprem` and so receive 
     kubectl -n cloudflared rollout status deployment/cloudflared --timeout=120s
     ```
 
-    Expected: `secret/cloudflared-tunnel-token replaced`, `deployment.apps/cloudflared scaled`, then `deployment "cloudflared" successfully rolled out`. Then lock Bitwarden and clear the secrets from the shell, in a block of its own, not logged, since `unset` must act on the terminal itself:
+    Expected: `secret/cloudflared-tunnel-token replaced`, `deployment.apps/cloudflared scaled`, then `deployment "cloudflared" successfully rolled out`. Either way, then lock Bitwarden and clear the secrets from the shell, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -558,7 +579,33 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
 The password is behind Cloudflare Access, so using it also needs a one-time PIN sent to the operator's address; replacing it is enough.
 
 1. **Replace:** in Bitwarden, open the item `rl-onprem - Grafana admin login`, select **Edit**, generate a new password ([account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases): 24 characters, `A-Z`, `a-z`, `0-9` and `!@#$%^&*`), and **Save**. **Check the item** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): searched by name, exactly one item is found, with **Username** `admin`, the new password, and the old one under **Password history**.
-2. **Put it in the cluster** and restart Grafana, which reads it only when it starts, piped from Bitwarden so it is never on a command line:
+2. **Put it in the cluster** and restart Grafana, which reads it only when it starts, piped from Bitwarden so it is never on a command line. First check how the Secret is made:
+
+    ```bash
+    kubectl -n monitoring get externalsecret monitoring-grafana-admin -o name 2>/dev/null || echo "No ExternalSecret"
+    ```
+
+    If it prints `externalsecret.external-secrets.io/monitoring-grafana-admin` ([improvement I1-106](../phase-1-russetleaf-dev/improvements.md) applied), write the item's user name and new password to the entry `rl/onprem/monitoring/grafana-admin` as JSON, sync the `ExternalSecret` and restart Grafana, signed in to AWS as in the introduction to these fixes:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    item="$(bw get item 'rl-onprem - Grafana admin login')" \
+      && jq -e '(.login.username // "") != "" and (.login.password // "") != ""' <<<"${item}" >/dev/null \
+      && jq -cj '{"admin-user": .login.username, "admin-password": .login.password}' <<<"${item}" \
+      | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id rl/onprem/monitoring/grafana-admin --secret-string file:///dev/stdin --query Name --output text \
+      || echo "Password NOT saved"
+    unset item
+    kubectl -n monitoring annotate externalsecret monitoring-grafana-admin force-sync="$(date +%s)" --overwrite
+    sleep 15
+    date -u +%Y-%m-%dT%H:%M:%SZ
+    kubectl -n monitoring get externalsecret monitoring-grafana-admin -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    kubectl -n monitoring rollout restart deployment/monitoring-grafana
+    kubectl -n monitoring rollout status deployment/monitoring-grafana --timeout=180s
+    ```
+
+    Expected: `Syncing complete.`; `rl/onprem/monitoring/grafana-admin` and no `NOT saved`; `externalsecret.external-secrets.io/monitoring-grafana-admin annotated`; the current time, then a refresh time less than a minute before it and `True`; `deployment.apps/monitoring-grafana restarted`, then `deployment "monitoring-grafana" successfully rolled out`. If it printed `No ExternalSecret`, put it in the Secret instead:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -582,7 +629,29 @@ The password is behind Cloudflare Access, so using it also needs a one-time PIN 
 Anyone with the URL can report the cluster alive, which would hide an outage. A check's URL cannot be changed, so a new check replaces it.
 
 1. **Replace:** in healthchecks.io, create the check again as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-6-the-heartbeat-check-rl-onprem-alertmanager), and save its URL in the item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`, checked as that guide's Part 6 checks it (found by name, and the same URL as the new check's **How To Ping**) ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)).
-2. **Put it in the cluster,** piped from Bitwarden:
+2. **Put it in the cluster,** piped from Bitwarden. First check how the Secret is made:
+
+    ```bash
+    kubectl -n monitoring get externalsecret monitoring-heartbeat-url -o name 2>/dev/null || echo "No ExternalSecret"
+    ```
+
+    If it prints `externalsecret.external-secrets.io/monitoring-heartbeat-url` ([improvement I1-106](../phase-1-russetleaf-dev/improvements.md) applied), write the new URL to the entry `rl/onprem/monitoring/heartbeat-url` and sync the `ExternalSecret`, signed in to AWS as in the introduction to these fixes:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    url="$(bw get password 'Healthchecks.io russetleaf - rl-onprem alertmanager ping URL')" && [ -n "${url}" ] \
+      && printf '%s' "${url}" | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id rl/onprem/monitoring/heartbeat-url --secret-string file:///dev/stdin --query Name --output text \
+      || echo "URL NOT saved"
+    unset url
+    kubectl -n monitoring annotate externalsecret monitoring-heartbeat-url force-sync="$(date +%s)" --overwrite
+    sleep 15
+    date -u +%Y-%m-%dT%H:%M:%SZ
+    kubectl -n monitoring get externalsecret monitoring-heartbeat-url -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    ```
+
+    Expected: `Syncing complete.`; `rl/onprem/monitoring/heartbeat-url` and no `NOT saved`; `externalsecret.external-secrets.io/monitoring-heartbeat-url annotated`; the current time, then a refresh time less than a minute before it and `True`. If it printed `No ExternalSecret`, put it in the Secret instead:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -594,7 +663,7 @@ Anyone with the URL can report the cluster alive, which would hide an outage. A 
     unset url
     ```
 
-    Expected: `secret/monitoring-heartbeat-url replaced` and `URL saved`. Alertmanager reads the file on each notification, and the kubelet updates the mounted Secret within its sync period (one minute by default) plus a short delay.
+    Expected: `secret/monitoring-heartbeat-url replaced` and `URL saved`. Either way, Alertmanager reads the file on each notification, and the kubelet updates the mounted Secret within its sync period (one minute by default) plus a short delay.
 3. **Revoke:** once the new check shows **up**, delete the old one (its page, **Danger Zone**, **Remove**, then **Remove** in the dialog); its URL then finds no check. **Check that the old URL is refused,** read from the item's password history, never printed:
 
     ```bash
@@ -610,13 +679,88 @@ Anyone with the URL can report the cluster alive, which would hide an outage. A 
 
 ### Git signing key
 
-1. **Revoke:** on GitHub, the avatar, then **Settings → SSH and GPG keys**, and **Delete** the signing key in its list of keys. GitHub keeps the **Verified** mark on commits it verified before, including any signed with the leaked key before the deletion, so check the commits made since the leak. On GitLab, the avatar, then **Edit profile → Access → SSH keys**, select **Revoke** next to the key, then **Revoke** in the dialog: GitLab then marks every commit the key signed as **Unverified**, which is the point after a leak (**Remove** would leave them verified).
-2. **Replace:** create a new key and register it ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md)), and delete the old key file from `~/.ssh/`.
+The key file is `~/.ssh/id_ed25519_russetleaf_git_signing`, its passphrase in the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`, registered as a signing key on GitHub and GitLab ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md), Part 1, step 5).
+
+1. **Keep the old public key** in memory, for the check in step 5 that it is refused, and remove the old key from the SSH agent (public keys only; nothing secret is copied):
+
+    ```bash
+    cp ~/.ssh/id_ed25519_russetleaf_git_signing.pub /dev/shm/rl-old-signing-key.pub
+    ssh-add -d ~/.ssh/id_ed25519_russetleaf_git_signing.pub 2>&1
+    cut -d' ' -f1,3- /dev/shm/rl-old-signing-key.pub
+    ```
+
+    **Expected:** `Identity removed: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing.pub (<hostname> russetleaf git signing)` (or `Could not remove identity`, when it was not loaded), then `ssh-ed25519 <hostname> russetleaf git signing`.
+2. **Revoke:** on GitHub, the avatar, then **Settings → SSH and GPG keys**, and **Delete** the signing key in its list of keys (under **Signing keys**). GitHub keeps the **Verified** mark on commits it verified before, including any signed with the leaked key before the deletion, so check the commits made since the leak. On GitLab, the avatar, then **Edit profile → Access → SSH keys**, select **Revoke** next to the key, then **Revoke** in the dialog: GitLab then marks every commit the key signed as **Unverified**, which is the point after a leak (**Remove** would leave them verified). **Expected:** GitHub lists no key under **Signing keys**, and GitLab's **SSH keys** page no longer lists `<hostname> russetleaf git signing`.
+3. **Replace the passphrase in Bitwarden, then create the new key:** in the Bitwarden desktop app, open the item `rl-onprem-ws01 - RussetLeaf Git signing key`, select **Edit**, generate a new [passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) in its **Password** (six words, separated by `-`, capitalized, with a number), and **Save**; the old one stays under **Password history**. Then check that the item is **found** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)), with the CLI unlocked as at the top of [Fixes](#fixes):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    n='rl-onprem-ws01 - RussetLeaf Git signing key'
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "password: \(if (.login.password // "") == "" then "empty" else "set" end); password history: \((.passwordHistory // []) | length)")'
+    ```
+
+    **Expected:** `Syncing complete.`, `1 item(s) named rl-onprem-ws01 - RussetLeaf Git signing key`, then `password: set; password history: <n>`, where `<n>` is at least `1`. Then delete the old key and create the new one; `ssh-keygen` asks `Enter passphrase (empty for no passphrase):` and `Enter same passphrase again:`: the new passphrase, copied from the item's **Password**:
+
+    ```bash
+    rm ~/.ssh/id_ed25519_russetleaf_git_signing ~/.ssh/id_ed25519_russetleaf_git_signing.pub
+    ssh-keygen -t ed25519 -C "$(hostname) russetleaf git signing" -f ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Your identification has been saved in /home/<user>/.ssh/id_ed25519_russetleaf_git_signing`, and the public key saved beside it. The passphrase **works** when the key unlocks with it, copied from the item:
+
+    ```bash
+    ssh-keygen -y -f ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** it asks `Enter passphrase:`, then prints a line starting `ssh-ed25519`.
+4. **Register the new key and trust it locally:** print it with `cat ~/.ssh/id_ed25519_russetleaf_git_signing.pub` and copy the whole line. On GitHub, the avatar, **Settings → SSH and GPG keys → New SSH key**, the **Title** `<hostname> russetleaf git signing`, the key type for **signing**, the line in **Key**, then **Add SSH key**. On GitLab, the avatar, **Edit profile → Access → SSH keys → Add new key**, the line in **Key**, the same **Title**, **Usage type** **Signing**, the **Expiration date** cleared, then **Add key**. **Expected:** GitHub lists the new key under **Signing keys**, and GitLab lists it with the usage type **Signing** and no expiry date. Then replace the old key's line in `~/.config/git/allowed_signers` with the new key, and load the new key into the agent; `ssh-add` asks `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`: the new passphrase, from the same item:
+
+    ```bash
+    old="$(cut -d' ' -f2 /dev/shm/rl-old-signing-key.pub)"
+    new="$(cut -d' ' -f1,2 ~/.ssh/id_ed25519_russetleaf_git_signing.pub)"
+    email="$(git config --file ~/.config/git/russetleaf.gitconfig user.email)"
+    grep -v -F "${old}" ~/.config/git/allowed_signers > /dev/shm/rl-allowed-signers && printf '%s namespaces="git" %s\n' "${email}" "${new}" >> /dev/shm/rl-allowed-signers && mv /dev/shm/rl-allowed-signers ~/.config/git/allowed_signers
+    echo "old key lines: $(grep -c -F "${old}" ~/.config/git/allowed_signers), new key lines: $(grep -c -F "${new#* }" ~/.config/git/allowed_signers)"
+    ```
+
+    **Expected:** `old key lines: 0, new key lines: 1`. Then, on its own, since it prompts:
+
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`.
+5. **Check that the new key works and the old one is refused:** in a RussetLeaf repo, sign an empty test commit on a throwaway branch, verify it, and compare the keys GitHub holds with the old and new keys; the branch is deleted, never pushed:
+
+    ```bash
+    cd ~/GitHub/russetleaf-docs
+    start="$(git branch --show-current)"
+    git switch -c pm-signing-key-check >/dev/null 2>&1 && git commit --allow-empty -S -m "Signing key check (not pushed)" >/dev/null && git verify-commit HEAD 2>&1 | grep -E 'Good|BAD|No principal'
+    git switch "${start}" >/dev/null 2>&1 && git branch -D pm-signing-key-check
+    keys="$(gh api user/ssh_signing_keys --jq '.[].key')"
+    echo "GitHub signing keys: $(grep -c . <<<"${keys}"), new key: $(grep -c -F "$(cut -d' ' -f2 ~/.ssh/id_ed25519_russetleaf_git_signing.pub)" <<<"${keys}"), old key: $(grep -c -F "$(cut -d' ' -f2 /dev/shm/rl-old-signing-key.pub)" <<<"${keys}")"
+    rm /dev/shm/rl-old-signing-key.pub
+    ```
+
+    **Expected:** a line starting `Good` and naming the Workspace address and `ED25519 key SHA256:<fingerprint>`, which shows the new key **works**; `Deleted branch pm-signing-key-check`; then `GitHub signing keys: 1, new key: 1, old key: 0`: GitHub no longer holds the old key, so a commit it signs is not shown as **Verified**, and the local `allowed_signers` no longer trusts it, so the old key is **refused**. The `gh api` call needs the `read:ssh_signing_key` scope ([workstation configuration](../phase-1-russetleaf-dev/plan.md#4-configuration)).
 
 ### GitHub CLI token
 
-1. **Revoke:** on GitHub, the avatar, then **Settings → Applications → Authorized OAuth Apps**; next to **GitHub CLI**, select the **…** menu, then **Revoke**.
-2. **Replace:** on the workstation, `gh auth login`, and check with `gh auth status`.
+1. **Revoke:** on GitHub, the avatar, then **Settings → Applications → Authorized OAuth Apps**; next to **GitHub CLI**, select the **…** menu, then **Revoke**. **Expected:** **GitHub CLI** is gone from **Authorized OAuth Apps**, and on the workstation `gh auth status` now reports the token as invalid (its line for `github.com` shows a failed login, with `The token in <where it is stored> is invalid.`), which shows the old token is **refused**.
+2. **Replace:** on the workstation, sign `gh` in again as the [workstation configuration](../phase-1-russetleaf-dev/plan.md#4-configuration) does, in a block of its own, since it prompts:
+
+    ```bash
+    gh auth login --hostname github.com --git-protocol ssh --web --scopes read:public_key,read:ssh_signing_key,project
+    ```
+
+    Answer **Skip** when it offers to upload an SSH key (the keys are already registered), copy the one-time code it shows, and sign in to GitHub in the browser with a YubiKey (if the browser is not signed in, GitHub first asks for the password, from the Bitwarden item `GitHub personal - operator login`). **Expected:** `✓ Authentication complete.` and `✓ Logged in as <user>`. Then check it:
+
+    ```bash
+    gh auth status
+    ```
+
+    **Expected:** `github.com`, then `✓ Logged in to github.com account <user>` with where the token is stored (`keyring`, or `/home/<user>/.config/gh/hosts.yml` when there is no keyring), `Git operations protocol: ssh`, and the **Token scopes** granted, which include `project`, `read:public_key` and `read:ssh_signing_key`; the token itself is shown masked. The new token **works**.
 
 ### GitLab personal access tokens
 
@@ -667,7 +811,57 @@ The root cannot be revoked: internal clients trust it until their bundle no long
 
     Then restart the workloads that read those Secrets only at start-up.
 
-3. **Replace the Bitwarden item** with the new root, with the **A new root** commands in the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#bootstrap-order-from-zero).
+3. **Replace the Bitwarden item** with the new root, with the **A new root** commands of the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#bootstrap-order-from-zero), written out here. Check the Bitwarden CLI first, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    **Expected:** `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` (the CLI's own text, [`apps/cli/src/utils.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then save the cluster's new root as a new item and only then move the old one to the trash, where Bitwarden keeps it for 30 days; nothing prints the key:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync      # without it, a stale copy of the vault can miss the old item
+    old_id="$(bw list items --search 'rl-onprem - internal root CA' | jq -r '.[] | select(.name == "rl-onprem - internal root CA") | .id')"
+    crt="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.crt}' | base64 -d)"
+    key="$(kubectl -n cert-manager get secret internal-ca-root -o jsonpath='{.data.tls\.key}' | base64 -d)"
+    fp="$(printf '%s\n' "${crt}" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)"
+    notes="$(umask 077 && mktemp -p /dev/shm)"
+    printf '%s\n%s' "${crt}" "${key}" >"${notes}"
+    created=no
+    [ -n "${crt}" ] && [ -n "${key}" ] && [ -n "${fp}" ] && bw get template item \
+      | jq --rawfile notes "${notes}" --arg fp "${fp}" \
+        '.type = 2 | .secureNote = {type: 0} | .name = "rl-onprem - internal root CA"
+         | .notes = $notes | .fields = [{name: "SHA-256 fingerprint", value: $fp, type: 0}] | .login = null' \
+      | bw encode | bw create item >/dev/null && created=yes
+    shred -u "${notes}"
+    echo "Item created: ${created}"
+    [ "${created}" = yes ] && for id in ${old_id}; do bw delete item "${id}" && echo "Old item deleted"; done
+    bw sync
+    n='rl-onprem - internal root CA'
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+    [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .fields[]? | select(.name == "SHA-256 fingerprint") | .value')" = "${fp}" ] \
+      && echo "Fingerprint matches the cluster's root" || echo "Fingerprint differs from the cluster's root"
+    unset old_id id crt key fp n notes created
+    ```
+
+    **Expected:** `Syncing complete.`, `Item created: yes`, then `Old item deleted` (`Item created: no` keeps the old item and its key, and the block is run again once the cause is fixed), then `Syncing complete.`; the check of the new item ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): `1 item(s) named rl-onprem - internal root CA`, `notes: set` and `fields: SHA-256 fingerprint`, then `Fingerprint matches the cluster's root`, which shows the saved root **works** as the one in use. The key reaches `jq` from a file in `/dev/shm` (`--rawfile`), never on a command line, and the file is shredded at once; `bw create item` prints the item, key included, so its output goes to `/dev/null`. The old root is **refused** once its item is in the trash and step 1's fingerprint differs: no certificate is issued from it any more. Then lock Bitwarden, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    **Expected:** `Your vault is locked.`
 
 ### OpenTofu GitHub apps' private keys
 
@@ -713,7 +907,33 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
     ```
 
     Expected: `"ok": true` and `"revoked": true`. Revoking deactivates the bot user, removes it from every channel, and removes the app's incoming webhooks; the app itself stays installed.
-2. **Replace:** at `https://api.slack.com/apps`, select `russetleaf-bot`, reinstall it to the workspace from **Install App**, copy the new bot token (it starts with `xoxb-`) into the item `Slack russetleaf - bot token`, and add the bot to every channel again ([Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), steps 2 and 3). Then put the token in the cluster, piped from Bitwarden so it is never on a command line:
+2. **Replace:** at `https://api.slack.com/apps`, select `russetleaf-bot`, reinstall it to the workspace from **Install App**, copy the new bot token (it starts with `xoxb-`) into the item `Slack russetleaf - bot token`, and add the bot to every channel again ([Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-2-the-bot-russetleaf-bot), steps 2 and 3). Then put the token in the cluster, piped from Bitwarden so it is never on a command line. First check how the two Secrets are made:
+
+    ```bash
+    kubectl -n argocd get externalsecret argocd-notifications-secret -o name 2>/dev/null || echo "No ExternalSecret in argocd"
+    kubectl -n monitoring get externalsecret monitoring-slack-token -o name 2>/dev/null || echo "No ExternalSecret in monitoring"
+    ```
+
+    If it prints both `ExternalSecret`s' names ([improvement I1-106](../phase-1-russetleaf-dev/improvements.md) applied), write the token to both Secrets Manager entries, `rl/onprem/argocd/slack-bot-token` and `rl/onprem/monitoring/slack-bot-token`, and sync both `ExternalSecret`s, signed in to AWS as in the introduction to these fixes:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    token="$(bw get password 'Slack russetleaf - bot token')" && [ -n "${token}" ] \
+      && for id in rl/onprem/argocd/slack-bot-token rl/onprem/monitoring/slack-bot-token; do
+        printf '%s' "${token}" | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id "${id}" --secret-string file:///dev/stdin --query Name --output text || echo "${id} NOT saved"
+      done
+    unset token id
+    kubectl -n argocd annotate externalsecret argocd-notifications-secret force-sync="$(date +%s)" --overwrite
+    kubectl -n monitoring annotate externalsecret monitoring-slack-token force-sync="$(date +%s)" --overwrite
+    sleep 15
+    date -u +%Y-%m-%dT%H:%M:%SZ
+    kubectl -n argocd get externalsecret argocd-notifications-secret -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    kubectl -n monitoring get externalsecret monitoring-slack-token -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    ```
+
+    Expected: `Syncing complete.`; the two entries' names and no `NOT saved`; two `annotated` lines; the current time, then for each `ExternalSecret` a refresh time less than a minute before it and `True`. If it printed `No ExternalSecret`, put the token in the Secrets instead:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -729,7 +949,7 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
     unset token
     ```
 
-    Expected: `Token saved` twice. Alertmanager reads its copy on each notification, so it needs no restart. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token **works** with Slack's `auth.test`, and the old one, from the item's password history, is **refused**:
+    Expected: `Token saved` twice. Either way, Alertmanager reads its copy on each notification, so it needs no restart. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token **works** with Slack's `auth.test`, and the old one, from the item's password history, is **refused**:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -786,7 +1006,14 @@ Create a new webhook and replace the Bitwarden item, as in the [Slack and monito
 
 ### SSH keys
 
-A key handle alone is useless without its YubiKey. A lost or stolen YubiKey is handled by the [break-glass kit compromise runbook](break-glass-kit-compromise.md) (its YubiKey steps), which removes the key from GitHub and GitLab.
+A key handle alone is useless without its YubiKey. A lost or stolen YubiKey is handled by the [break-glass kit compromise runbook](break-glass-kit-compromise.md) (its YubiKey steps), which removes the key from GitHub and GitLab. Then check, with the remaining YubiKey plugged in:
+
+```bash
+gh ssh-key list
+ssh -T git@github.com
+```
+
+**Expected:** `gh ssh-key list` shows no key whose title names the lost YubiKey (`<hostname> yubikey-primary <year>` or `<hostname> yubikey-backup <year>`), which shows its key is **refused**; `ssh -T git@github.com` asks for a touch of the remaining YubiKey and answers `Hi <user>! You've successfully authenticated, but GitHub does not provide shell access.`, which shows the remaining key **works**. GitLab's **SSH keys** page (the avatar, then **Edit profile → Access → SSH keys**) likewise lists no key of the lost YubiKey.
 
 ### Talos client credentials and the secrets bundle
 
@@ -794,8 +1021,8 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 
 ### WireGuard key of the workstation
 
-1. **Revoke:** on the router `rl-onprem-rt01`, remove the workstation's peer, or replace its public key ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
-2. **Replace:** on the workstation, generate a new key pair as in that guide, give the router the new public key, and check the tunnel with `nmcli connection up rl-onprem-vpn` and `ping -c 3 10.10.0.1`; then add a new preshared key (the guide's Part 4, step 8). A leaked preshared key alone is replaced the same way: the fallback of step 8 removes it from both ends, then step 8 adds a new one.
+1. **Revoke:** on the router `rl-onprem-rt01`, remove the workstation's peer, or replace its public key ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)). **Expected:** under **VPN → Site-to-Site VPN**, the tunnel `rl_onprem_vpn` lists no peer `rl_onprem_ws01` with the old public key; on the workstation, `nmcli connection up rl-onprem-vpn` followed by `ping -c 3 10.10.0.1` gets `100% packet loss`, and `sudo wg show rl-onprem-vpn` (a YubiKey touch, then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`) shows no new `latest handshake`: the old key is **refused**.
+2. **Replace:** on the workstation, generate a new key pair as in that guide, give the router the new public key, and check the tunnel with `nmcli connection up rl-onprem-vpn` and `ping -c 3 10.10.0.1`; then add a new preshared key (the guide's Part 4, step 8). A leaked preshared key alone is replaced the same way: the fallback of step 8 removes it from both ends, then step 8 adds a new one. **Expected:** `Connection successfully activated (D-Bus active path: ...)`, then three replies from `10.10.0.1`, which shows the new key **works**; after step 8, `sudo wg show rl-onprem-vpn` shows `preshared key: (hidden)` with a `latest handshake` a few seconds ago.
 
 ## Escalation
 
@@ -813,7 +1040,8 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 
 ## References
 
-- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-27
+- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-27; the CLI's source, [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts) (the prompts `client_id:` and `client_secret:`), checked 2026-12-29
+- Cloudflare: ["Account API tokens"](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) ("Go to Manage account > Settings", then "go to Access management > Account API tokens") and ["Roll API token"](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/) (the three-dot icon, **Roll** and **Confirm**, for user tokens), checked 2026-12-29
 - GitHub: ["Reviewing your authorized OAuth apps"](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps), checked 2026-12-17
 - GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), checked 2026-12-17
 - GitHub: ["Reviewing the audit log for your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/reviewing-the-audit-log-for-your-organization), checked 2026-12-17
