@@ -139,7 +139,7 @@ The OUs follow the Security Reference Architecture (SRA): its Security OU holds 
 
 ### Cost
 
-Accounts, SCPs, RCPs, declarative policies, Identity Center, tag policies and Access Analyzer's external-access findings are free. **Security Hub, Config and KMS** add roughly **$5–15/month**, depending mostly on how many resources Config records (it records every supported type, and daily recording of the demo stack's high-churn types keeps their churn in check). With `rl-onprem-cp03`'s electricity ([ADR 1020](adr/1020-three-node-ha-onprem-cluster.md)), the whole always-on cost is about **$14–33/month** (the security services are included in it, not added on top; see [On-premises component mapping and costs](#on-premises-component-mapping-and-costs)). With Phase 3 and about 20 demo hours a month (~$14), the total is about **$34–54/month**, so the demo hours are what keep it under the project's **$50 ceiling** across all suppliers ([ADR 3006](../phase-3-aws-russetleaf-dev/adr/3006-on-demand-demo-stack.md)).
+Accounts, SCPs, RCPs, declarative policies, Identity Center, tag policies and Access Analyzer's external-access findings are free. **Security Hub, Config and KMS** add roughly **$5–15/month**, depending mostly on how many resources Config records (it records every supported type, and daily recording of the demo stack's high-churn types keeps their churn in check). With `rl-onprem-cp03`'s electricity ([ADR 1020](adr/1020-three-node-ha-onprem-cluster.md)), the GitHub Team plan, the three Google Workspace licences and the domain's renewal, the whole always-on cost is about **$38–59/month** (the security services are included in it, not added on top; see [On-premises component mapping and costs](#on-premises-component-mapping-and-costs)). With Phase 3's always-on edge (~$1) and about 20 demo hours a month (~$14), the total is about **$53–74/month**, so the demo hours are what keep it under the project's **$85 ceiling** across all suppliers ([ADR 3006](../phase-3-aws-russetleaf-dev/adr/3006-on-demand-demo-stack.md)'s Update of 2026-12-29).
 
 ## Security foundations
 
@@ -1349,13 +1349,14 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Staging (on demand) | Created per promotion on the on-premises cluster, deleted after tests; own bucket and secrets (Phase 2 adds a queue and a small Bedrock budget) | None (AWS versions are tested on premises first) | ~$0–1 |
 | ci test clusters | kind in GitHub Actions with Moto (Phase 2 adds a mock LLM) | Same | $0 |
 | Source hosting and CI | GitHub **Team** plan, one user, bought 2026-12-28, for the private repositories `russetleaf-onprem-jobs`, which the self-hosted runners serve, and `russetleaf-agent-state` ([step 5.5 spec](../specs/phase-1/5.5-self-hosted-runners.md#decisions)); GitHub-hosted runners in the public repositories and the self-hosted runners stay free | Same | $4 |
-| Identity and email | Google Workspace Business Starter, three users at $7.00 a user a month on the Annual plan: the daily account, the admin-only super administrator and the DMARC reports mailbox `russetleaf-dmarc-reports@russetleaf.dev` ([ADR 1059](adr/1059-google-workspace-identity.md); [step 7.16 spec](../specs/phase-1/7.16-mail-and-identity-monitoring.md#decisions)); a fourth if Dex's group-lookup user `russetleaf-dex-groups@russetleaf.dev` cannot use a Cloud Identity Free licence ([step 4.7 spec](../specs/phase-1/4.7-cluster-access.md#decisions), decision 11) | Same | ~$21–28 |
+| Identity and email | Google Workspace Business Starter, three users at $7.00 a user a month on the Annual plan: the daily account, the admin-only super administrator and the DMARC reports mailbox `russetleaf-dmarc-reports@russetleaf.dev` ([ADR 1059](adr/1059-google-workspace-identity.md); [step 7.16 spec](../specs/phase-1/7.16-mail-and-identity-monitoring.md#decisions)); Dex's group-lookup user `russetleaf-dex-groups@russetleaf.dev` on a Cloud Identity Free licence, at no cost (step 7.16 decision 4; [step 4.7 spec](../specs/phase-1/4.7-cluster-access.md#decisions), decision 11) | Same | ~$21 |
+| Domain | russetleaf.dev registered at Cloudflare Registrar, renewed yearly at about $12.20 (to be confirmed in Cloudflare's dashboard at the renewal) | Same (the `aws.russetleaf.dev` subdomain) | ~$1 |
 | Logs | Loki (single binary, S3 storage) + Alloy, 7-day retention | Same, 14-day retention | <$1 |
 | Alerting | Alertmanager → Slack, dead man's switch, uptime checks, Cloudflare notifications | Same, plus CloudWatch alarms via SNS and Amazon Q Developer | $0 |
 | Account threat detection | Organization CloudTrail + GuardDuty (always on) | Same organization | ~$1–5 |
 | AWS security services (SRA) | Security Hub, Config, KMS keys (organization-wide; GuardDuty and CloudTrail above) | Same organization | ~$5–15 |
 | Disaster recovery copies | Backup account: Object Lock buckets in `us-west-2`, replication, daily repo mirrors | Same (shared) | <$1 |
-| **Total (24/7)** | | | **~$39–$65 / month** |
+| **Total (24/7)** | | | **~$38–$59 / month** |
 
 ## Engineering practices
 
