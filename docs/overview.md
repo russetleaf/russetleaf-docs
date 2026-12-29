@@ -643,7 +643,7 @@ russetleaf-docs/
     adr/0000-template.md    # ADR template (numbers: 1001+ Phase 1, 2001+ Phase 2, 3001+ Phase 3)
     phase-1-russetleaf-dev/ # design.md, plan.md, roadmap.md, disaster-recovery.md, improvements.md, adr/
     phase-2-ai-mlops/       # design.md, plan.md, roadmap.md, improvements.md, adr/
-    phase-3-aws-russetleaf-dev/ # design.md, plan.md, adr/
+    phase-3-aws-russetleaf-dev/ # design.md, plan.md, roadmap.md, adr/
     specs/                  # one short spec per step (TEMPLATE.md; phase-1/, phase-2/, phase-3/)
     security/               # compliance scope, threat model, control matrix, ATT&CK detection map
     privacy/                # record of processing and processors list

@@ -200,6 +200,7 @@ nav:
   - "Phase 3: aws.russetleaf.dev":
       - Design: phase-3-aws-russetleaf-dev/design.md
       - Plan: phase-3-aws-russetleaf-dev/plan.md
+      - Roadmap: phase-3-aws-russetleaf-dev/roadmap.md
       - Decisions:
           - "3001 kube-bench on both sites, on Talos with Sidero Labs' skip list": phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md
           - "3002 Fine-tuning on the EKS GPU node pool, with the challenger served on premises (superseded by 2005)": phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md
@@ -281,6 +282,9 @@ nav:
       - "Phase 2 step 2.1: KEDA": specs/phase-2/2.1-keda.md
       - "Phase 2 step 2.2: LiteLLM gateway": specs/phase-2/2.2-litellm-gateway.md
       - "Phase 2 step 2.3: Summarizer code": specs/phase-2/2.3-summarizer-code.md
+      - "Phase 3 step 0.1: Long-lead items and guardrails": specs/phase-3/0.1-long-lead-items-and-guardrails.md
+      - "Phase 3 step 0.2: Decisions to make before writing code": specs/phase-3/0.2-decisions.md
+      - "Phase 3 step 0.3: Agent workspace and AWS access": specs/phase-3/0.3-agent-workspace-and-aws-access.md
       - "Phase 3 step 1.6: Database and cache": specs/phase-3/1.6-database-and-cache.md
       - "Phase 3 step 1.7: App resources and permissions": specs/phase-3/1.7-app-resources-and-permissions.md
       - "Phase 3 step 1.8: Argo CD on EKS": specs/phase-3/1.8-argo-cd-on-eks.md
