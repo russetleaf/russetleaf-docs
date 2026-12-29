@@ -45,15 +45,15 @@ flowchart LR
 4. Failed messages are retried and, after several attempts, moved to an **SQS dead-letter queue**, which has an alert on it.
 5. A daily **CronJob sweep** re-queues any posts still missing a summary, as a backstop.
 
-The summarizer authenticates to WordPress with an **application password** stored in **Secrets Manager** and synced by External Secrets. It reaches SQS with a scoped IAM key, or an IAM role once Phase 1 step 9.1 (keyless AWS access) is done. **Bedrock access:** in commercial Regions, access to most models "is enabled on first use", given the AWS Marketplace permissions and a payment method; Anthropic models earlier than Claude Opus 4.7, Claude Haiku among them, need first-time use case details, submitted once from the management account for the whole Organization ([Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)).
+The summarizer authenticates to WordPress with an **application password** stored in **Secrets Manager** and synced by External Secrets. It reaches SQS with a scoped IAM key, or an IAM role once Phase 1 step 9.1 (keyless AWS access) is done. **Bedrock access:** in commercial Regions, access to most models "is enabled on first use", given the AWS Marketplace permissions and a payment method; only Anthropic models earlier than Claude Opus 4.7 need first-time use case details, so Claude Haiku 5.5 needs none ([Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)).
 
 ### LLM gateway and model serving
 
 - **LiteLLM** runs in the cluster as the single entry point for all model calls. It gives the summarizer one OpenAI-compatible API, whichever model answers.
 - Models behind the gateway:
-    - **Amazon Bedrock: Claude Haiku** (default)
-    - **Amazon Bedrock: Amazon Nova Lite** (lower-cost alternative)
-    - **Self-hosted model** served by **llama.cpp** (OpenAI-compatible server), for example, a 3B model such as Qwen2.5-3B or Llama 3.2 3B, 4-bit quantized
+    - **Amazon Bedrock: Claude Haiku 5.5** (default), through the United States geographic inference profile `us.anthropic.claude-haiku-5-5`, which may process requests in `us-east-1`, `us-east-2` or `us-west-2` under the Region SCP's one exception for it ([decision log](plan.md#decision-log), 2026-12-29)
+    - **Amazon Bedrock: Amazon Nova Lite** (lower-cost alternative), in-Region in `us-east-1`
+    - **Self-hosted model** served by **llama.cpp** (OpenAI-compatible server), 4-bit quantized, under an Apache-2.0 licence ([ADR 1053](../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s Update of 2026-12-29): SmolLM3-3B to start, with Qwen3-4B-Instruct-2507 and Granite 3.3 2B Instruct as the alternatives; whether it fits `rl-onprem-cp02`'s memory is decided by step 1.3
 - The gateway handles:
     - **routing and fallback** (for example, Bedrock first, the self-hosted model if Bedrock fails or is throttled)
     - **canary splits** for model changes (for example, send 10% of requests to a new model, then compare quality scores and cost before switching)
