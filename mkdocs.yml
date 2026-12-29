@@ -331,6 +331,8 @@ nav:
       - "Phase 3 step 3.2: Seed and snapshot cycle": specs/phase-3/3.2-seed-and-snapshot-cycle.md
       - "Phase 3 step 4.1: Security review": specs/phase-3/4.1-security-review.md
       - "Phase 3 step 4.2: Cost review": specs/phase-3/4.2-cost-review.md
+      - "Phase 3 step 4.3: Istio ambient experiment on EKS": specs/phase-3/4.3-istio-ambient-experiment-on-eks.md
+      - "Phase 3 step 4.4: Tetragon process enforcement on EKS": specs/phase-3/4.4-tetragon-process-enforcement-on-eks.md
       - "Phase 3 step 5.1: Demo workflows": specs/phase-3/5.1-demo-workflows.md
       - "Phase 3 step 5.1b: Rollback drill on EKS": specs/phase-3/5.1b-rollback-drill-on-eks.md
       - "Phase 3 step 5.1c: Forensic hold and forensics drill on EKS": specs/phase-3/5.1c-forensic-hold-and-forensics-drill-on-eks.md
