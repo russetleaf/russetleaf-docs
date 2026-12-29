@@ -6,7 +6,7 @@ A rule for a kind of thing names every provider it applies to; a new provider's 
 
 ## General rules
 
-- **Lower case, words joined by hyphens,** ASCII letters, digits and hyphens only, unless the system requires otherwise (then its own convention, said in its section below).
+- **Lower case, words joined by hyphens,** ASCII letters, digits and hyphens only, unless the system requires otherwise (then its own convention, said in its section below; a system that refuses hyphens follows [systems that refuse hyphens](#systems-that-refuse-hyphens)).
 - **A name says what the thing is for,** not what runs it, who made it or what hardware it is on, so it stays true when the implementation changes ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s rule for machines, for everything).
 - **No secrets, account IDs, personal names or personal email addresses** in a name: the repos are public, and account IDs are Internal ([why account IDs are not published](../security/policy.md#why-account-ids-are-not-published)). A personal account's own sign-in name is the one exception, and stays out of the repos.
 - **Numbers are never reused:** a replacement gets the next number, so old logs and records keep pointing at the old thing.
@@ -21,6 +21,13 @@ Rules for a kind of thing that more than one provider has. A provider's section 
 
 - **Organizational units,** in AWS Organizations and in the Google Admin console, are named in plain words for what they hold, each word capitalized, as the vendor's own guidance names them, without the project code: AWS's keep the Security Reference Architecture's names (`Security`, `Infrastructure`, `Workloads`, `Policy Staging`, `Suspended`) word for word; Google's follow its examples (`Finance`, `Human Resources`), such as `Service Users` (step 4.7 decision 20).
 - **A person's user account** is their Workspace address, `<name>@russetleaf.dev` ([Google Workspace](#google-workspace), below), in Google Workspace and in AWS IAM Identity Center, where it is the **Username** ([AWS management account setup guide](../phase-1-russetleaf-dev/setup/aws-management-account.md)).
+
+## Systems that refuse hyphens
+
+A system that takes only letters, digits and underscores in a name gets the general form with underscores in place of the hyphens, `rl_<scope>_<purpose>[_<detail>]`, so the name still reads as the project code, the scope and the purpose. Every row of this standard, and every place in the documents that gives such a name, says why it uses underscores: that the system refuses hyphens, quoting or citing the vendor's rule (at its first use on a page, "(underscores, because the <system> refuses hyphens; [naming standard](#systems-that-refuse-hyphens))"). The systems:
+
+- **The ER605 router:** every name takes only letters, digits and underscores ([the router](#the-router), below; [server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
+- **Route 53 key-signing keys:** AWS's CreateKeySigningKey reads "`Name` can include numbers, letters, and underscores (_)." ([CreateKeySigningKey](https://docs.aws.amazon.com/Route53/latest/APIReference/API_CreateKeySigningKey.html)); the row is in the [AWS](#aws) table (Phase 3 step 1.2, decision 2).
 
 ## Machines, nodes and clusters
 
@@ -61,6 +68,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 | Cost Anomaly Detection monitor and subscription | `rl-org-anomaly-<what it watches, or how often it alerts>` | `rl-org-anomaly-services`, `rl-org-anomaly-daily` |
 | CloudFront distribution (its comment) and origin access control | `rl-<scope>-<purpose>` | `rl-policytest-rcp-test` |
 | Well-Architected Tool workload | `rl-<scope>-<purpose>` | `rl-org-platform-review` |
+| Route 53 key-signing key (DNSSEC) | `rl_<scope>_ksk`, and `rl_<scope>_ksk_<YYYYMMDD>` (the date it is created) for the second key during a rotation: underscores, because Route 53 refuses hyphens ("`Name` can include numbers, letters, and underscores (_)", [CreateKeySigningKey](https://docs.aws.amazon.com/Route53/latest/APIReference/API_CreateKeySigningKey.html); [systems that refuse hyphens](#systems-that-refuse-hyphens)) | `rl_aws_ksk`, `rl_aws_ksk_20271229` |
 | A resource created by hand for a test and deleted in the same procedure | `rl-<account code>-<purpose>-test`; a bucket adds 8 random lowercase letters and digits generated in the procedure (`tr -dc 'a-z0-9' </dev/urandom \| head -c 8`), and a resource with no name of its own takes it as its `Name` tag with the Region site code (`rl-<Region site code>-<purpose>-test`); a cluster's test secret in Secrets Manager is `rl/<site>/<namespace>/<purpose>`, its namespace ending `-test`, since the cluster's key may read only `rl/<site>/*`, except `rl/onprem/external-secrets/*`, its own entries; a test namespace is therefore never named `external-secrets` | `rl-policytest-rcp-test-k3x9q2ab`, `rl-policytest-rcp-test` (OAC), `rl-use1-tag-policy-test`, `rl/onprem/external-secrets-test/refresh` |
 | A resource with no name of its own (VPC, subnet, security group, EC2 instance) | Its `Name` tag: [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) for a machine, otherwise `rl-<Region site code>-<purpose>` | `rl-use1-wk`, `rl-use1-private-a` |
 
@@ -171,7 +179,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 ## The router
 
-The ER605 refuses hyphens in every name, taking only letters, digits and underscores ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)), and limits an access-control rule's name to 50 characters; so its names are the general form with underscores, `rl_<site>_<purpose>`:
+The ER605 refuses hyphens in every name, taking only letters, digits and underscores ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)), and limits an access-control rule's name to 50 characters; so its names are the general form with underscores, `rl_<site>_<purpose>`, as for every [system that refuses hyphens](#systems-that-refuse-hyphens):
 
 - **IP address entries:** `rl_<site>_<network>_net` (`rl_onprem_main_net`, `rl_onprem_server_net`).
 - **IP groups:** `rl_<site>_<network>` (`rl_onprem_main`, `rl_onprem_servers`).
