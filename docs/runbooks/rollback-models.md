@@ -1,0 +1,144 @@
+# Runbook: roll back a bad prompt or model
+
+> [!WARNING]
+> **Draft until rehearsed.** Written on 2026-12-29 from the [step 5.2 spec](../specs/phase-2/5.2-ai-observability-and-operations.md) before the summarizer, the gateway or the re-summarize Job exist. Nothing here has been run. The verifier checks every command against the vendors' documentation, and the drill in staging ([Drill](#drill)) runs it, before the [runbook index](../runbooks.md) marks it **Written**. The gaps still open are listed under [Gaps closed at the first drill](#gaps-closed-at-the-first-drill).
+
+- **Alert:** none (a runbook for a situation). It is reached from the alerts `SummaryQualityBudgetBurn` and `SummarizerGuardrailSpike`, from the monthly review of quality and Bedrock spend, or from a reader's report.
+- **Severity:** warning
+- **Components:** the post-summarizer (namespace `post-summarizer`), the LiteLLM gateway (namespace `llm-gateway`, `platform/llm-gateway/` in `russetleaf-gitops`), the re-summarize Job (step 2.4), WordPress's summary meta (keys proposed as `_rl_summary`, `_rl_summary_model` and `_rl_summary_prompt_version`, **PENDING** the operator under the [step 2.3 spec](../specs/phase-2/2.3-summarizer-code.md#decisions)'s decisions 1 and 2)
+- **Related decisions:** [ADR 1016](../phase-1-russetleaf-dev/adr/1016-rollback-strategy.md) (rollback strategy), [ADR 2001](../phase-2-ai-mlops/adr/2001-mlops-lifecycle.md) (the MLOps lifecycle), [ADR 2002](../phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md) (the summary pipeline)
+
+## Summary
+
+Summaries got worse, or cost more, after a change of the prompt version or of the model that answers. There are two levers, both Git changes in `russetleaf-gitops` that Argo CD applies ([Phase 2 design](../phase-2-ai-mlops/design.md#rollback)):
+
+- **A model or routing change:** revert the routing weights in `platform/llm-gateway/` (Fix 1).
+- **A prompt change:** set the summarizer's values back to the earlier prompt version (Fix 2).
+
+Either way, the summaries already saved with the bad version stay until they are rewritten, so the re-summarize Job queues each affected post again (Fix 3).
+
+## Symptoms
+
+- `SummaryQualityBudgetBurn` in `#rl-mlops`: judged summaries are acceptable less often than the quality SLO allows. How that SLO is measured is the [step 5.2 spec](../specs/phase-2/5.2-ai-observability-and-operations.md#decisions)'s decision 1, **PENDING** the operator.
+- `SummarizerGuardrailSpike` in `#rl-mlops` (step 4.5): more summaries blocked, retried or redacted than usual.
+- The LLM dashboard shows a jump in estimated cost per summary, or in fallbacks, at the time of a merge to `platform/llm-gateway/` or a summarizer release.
+- A reader or the operator finds a summary that is wrong, too long, holds a URL or repeats instructions.
+
+## Impact
+
+Wrong or poor summaries are shown above posts, labeled as machine-generated with their model and prompt version. Posts and the site itself are unaffected. This is a SEV3 in [`incident-response.md`](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/incident-response.md), and a SEV2 if a summary holds personal data or text from the system prompt.
+
+## Checks
+
+**Check 1. The workstation reaches the cluster.** From the workstation:
+
+```bash
+nmcli connection up rl-onprem-vpn
+ping -c 3 10.10.0.1
+kubectl config current-context
+```
+
+**Expected:** `Connection successfully activated`; `3 received` from the router, `10.10.0.1`; then `admin@rl-onprem`. If the context differs, stop: the commands below would run against another cluster. Switch with `kubectl config use-context admin@rl-onprem` and run the block again.
+
+**Check 2. What changed, and when.** From the clone of `russetleaf-gitops`:
+
+```bash
+git -C ~/GitHub/russetleaf-gitops fetch origin
+git -C ~/GitHub/russetleaf-gitops log --oneline --since="14 days ago" origin/main -- platform/llm-gateway/ apps/post-summarizer/
+```
+
+**Expected:** a list of the commits that changed the gateway's routing or the summarizer's values, newest first. Note the commit whose time matches the start of the symptoms. If there is none, the cause is not a change in Git (a Bedrock model update, or a change of the posts themselves): go to [Escalation](#escalation).
+
+**Check 3. Which prompt version and model wrote the recent summaries.** The summarizer's spans carry both as attributes (step 5.2). In Grafana, open **Explore**, choose the Tempo data source, and run this TraceQL query over the last 7 days:
+
+```text
+{ resource.service.name = "post-summarizer" && name = "save summary" } | select(span.prompt_version, span.model)
+```
+
+**Expected:** each saved summary with its prompt version and the model that answered. The versions and models after the commit in Check 2 differ from those before it. Write down the earlier version (`<good-version>`) and the bad one (`<bad-version>`), or the earlier and bad model (`<good-model>`, `<bad-model>`).
+
+**Check 4. The evaluation report of the change.** Every routing change cites an evaluation report, and every prompt version has one in MLflow (step 4.4). Open the pull request of the commit in Check 2 on GitHub and follow its link to the report.
+
+**Expected:** the report shows the bad version passed the evaluation gate. If it did not, record that in the incident thread: the gate let it through, and the postmortem looks at why.
+
+## Likely causes
+
+1. A new prompt version that passed the evaluation set but does worse on real posts.
+2. A routing or canary change that sent more traffic to a model that does worse, or costs more, than expected.
+3. A Bedrock model's behavior changed under the same identifier, or a fallback to llama.cpp carried more traffic than usual (check the fallback panel).
+
+## Fixes
+
+**Fix 1. Revert the routing change.** **Risk:** low. **Reversible:** yes. **Git change.** From the clone of `russetleaf-gitops`, with `<commit>` the commit found in Check 2:
+
+```bash
+git -C ~/GitHub/russetleaf-gitops switch main
+git -C ~/GitHub/russetleaf-gitops pull --ff-only
+git -C ~/GitHub/russetleaf-gitops switch -c fix/revert-llm-routing
+git -C ~/GitHub/russetleaf-gitops revert --no-edit <commit>
+git -C ~/GitHub/russetleaf-gitops push -u origin fix/revert-llm-routing
+```
+
+Open the pull request with the `fix` label, link the incident thread, and merge it once its checks pass. **Expected:** Argo CD shows the Application `llm-gateway` `Synced` and `Healthy` at the merge commit within a few minutes, and the gateway's pod has restarted with the earlier configuration:
+
+```bash
+kubectl -n llm-gateway rollout status deployment/llm-gateway --timeout=180s
+```
+
+**Expected:** `deployment "llm-gateway" successfully rolled out`.
+
+**Fix 2. Set the prompt version back.** **Risk:** low. **Reversible:** yes. **Git change.** Revert the commit that changed the prompt version in the summarizer's values, as in Fix 1, on a branch named `fix/revert-prompt-version`. **Expected:** the Application `post-summarizer` `Synced` and `Healthy`, and:
+
+```bash
+kubectl -n post-summarizer rollout status deployment/post-summarizer --timeout=180s
+```
+
+**Expected:** `deployment "post-summarizer" successfully rolled out`. KEDA may scale the summarizer to zero when the queue is empty; the rollout then completes with no pods, and the next message starts one with the earlier version.
+
+**Fix 3. Re-summarize the affected posts.** **Risk:** low: each post is summarized again with the restored version, and the earlier summary is replaced only when the new one passes the guardrails. **Reversible:** yes, by running it again. **Git change.** Set the re-summarize Job's value in the summarizer's values to the bad version, which renders the chart's Job template (step 2.4):
+
+```yaml
+resummarize:
+  promptVersion: <bad-version>
+```
+
+or, for a model, `model: <bad-model>` in place of `promptVersion`. The Job runs `python -m summarizer.requeue --prompt-version <bad-version>` (or `--model <bad-model>`), which queues every published post whose stored summary has that version or model in its meta (`_rl_summary_prompt_version` or `_rl_summary_model`, **PENDING**, as under the components above). The module path is the [step 2.4 spec](../specs/phase-2/2.4-summarizer-chart-and-release.md)'s; the summarizer's Python package is `russetleaf_llm_summarizer` (`src/russetleaf_llm_summarizer/` in `russetleaf-llm-summarizer`), so the path is fixed at step 2.4's build ([Gaps closed at the first drill](#gaps-closed-at-the-first-drill)). Merge the pull request. **Expected:** the Job completes:
+
+```bash
+kubectl -n post-summarizer wait --for=condition=complete job -l app.kubernetes.io/component=resummarize --timeout=600s
+kubectl -n post-summarizer logs -l app.kubernetes.io/component=resummarize --tail=5
+```
+
+**Expected:** `condition met`, then a last line giving the number of posts queued, which matches the number of summaries with the bad version in Check 3. After the queue drains (the LLM dashboard's queue depth back to 0), `wordpress_posts_without_summary` is 0, and the TraceQL query of Check 3 shows only `<good-version>` or `<good-model>` on the new summaries. Remove the `resummarize` value in a follow-up pull request, so the Job is not rendered again.
+
+## Drill
+
+In staging, with the [exercise program](../exercises.md)'s procedure, before this runbook is marked **Written**, and then with the Phase 2 drills:
+
+1. Release a deliberately worse prompt version to staging (for example, one that asks for summaries of 400 words, which the output validation's length limit blocks).
+2. Publish three posts in staging and let them be summarized with it.
+3. Roll it back with Fix 2, then re-summarize with Fix 3.
+
+**Expected:** the three posts' summaries return to the earlier prompt version (their prompt version in the post meta, `_rl_summary_prompt_version` once the step 2.3 spec's decisions 1 and 2 are answered, is the earlier one), as the [step 5.2 spec](../specs/phase-2/5.2-ai-observability-and-operations.md)'s acceptance criteria ask. Record the date in the runbook index.
+
+## Escalation
+
+- A summary holds personal data or text from the system prompt: declare a SEV2 in `#rl-critical`, remove the summary's meta in WordPress at once, and follow `docs/runbooks/personal-data-breach.md` for the personal data.
+- The cause is a Bedrock model's change under the same identifier: route to the other model with a routing change citing its evaluation report, and check AWS's Bedrock model lifecycle page for a notice.
+- Neither fix restores quality: open an incident, and hide the summary box (step 1.4's theme box) until a version that passes is found; how the box is hidden comes from step 1.4's build.
+
+## Related
+
+- The LLM dashboard (step 2.5) and the AI SLO dashboard (step 5.2, `rl-ai-slos`).
+- `docs/runbooks/rollback-applications.md` (drafted in [pull request #668](https://github.com/russetleaf/russetleaf-docs/pull/668), not yet merged) for the summarizer's own release.
+- The [Phase 2 design's rollback](../phase-2-ai-mlops/design.md#rollback) and [updates](../phase-2-ai-mlops/design.md#updates).
+
+## Gaps closed at the first drill
+
+- The summarizer's values file (written here as under `apps/post-summarizer/`), the `resummarize` value's keys and the Job's labels come from step 2.4's build, not yet written.
+- The span name `save summary` and the attributes `prompt_version` and `model` come from step 5.2's tracing work.
+- The Application names `llm-gateway` and `post-summarizer`, and the Deployment names, are taken from the draft in `russetleaf-gitops` pull request #116 and the step 2.4 spec.
+- The summary's meta keys (`_rl_summary`, `_rl_summary_model`, `_rl_summary_prompt_version`) are the [step 2.3 spec](../specs/phase-2/2.3-summarizer-code.md#decisions)'s proposal, **PENDING** the operator under its decisions 1 (the role and the plugin route that saves the keys) and 2 (their names).
+- The re-summarize command `python -m summarizer.requeue` is the [step 2.4 spec](../specs/phase-2/2.4-summarizer-chart-and-release.md)'s, but the summarizer's Python package is `russetleaf_llm_summarizer` (`src/russetleaf_llm_summarizer/`), so the module is `russetleaf_llm_summarizer.requeue` unless step 2.4's build names it otherwise; the step 2.4 build settles it and this runbook follows.
+- No prompt version exists yet: `prompts/` in `russetleaf-llm-summarizer` holds only its README, so the form of `<good-version>` and `<bad-version>` (and of the value in the summarizer's values) comes from steps 2.3 and 4.4.
+- `SummaryQualityBudgetBurn` depends on the [step 5.2 spec](../specs/phase-2/5.2-ai-observability-and-operations.md#decisions)'s decision 1, **PENDING** the operator.
