@@ -34,6 +34,15 @@
       "matchStrings": ["renovate-version: (?<currentValue>\\S+)"],
       "depNameTemplate": "ghcr.io/renovatebot/renovate",
       "datasourceTemplate": "docker"
+    },
+    {
+      "description": "The lychee version the weekly link check runs (lycheeVersion in .github/workflows/link-check.yml); lychee's release tags are lychee-v<version>",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/link-check\\.yml$/"],
+      "matchStrings": ["lycheeVersion: (?<currentValue>v\\S+)"],
+      "depNameTemplate": "lycheeverse/lychee",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^lychee-(?<version>v.+)$"
     }
   ]
 }

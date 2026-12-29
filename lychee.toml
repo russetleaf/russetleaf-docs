@@ -1,0 +1,53 @@
+# This program is licensed under the terms of the GNU General Public License v3.0.
+#
+# lychee's settings for the weekly check of the documentation's external links
+# (.github/workflows/link-check.yml; improvement I1-7). lychee reads this file from the
+# working directory (https://lychee.cli.rs/guides/config/). The internal links and anchors
+# are checked by tools/check_doc_links.py and `zensical build --strict` instead.
+
+# Only web links: local files are the strict build's job.
+scheme = ["https", "http"]
+
+# Addresses on the project's own networks (the router, the servers) do not resolve on a
+# GitHub runner.
+exclude_all_private = true
+
+# Kind to the sites checked: a few requests at a time per host, retried, so that a slow
+# vendor page is not reported as broken.
+host_concurrency = 4
+max_retries = 3
+timeout = 30
+
+# A page that answers with "Too Many Requests" exists; the next week's run checks it again.
+accept = ["200..=299", "429"]
+
+# Each run starts from the last run's results (actions/cache) and checks again what is
+# older than this, so a link found broken is checked every week.
+cache = true
+max_cache_age = "6d"
+# Failures and rate limits are never cached, so the next run checks them again.
+cache_exclude_status = ["400..=599"]
+
+# Links that are not checked, each with its reason. Patterns are regular expressions.
+#
+# Sites that refuse automated clients: each answered lychee and curl with 403 Forbidden on
+# 2026-12-29 (a bot filter's answer; a missing page answers 404), so a failure there says
+# nothing about the link.
+# Check these references by hand at the quarterly review of the improvements list.
+exclude = [
+    # Dell's support site and manuals (Akamai bot protection).
+    '^https://www\.dell\.com/',
+    # GAO's cost guide and its publications.
+    '^https://gaoinnovations\.gov/',
+    '^https://www\.gao\.gov/',
+    # FEMA's exercise program (HSEEP).
+    '^https://www\.fema\.gov/',
+    # Intel's processor specifications.
+    '^https://www\.intel\.com/',
+    # Lenovo's support site.
+    '^https://support\.lenovo\.com/',
+    # The IEEE standards store (Accuris).
+    '^https://store\.accuristech\.com/',
+    # "http://localhost" appears only in quoted documentation, never as a link to follow.
+    '^https?://(xn--)?localhost',
+]
