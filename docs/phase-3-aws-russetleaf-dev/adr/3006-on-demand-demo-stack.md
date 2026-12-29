@@ -5,6 +5,8 @@
 - **Applies to:** aws.russetleaf.dev, `russetleaf-infra/envs/aws-edge` and `envs/aws`, the demo workflows
 - **Phase:** 3
 
+> **Update ([Phase 3 decision log](../plan.md#decision-log), 2026-12-29, later the same day):** the demo stack runs three zonal NAT gateways, one per availability zone ([step 1.3 spec](../../specs/phase-3/1.3-network.md#decisions), decision 1: B), which adds about $0.10 to the demo hour: about **$0.80 per demo hour**, and about $55–76 a month for the whole project with Phase 3's edge and 20 demo hours, still under the $85 ceiling.
+
 > **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-29):** the project's budget is a **ceiling of $85 a month across all suppliers**, replacing $50, with Phase 3's demo hours still the variable that keeps the total under it. Every recurring cost is counted: the always-on total, with the three Google Workspace licenses and the domain's renewal that no table had counted, is about $38–59 a month, and about $53–74 with Phase 3's edge and 20 demo hours. The AWS budget alarm stays at $50 and covers AWS alone; the monthly cost review adds the other suppliers' bills ([step 7.16 spec](../../specs/phase-1/7.16-mail-and-identity-monitoring.md#decisions), decision 4, the operator's answer A with C).
 
 > **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** the project's budget is a **ceiling of $50 a month across all suppliers** (AWS, GitHub, Cloudflare and the others), with Phase 3's demo hours as the variable that keeps the total under it. The AWS budget alarm ($50) covers AWS only, so the monthly cost review adds the other suppliers' bills.
@@ -21,7 +23,7 @@ The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways
 - **CloudFront's error fallback** serves the **offline page** (status 503, pointing to russetleaf.dev) whenever the origin is unreachable, with short error caching and a 2-second origin timeout, so the switch between live and offline needs no DNS changes.
 - **`demo-up` and `demo-down` workflows** (GitHub Actions on the on-premises ARC runners): apply, wait for Argo CD and the site, run kube-bench, register with the Argo CD hub; and the reverse, with a final RDS snapshot and an Alertmanager silence. A **safety-net workflow** alerts when the stack has been up longer than its limit.
 - **Content between demos:** a final snapshot on destroy restored on the next `demo-up`; media lives in the always-on edge; an optional seed from russetleaf.dev's backups.
-- **Cost guardrails:** the russetleaf-aws account's budgets and anomaly detection, a per-demo cost report, and about $0.70 per demo hour.
+- **Cost guardrails:** the russetleaf-aws account's budgets and anomaly detection, a per-demo cost report, and about $0.80 per demo hour (the first Update above).
 
 ## Alternatives considered
 
@@ -32,7 +34,7 @@ The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways
 
 ## Consequences
 
-- aws.russetleaf.dev always answers; the full design costs about $0.70 an hour only while demoing.
+- aws.russetleaf.dev always answers; the full design costs about $0.80 an hour only while demoing.
 - The demo workflows become the most exercised OpenTofu paths, so drift and teardown problems surface quickly.
 - Anything stored only in the demo stack (Prometheus data, OpenCost data) is lost at `demo-down`; durable data goes to the always-on buckets.
 
