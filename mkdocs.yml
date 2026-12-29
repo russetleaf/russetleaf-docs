@@ -190,6 +190,8 @@ nav:
       - Roadmap: phase-2-ai-mlops/roadmap.md
       - Baseline 2026-12-29: phase-2-ai-mlops/baselines/2026-12-29.md
       - Improvements: phase-2-ai-mlops/improvements.md
+      - Setup guides:
+          - The GPU quota for fine-tuning: phase-2-ai-mlops/setup/gpu-spot-quota.md
       - Decisions:
           - "2001 Full MLOps lifecycle: tracking and registry, guardrails, online evaluation, data versioning and feedback": phase-2-ai-mlops/adr/2001-mlops-lifecycle.md
           - "2002 Summary pipeline: event-driven summarizer behind an LLM gateway": phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md
@@ -203,6 +205,7 @@ nav:
       - Plan: phase-3-aws-russetleaf-dev/plan.md
       - Roadmap: phase-3-aws-russetleaf-dev/roadmap.md
       - Setup guides:
+          - The always-on edge's steps by hand: phase-3-aws-russetleaf-dev/setup/always-on-edge.md
           - Bottlerocket spike: phase-3-aws-russetleaf-dev/setup/bottlerocket-spike.md
       - Decisions:
           - "3001 kube-bench on both sites, on Talos with Sidero Labs' skip list": phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md
