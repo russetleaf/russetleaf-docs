@@ -13,6 +13,8 @@
 
 > **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 16, 2026-12-28):** the `operator` role restarts workloads through Argo CD's restart action, not `kubectl rollout restart`: it holds no `patch` on Deployments, StatefulSets or DaemonSets, since `patch` can rewrite a pod template's ServiceAccount and volumes ([decision log](../plan.md#decision-log)).
 
+> **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 12, 2026-12-29):** use of the `os:admin` talosconfig is detected as well as kept rare: Alloy routes Talos's `apid` lines to Loki's `security` tenant, a ruler rule, `TalosAdminRoleUsed`, fires in `#rl-security` on any request with an `os:admin` certificate (planned changes fire it too and are acknowledged against their pull requests), and `TalosLogsMissing` fires when a node's Talos service logs stop, so the first alert's silence is not taken for safety. Both are built in step 4.7, which grows by 4 hours ([decision log](../plan.md#decision-log)).
+
 ## Context
 
 Workload identity was well covered (projected service-account tokens off by default, Pod Identity on EKS, scoped keys on premises), and the admin UIs sat behind Cloudflare Access with Google. But for **people**:
