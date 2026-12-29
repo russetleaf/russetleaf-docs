@@ -78,6 +78,8 @@ nav:
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
   - Exercise program: exercises.md
+  - Chaos experiments:
+      - "Node disk fill": chaos/node-disk-fill.md
   - Security:
       - Security policy: security/policy.md
       - Risk register: security/risk-register.md

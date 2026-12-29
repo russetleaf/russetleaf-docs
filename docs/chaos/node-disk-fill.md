@@ -3,7 +3,7 @@
 The experiment card for filling a node's ephemeral storage until the kubelet reports `DiskPressure`, one of the four experiments of [ADR 1023](../phase-1-russetleaf-dev/adr/1023-reliability-practice.md), built in Phase 1 step 8.6. It states the hypothesis, the measures, the expected outcome, the blast radius and the abort condition before any run, and holds one row per run in its results table; each run also adds a results file `docs/chaos/<YYYY-MM-DD>-node-disk-fill.md`.
 
 > [!IMPORTANT]
-> Drafted on 2026-12-29 from the [step 8.6 spec](../specs/phase-1/8.6-chaos-and-postmortems.md), whose decision 3 is decided (A: an unprivileged Job writing to an `emptyDir`, settled by the agent on 2026-12-28). Three points wait on the spec's pending decisions and are marked **PENDING** below: the experiment's name (decision 5), whether it runs in staging first (decision 1) and whether it runs attended (decision 2). Nothing has been run.
+> Drafted on 2026-12-29 from the [step 8.6 spec](../specs/phase-1/8.6-chaos-and-postmortems.md), whose decision 3 is decided (A: an unprivileged Job writing to an `emptyDir`, settled by the agent on 2026-12-28). Four points wait on the spec's pending decisions and are marked **PENDING** below: the experiment's name (decision 5), whether it runs in staging first (decision 1), whether its first run may be in production at all (decision 7) and whether it runs attended (decision 2). Nothing has been run.
 
 - **Name:** `node-disk-fill`, and the Job `node-disk-fill-test`, by the spec's proposed `<target>-<fault>` rule and the [naming standard](../standards/naming.md)'s temporary test pod rule, **PENDING** the spec's decision 5.
 - **Fault:** a node's ephemeral storage filled from inside one pod.
@@ -67,7 +67,7 @@ Then check that the node's partition returns below the threshold and the taint i
 
 ## Where and when
 
-- **Staging first:** **PENDING** the spec's decision 1. Under its options A and B, the first run is in `wordpress-staging` on `rl-onprem-cp01`; under C, in production only. Under every option, the run fills the disk that production shares (blast radius, above), so none is a non-production run in the sense of AWS REL12-BP04; the spec's decision 1 puts that departure, and the controls that prove the abort and the alert before the first run, to the operator.
+- **Staging first:** **PENDING** the spec's decision 1. Under its options A and B, the first run is in `wordpress-staging` on `rl-onprem-cp01`; under C, in production only. Under every option, the run fills the disk that production shares (blast radius, above), so none is a non-production run in the sense of AWS REL12-BP04; the spec's decision 7 puts that departure, and the controls that prove the abort and the alert before the first run, to the operator (**PENDING**).
 - **Production:** in the monthly maintenance window (the first Saturday, 09:00–13:00 New York time), noted in `#rl-onprem-alerts` before it starts, the Job in `wordpress`.
 - **Attended or scheduled:** **PENDING** the spec's decision 2. Under its options B and C, this experiment always runs attended, since it acts on a whole node; under A, it also runs on a schedule.
 - **Before every run:** step 7.11's read-only checks: three nodes `Ready`, one MariaDB primary and a replicating replica, three CoreDNS pods on three nodes, Argo CD `Synced`; the run does not start if any fails.
