@@ -1146,9 +1146,9 @@ These steps are most of the **Advanced** tier; see the Phase 1 design's [Enginee
 
 ### Step 8.2: DORA metrics
 
-Spec: [step 8.2 spec](../specs/phase-1/8.2-dora-metrics.md) (draft; decisions pending).
+Spec: [step 8.2 spec](../specs/phase-1/8.2-dora-metrics.md) (draft; decision 3 decided, decisions 1, 2 and 4 pending).
 
-**Do:** a scheduled workflow that computes DORA's five **software delivery performance metrics**, as DORA defines them ([DORA's software delivery performance metrics](https://dora.dev/guides/dora-metrics/)), publishes them to Prometheus, and feeds a Grafana dashboard with monthly trends ([ADR 1021](adr/1021-slos-and-error-budgets.md)):
+**Do:** a scheduled workflow that computes DORA's five **software delivery performance metrics** for the WordPress site, the one service measured ([step 8.2 spec](../specs/phase-1/8.2-dora-metrics.md#decisions), decision 3; DORA calls the metrics "best suited for measuring one application or service at a time"), as DORA defines them ([DORA's software delivery performance metrics](https://dora.dev/guides/dora-metrics/)), publishes them to Prometheus, and feeds a Grafana dashboard with monthly trends ([ADR 1021](adr/1021-slos-and-error-budgets.md)):
 
 - **Change lead time:** "The amount of time it takes for a change to go from committed to version control to deployed in production", from each deployed pull request's first commit to its deployment.
 - **Change fail rate:** "The ratio of deployments that require immediate intervention following a deployment", from the deployments followed by a rollback or an emergency change.
