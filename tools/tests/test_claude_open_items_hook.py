@@ -457,5 +457,98 @@ class RealCountTest(unittest.TestCase):
         self.assertIn('Fewer than 10', hook.decide({'transcript_path': path})['reason'])
 
 
+def tagged(content, origin=None, turn_origin=None, meta=None):
+    """A user entry with the source fields Claude Code records."""
+    data = {'type': 'user', 'message': {'role': 'user', 'content': content}}
+    if origin:
+        data['origin'] = {'kind': origin}
+    if turn_origin:
+        data['turnOrigin'] = turn_origin
+    if meta is not None:
+        data['isMeta'] = meta
+    return json.dumps(data)
+
+
+def reply_entry(text):
+    return json.dumps({'type': 'assistant', 'message': {'role': 'assistant', 'stop_reason': 'end_turn',
+                                                         'content': [{'type': 'text', 'text': text}]}})
+
+
+OPERATOR = tagged('the operator asks', 'human', 'human')
+DONE_NOTE = tagged(f'<task-notification>\n<task-id>{AGENTS[0]}</task-id>\n<status>completed</status>\n'
+                   '</task-notification>', 'task-notification', 'task_notification')
+HANDBACK = tagged('Agent hand-back: done', 'peer', 'peer', meta=True)
+HOOK_FEEDBACK = tagged('Stop hook feedback:\nThe reply does not end with its Open items section.', meta=True)
+
+
+class AgentTurnTest(unittest.TestCase):
+    """No Open items section on a turn with no operator message since the last reply (2026-12-28)."""
+
+    def decide(self, lines, reply):
+        return hook.decide({'transcript_path': transcript(TEN + lines), 'last_assistant_message': reply})
+
+    def test_notification_turn_accepts_empty_or_one_line_reply(self):
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        self.assertTrue(hook.agent_turn(transcript(lines)))
+        self.assertIsNone(self.decide(lines, 'Recorded.'))
+        self.assertIsNone(hook.decide({'transcript_path': transcript(TEN + lines)}))
+
+    def test_handback_turn_accepted(self):
+        self.assertIsNone(self.decide([OPERATOR, reply_entry('x' + END), HANDBACK], 'Merged.'))
+
+    def test_several_agents_in_one_turn_accepted(self):
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE, HANDBACK, DONE_NOTE]
+        self.assertIsNone(self.decide(lines, ''))
+        self.assertIsNone(self.decide(lines, 'Merged.'))
+
+    def test_operator_turn_still_needs_open_items(self):
+        result = self.decide([reply_entry('x' + END), OPERATOR], 'Done.')
+        self.assertEqual(result['reason'], hook.REASON)
+
+    def test_operator_message_with_a_notification_is_an_operator_turn(self):
+        for lines in ([reply_entry('x' + END), OPERATOR, DONE_NOTE],
+                      [reply_entry('x' + END), DONE_NOTE, tagged('queued prompt', 'human', 'peer')]):
+            self.assertFalse(hook.agent_turn(transcript(lines)))
+            self.assertEqual(self.decide(lines, 'Done.')['reason'], hook.REASON)
+
+    def test_operator_message_before_an_unfinished_reply_counts(self):
+        # The operator's message, then a notice before any reply ended: still an operator turn.
+        lines = [reply_entry('x' + END), OPERATOR,
+                 entry('assistant', [{'type': 'text', 'text': 'Working on it.'}]), DONE_NOTE]
+        self.assertFalse(hook.agent_turn(transcript(lines)))
+
+    def test_hook_feedback_keeps_the_turn_kind(self):
+        agent = [OPERATOR, reply_entry('x' + END), DONE_NOTE, reply_entry('long reply'), HOOK_FEEDBACK]
+        self.assertTrue(hook.agent_turn(transcript(agent)))
+        operator = [reply_entry('x' + END), OPERATOR, reply_entry('Done.'), HOOK_FEEDBACK]
+        self.assertFalse(hook.agent_turn(transcript(operator)))
+
+    def test_tool_results_are_not_input(self):
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE, launch(AGENTS[11])]
+        self.assertTrue(hook.agent_turn(transcript(lines)))
+
+    def test_entries_without_source_fields_are_operator_turns(self):
+        # Fail safe: a plain user entry, an unknown origin, or a meta entry alone is no agent turn.
+        for last in (entry('user', 'prompt'), tagged('x', 'something-new'),
+                     tagged('Stop hook feedback: x', meta=True)):
+            self.assertFalse(hook.agent_turn(transcript([reply_entry('x' + END), last])), last)
+
+    def test_older_notification_without_origin_is_an_agent_turn(self):
+        lines = [OPERATOR, reply_entry('x' + END), notification(AGENTS[0])]
+        self.assertTrue(hook.agent_turn(transcript(lines)))
+
+    def test_unreadable_or_missing_transcript_is_an_operator_turn(self):
+        self.assertFalse(hook.agent_turn('/nonexistent/t.jsonl'))
+        self.assertFalse(hook.agent_turn(''))
+        self.assertEqual(hook.decide({'last_assistant_message': 'Done.'})['reason'], hook.REASON)
+
+    def test_other_checks_still_apply_on_an_agent_turn(self):
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        result = self.decide(lines, 'Run ssh -T git@github.com now.')
+        self.assertEqual(result['reason'], hook.SSH_REASON)
+        result = self.decide(lines, GOOD_BRIEF.split('**Recommendation')[0])
+        self.assertIn('a "Recommendation"', result['reason'])
+
+
 if __name__ == '__main__':
     unittest.main()
