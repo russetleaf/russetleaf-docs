@@ -221,6 +221,7 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | AWS WAF | 1 web ACL, 7 managed rule groups and 2 custom rules (if left running) | ~$15 |
 | S3 (media) | ~50 GB + requests, versioning on | ~$2 |
 | Secrets Manager | ~5 secrets | ~$2 |
+| KMS key for the demo stack's secrets | `alias/rl-aws-secrets` in `envs/aws-edge`, always on: $1 a month, then $2 and $3 after its first and second yearly rotations (Phase 3 step 1.6 decision 7) | ~$1–$3 |
 | Container images | GHCR (free for public images); optional ECR pull-through cache | $0–$1 |
 | CloudWatch (EKS audit logs with short retention, metrics read by alarms and Grafana; no Container Insights) | moderate log volume | ~$10 |
 | Route 53 | 1 hosted zone + queries | ~$1 |
@@ -235,7 +236,7 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | CloudTrail + GuardDuty | Organization trail (management events); GuardDuty, with EKS audit-log monitoring if Phase 3 step 1.4 turns on EKS Protection | ~$1–5 |
 | Security Hub + Config + KMS | Organization-wide standards; focused Config recording; KMS keys for logs and backups | ~$5–15 |
 | Alerting (SNS, Amazon Q Developer in chat applications, Slack free plan) | CloudWatch alarms and budget alerts to Slack | $0 |
-| **Total** | | **~$515–$575 / month** |
+| **Total** | | **~$516–$578 / month** |
 
 The last two rows (CloudTrail and GuardDuty; Security Hub, Config and KMS) are organization-wide services, already counted in the on-premises environment's always-on cost; without them, the demo stack alone is about **$510–$555 / month** if left running. GuardDuty RDS Protection's ~$2 a month in the RDS row is billed only while the instance exists, so it counts toward the demo stack, not the organization-wide rows, and falls within the totals' rounding.
 
@@ -251,7 +252,7 @@ When the EKS demo stack is not running, **aws.russetleaf.dev must still answer**
 
 Split the AWS OpenTofu into two root modules in `russetleaf-infra`:
 
-- **`envs/aws-edge` (always on, ~$1/month):** the Route 53 hosted zone for aws.russetleaf.dev, ACM certificates, the CloudFront distribution, the S3 bucket holding the offline page, the aws.russetleaf.dev **media bucket**, and the secret header value CloudFront sends to the ALB.
+- **`envs/aws-edge` (always on, ~$1/month, plus $1–$3 a month for the secrets key):** the Route 53 hosted zone for aws.russetleaf.dev, ACM certificates, the CloudFront distribution, the S3 bucket holding the offline page, the aws.russetleaf.dev **media bucket**, the secret header value CloudFront sends to the ALB, and the KMS key `alias/rl-aws-secrets` that encrypts the demo stack's secrets (Phase 3 step 1.6 decision 7), kept between demos like the RDS key.
 - **`envs/aws` (demo stack):** everything else (VPC, EKS, Karpenter, RDS, ElastiCache, WAF, SQS and the rest). The ALB itself is created by the AWS Load Balancer Controller from the WordPress Ingress, and **ExternalDNS** creates the `origin.aws.russetleaf.dev` record pointing at it.
 
 The CloudFront distribution is set up like this:
