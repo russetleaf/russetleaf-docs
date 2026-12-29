@@ -316,6 +316,15 @@ nav:
       - "Phase 3 step 2.5: kube-bench and Kubescape scan": specs/phase-3/2.5-kube-bench-and-kubescape.md
       - "Phase 3 step 3.1: WordPress AWS overlay": specs/phase-3/3.1-wordpress-aws-overlay.md
       - "Phase 3 step 3.2: Seed and snapshot cycle": specs/phase-3/3.2-seed-and-snapshot-cycle.md
+      - "Phase 3 step 4.1: Security review": specs/phase-3/4.1-security-review.md
+      - "Phase 3 step 4.2: Cost review": specs/phase-3/4.2-cost-review.md
+      - "Phase 3 step 5.1: Demo workflows": specs/phase-3/5.1-demo-workflows.md
+      - "Phase 3 step 5.1b: Rollback drill on EKS": specs/phase-3/5.1b-rollback-drill-on-eks.md
+      - "Phase 3 step 5.1c: Forensic hold and forensics drill on EKS": specs/phase-3/5.1c-forensic-hold-and-forensics-drill-on-eks.md
+      - "Phase 3 step 5.2: Full rehearsal and end-to-end verification": specs/phase-3/5.2-full-rehearsal-and-end-to-end-verification.md
+      - "Phase 3 step 5.3: Documentation": specs/phase-3/5.3-documentation.md
+      - "Phase 3 step 5.4: Load, stress and spike tests": specs/phase-3/5.4-load-stress-and-spike-tests.md
+      - "Phase 3 step 5.5: Register EKS with the Argo CD hub": specs/phase-3/5.5-register-eks-with-the-argo-cd-hub.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md
