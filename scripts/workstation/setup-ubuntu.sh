@@ -6,8 +6,9 @@ set -Eeuo pipefail
 #
 # Sets up an Ubuntu 24.04 workstation for RussetLeaf: the base packages, the
 # firewall (ufw, blocking incoming connections), a screen lock users cannot turn
-# off, Docker Engine (from Docker's repository, not the snap, with its key's
-# fingerprint checked), kind's file-watch limits, no copies of printed documents
+# off, no automatic suspend on AC power (so background agents keep running),
+# Docker Engine (from Docker's repository, not the snap, with its key's fingerprint
+# checked), kind's file-watch limits, no copies of printed documents
 # kept by CUPS, ClamAV (Downloads scanned on access, the home folder weekly),
 # Claude Code (from Anthropic's repository), mise and direnv with their shell hooks, the Bitwarden CLI and
 # desktop app, the GitHub CLI and Opengrep, the Python tools installed with uv, and
@@ -73,6 +74,11 @@ function init_script() {
   # CIS's at most 900, by the operator's decision for a home workstation, with the
   # screen locked by hand (Super+L) whenever it is left (decision log, 2026-12-22)
   readonly IDLE_DELAY=3600
+  # GNOME's power settings, set for the user running the script: on AC power the
+  # workstation never suspends after idle time, so background agents keep running while
+  # the screen is locked (decision log, 2026-12-29). The schema's own words: a timeout
+  # of "0 means never", and the type "nothing" is GsdPowerActionType's do-nothing value.
+  readonly POWER_SCHEMA="org.gnome.settings-daemon.plugins.power"
   readonly KEYRING_DIR="/etc/apt/keyrings"
   readonly SOURCES_DIR="/etc/apt/sources.list.d"
   readonly BASHRC="${HOME}/.bashrc"
@@ -336,6 +342,28 @@ function set_screen_lock() {
     '/org/gnome/desktop/screensaver/lock-enabled' '/org/gnome/desktop/screensaver/lock-delay' |
     sudo tee "${db_dir}/locks/00-russetleaf-screen-lock" >/dev/null
   sudo dconf update
+}
+
+########################################
+# Never suspend after idle time on AC power: GNOME's sleep-inactive-ac-timeout set to 0
+# ("A value of 0 means never") and sleep-inactive-ac-type to 'nothing', for the user
+# running the script, in their own settings. The screen lock above is unchanged, and a
+# locked screen does not stop processes. Skipped with a warning where GNOME's power
+# schema is not installed (a server or a container). gsettings set overwrites, so a
+# rerun changes nothing.
+# Globals:
+#   POWER_SCHEMA (read)
+# Arguments:
+#   None
+########################################
+function set_power_no_idle_suspend() {
+  log_step "Power: no automatic suspend on AC power"
+  if ! command -v gsettings >/dev/null || ! gsettings list-keys "${POWER_SCHEMA}" >/dev/null 2>&1; then
+    log_warn "GNOME's power settings (${POWER_SCHEMA}) are not installed: skipped"
+    return 0
+  fi
+  gsettings set "${POWER_SCHEMA}" sleep-inactive-ac-timeout 0
+  gsettings set "${POWER_SCHEMA}" sleep-inactive-ac-type "'nothing'"
 }
 
 ########################################
@@ -892,6 +920,7 @@ function main() {
   install_base_packages
   set_firewall
   set_screen_lock
+  set_power_no_idle_suspend
   install_docker
   set_kind_limits
   set_print_spool
