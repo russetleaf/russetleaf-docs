@@ -54,9 +54,9 @@ Every known risk to RussetLeaf's systems, information and delivery, with how it 
 
 ## Pending decisions
 
-Decisions on this register that the operator has not answered yet, from the [project review](../reviews/project-review-2026-12-27.md)'s finding `9i` (2026-12-28). The quotes were read on 2026-12-28; ISO/IEC 27005:2022 is sold, so it is quoted from the publisher's free sample only (clauses 3 and 5).
+Decisions on this register that the operator has not answered yet, from the [project review](../reviews/project-review-2026-12-27.md)'s findings `9i` (decisions 1 and 2) and `14h` (decision 3), 2026-12-28. The quotes were read on 2026-12-28; ISO/IEC 27005:2022 is sold, so it is quoted from the publisher's free sample only (clauses 3 and 5).
 
-1. **Decision 1 of 2: how the register scores residual risk** (pending).
+1. **Decision 1 of 3: how the register scores residual risk** (pending).
 
     **The problem.** Residual scores here do not follow this register's own rule. Four (R3, R4, R5, R12) are not the product of any likelihood and impact the scales allow (R12's residual 3 is unreachable with likelihood already 1). Five (R4, R5, R13, R20, R26, and R3 in part) are lowered for controls that are still planned, which the method forbids. Two accepted risks (R16, R24) are lowered with no rule saying how. A reader cannot trace a residual score back to anything, and a planned control looks as if it were already in place.
 
@@ -73,7 +73,7 @@ Decisions on this register that the operator has not answered yet, from the [pro
 
     **Recommendation: A.** It is the register's own rule, matches ISO/IEC 27005's "risk remaining after risk treatment", and costs least, since each step already lowers its rows when it delivers. C is the choice if the operator wants planned reductions visible in the register itself.
 
-2. **Decision 2 of 2: R22's rating, someone using the unlocked workstation** (pending).
+2. **Decision 2 of 3: R22's rating, someone using the unlocked workstation** (pending).
 
     **The problem.** R22 is rated L1 × I4 = 4 (low), accepted with the 60-minute screen lock (decision log, 2026-12-22). What it lists, "live AWS sessions, an unlocked Bitwarden and open terminals", reaches this register's impact 5, "an account or the whole site lost", and R1 (an account taken over) and R11 (the workstation compromised) are both rated I5.
 
@@ -88,7 +88,23 @@ Decisions on this register that the operator has not answered yet, from the [pro
 
     **Recommendation: B.** The register's own impact scale puts losing an account at 5, as R1 and R11 already rate it, while SP 800-30's Table G-2 supports a very low likelihood for an unattended screen in a private room, so the risk is medium and the recorded acceptance still covers it. C is the choice if the operator judges the likelihood higher than rare.
 
-3. **P3's acceptance is not recorded** (pending the operator). P3 (the operator unavailable for weeks) is high (12) and treated as Accept, but no decision-log row records that acceptance, which this register's method requires for a high risk ("an acceptance recorded in the decision log"). The operator either records the acceptance with its reason or chooses a treatment that reduces it; a full brief follows if a treatment is wanted.
+3. **Decision 3 of 3: the rating of a compromised LiteLLM release** (pending).
+
+    **The problem.** Phase 2's LiteLLM gateway (step 2.2) is to hold the scoped Bedrock key, the LiteLLM master key and each app's key. LiteLLM's releases were compromised twice in 2026: PyPI versions 1.82.7 and 1.82.8 on March 24, and on October 21 PyPI version 1.107.0 with the official Docker image tags `v1.107.0`, `latest`, `main-latest` and `main-stable`, signed with LiteLLM's own key; each time the malware stole the credentials it could reach, and the March malware, given a Kubernetes service account token, deployed a privileged pod on every node ([supplier register](suppliers.md), with the sources). The register has R3, a general supply-chain risk (L3 × I4 = 12), but no entry for a component that holds the model credentials and whose own releases have been compromised. How LiteLLM is taken in is a separate brief in the [Phase 2 plan](../phase-2-ai-mlops/plan.md#step-22-litellm-gateway), step 2.2; this decision is its rating, and it follows decision 1's method for the residual.
+
+    **The standard:**
+    - NIST SP 800-30 Rev. 1, section 2.3.1 ([PDF](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-30r1.pdf)): "For adversarial threats, an assessment of likelihood of occurrence is typically based on: (i) adversary intent; (ii) adversary capability; and (iii) adversary targeting." Task 2-4: likelihood considers "the organizational susceptibility reflecting the safeguards/countermeasures planned or implemented to impede such events."
+    - NIST CSF 2.0, GV.SC-07 ([NIST CSWP 29](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf)): "The risks posed by a supplier, their products and services, and other third parties are understood, recorded, prioritized, assessed, responded to, and monitored over the course of the relationship".
+    - This register's scales: likelihood "3 possible", "2 unlikely"; impact "4 major (data lost or exposed, or the site down for days)"; "A high or critical risk needs a treatment that reduces it, or an acceptance recorded in the decision log"; "While a control is still planned, the risk's score stays as assessed."
+
+    **Options:**
+    - **A: no new entry; LiteLLM named in R3's text.** What gets built: R3's risk text and controls name the gateway. Cost: 0.25 hours, $0. Risk: the gateway's own controls (digest pin, waiting period, egress, no service account token) are not tracked against a rating of their own, and R3's residual 6 hides a component already compromised twice. Work later: none. Departure: none from a standard; GV.SC-07's "recorded" is met only in general.
+    - **B: a new entry R27, L2 × I4 = 8 (medium), Reduce.** What gets built: the row, with the controls of the step 2.2 brief's option A as its treatment, the score staying 8 until they exist. Cost: 0.25 hours, $0. Risk: "unlikely" for a package compromised twice in one year rests on the controls that are still planned, which this register's rule does not allow in the assessed score. Work later: step 2.2 and step 5.1 lower the residual as they deliver. Departure: none from a standard; inconsistent with the register's own rule on planned controls.
+    - **C: a new entry R27, L3 × I4 = 12 (high), Reduce.** What gets built: the row, its treatment the step 2.2 brief's controls (the image pinned by digest, a waiting period of at least three days, each digest checked against LiteLLM's advisories, egress only to `bedrock-runtime` and llama.cpp, no service account token, the scoped Bedrock key with its budget); the score staying 12 until they exist, and a residual of L2 × I4 = 8 once they do (both 2026 releases were pulled within three hours, so the waiting period would have skipped both; impact stays 4, since a stolen key is still exposed data). Cost: 0.5 hours, $0. Risk: none added; a high risk needs the treatment, which step 2.2 already plans. Work later: step 2.2 records the controls and lowers the residual; step 5.1 adds the egress policy. Departure: none.
+
+    **Recommendation: C.** Two compromises of the same project in one year, the first part of what JFrog calls TeamPCP's "ongoing supply chain attack" on packages like it, make a further one "possible" under SP 800-30's intent, capability and targeting, and the register's rule keeps the score as assessed while the controls are planned; it matches R3's own L3 × I4, and gives GV.SC-07's record of a supplier "monitored over the course of the relationship" a row of its own. B is the choice if the operator counts the planned controls now, which would also change decision 1.
+
+4. **P3's acceptance is not recorded** (pending the operator). P3 (the operator unavailable for weeks) is high (12) and treated as Accept, but no decision-log row records that acceptance, which this register's method requires for a high risk ("an acceptance recorded in the decision log"). The operator either records the acceptance with its reason or chooses a treatment that reduces it; a full brief follows if a treatment is wanted.
 
 ## References
 
