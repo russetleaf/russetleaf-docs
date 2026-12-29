@@ -2,15 +2,15 @@
 
 The milestones for building [Phase 2](plan.md), with target dates, and the actual dates once each is reached. The steps, tiers and estimates come from the plan's [progress checklist](plan.md#progress-checklist); day-to-day work is tracked as GitHub Issues (one per step) grouped into these milestones, on the public GitHub Projects board.
 
-**A draft:** the milestones, their steps and the lead times are written; the dates wait on the operator's answer to decision 1 under [pending decisions](#pending-decisions) below, so the milestone table shows no dates yet. `tools/plan_to_issues.py` reads each milestone's start and latest dates, so the phase's issues and milestones are created only once the dates are set.
+The milestones are dated from the operator's answer to decision 1 (A, 2026-12-29): Phase 2 starts after the whole of Phase 1, and Phase 3 follows Phase 2 ([Phase 3 step 0.1 spec](../specs/phase-3/0.1-long-lead-items-and-guardrails.md#decisions), decision 6 A). `tools/plan_to_issues.py` reads each milestone's start and latest dates to create the phase's issues and milestones. Decisions 2 and 3 under [pending decisions](#pending-decisions) below still wait on the operator.
 
-## Assumptions (draft, 2026-12-29)
+## Assumptions (2026-12-29)
 
-- **Start:** pending the operator (decision 1 under [pending decisions](#pending-decisions)). The plan needs "Phase 1's Core tier finished" (milestone M5 of the [Phase 1 roadmap](../phase-1-russetleaf-dev/roadmap.md#milestones)) before Phase 2's first step.
+- **Start:** **Thursday, March 4, 2027**, the first working day after Phase 1's milestone M7 (target Wednesday, March 3, 2027, in the [Phase 1 roadmap](../phase-1-russetleaf-dev/roadmap.md#milestones)), by decision 1 A. The plan needs "Phase 1's Core tier finished" (milestone M5) before Phase 2's first step, which this start meets. Phase 3 starts after this roadmap's M5 target ([Phase 3 roadmap](../phase-3-aws-russetleaf-dev/roadmap.md)).
 - **Pace:** about **58 hours a week**, about 9⅔ hours a day over **six days**, with **Saturdays off**, as in the [Phase 1 roadmap](../phase-1-russetleaf-dev/roadmap.md#assumptions-re-baselined-2026-12-28-at-about-58-hours-a-week). The weekly progress review measures the real pace.
 - **Holidays:** no work on Thanksgiving (Thursday, November 25, 2027), **December 24–25** and **December 31–January 1**, each year.
 - **Remaining work:** every unfinished step at its estimate midpoint (the **target**) or its high end (the **latest**), times the performance factor, less the hours already tracked for a step under way.
-- **Performance factor: 1.0** in the draft dates. The Phase 1 roadmap's rule keeps the factor at 1.0 until three steps whose first tracked hour is on or after the baseline date are finished (decision log, 2026-12-07); Phase 2 has finished none, and is built with agents ([ADR 2004](adr/2004-agentic-ai-delivery.md)), which Phase 1's factor (0.64 on 2026-12-28) did not measure. The brief below gives what Phase 1's factor would change.
+- **Performance factor: 1.0** in the dates below. The Phase 1 roadmap's rule keeps the factor at 1.0 until three steps whose first tracked hour is on or after the baseline date are finished (decision log, 2026-12-07); Phase 2 has finished none, and is built with agents ([ADR 2004](adr/2004-agentic-ai-delivery.md)), which Phase 1's factor (0.64 on 2026-12-28) did not measure. The brief below gives what Phase 1's factor would change.
 - **Order:** the Core tier first, then the Extended steps, then the Advanced steps, as the plan's [recommended order](plan.md#priorities-and-time-estimates) says: Stage 1, then the Core steps of Stages 2 and 4, then steps 5.1 and 5.3; the fine-tuning steps (4.8–4.10) come last.
 - **Estimates:** the plan's focused-hour ranges, not yet re-estimated. The [overview](../overview.md#build-plans-priorities-and-effort) says "Phases 2 and 3 are re-estimated the same way before they start, so their figures here are likely low", and each step's estimate is checked against its spec when the spec is written. **Start** is the first working day after the previous milestone's target date.
 - **Waiting:** work that waits on someone else (an AWS review, a provider's approval, data that has to build up) is started early enough to be ready when the step that needs it begins; the [lead times](#lead-times) table lists each one. The estimates count no waiting.
@@ -19,14 +19,14 @@ The milestones for building [Phase 2](plan.md), with target dates, and the actua
 
 | Milestone | Steps | Est. hours | Start | Target | Latest | Actual | Actual hours |
 |---|---|---|---|---|---|---|---|
-| **M1 Foundations** | 1.1–1.4 | 13–22 | Pending (decision 1) | Pending (decision 1) | Pending (decision 1) | | |
-| **M2 Summaries on russetleaf.dev** | 2.1–2.5 | 21–36 | Pending (decision 1) | Pending (decision 1) | Pending (decision 1) | | |
-| **M3 Core tier complete: evaluated and secured** | 4.1–4.3, 5.1, 5.3 | 16–28 | Pending (decision 1) | Pending (decision 1) | Pending (decision 1) | | |
-| **M4 Extended: self-hosted model and MLOps lifecycle** | 2.6, 3.1, 3.2, 4.4–4.6, 5.2 | 33–54 | Pending (decision 1) | Pending (decision 1) | Pending (decision 1) | | |
-| **M5 Advanced practices; Phase 2 complete** | 4.7–4.10, 5.2b, 5.2c | 64–104 | Pending (decision 1) | Pending (decision 1) | Pending (decision 1) | | |
+| **M1 Foundations** | 1.1–1.4 | 13–22 | Thu, Mar 4, 2027 | Fri, Mar 5, 2027 | Sun, Mar 7, 2027 | | |
+| **M2 Summaries on russetleaf.dev** | 2.1–2.5 | 21–36 | Sun, Mar 7, 2027 | Tue, Mar 9, 2027 | Wed, Mar 10, 2027 | | |
+| **M3 Core tier complete: evaluated and secured** | 4.1–4.3, 5.1, 5.3 | 16–28 | Wed, Mar 10, 2027 | Fri, Mar 12, 2027 | Fri, Mar 12, 2027 | | |
+| **M4 Extended: self-hosted model and MLOps lifecycle** | 2.6, 3.1, 3.2, 4.4–4.6, 5.2 | 33–54 | Sun, Mar 14, 2027 | Thu, Mar 18, 2027 | Fri, Mar 19, 2027 | | |
+| **M5 Advanced practices; Phase 2 complete** | 4.7–4.10, 5.2b, 5.2c | 64–104 | Fri, Mar 19, 2027 | Mon, Mar 29, 2027 | Wed, Mar 31, 2027 | | |
 | **Total** | | **147–244** | | | | | |
 
-The whole of Phase 2 is ~147–244 hours ([plan](plan.md#priorities-and-time-estimates)): the Core tier (M1 to M3) ~50–86, the Extended tier (M4) ~33–54 and the Advanced tier (M5) ~64–104. **Est. hours** are the plan's raw ranges for the milestone's steps.
+The whole of Phase 2 is ~147–244 hours ([plan](plan.md#priorities-and-time-estimates)): the Core tier (M1 to M3) ~50–86, the Extended tier (M4) ~33–54 and the Advanced tier (M5) ~64–104. **Est. hours** are the plan's raw ranges for the milestone's steps. Each **target** is the milestone's estimate midpoint and each **latest** its high end, over whole working days of about 9⅔ hours from its start; with a factor of 1.0, the forecast hours are the raw ones. If Phase 1 runs to its latest dates (M7 latest Thu, Mar 18, 2027), every date here moves about 13 working days later, which the weekly review shows.
 
 What each milestone shows when it is done:
 
@@ -38,9 +38,11 @@ What each milestone shows when it is done:
 
 ## Pending decisions
 
-Three decisions wait on the operator, each a schedule or scope choice (`AGENTS.md`, "The operator decides", category 5). Each answer is recorded in the plan's [decision log](plan.md#decision-log). For decision 1, the dates go into the milestone table and the schedule is frozen as the phase's first baseline (`baselines/<date>.md`, as the [Phase 1 roadmap](../phase-1-russetleaf-dev/roadmap.md#tracking-and-reporting) does); decision 2 settles [improvement I2-6](improvements.md), and decision 3 settles [improvement I2-4](improvements.md).
+Three decisions were put to the operator, each a schedule or scope choice (`AGENTS.md`, "The operator decides", category 5); decision 1 is decided, and decisions 2 and 3 still wait. Each answer is recorded in the plan's [decision log](plan.md#decision-log). For decision 1, the dates went into the milestone table, and the schedule is frozen as the phase's first baseline, the [baseline of 2026-12-29](baselines/2026-12-29.md), as the [Phase 1 roadmap](../phase-1-russetleaf-dev/roadmap.md#tracking-and-reporting) does; decision 2 settles [improvement I2-6](improvements.md), and decision 3 settles [improvement I2-4](improvements.md).
 
 **Decision 1 of 3: When Phase 2's milestones start**
+
+**Decided 2026-12-29: A, by Phase 3 spec 0.1 decision 6 A.** Phase 2 starts after Phase 1 is complete, on Thu, Mar 4, 2027, and Phase 3 follows it ([Phase 3 step 0.1 spec](../specs/phase-3/0.1-long-lead-items-and-guardrails.md#decisions), decisions 1 and 6; [decision log](plan.md#decision-log), 2026-12-29). The option A dates below are the milestone table's.
 
 **The problem:** Phase 2 needs Phase 1's Core tier (Phase 1 milestone M5, target Fri, Jan 22, 2027; latest Thu, Jan 28, 2027), and Phase 1's Extended and Advanced milestones follow it (M6, target Tue, Feb 16, 2027; M7, target Wed, Mar 3, 2027 and latest Thu, Mar 18, 2027). One operator works on both phases, so a Phase 2 milestone placed before Phase 1 finishes moves Phase 1's later milestones by the same working days. The roadmap cannot be dated, nor the phase's issues created, until it is known which comes first.
 
@@ -108,7 +110,15 @@ Three decisions wait on the operator, each a schedule or scope choice (`AGENTS.m
 
 ## Baseline comparison
 
-None yet: the first baseline is frozen as `baselines/<date>.md`, with its assumptions, milestone dates and a Gantt chart, once the operator has answered decision 1, and a comparison table like the [Phase 1 roadmap's](../phase-1-russetleaf-dev/roadmap.md#baseline-comparison) is added here.
+The first baseline is the [baseline of 2026-12-29](baselines/2026-12-29.md), frozen with its assumptions, milestone dates and a Gantt chart once the operator answered decision 1. No work has been done against it yet, so the current forecast is the baseline itself.
+
+| Milestone | Baseline 2026-12-29 target | Baseline 2026-12-29 latest | Current target | Current latest |
+|---|---|---|---|---|
+| M1 | Fri, Mar 5, 2027 | Sun, Mar 7, 2027 | Fri, Mar 5, 2027 | Sun, Mar 7, 2027 |
+| M2 | Tue, Mar 9, 2027 | Wed, Mar 10, 2027 | Tue, Mar 9, 2027 | Wed, Mar 10, 2027 |
+| M3 | Fri, Mar 12, 2027 | Fri, Mar 12, 2027 | Fri, Mar 12, 2027 | Fri, Mar 12, 2027 |
+| M4 | Thu, Mar 18, 2027 | Fri, Mar 19, 2027 | Thu, Mar 18, 2027 | Fri, Mar 19, 2027 |
+| M5 | Mon, Mar 29, 2027 | Wed, Mar 31, 2027 | Mon, Mar 29, 2027 | Wed, Mar 31, 2027 |
 
 ## Lead times
 

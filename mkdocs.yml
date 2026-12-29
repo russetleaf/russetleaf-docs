@@ -187,7 +187,8 @@ nav:
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md
-      - Roadmap (draft): phase-2-ai-mlops/roadmap.md
+      - Roadmap: phase-2-ai-mlops/roadmap.md
+      - Baseline 2026-12-29: phase-2-ai-mlops/baselines/2026-12-29.md
       - Improvements: phase-2-ai-mlops/improvements.md
       - Decisions:
           - "2001 Full MLOps lifecycle: tracking and registry, guardrails, online evaluation, data versioning and feedback": phase-2-ai-mlops/adr/2001-mlops-lifecycle.md
