@@ -263,6 +263,58 @@ class DecisionTest(unittest.TestCase):
         self.assertIn('fixed form', result['reason'])
 
 
+ANSWER_BRIEF = GOOD_BRIEF.replace('**Decision 1 of 2: CoreDNS sync mode**',
+                                  '**Decision 1 of 1: Step 4.7, decision 11: CoreDNS sync mode**')
+
+
+class ReplyAnswerTest(unittest.TestCase):
+    """The written next reply answers a decision only beside its brief (2026-12-28)."""
+
+    def test_answer_with_its_brief_accepted(self):
+        for line in ['Reply: **4.7: A**', 'Reply: 4.7 decision 11: B', 'Reply: `4.7: C`']:
+            self.assertEqual(hook.answer_problems(ANSWER_BRIEF + '\n' + line + '\n'), [], line)
+        self.assertIsNone(hook.decide({'last_assistant_message': ANSWER_BRIEF + '\nReply: **4.7: A**\n'}))
+
+    def test_answer_without_any_brief_refused(self):
+        reply = ('Done.\n\n## Open items\n\n- Decisions:\n    1. 5.6 decision 6: A recommended.\n'
+                 '- Independent background work: 10 running\n\nReply: **5.6: A**\n')
+        problems = hook.answer_problems(reply)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('No heading containing "Decision" names step 5.6', problems[0])
+        self.assertIn('may answer a decision only when the same message contains', problems[0])
+        result = hook.decide({'last_assistant_message': reply})
+        self.assertEqual(result['decision'], 'block')
+
+    def test_brief_for_another_step_refused(self):
+        problems = hook.answer_problems(ANSWER_BRIEF + '\nReply: **5.6: A**\n')
+        self.assertIn('names step 5.6', problems[0])
+
+    def test_similar_step_number_does_not_count(self):
+        for other in ['14.7', '4.70', '4.7.1']:
+            text = ANSWER_BRIEF.replace('Step 4.7,', 'Step ' + other + ',')
+            self.assertNotEqual(hook.answer_problems(text + '\nReply: 4.7: A\n'), [], other)
+
+    def test_incomplete_brief_refused(self):
+        text = ANSWER_BRIEF.replace('- **Recommendation: A**, because a bad commit never applies itself.\n', '')
+        problems = hook.answer_problems(text + '\nReply: 4.7: A\n')
+        self.assertIn('lacks: a "Recommendation"', problems[0])
+
+    def test_plain_heading_naming_the_step_accepted(self):
+        text = ANSWER_BRIEF.replace('**Decision 1 of 1: Step 4.7, decision 11: CoreDNS sync mode**',
+                                    '## Step 4.7, decision 11: CoreDNS sync mode')
+        self.assertEqual(hook.answer_problems(text + '\nReply: 4.7: A\n'), [])
+
+    def test_lines_that_answer_nothing_pass(self):
+        for line in ['Reply: **next**', 'Reply: ssh open', 'Reply: reply-line rule: yes',
+                     'Reply: Step 4.2 done, copy Step 4.3', 'Reply: send the 4.7 brief',
+                     'Reply: 2.1: All matched']:
+            self.assertEqual(hook.answer_problems('Done.\n\n' + line + '\n'), [], line)
+
+    def test_only_the_last_reply_line_counts(self):
+        reply = 'Earlier:\nReply: 5.6: A\n\nDone.\n\nReply: **next**\n'
+        self.assertEqual(hook.answer_problems(reply), [])
+
+
 class ScriptTest(unittest.TestCase):
     def run_hook(self, stdin):
         return subprocess.run([sys.executable, str(HOOK)], input=stdin, capture_output=True,
