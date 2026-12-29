@@ -22,8 +22,9 @@ AGENTS.md (hand-offs), checked on every reply:
   the session's transcript, which records each agent's launch and end: a count above the
   transcript's is refused. Claude Code's Stop input has no list of running agents, so the
   transcript is the only source. Only a recognized end (a final task notification, a
-  hand-back, a stop) lowers the count, never an agent's message while it works, and scanner
-  runs, watchers and waits are left out; a format change that hides a launch would read
+  hand-back, a stop, a summary line with a status other than running) lowers the count, never
+  an agent's message while it works; scanner runs (by type) and watchers and waits (a
+  description starting with a wait or watch word) are left out; a format change that hides a launch would read
   low, the unsafe direction with the floor, which the tests guard by sampling each format.
 - **Background work is paced to the usage windows:** that section also carries a line
   starting "Pace:", giving both windows' usage and elapsed share and what was started. From
@@ -389,8 +390,11 @@ def is_prompt(entry):
 # again. An agent's message while it works is no end: since the floor sends back every turn
 # while too few agents run, reading low is the unsafe direction (review of #677). Only
 # substantive agents count: a scanner run (its type) and a watcher, a merge wait or a CI wait
-# (its description) find or wait for work rather than doing it, so the Agent call that
-# launched them leaves them out. Watchers and timers that are shell tasks have no agentId.
+# (a description that starts with "Watch", "Wait", "Merge watch", "Merge wait", "CI watch" or
+# "CI wait", in any of their forms) find or wait for work rather than doing it, so the Agent
+# call that launched them leaves them out. A wait or watch word elsewhere in a description
+# ("Push and merge waiting branches") does not: matching it there read low (review of #677).
+# Watchers and timers that are shell tasks have no agentId.
 AGENT_LAUNCH = re.compile(r'agentId: (a[0-9a-f]{8,})')
 AGENT_NOTE = re.compile(r'<task-id>(\w+)</task-id>.*?<status>(\w+)</status>', re.DOTALL)
 AGENT_ENDS = {'completed', 'failed', 'killed', 'stopped'}
@@ -401,7 +405,7 @@ AGENT_RESUMED = re.compile(r'"resumedAgentId":\s*"(\w+)"')
 AGENT_KEYS = ('agentId', 'task-notification', 'stopped task', 'resumedAgentId', 'agent-message',
               'local_agent', 'subagent_type')
 NOT_SUBSTANTIVE_TYPES = {'scanner'}
-NOT_SUBSTANTIVE = re.compile(r'\b(scanner|watch(?:er|es|ing)?|wait(?:s|ing)?|timer)\b',
+NOT_SUBSTANTIVE = re.compile(r'\s*(?:(?:merge|ci)\s+)?(?:watch(?:er|es|ing)?|wait(?:s|ing)?)\b',
                              re.IGNORECASE)
 
 
@@ -423,7 +427,7 @@ def substantive(call):
     """False for an Agent call that launches a scanner, a watcher or a wait."""
     kind = str(call.get('subagent_type') or '')
     return kind not in NOT_SUBSTANTIVE_TYPES \
-        and not NOT_SUBSTANTIVE.search(str(call.get('description') or ''))
+        and not NOT_SUBSTANTIVE.match(str(call.get('description') or ''))
 
 
 def agent_calls(content):

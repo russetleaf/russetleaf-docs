@@ -706,6 +706,26 @@ class RealCountTest(unittest.TestCase):
         path = transcript(calls + [launch(a) for a in AGENTS[:7]])
         self.assertEqual(hook.running_agents(path), {AGENTS[4], AGENTS[5], AGENTS[6]})
 
+    def test_wait_or_watch_words_inside_a_description_still_count(self):
+        # Only a description that starts with a wait or watch word is left out: these real
+        # descriptions, dropped by the earlier word match, made the count read low (review of #677).
+        counted = ['Rebase and fix waiting drafts', 'Push and merge waiting branches',
+                   'Push everything waiting on SSH', 'AGENTS.md: never keep the operator waiting',
+                   'Rules: US spelling and standing scanner']
+        left_out = ['Watch CI on #677', 'Wait for merge of #600', 'Merge watch for infra #140',
+                    'CI wait on gitops #108', 'Watching the docs build', 'Waits on #690']
+        descriptions = counted + left_out
+        calls = [agent_call(AGENTS[n], 'general-purpose', d) for n, d in enumerate(descriptions)]
+        path = transcript(calls + [launch(a) for a in AGENTS[:len(descriptions)]])
+        self.assertEqual(hook.running_agents(path), set(AGENTS[:len(counted)]))
+
+    def test_summary_with_a_non_running_status_ends_the_agent(self):
+        path = transcript([launch(a) for a in AGENTS[:2]] + [entry('user', [{
+            'type': 'tool_result', 'tool_use_id': 'z', 'content':
+            f'Task {AGENTS[0]} (type: local_agent) (status: completed)\n'
+            f'Task {AGENTS[1]} (type: local_agent) (status: running)'}])])
+        self.assertEqual(hook.running_agents(path), {AGENTS[1]})
+
     def test_resumed_agent_counts_again(self):
         path = transcript([launch(AGENTS[0]), notification(AGENTS[0]),
                            entry('user', [{'type': 'tool_result', 'tool_use_id': 'y',
