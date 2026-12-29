@@ -75,6 +75,7 @@ nav:
       - Runbook index: runbooks.md
       - A credential may have leaked: runbooks/credential-leak.md
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
+      - A personal data breach: runbooks/personal-data-breach.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
   - Exercise program: exercises.md
@@ -85,6 +86,8 @@ nav:
       - Threat model: security/threat-model.md
       - Supplier register: security/suppliers.md
       - Cryptography inventory: security/cryptography.md
+      - Compliance scope: security/compliance.md
+      - Record of processing: privacy/record-of-processing.md
   - Standards:
       - Bash scripts: standards/bash.md
       - Documentation: standards/documentation.md

@@ -35,7 +35,7 @@ All paths below are in `russetleaf-gitops` unless stated otherwise.
 | `docs/runbooks/supply-chain-compromise.md` | A CI workflow, runner, dependency or the signing identity may be compromised | Both | [Phase 1 step 7.14](phase-1-russetleaf-dev/plan.md#step-714-incident-runbooks-and-tabletop-drills) | Tabletop, step 7.14 | Planned |
 | `docs/runbooks/cluster-compromise.md` | The on-premises cluster itself is compromised (cluster-admin, or root on a node): preserve, rebuild from zero with new Talos secrets, restore data from before the compromise | On-premises | [Phase 1 step 7.14](phase-1-russetleaf-dev/plan.md#step-714-incident-runbooks-and-tabletop-drills) | Tabletop, step 7.14 | Planned |
 | `docs/runbooks/under-attack.md` | A bot flood or DDoS: Cloudflare's "I'm Under Attack" level, tighter rate limits, CrowdSec, AWS WAF | Both | [Phase 1 step 7.14](phase-1-russetleaf-dev/plan.md#step-714-incident-runbooks-and-tabletop-drills); AWS WAF steps in [Phase 3 step 4.1](phase-3-aws-russetleaf-dev/plan.md#step-41-security-review) | In staging, step 7.14 | Planned |
-| `docs/runbooks/personal-data-breach.md` | Personal data may have been exposed: assess, contain, record, notify within 72 hours if required | Both | [Phase 1 step 5.12](phase-1-russetleaf-dev/plan.md#step-512-compliance-scope-and-privacy-gdpr-basics) | Tabletop with the incident tabletops | Planned |
+| [`docs/runbooks/personal-data-breach.md`](runbooks/personal-data-breach.md) (in this repo) | Personal data may have been exposed: contain, assess, record, and notify the European authorities within 72 hours (voluntary policy) and the affected people under the breach law of each state where they live, within that state's deadline (New York's 30 days, for example) | Both | [Phase 1 step 5.12](phase-1-russetleaf-dev/plan.md#step-512-compliance-scope-and-privacy-gdpr-basics) | Tabletop with the incident tabletops | Written; not yet rehearsed |
 
 ## Access
 
@@ -72,7 +72,7 @@ One runbook per layer, from the [rollback strategy](phase-1-russetleaf-dev/desig
 | `docs/runbooks/rollback-talos.md` | Talos upgrades | [Phase 1 step 7.8](phase-1-russetleaf-dev/plan.md#step-78-rollback-runbooks-and-drills) | Quarterly, locally | Planned |
 | `docs/runbooks/rollback-kubernetes.md` | Kubernetes upgrades (restore from the pre-upgrade etcd snapshot) | [Phase 1 step 7.8](phase-1-russetleaf-dev/plan.md#step-78-rollback-runbooks-and-drills) | Quarterly, locally | Planned |
 | `docs/runbooks/rollback-secrets.md` | A rotation broke a service (`AWSPREVIOUS`) | [Phase 1 step 7.8](phase-1-russetleaf-dev/plan.md#step-78-rollback-runbooks-and-drills) | Monthly in staging | Planned |
-| `docs/runbooks/rollback-data.md` | Data loss or corruption: MariaDB, RDS and S3 restores, each followed by re-applying the current passwords and an object cache flush | [Phase 1 step 7.8](phase-1-russetleaf-dev/plan.md#step-78-rollback-runbooks-and-drills) | Monthly restore test | Planned |
+| `docs/runbooks/rollback-data.md` | Data loss or corruption: MariaDB, RDS and S3 restores, each followed by re-applying the current passwords, re-applying the erasure log (`docs/runbooks/data-subject-request.md`, "After a restore") and an object cache flush | [Phase 1 step 7.8](phase-1-russetleaf-dev/plan.md#step-78-rollback-runbooks-and-drills) | Monthly restore test | Planned |
 | [`docs/runbooks/rollback-cilium.md`](runbooks/rollback-cilium.md) (in this repo) | A broken Cilium change (a revert in Git and a manual sync, or `kubectl rollout undo` from the workstation when Argo CD cannot sync) | [Phase 1 step 3.1](phase-1-russetleaf-dev/plan.md#step-31-structure-and-argo-cd-bootstrap) | Quarterly, locally | Written; first rehearsed 2026-12-15, locally |
 | [`docs/runbooks/rollback-coredns.md`](runbooks/rollback-coredns.md) (in this repo) | A broken CoreDNS change (a revert in Git and a manual sync, or `kubectl rollout undo` from the workstation when Argo CD cannot resolve GitHub; the Corefile ConfigMap reverted separately, since a rollback restores only the Deployment's Pod template) | [Phase 1 step 4.5](phase-1-russetleaf-dev/plan.md#step-45-database-and-cache), with the CoreDNS changeover hand-off | Quarterly, locally | Planned; drafted 2026-12-27, not yet rehearsed |
 | `docs/runbooks/rollback-kyverno.md` | Kyverno blocking deployments (emergency webhook removal) | [Phase 1 step 6.1](phase-1-russetleaf-dev/plan.md#step-61-kyverno) | Quarterly, locally | Planned |
@@ -82,9 +82,9 @@ One runbook per layer, from the [rollback strategy](phase-1-russetleaf-dev/desig
 
 | Runbook | Use it when | Written in | Status |
 |---|---|---|---|
-| `docs/runbooks/data-subject-request.md` | Someone asks for a copy of their data, or for it to be erased | [Phase 1 step 5.12](phase-1-russetleaf-dev/plan.md#step-512-compliance-scope-and-privacy-gdpr-basics) | Planned |
+| `docs/runbooks/data-subject-request.md` | Someone asks for a copy of their data, or for it to be erased, corrected or no longer used; the erasure log re-applied after a restore | [Phase 1 step 5.12](phase-1-russetleaf-dev/plan.md#step-512-compliance-scope-and-privacy-gdpr-basics) | Planned; drafted 2026-12-28 on the `russetleaf-gitops` branch `prep-5.12-dsr-runbook` and checked by the verifier; written when that branch merges |
 
-A personal-data breach is handled by `docs/runbooks/personal-data-breach.md`, listed under [security incidents](#security-incidents).
+A personal-data breach is handled by [`docs/runbooks/personal-data-breach.md`](runbooks/personal-data-breach.md), listed under [security incidents](#security-incidents).
 
 ## aws.russetleaf.dev demo
 

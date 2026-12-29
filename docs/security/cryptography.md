@@ -50,6 +50,7 @@ The **Kind** column says what the algorithm does: **symmetric** (not affected), 
 | Cilium's WireGuard between the nodes ([step 2.2 spec](../specs/phase-1/2.2-talos-cluster.md)) | Pod traffic crossing between nodes | Curve25519, without a preshared key (Cilium sets none) | Key exchange | **Exposed,** for traffic recorded on the server network | Follow Cilium's support for a preshared key or a post-quantum exchange |
 | Hubble's TLS (Cilium) | Flow data between the nodes' Hubble servers and Hubble Relay | Certificates from Cilium's own CA, issued by its `hubble-generate-certs` CronJob, renewed every four months; TLS from Go | Signature; key exchange | As for the cluster's TLS above | None |
 | GitHub Actions OIDC tokens and signed images (Cosign) | CI's identity in AWS; the images' origin | Elliptic-curve or RSA signatures | Signature | Exposed only from a break | Follow GitHub's and Sigstore's plans |
+| The erasure log, from step 5.12 (not yet built; [step 5.12 spec](../specs/phase-1/5.12-compliance-and-privacy.md#decisions), decision 4) | That the log of erased people names no one in clear: each entry is a keyed hash of an email address, since a plain SHA-256 of an address is the public identifier Gravatar uses; the key in `rl/onprem/wordpress/erasure-log-key` and the Bitwarden item `WordPress russetleaf - erasure log key` | HMAC-SHA-256 | Symmetric | Not affected | None |
 
 ## Open decisions and checks
 
