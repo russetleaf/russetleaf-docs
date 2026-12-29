@@ -14,8 +14,9 @@ set -Eeuo pipefail
 # desktop app, the GitHub CLI and Opengrep, the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
-# reminders kept in reminders/. Safe to run
-# again: each step checks or overwrites its own files instead of appending. A
+# reminders kept in reminders/, and rl-agent-push, the background agents' push
+# command, in ~/.local/libexec/russetleaf/ with a link in ~/.local/bin. Safe to
+# run again: each step checks or overwrites its own files instead of appending. A
 # rerun also upgrades the packages it installs, if newer versions exist.
 #
 # The per-repo CLI tools (tofu, kubectl, talosctl, ...) are installed later by
@@ -83,6 +84,9 @@ function init_script() {
   readonly SOURCES_DIR="/etc/apt/sources.list.d"
   readonly BASHRC="${HOME}/.bashrc"
   readonly SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
+  # rl-agent-push and its token module, outside every clone, and its link on the PATH
+  readonly AGENT_PUSH_DIR="${HOME}/.local/libexec/russetleaf"
+  readonly LOCAL_BIN_DIR="${HOME}/.local/bin"
   # The tests point this at a test file, to check the print-spool setting
   readonly CUPSD_CONF="${RL_CUPSD_CONF:-/etc/cups/cupsd.conf}"
   # The tests point this at a test folder of netplan files
@@ -711,6 +715,28 @@ function install_reminders() {
 }
 
 ########################################
+# Install rl-agent-push, the background agents' one push route (agent push
+# credential spec, decision 5 A): tools/agent_push.py as rl-agent-push (mode 0555)
+# and tools/agent_push_token.py beside it (mode 0444) in AGENT_PUSH_DIR, outside
+# every clone, so an agent runs the reviewed copy rather than one it can edit in a
+# worktree, and a link to it in ~/.local/bin. A rerun replaces both files, so a
+# change merged in the repo reaches the workstation.
+# Globals:
+#   AGENT_PUSH_DIR, LOCAL_BIN_DIR, SCRIPT_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_agent_push() {
+  local tools_dir="${SCRIPT_DIR}/../../tools"
+
+  log_step "rl-agent-push (${AGENT_PUSH_DIR})"
+  mkdir -p "${AGENT_PUSH_DIR}" "${LOCAL_BIN_DIR}"
+  install -m 0555 "${tools_dir}/agent_push.py" "${AGENT_PUSH_DIR}/rl-agent-push"
+  install -m 0444 "${tools_dir}/agent_push_token.py" "${AGENT_PUSH_DIR}/agent_push_token.py"
+  ln -sfn "${AGENT_PUSH_DIR}/rl-agent-push" "${LOCAL_BIN_DIR}/rl-agent-push"
+}
+
+########################################
 # Whether ClamAV's main and daily signature databases are in CLAMAV_DB_DIR, as
 # clamd's units require (a .cvd or .cld file, or an .inc folder, for each)
 # Globals:
@@ -938,6 +964,7 @@ function main() {
   install_python_tools
   install_update_timers
   install_reminders
+  install_agent_push
   print_next_steps
 }
 
