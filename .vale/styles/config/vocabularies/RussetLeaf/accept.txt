@@ -1,4 +1,5 @@
 Actuals
+Advisera(?:'s)?
 AICPA(?:'s)?
 ALBs?
 Alertmanager
@@ -91,6 +92,7 @@ mise
 MLflow
 MLOps
 Moto
+Multisite
 mypy
 mysqlnd
 New York
