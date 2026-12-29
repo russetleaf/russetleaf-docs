@@ -9,6 +9,8 @@
 
 > **Update ([ADR 1059](1059-google-workspace-identity.md), 2026-11-10):** Dex's Google connector accepts only russetleaf.dev accounts and reads the user's groups from Google Workspace, so the cluster roles bind to Workspace groups.
 
+> **Update ([step 4.6 spec](../../specs/phase-1/4.6-logging.md), decisions 4 and 5; 2026-12-26):** the on-premises audit log is archived not by Alloy but by a CronJob on each control-plane node, every 15 minutes, with the AWS CLI and a key that can only add objects, into `rl-org-k8s-audit-<suffix>` in Log Archive under governance-mode Object Lock for 365 days; Alloy's only S3 writer is experimental. Argo CD's audit events go to Loki's `security` tenant, not to the archive.
+
 ## Context
 
 Workload identity was well covered (projected service-account tokens off by default, Pod Identity on EKS, scoped keys on premises), and the admin UIs sat behind Cloudflare Access with Google. But for **people**:

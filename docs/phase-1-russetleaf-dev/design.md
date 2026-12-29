@@ -287,7 +287,7 @@ Falco is one layer among several. The design combines **prevention** (stopping a
 
 **Kubernetes API audit monitoring:**
 
-- **On-premises:** Talos's API server **audit logging** with a focused audit policy (metadata for most requests and for Secrets, whose request body would be their contents; request details for RBAC, `exec` and `attach`). Alloy collects the audit log from all three control-plane nodes into **Loki**, and **Loki alert rules** (to `#rl-security`, with runbooks) flag suspicious activity. Because **Argo CD makes all normal changes**, a change to production resources by anyone else stands out. Audit logs are also archived for **1 year** in the **Log Archive account's Object Lock bucket** (Alloy writes a copy), together with **Argo CD's audit events** (who synced or changed what); see [ADR 1033](adr/1033-identity-and-access.md).
+- **On-premises:** Talos's API server **audit logging** with a focused audit policy (metadata for most requests and for Secrets, whose request body would be their contents; request details for RBAC, `exec` and `attach`). Alloy collects the audit log from all three control-plane nodes into **Loki**, and **Loki alert rules** (to `#rl-security`, with runbooks) flag suspicious activity. Because **Argo CD makes all normal changes**, a change to production resources by anyone else stands out. The audit log is also archived for **1 year** in the **Log Archive account's Object Lock bucket** `rl-org-k8s-audit-<suffix>`, copied every 15 minutes by a CronJob on each control-plane node with a key that can only add objects ([step 4.6 spec](../specs/phase-1/4.6-logging.md), decision 4); **Argo CD's audit events** (who synced or changed what) go to Loki's `security` tenant; see [ADR 1033](adr/1033-identity-and-access.md).
 
 | Alert | Fires when |
 |---|---|
@@ -844,7 +844,7 @@ Both sites send all logs to **Grafana Loki**, collected by **Grafana Alloy**, so
 
 | Piece | What it does | Configuration |
 |---|---|---|
-| **Loki** (single-binary mode) | Stores and indexes logs; queried from Grafana | Index and log data in an **S3 bucket** per site (lifecycle rules matching retention), a small local cache volume; **7-day retention** on premises, **14 days** for aws.russetleaf.dev (its bucket is in the always-on edge stack, so demo logs can be reviewed afterwards); two tenants, `apps` and `security`, with the `security` tenant kept **90 days** ([ADR 1058](adr/1058-security-detections-as-code.md)) |
+| **Loki** (single-binary mode) | Stores and indexes logs; queried from Grafana | Index and log data in an **S3 bucket** per site (no expiry rule on the bucket: Loki's compactor deletes data past its retention), a small local cache volume; **7-day retention** on premises, **14 days** for aws.russetleaf.dev (its bucket is in the always-on edge stack, so demo logs can be reviewed afterwards); two tenants, `apps` and `security`, with the `security` tenant kept **90 days** ([ADR 1058](adr/1058-security-detections-as-code.md)) |
 | **Grafana Alloy** (DaemonSet, one per node) | Collects every container's logs and sends them to Loki | Adds a **small, fixed label set**: `site`, `env`, `cluster`, `namespace`, `app`, `container`. Everything else (pod name, request IDs) stays in the log line or as structured metadata, because Loki's cost grows with the number of label combinations. Drops noisy debug lines and health-check access logs before sending. Masks obvious secrets (tokens, passwords in query strings) |
 | **Talos system logs** (on-premises) | Kubelet, etcd and Talos service logs from the nodes themselves | Talos's machine logging setting sends them as JSON to Alloy on each node (a host port), so node-level problems are searchable too |
 | **Log-based alerts** | Alerts on log patterns that metrics cannot see | Loki's **ruler** evaluates log queries and sends alerts to the same **Alertmanager → Slack** routing (by `site`, `env` and `team`) |
@@ -930,10 +930,10 @@ Every message carries a **`site=dev` or `site=aws` label** (or a `[dev]` / `[aws
 - **Alertmanager routing:**
     - `severity=critical` → `#rl-critical` **and** the site's channel
     - `severity=warning` → the site's channel
-    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`
+    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`; step 4.6's branch also sends them on to the severity routes above, so a team's critical alert also reaches `#rl-critical`, pending the operator ([step 4.6 spec](../specs/phase-1/4.6-logging.md#pending-decisions-2026-12-28-the-builds-review-fixes), decision 13)
     - `env=staging` alerts → `#rl-onprem-staging` only (never `#rl-critical`)
     - grouped by alert name and site, with repeat intervals (for example, 4 hours for warnings, 1 hour for critical alerts) so ongoing problems do not spam the channel
-- **Inhibition rules:** when a site is down, its downstream alerts (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out.
+- **Inhibition rules:** when a site is down, its downstream warnings (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out. Step 4.6's branch spares security warnings (`team=security`), since an attack can be what took the site down, pending the operator ([step 4.6 spec](../specs/phase-1/4.6-logging.md#pending-decisions-2026-12-28-the-builds-review-fixes), decision 12).
 - **One Slack app for the clusters:** a custom Slack app (for example, "russetleaf-bot") with a bot token, used by Alertmanager, Argo CD Notifications, Argo Rollouts, Falcosidekick and Policy Reporter. The token lives in **Secrets Manager** and reaches each cluster through External Secrets; it is never in Git.
 
 ### Watching from outside the clusters
@@ -1273,7 +1273,7 @@ The database is protected in two ways. Against a **node failure**, MariaDB Opera
 | Bucket | `rl-onprem-db-backups-<suffix>` ([ADR 1065](adr/1065-naming-standard.md); the suffix comes from OpenTofu's outputs), created in `russetleaf-infra/envs/onprem` with the `s3-bucket` module: versioning on, **SSE-KMS with a customer-managed key** (only the backup, restore and staging-data roles and replication may use it; [ADR 1043](adr/1043-database-encryption.md)), public access blocked, objects and old versions expire after 30 days |
 | Credentials | The IAM user `rl-onprem-db-backup`'s key, allowed only to list and write the bucket (no read, no delete), in Secrets Manager as `rl/onprem/wordpress/db-backup-access-key` and synced by External Secrets; restores use `rl-onprem-db-restore`'s key, which may list and read (a keyless IAM role once keyless OIDC access, Phase 1 step 9.1, is done). The Job signs in to the database as root, over TLS |
 | Monitoring | The `Backup` runs as a Kubernetes CronJob, so kube-state-metrics reports its last success. Alertmanager alerts if the last successful backup is more than 7 hours old. |
-| Restore test | Monthly: restore the latest backup into a scratch MariaDB instance in the cluster (the operator's `Restore` resource, or a new `MariaDB` that bootstraps from the backup), check the post count, then delete it |
+| Restore test | Monthly: restore the latest backup into a scratch MariaDB instance in the cluster (the operator's `Restore` resource, or a new `MariaDB` that bootstraps from the backup), compare every `wordpress` table's row count with the source, then delete it |
 | Cost | Under $1/month (dumps of a small site are a few MB each, four a day, kept about 60 days) |
 
 The `Backup` resource, in outline (the full one, with its security contexts, is `platform/mariadb/base/backup.yaml` in `russetleaf-gitops`):
@@ -1340,7 +1340,7 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Secrets | **Real AWS Secrets Manager** + External Secrets Operator | Same | ~$2 |
 | Container images | GHCR (free) | GHCR (optional ECR pull-through cache) | $0 |
 | Monitoring | `kube-prometheus-stack` (Prometheus, Grafana, Alertmanager) | Same, or Amazon Managed Prometheus | $0 |
-| Database backups | MariaDB Operator logical backups to **S3** every 6 hours (kept about 60 days by the bucket's lifecycle rule) | RDS automated backups + final snapshot on destroy | <$1 |
+| Database backups | MariaDB Operator logical backups to **S3** every 6 hours (about 60 days' retention by the bucket's lifecycle rule: 30 days current, 30 noncurrent) | RDS automated backups + final snapshot on destroy | <$1 |
 | Progressive delivery | Argo Rollouts | Same | $0 |
 | Supply chain and policy | cosign, Syft, Trivy, Kyverno CLI in CI; Kyverno in the cluster | Same | $0 |
 | Networking and policies | Cilium (full CNI, no kube-proxy), CiliumNetworkPolicies, Hubble | Cilium (chaining with the VPC CNI), CiliumNetworkPolicies, Hubble | $0 |

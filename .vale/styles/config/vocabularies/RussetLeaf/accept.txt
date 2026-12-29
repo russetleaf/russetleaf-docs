@@ -300,3 +300,4 @@ conntrack
 [Ss]calers?
 Uvicorn
 botocore
+Thanos

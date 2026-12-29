@@ -55,12 +55,14 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | *From step 2.4:* the OpenTofu GitHub apps' private keys | Bitwarden items `GitHub russetleaf-opentofu - app private key` and `GitHub russetleaf-opentofu-read - app private key`; the Secrets Manager secrets `rl/org/github/opentofu-app` and `rl/org/github/opentofu-read-app` in russetleaf-shared-services | `russetleaf-opentofu`: changing the organization's Actions policy, rulesets and environments; `russetleaf-opentofu-read`: reading them | Yearly | `envs/github`'s plans (the read app) or applies (the write app), until the new key is in Secrets Manager |
 | Cloudflare API token `rl-onprem-opentofu` (from step 4.3) | Bitwarden item `Cloudflare russetleaf - rl-onprem-opentofu API token` (with the account ID); the operator's terminal while OpenTofu runs | In the account: its tunnels, Access applications and policies, Access organizations, identity providers and groups, and notification policies with their webhook destinations (each **Edit**), and account rulesets (**Read**); in russetleaf.dev: DNS with DNSSEC, zone settings, WAF rules and transform rules (each **Edit**) ([Cloudflare Zero Trust setup guide](../phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once), Part 3) | Yearly (it expires after a year) | OpenTofu's plans and applies for `envs/onprem`, until the new token is saved |
 | *From step 4.3:* the tunnel's token | The OpenTofu state of `envs/onprem`; the Secret `cloudflared-tunnel-token` in `cloudflared` | Running a connector for the tunnel `rl-onprem`, and so receiving russetleaf.dev's traffic | On events | The site, while cloudflared restarts with the new token |
-| Grafana admin password (from step 4.4, until Dex in step 4.7) | Bitwarden item `rl-onprem - Grafana admin login`; the Secret `monitoring-grafana-admin` (keys `admin-user` and `admin-password`) in `monitoring` on `rl-onprem` | Grafana at `monitoring.russetleaf.dev` as its administrator, behind Cloudflare Access's one-time PIN: the dashboards, and queries to Prometheus and Alertmanager | On events | Nothing: Grafana keeps no volume, so it takes the new password when it restarts |
+| Grafana admin password (from step 4.4, until Dex in step 4.7) | Bitwarden item `rl-onprem - Grafana admin login`; the Secret `monitoring-grafana-admin` (keys `admin-user` and `admin-password`) in `monitoring` on `rl-onprem` | Grafana at `monitoring.russetleaf.dev` as its administrator, behind Cloudflare Access's one-time PIN: the dashboards, and queries to Prometheus and Alertmanager | On events | Reset in Grafana too: Grafana keeps its database on a volume and sets the admin password from the Secret only on its first start |
 | Heartbeat URL (from step 4.4) | Bitwarden item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`; the Secret `monitoring-heartbeat-url` (key `url`) in `monitoring` on `rl-onprem` | Reporting the cluster alive to the healthchecks.io check `rl-onprem alertmanager`, which hides an outage while someone else pings it | On events | The dead man's switch, which alerts until the new URL is in use |
 | *From step 4.5:* the database backup key, of the IAM user `rl-onprem-db-backup` | The Secrets Manager secret `rl/onprem/wordpress/db-backup-access-key` in russetleaf-onprem; the Secret `mariadb-backup-s3` in `wordpress` on `rl-onprem` (from External Secrets, refreshed hourly); the OpenTofu state of `envs/onprem` | Listing the backup bucket and writing to it, with the backup KMS key; not reading or deleting | Every 90 days, until step 9.1 | The 6-hourly backup, if it runs between the old key's end and the Secret's refresh (`MariaDBBackupTooOld` catches a missed one) |
 | *From step 4.5:* the database restore key, of the IAM user `rl-onprem-db-restore` | The Secrets Manager secret `rl/onprem/wordpress/db-restore-access-key` in russetleaf-onprem; the Secret `mariadb-restore-s3` in `wordpress` only while a restore test or a restore runs; the OpenTofu state of `envs/onprem` | Listing and reading the backups, with the backup KMS key | Every 90 days, until step 9.1 | Nothing, outside a restore |
 | *From step 4.5:* the MariaDB passwords: the users `wordpress_a` and `wordpress_b`, root, and the operator's replication and monitoring users | The Secrets `mariadb-wordpress-a` and `mariadb-wordpress-b` (External Secrets' generator), `wordpress-db-active` (a copy of the active user's), `mariadb-root` and the operator's own generated Secrets, in `wordpress` on `rl-onprem` | The database: WordPress's data with the `wordpress` users; everything with root, which the backup Job also uses | Quarterly, by the CronJob `secret-rotation` (the `wordpress` users and root; [ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)); the replication and monitoring users' on events only ([improvement I1-37](../phase-1-russetleaf-dev/improvements.md)) | Nothing for the `wordpress` users (two alternating users); root's change restarts the members one at a time. Revoked by running the rotation job by hand ([`platform/secret-rotation/README.md`](https://github.com/russetleaf/russetleaf-gitops/blob/main/platform/secret-rotation/README.md)) |
 | *From step 4.5:* the Valkey ACL users' passwords (`wordpress`, `exporter`, `admin`) | The Secret `valkey-users` in `wordpress` on `rl-onprem` (External Secrets' generator) | The object cache, each user within its ACL | Quarterly, by the CronJob `secret-rotation` | WordPress runs without its cache between Valkey's restart and its own; revoked by running the rotation job by hand |
+| *From step 4.6:* Loki's key, of the IAM user `rl-onprem-loki` | The Secrets Manager secret `rl/onprem/logging/loki-access-key` in russetleaf-onprem; the Secret `logging-loki-s3` (key `credentials`, an AWS shared credentials file) in `logging` on `rl-onprem`, from External Secrets, refreshed hourly; the OpenTofu state of `envs/onprem` | Reading, writing and deleting objects in the logs bucket `rl-onprem-logs-<suffix>`, so every stored log line | Every 90 days, until step 9.1 | Loki's flushes to the bucket, between the old key's end and Loki's restart with the new one; Loki keeps the lines in its write-ahead log meanwhile |
+| *From step 4.6:* the audit archive's key, of the IAM user `rl-onprem-k8s-audit-archive` | The Secrets Manager secret `rl/onprem/logging-host/k8s-audit-archive-access-key` in russetleaf-onprem; the Secret `logging-k8s-audit-archive` (key `credentials`) in `logging-host` on `rl-onprem`, from External Secrets, refreshed hourly; the OpenTofu state of `envs/onprem` | Only adding objects under `rl-onprem/` in the archive bucket `rl-org-k8s-audit-<suffix>` in Log Archive; never reading, changing or deleting one, which Object Lock refuses anyway | Every 90 days, until step 9.1 | The archive's runs between the old key's end and the Secret's refresh; the next successful run uploads what they missed (`K8sAuditArchiveFailed` after an hour) |
 | *From step 5.2:* WordPress keys and salts | Secrets Manager, synced into the cluster | WordPress's sessions | Quarterly ([ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)) | Signed-in sessions end |
 | *From steps 4.7 and 5.8:* Google OAuth client secrets | Secrets Manager | Google sign-in for Dex and WordPress | Yearly | Google sign-in, until the new secret is synced |
 | *From step 5.5:* the self-hosted runners' GitHub App key | Secrets Manager and the cluster | Registering runners for the organization's repos | On events | CI jobs on the self-hosted runners |
@@ -669,27 +671,28 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
 
 ### Grafana admin password
 
-The password is behind Cloudflare Access, so using it also needs a one-time PIN sent to the operator's address; replacing it is enough.
+The password is behind Cloudflare Access, so using it also needs Access's sign-in (its Google login method, or a one-time PIN sent to the operator's address); replacing it is enough. Steps 2 and 3 need the WireGuard tunnel up (`nmcli connection up rl-onprem-vpn`, **Expected** a line starting `Connection successfully activated`), the operator's kubeconfig, and the Bitwarden CLI unlocked, checked first as at the start of [Fixes](#fixes) (`Bitwarden unlocked`, or the unlock block run on its own when it prints `Bitwarden LOCKED`).
 
 1. **Replace:** in Bitwarden, open the item `rl-onprem - Grafana admin login`, select **Edit**, generate a new password ([account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases): 24 characters, `A-Z`, `a-z`, `0-9` and `!@#$%^&*`), and **Save**. **Check the item** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): searched by name, exactly one item is found, with **Username** `admin`, the new password, and the old one under **Password history**.
-2. **Put it in the cluster** and restart Grafana, which reads it only when it starts, piped from Bitwarden so it is never on a command line:
+2. **Put it in the cluster and in Grafana's database,** piped from Bitwarden so it is never on a command line: the Secret, for a Grafana rebuilt from an empty volume, and Grafana's own reset command, since Grafana keeps its database on a volume and reads the Secret's password only on its first start:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
     bw sync
     pw="$(bw get password 'rl-onprem - Grafana admin login')" && [ -n "${pw}" ] \
       && printf '%s' "${pw}" | kubectl -n monitoring create secret generic monitoring-grafana-admin \
            --from-literal=admin-user=admin --from-file=admin-password=/dev/stdin \
            --dry-run=client -o yaml | kubectl replace -f - \
+      && printf '%s' "${pw}" | kubectl -n monitoring exec -i deployment/monitoring-grafana -c grafana -- \
+           grafana cli --homepath /usr/share/grafana --config /etc/grafana/grafana.ini admin reset-admin-password --password-from-stdin \
       && echo "Password saved" || echo "Password not saved"
     unset pw
-    kubectl -n monitoring rollout restart deployment/monitoring-grafana
-    kubectl -n monitoring rollout status deployment/monitoring-grafana --timeout=180s
     ```
 
-    Expected: `secret/monitoring-grafana-admin replaced`, `Password saved`, `deployment.apps/monitoring-grafana restarted`, then `deployment "monitoring-grafana" successfully rolled out`.
+    Expected: `Bitwarden unlocked`, `secret/monitoring-grafana-admin replaced`, Grafana's confirmation that the admin password changed (its exact text is recorded here from the screen the first time), then `Password saved`. If the Secret was replaced but the reset failed (`Password not saved` after `replaced`), Grafana still accepts the old password, and the Secret holds the new one: run the same block again, which reads the new password from Bitwarden again; until it succeeds, sign in with the old password from the item's **Password history**.
 
-3. **Check that the new password works and the old one is refused** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): sign in at `https://monitoring.russetleaf.dev`, which asks, in order, for Cloudflare Access's one-time PIN, sent to the operator's address and read from that mailbox, then Grafana's user name, `admin`, and its password, copied from the item `rl-onprem - Grafana admin login`; sign out, and sign in with the old one, copied from the item's **Password history**, which Grafana refuses.
+3. **Check that the new password works and the old one is refused** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): sign in at `https://monitoring.russetleaf.dev`, which asks, in order, for Cloudflare Access's sign-in (its Google login method with a YubiKey touch, or the one-time PIN sent to the operator's address and read from that mailbox), then Grafana's user name, `admin`, and its password, copied from the item `rl-onprem - Grafana admin login`; sign out, and sign in with the old one, copied from the item's **Password history**, which Grafana refuses.
 
 ### Heartbeat URL
 
@@ -782,6 +785,53 @@ The root cannot be revoked: internal clients trust it until their bundle no long
     Then restart the workloads that read those Secrets only at start-up.
 
 3. **Replace the Bitwarden item** with the new root, with the **A new root** commands in the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#bootstrap-order-from-zero).
+
+### Loki's and the audit archive's keys
+
+The keys of the IAM users `rl-onprem-loki` (reads, writes and deletes the logs bucket `rl-onprem-logs-<suffix>`) and `rl-onprem-k8s-audit-archive` (only adds objects under `rl-onprem/` in the archive bucket `rl-org-k8s-audit-<suffix>` in Log Archive), in russetleaf-onprem. A leaked Loki key exposes the stored logs (secrets in them are masked by Alloy, but not every personal detail is) and lets someone delete them; a leaked archive key can only add objects, never read or remove the archive, which governance-mode Object Lock keeps for a year. Each is created by OpenTofu (`aws_iam_access_key.cluster`, its keys `loki` and `k8s-audit-archive`, in `russetleaf-infra/envs/onprem`), which writes it to the Secrets Manager secret `rl/onprem/logging/loki-access-key` or `rl/onprem/logging-host/k8s-audit-archive-access-key` (`aws_secretsmanager_secret_version.logging_keys`); the cluster reads them through the `ExternalSecret`s `logging-loki-s3` in `logging` and `logging-k8s-audit-archive` in `logging-host`, refreshed hourly, as AWS shared credentials files. After a leak the key is deactivated at once; on the 90-day schedule ([ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md)), step 2 is skipped. The steps name the key in the shell variable `job`, set in step 1 to `loki` or `k8s-audit-archive`.
+
+The terminal, the tunnel, the kubeconfig and the AWS sign-in are as for the [database backup and restore keys](#database-backup-and-restore-keys), and so are steps 2 and 3 there, with `job` set as below and these differences: in step 3, the saved plan replaces `aws_iam_access_key.cluster["<job>"]` and `aws_secretsmanager_secret_version.logging_keys["<job>"]`, and nothing else.
+
+1. **Choose the key and check first** (read-only). Set `job` on a line of its own, then run the checks:
+
+    ```bash
+    job=loki
+    ```
+
+    ```bash
+    aws sts get-caller-identity --profile rl-onprem-admin --query Arn --output text | sed -E 's/::[0-9]{12}:/::<account>:/'
+    aws iam list-access-keys --profile rl-onprem-admin --user-name "rl-onprem-${job}" \
+      --query 'AccessKeyMetadata[].[Status,CreateDate]' --output text
+    kubectl -n logging get externalsecret logging-loki-s3
+    kubectl -n logging-host get externalsecret logging-k8s-audit-archive
+    git -C ~/GitHub/russetleaf-infra branch --show-current
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem sh -c '[ -n "${TF_VAR_state_passphrase}" ]' && echo "Passphrase set" || echo "Passphrase NOT set"
+    ```
+
+    Expected: the `admin` role's ARN; one key, `Active`, with its creation date; both `ExternalSecret`s `SecretSynced`; `main`; `Passphrase set`. With two keys in IAM, a replacement was left half done: stop, and decide in the session which key is in use.
+
+2. **Revoke, then replace:** steps 2 and 3 of the [database backup and restore keys](#database-backup-and-restore-keys), with the plan's two resources as above.
+
+3. **The cluster takes the new key:** sync its `ExternalSecret` now rather than at its hourly refresh; Loki reads its credentials file when it starts, so it restarts, and the archive's next run reads the new file, so one is run by hand:
+
+    ```bash
+    if [ "${job}" = loki ]; then
+      kubectl -n logging annotate externalsecret logging-loki-s3 force-sync="$(date +%s)" --overwrite
+      kubectl -n logging rollout restart statefulset/logging-loki
+      kubectl -n logging rollout status statefulset/logging-loki --timeout=300s
+    else
+      kubectl -n logging-host annotate externalsecret logging-k8s-audit-archive force-sync="$(date +%s)" --overwrite
+      a="logging-k8s-audit-archive-cp01-manual-$(date -u +%Y%m%d%H%M)"
+      kubectl -n logging-host create job --from=cronjob/logging-k8s-audit-archive-cp01 "${a}"
+      kubectl -n logging-host wait "job/${a}" --for=condition=Complete --timeout=600s
+      unset a
+    fi
+    unset job
+    ```
+
+    Expected, for `loki`: `annotated`, `restarted`, then `statefulset rolling update complete`; for `k8s-audit-archive`: `annotated`, the Job `created`, and `condition met`. A failed archive Job is examined with [`K8sAuditArchiveFailed`'s runbook](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/K8sAuditArchiveFailed.md).
+
+4. **Then investigate** as [Checks](#checks) step 4 says, with the External Secrets key's CloudTrail search (its step 6) and the user name `rl-onprem-loki` or `rl-onprem-k8s-audit-archive`. For Loki's key, `GetObject` or `DeleteObject` calls from any address but the on-premises network's mean the logs were read or removed: follow the personal-data breach runbook if they were read. For the archive's key, `PutObject` calls from elsewhere added objects to the archive: list them by their keys and times in the access logs, and record them in the incident; Object Lock keeps them for their year.
 
 ### MariaDB and Valkey passwords
 
