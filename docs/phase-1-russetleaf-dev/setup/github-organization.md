@@ -1,6 +1,6 @@
 # Setup guide: the GitHub organization
 
-The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, and the public Projects board that tracks the plan. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The workflow token, allowed Actions and rulesets are code in `russetleaf-infra/envs/github/` from step 2.4; the organization's own settings, base permissions among them, are set by hand (Part 14) until improvement I1-32 puts them in OpenTofu.
+The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, the public Projects board that tracks the plan, and the visibility and repository link of the mirrored images' packages (Part 15, step 6.1). The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The workflow token, allowed Actions and rulesets are code in `russetleaf-infra/envs/github/` from step 2.4; the organization's own settings, base permissions among them, are set by hand (Part 14) until improvement I1-32 puts them in OpenTofu.
 
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
@@ -490,6 +490,32 @@ The organization's members get **Read** on every repo by default ([ADR 1060](../
 4. Under **Base permissions**, open the menu and click **Read**. GitHub asks to review the change: click **Change default permission to Read** (the button names the level chosen, as in "Change default permission to PERMISSION"). Expected: the **Base permissions** menu shows **Read**.
 5. **Check the change:** reload the page, and run the command of step 1 again. Expected: **Base permissions** still shows **Read** after the reload, and the command's first line is `read` (or `null`, for the reason in step 1, in which case the page is the check).
 
+## Part 15: The mirrored images' packages (step 6.1)
+
+> [!IMPORTANT]
+> This part was added on 2026-12-28 from GitHub's ["Configuring a package's access control and visibility"](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) and ["Connecting a repository to a package"](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package), read the same day, but it has not yet been through the verifier. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed. It applies only once [step 6.1](../../specs/phase-1/6.1-kyverno.md#decisions)'s decision 23 has made the copies public, and its names follow decision 24: if that decision renames the copies, the names below change with it.
+
+The `mirror-images` workflow in `russetleaf-gitops` copies the upstream images whose publishers do not sign them into `ghcr.io/russetleaf` ([step 6.1 spec](../../specs/phase-1/6.1-kyverno.md#approach)). Each copy is a new package, and GitHub makes it private: "When you first publish a package, the default visibility is private and only you can see the package". The copy keeps its upstream image's labels, including any `org.opencontainers.image.source` label pointing to the upstream repository, so GitHub does not link the package to `russetleaf-gitops`: "When you publish a package that is scoped to a personal account or an organization, the package is not linked to a repository by default". This part links each package to `russetleaf-gitops`, so its page shows where the copy comes from, checks that the workflow can still write to it, and makes it public, so the nodes and `russetleaf-wordpress`'s CI pull it without credentials. It is done once for each package, after the workflow's first run that publishes it: `certgen`, `hubble-ui`, `hubble-ui-backend`, `playwright` and `redis`.
+
+1. **Check first** (read-only), on the workstation:
+
+    ```bash
+    for name in certgen hubble-ui hubble-ui-backend playwright redis; do
+      token="$(curl -s "https://ghcr.io/token?scope=repository:russetleaf/${name}:pull" | jq -r .token)"
+      code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" "https://ghcr.io/v2/russetleaf/${name}/tags/list")"
+      echo "${name} ${code}"
+    done
+    ```
+
+    Expected: one line per package. `200` means anyone can already read the package, so steps 5 and 6 are done for it; any other code means it is private or not yet published. The check asks GHCR anonymously, as a node does; `gh api` cannot be used instead, since GitHub's packages API needs a token with the `read:packages` scope, which `gh` is not given. A package not yet published (the workflow's run has not finished) is left until it has.
+
+2. Go to `https://github.com/russetleaf` (the organization's main page; GitHub asks to sign in first: the personal account's password from the Bitwarden item `GitHub personal - operator login`, then a touch of either YubiKey). Under the organization name, click the **Packages** tab, search for the package's name (`redis`, for example), and click it. Expected: the package's landing page, with the version the list names (`8.6.4-alpine` for `redis`) under its versions.
+3. **Link the repository:** under the package's versions, click **Connect repository**, select `russetleaf-gitops`, then click **Connect repository**. Expected: the landing page shows `russetleaf-gitops` as its repository. If no **Connect repository** button is shown, the package is already linked: check that the repository named is `russetleaf-gitops`.
+4. **Check the workflow's access:** on the landing page, on the right-hand side, click **Package settings**. Under "Manage Actions access", `russetleaf-gitops` is listed with the role **Write**, which the workflow's later runs need to push signatures, attestations and repaired copies. If it is not listed, click **Add repository**, search for `russetleaf-gitops`, select it, and use the **Role** drop-down menu to select **Write**. Expected: `russetleaf-gitops` listed with **Write**.
+5. **Make it public:** on the same settings page, at the bottom, under "Danger Zone", click **Change visibility** and click **Public**. GitHub warns: "Once you make a package public, you cannot make it private again". To confirm, type the package's name and click the button that confirms the change: GitHub's page shows the wording of the dialog only for packages of a personal account ("type the name of the package, then click **I understand the consequences, change package visibility**"), so for the organization's package the button is recognized by that wording. GitHub may ask to confirm access with a touch of either YubiKey. Expected: back on the settings page, the visibility shown is public.
+6. Repeat steps 2 to 5 for each package that step 1 did not show as `200`.
+7. **Check the change:** run the command of step 1 again. Expected: `200` on every line.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -508,6 +534,7 @@ The organization's part of the step 1.1 test:
 - [ ] `gh api repos/russetleaf/russetleaf-infra/environments/apply` shows the operator as the only required reviewer, **Prevent self-review** off, and deployment limited to the branch `main`; `gh api repos/russetleaf/russetleaf-infra/environments/plan` shows the operator as the only required reviewer, **Prevent self-review** off, and `deployment_branch_policy` `null` (Part 12).
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 - [ ] **Member privileges** shows **Base permissions** set to **Read** (Part 14).
+- [ ] Once step 6.1's mirror has published its copies and its decision 23 has made them public, each mirrored package answers an anonymous read with `200`, is linked to `russetleaf-gitops`, and lists `russetleaf-gitops` with **Write** under "Manage Actions access" (Part 15).
 - [ ] Both OpenTofu apps are installed on the organization with exactly their permissions, their keys are in Bitwarden (each item found, and a token minted with it) and in Secrets Manager, and no `.pem` file is left in `~/Downloads` (Part 13).
 
 ## If something goes wrong
@@ -524,6 +551,7 @@ The organization's part of the step 1.1 test:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub: ["Configuring a package's access control and visibility"](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) and ["Connecting a repository to a package"](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package) (**Connect repository**, "Manage Actions access", **Change visibility**), checked 2026-12-28
 - GitHub: ["Setting base permissions for an organization"](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization), checked 2026-12-27
 - GitHub: ["Get an organization"](https://docs.github.com/en/rest/orgs/orgs#get-an-organization) ("To see the full details about an organization, the authenticated user must be an organization owner"), checked 2026-12-27
 - GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), ["Deployments and environments"](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), ["REST API endpoints for deployment environments"](https://docs.github.com/en/rest/deployments/environments) and ["REST API endpoints for deployment branch policies"](https://docs.github.com/en/rest/deployments/branch-policies), checked 2026-12-20
