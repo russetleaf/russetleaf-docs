@@ -173,6 +173,7 @@ VLANs?
 WAFs?
 waypoints?
 WCUs?
+ztunnel
 Wolfi
 Wordfence
 wordmark
