@@ -1066,7 +1066,7 @@ Then write and rehearse two runbooks ([ADR 1046](adr/1046-incident-response-and-
 
 **Test:** a **drill in staging**: send a request to the staging WordPress pod with a unique marker string in its URL, then trigger a Falco allow-list alert in the pod (`kubectl exec <pod> -- sleep 600`) and write a file to `/tmp`; follow the runbook end to end. Afterwards: the marker string is found in the captured memory (`grep -a <marker>` on the core files); the `sleep` process and the `/tmp` file appear in the captured process list and writable layer; the quarantined pod can reach nothing (`hubble observe --verdict DROPPED` shows its attempts) while a replacement serves staging; Argo CD did not revert the quarantine during the drill; every file in the evidence bucket matches its recorded hash, and deleting one is refused by Object Lock; creating the toolkit pod raised `KubeWorkloadCreatedOutsideArgoCD`. Repeat the memory capture on a gVisor runner pod (or record why it does not work). Record the time from alert to evidence uploaded in the decision log (aim for under 30 minutes), and fix the runbook wherever it was wrong.
 
-**Spec:** [step 7.13 spec](../specs/phase-1/7.13-compromised-container.md) (draft, decisions 1 to 6 pending; prep built on 2026-12-28).
+**Spec:** [step 7.13 spec](../specs/phase-1/7.13-compromised-container.md) (draft, decisions 1 to 9 pending; prep built on 2026-12-28).
 
 ### Step 7.14: Incident runbooks and tabletop drills
 
