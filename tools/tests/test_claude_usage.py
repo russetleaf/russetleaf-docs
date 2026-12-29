@@ -36,7 +36,7 @@ class UsageTest(unittest.TestCase):
         record = self.mod.save(payload(), 1798500000)
         self.assertEqual(self.mod.load(), record)
         line = self.mod.status_line(record, 90)
-        self.assertEqual(line, '5h 42% (resets 23:20) · 7d 12% · stop agents at 90%')
+        self.assertEqual(line, '5h 42% (resets 23:20) · 7d 12% (resets 2026-12-29 23:20) · stop agents at 90%')
 
     def test_no_rate_limits_keeps_last_record(self):
         self.mod.save(payload(), 1798500000)
@@ -65,7 +65,21 @@ class UsageTest(unittest.TestCase):
         self.assertIn('saved 2 min ago', text)
         self.assertNotIn('AT OR ABOVE', text)
         at = self.mod.save(payload(pct=90), 1798500000)
-        self.assertIn('AT OR ABOVE THE THRESHOLD', self.mod.prompt_context(at, 90, 1798500000))
+        self.assertIn('AT OR ABOVE THE THRESHOLD (five-hour)', self.mod.prompt_context(at, 90, 1798500000))
+
+    def test_weekly_only_plan(self):
+        weekly = {'rate_limits': {'seven_day': {'used_percentage': 91, 'resets_at': RESET + 86400}}}
+        record = self.mod.save(weekly, 1798500000)
+        self.assertIsNone(record['five_hour_used_percentage'])
+        text = self.mod.prompt_context(record, 90, 1798500000)
+        self.assertIn('five-hour not reported', text)
+        self.assertIn('AT OR ABOVE THE THRESHOLD (seven-day)', text)
+        self.assertIn('one minute after 2026-12-29 23:20 New York', text)
+        self.assertEqual(self.mod.status_line(record, 90), '7d 91% (resets 2026-12-29 23:20) · stop agents at 90%')
+
+    def test_weekly_below_five_hour_absent(self):
+        record = self.mod.save({'rate_limits': {'seven_day': {'used_percentage': 40, 'resets_at': RESET}}}, 0)
+        self.assertNotIn('AT OR ABOVE', self.mod.prompt_context(record, 90, 0))
 
     def test_bad_values_ignored(self):
         self.assertIsNone(self.mod.save({'rate_limits': {'five_hour': {'used_percentage': 'x'}}}, 0))
