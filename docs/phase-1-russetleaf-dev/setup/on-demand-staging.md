@@ -3,7 +3,7 @@
 The step-by-step procedure for the parts of on-demand staging (Phase 1 [step 5.6](../plan.md#step-56-on-demand-staging), [spec](../../specs/phase-1/5.6-on-demand-staging.md)) that are done by hand: the order in which its changes are merged and applied, the Argo CD account `staging-test`'s token and the Slack bot token's copy in Secrets Manager, the first run of the workflow `staging-test` with the step's acceptance tests, and the two tokens' renewals. Staging itself is code: the Applications `mariadb-staging`, `wordpress-staging` and `staging-test`, the scrub, the smoke tests and ZAP's plan in `russetleaf-gitops`, the keys, secrets, service token and Access policy in `russetleaf-infra/envs/onprem`, the chart's `cache.enabled` in `russetleaf-wordpress`, and the workflow in `russetleaf-onprem-jobs`.
 
 > [!IMPORTANT]
-> Checked by the verifier seven times on 2026-12-28 and by the reviewer twice, with every finding applied. Still pending the operator, and not handed over until answered: Part 5 step 1's `read:packages` scope (decision 21), and Part 2 item 4's rehearsal (decision 20). Part 3 step 2 and Part 7 follow decision 6 (answered A on 2026-12-28) and still need a check of their commands by the verifier before the hand-over. The blocks changed by the second review's fixes (Part 2 item 2 sub-step 1 and item 4 sub-step 6, the read-only checks of the clone) get one more check by the verifier before the hand-over.
+> Checked by the verifier seven times on 2026-12-28 and by the reviewer twice, with every finding applied. Still pending the operator, and not handed over until answered: Part 5 step 1's `read:packages` scope (decision 21), and Part 2 item 4's rehearsal (decision 20). Part 3 and Part 7 follow decision 6 (answered A on 2026-12-28); the findings of the verifier on their commands are applied (`--plaintext`, the group's join and leave, the sign-in screens, the read-only checks, `--prompts-enabled` and the sign-out), and the rewritten parts get one more check by the verifier before the hand-over. The blocks changed by the second review's fixes (Part 2 item 2 sub-step 1 and item 4 sub-step 6, the read-only checks of the clone) get one more check by the verifier before the hand-over.
 
 ## What to have ready
 
@@ -337,37 +337,50 @@ The account `staging-test` exists once Part 2's third change is synced. Its toke
 > [!NOTE]
 > **Decision 6 (answered by the operator on 2026-12-28: A):** the token is made after step 4.7, by a member of `russetleaf-platform-admin@` signed in to `argocd-server` through Dex (step 4.7's public client `argocd-cli`), with a 90-day expiry. Argo CD's account commands do not work in `--core` mode ("Some server-side operations — such as generating project tokens or managing accounts — are not available in `--core` mode", [Argo CD, user management](https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/)), so the steps sign in through a port-forward. Argo CD lets an account's own token make further tokens for that account with any expiry, so a leaked token is handled by deleting it and checking the account's token list (Part 7), never by waiting for it to expire. Part 3 waits for step 4.7 to be built.
 
-1. **Check the secret,** changing nothing:
+1. **Join `russetleaf-platform-admin@` for the length of this part** ([spec 4.7](../../specs/phase-1/4.7-cluster-access.md), decision 3B: the operator joins the group when needed and leaves after). Every `argocd` command below reaches `argocd-server` through a port-forward, which needs `create` on `pods/portforward` in `argocd`; only `platform-admin` grants it, so without the group the port-forward is refused. Group membership is changed in the Admin console signed in as the admin-only account, since the daily account holds no admin role. In a private browser window, open `https://admin.google.com` and sign in as `<name>-admin@russetleaf.dev`: the page asks for the password, from the Bitwarden item `Google Workspace russetleaf - super admin login`, then for a security key: touch a YubiKey (and enter its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it). Then, as Google gives the steps ([Add or invite users to a group](https://knowledge.workspace.google.com/admin/groups/add-or-invite-users-to-a-group)): **Menu → Directory → Users**, click the daily account `<name>@russetleaf.dev`, and at the top click **Groups**. First the read-only check: if `russetleaf-platform-admin@russetleaf.dev` is already listed, an earlier run left the operator in the group; do not add it again, go on, and still leave the group at this part's last step. Otherwise click **Add user to groups**, enter `russetleaf-platform-admin`, select the group when it appears, and click **Add**. Expected: `russetleaf-platform-admin@russetleaf.dev` listed on the account's **Groups** page (Google's page does not describe the list after **Add**; the screen decides). Keep the window open for the last step. Dex reads the groups at each sign-in, so the membership reaches the cluster and Argo CD only at the next sign-in, which the next two steps make.
+2. **Sign in to the cluster again, with the new group, and check the port-forward right,** changing nothing. `kubectl oidc-login clean` deletes kubelogin's cached tokens, which still hold the groups of the last sign-in; the next `kubectl` command then opens kubelogin's own sign-in in the browser, through the kubeconfig:
 
     ```bash
+    kubectl oidc-login clean
+    kubectl auth can-i create pods/portforward -n argocd
+    ```
+
+    The sign-in screens come in this order, which no vendor documents as a whole, so the screen decides: first Cloudflare Access's login page, only when the browser has no Access session, where the operator chooses Google and the account `<name>@russetleaf.dev`; then Google's sign-in for `<name>@russetleaf.dev`, which asks for its password, from the Bitwarden item `Google Workspace russetleaf - operator login`, then a touch of a YubiKey (and its FIDO2 PIN, from `YubiKeys - PINs`, if the browser asks for it); Dex shows no approval screen.
+
+    Expected: `Deleted the token cache from <folder>`, and a line about the keyring (`Deleted the token cache from the keyring`, or `Could not delete the token cache from the keyring: <reason>` when nothing is kept there; either is fine), the messages of kubelogin's source ([`clean.go`](https://github.com/int128/kubelogin/blob/master/pkg/usecases/clean/clean.go)); then, after the sign-in, `yes`. A `no` means the token lacks the group: check the account's **Groups** page in the Admin console, then run this block again.
+3. **Sign in to Argo CD through Dex,** a block of its own since it waits for the browser. With `--port-forward`, no server address is given: Argo CD's source accepts no argument then and names the context `port-forward` (`if len(args) != 1 && !clientOpts.PortForward && !clientOpts.Core {` and `server = "port-forward"`, [`login.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/login.go)), although the reference's usage line reads `argocd login SERVER [flags]` ([`argocd login`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_login/)). `--plaintext` is needed on every `argocd` command here: `argocd-server` runs with `server.insecure: true` (`russetleaf-gitops`, `platform/argocd/overlays/onprem/values.yaml`), serving plain HTTP behind the tunnel, and the client still tries TLS through a port-forward unless told not to (`apiclient.go`):
+
+    ```bash
+    argocd login --plaintext --port-forward --port-forward-namespace argocd --sso
+    ```
+
+    It opens the browser at Dex's sign-in. The sign-in screens come in this order, which no vendor documents as a whole, so the screen decides: first Cloudflare Access's login page, only when the browser has no Access session, where the operator chooses Google and the account `<name>@russetleaf.dev`; then Google's sign-in for `<name>@russetleaf.dev`, which asks for its password, from the Bitwarden item `Google Workspace russetleaf - operator login`, then a touch of a YubiKey (and its FIDO2 PIN, from `YubiKeys - PINs`, if the browser asks for it); Dex shows no approval screen.
+
+    Expected: `Performing authorization_code flow login: <url>`, `Opening system default browser for authentication`, then `'<name>@russetleaf.dev' logged in successfully` and `Context 'port-forward' updated` (the source's messages).
+4. **Check the account and the secret,** changing nothing:
+
+    ```bash
+    argocd account get --plaintext --port-forward --port-forward-namespace argocd --account staging-test
     aws secretsmanager describe-secret --profile rl-onprem-readonly --region us-east-1 \
       --secret-id rl/onprem/actions-runner-controller-runners/argocd-staging-test-token \
       --query '{Name: Name, Versions: VersionIdsToStages}' --output json
     ```
 
-    Expected: the secret's name, and `"Versions": null` (or `{}`) before its first value: OpenTofu creates this secret with no version, and AWS says "Secrets Manager only returns fields that have a value in the response". A version listed with `AWSCURRENT` does not by itself prove a value is stored; AWS's note reads in full: "The `VersionIdsToStages` field in the response includes every version ID that has a staging label attached, even if that version doesn’t contain a secret value. In contrast, `ListSecretVersionIds` only returns versions that contain a secret value. To check whether a secret version contains a value, call GetSecretValue." ([`describe-secret`](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/describe-secret.html)). Step 3's `get-secret-value` is that check.
-2. **Sign in to Argo CD through Dex, and put a new token straight into Secrets Manager.** The admin AWS session is needed for the write; the sign-in block in Before starting gives both profiles. First the sign-in, a block of its own since it waits for the browser:
+    Expected: the lines `Name:` `staging-test`, `Enabled:` `true` and `Capabilities:` `apiKey`, then `Tokens:` and either `NONE` or a table with the columns `ID`, `ISSUED AT` and `EXPIRING AT`, one row per token, its `EXPIRING AT` a date and time, `never` for a token without an expiry, or followed by `(expired)` once it has passed (the source's `printAccountDetails`, [`account.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/account.go)); on the first run, `Tokens:` shows `NONE`. A token listed here means one was made before: stop, and run Part 7 instead, which lists the tokens, makes a new one and deletes the old ones. Then the secret's name, and `"Versions": null` (or `{}`) before its first value. If the secret already has a version (an earlier run stopped after its write), go on: the next step adds a new version and makes it current. OpenTofu creates the secret with no version, and AWS says "Secrets Manager only returns fields that have a value in the response"; a version listed with `AWSCURRENT` does not by itself prove a value is stored: "The `VersionIdsToStages` field in the response includes every version ID that has a staging label attached, even if that version doesn’t contain a secret value. In contrast, `ListSecretVersionIds` only returns versions that contain a secret value. To check whether a secret version contains a value, call GetSecretValue." ([`describe-secret`](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/describe-secret.html)). The check of the token's use reads the value with `get-secret-value`.
+5. **Put a new token straight into Secrets Manager,** never shown. The write needs the admin AWS session (the profile `rl-onprem-admin`); if it has expired, sign in again with the AWS sign-in block in Part 1, which gives both profiles:
 
     ```bash
-    argocd login --port-forward --port-forward-namespace argocd --sso
-    ```
-
-    With `--port-forward`, no server address is given: Argo CD's source accepts no argument then and names the context `port-forward` (`if len(args) != 1 && !clientOpts.PortForward && !clientOpts.Core {` and `server = "port-forward"`, [`login.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/login.go)), although the reference's usage line reads `argocd login SERVER [flags]` ([`argocd login`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_login/)). It opens the browser at Dex's sign-in page; sign in with Google as the operator's Workspace account (`<name>@russetleaf.dev`), which asks for its password from the Bitwarden item `Google Workspace russetleaf - operator login`, then a touch of a YubiKey. Expected: `'<name>@russetleaf.dev' logged in successfully` and `Context 'port-forward' updated` (the source's messages). The account must be a member of `russetleaf-platform-admin@`; otherwise the next block is refused with `permission denied`.
-
-    Then the token, written straight into Secrets Manager and never shown:
-
-    ```bash
-    { argocd account generate-token --port-forward --port-forward-namespace argocd \
+    argocd account generate-token --plaintext --port-forward --port-forward-namespace argocd \
         --account staging-test --expires-in 2160h \
       | jq -Rc '{token: .}' \
       | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
           --secret-id rl/onprem/actions-runner-controller-runners/argocd-staging-test-token \
           --secret-string file:///dev/stdin --query VersionId --output text
-      argocd account get --port-forward --port-forward-namespace argocd --account staging-test; } 2>&1
+    argocd account get --plaintext --port-forward --port-forward-namespace argocd --account staging-test
     ```
 
-    Expected: a version ID, then the account's details and, under `Tokens:`, one row with the columns `ID`, `ISSUED AT` and `EXPIRING AT`, its `EXPIRING AT` about 90 days from now (the source prints `never` for a token without an expiry). If `generate-token` answers `permission denied`, the signed-in account is not in `russetleaf-platform-admin@`. The reminder `rl-reminder-argocd-staging-token` is set a week before that date ([improvement I1-101](../improvements.md)).
-3. **Check that it works, and only for staging:** External Secrets syncs it into the runners' namespace within an hour (`refreshInterval: 1h`), or at once with a force-sync annotation; the block then reads it from Secrets Manager, calls Argo CD through a port-forward, and prints only the HTTP codes and the Application names:
+    Expected: a version ID, then the account's details, with one row under `Tokens:`, its `EXPIRING AT` about 90 days from now. If `generate-token` answers `permission denied`, the signed-in account is not in `russetleaf-platform-admin@`: check step 1, then repeat steps 2 and 3. The reminder `rl-reminder-argocd-staging-token` is set a week before that date ([improvement I1-101](../improvements.md)).
+6. **Check that it works, and only for staging:** External Secrets syncs it into the runners' namespace within an hour (`refreshInterval: 1h`), or at once with a force-sync annotation; the block then reads it from Secrets Manager, calls Argo CD through a port-forward, and prints only the HTTP codes and the Application names. The port-forward and the token stay inside this one block, which ends by stopping the port-forward:
 
     ```bash
     kubectl -n actions-runner-controller-runners annotate externalsecret staging-test-argocd-token force-sync="$(date +%s)" --overwrite
@@ -388,9 +401,15 @@ The account `staging-test` exists once Part 2's third change is synced. Its toke
     kill "${pf}"
     ```
 
-    The port-forward and the token stay inside this one block, which ends by stopping the port-forward.
-
     Expected: `externalsecret.external-secrets.io/staging-test-argocd-token annotated`, then the ExternalSecret `SecretSynced` and `True`; `mariadb-staging` and `wordpress-staging`; then `production Application: HTTP 403` (Argo CD refuses an Application the account has no rule for; a `404` is also a refusal, depending on the version, and is checked on the screen). If the staging Applications are not listed, or the production one answers `200`, stop: the account's rules are wrong.
+7. **Leave `russetleaf-platform-admin@`, and sign out of Argo CD.** In the Admin console window kept open from the first step (signed in as `<name>-admin@russetleaf.dev`; if it has signed out, sign in again as in the first step), as Google gives the steps ([Remove or ban users from a group](https://knowledge.workspace.google.com/admin/groups/remove-or-ban-users-from-a-group)): **Menu → Directory → Groups**, click `russetleaf-platform-admin`, then **Members**; point to `<name>@russetleaf.dev` and click **Remove**, then click **Remove Members** to confirm. Expected: `<name>@russetleaf.dev` no longer listed among the members. Close the private window. Then, on the workstation, the Argo CD context's token and kubelogin's cached tokens, which still carry the group, are removed:
+
+    ```bash
+    argocd logout --plaintext port-forward
+    kubectl oidc-login clean
+    ```
+
+    Expected: `Logged out from 'port-forward'` (`argocd logout` takes the context's name, [`logout.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/logout.go)). Before it, the source first tries to revoke the token on the server at the context's name, which is not an address with a port-forward, so the warnings `failed to check the TLS config settings for the server` and `failed to invalidate token on server` most likely appear (read from the source, not yet seen on the screen); the session token then stays valid on the server until it expires, but is gone from the workstation's `~/.config/argocd/config`. Then `Deleted the token cache from <folder>` and the keyring line, as in the second step. The next `kubectl` sign-in carries the operator's own groups only.
 
 ## Part 4: The Slack bot token's copy
 
@@ -543,29 +562,95 @@ Expected: `Syncing complete.`, then `"success": true` and an `expires_at` a year
 
 ## Part 7: Every 90 days: the Argo CD token
 
-A week before the token expires, the reminder `rl-reminder-argocd-staging-token` asks for this part. It also runs at once, outside the schedule, whenever the token may have leaked.
+A week before the token expires, the reminder `rl-reminder-argocd-staging-token` asks for this part. It also runs at once, outside the schedule, whenever the token may have leaked. The new token is checked before the old ones are deleted, so the runner is never left without a working token.
 
-1. **List the account's tokens,** changing nothing, after signing in with Part 3 step 2's first block:
-
-    ```bash
-    argocd account get --port-forward --port-forward-namespace argocd --account staging-test
-    ```
-
-    Expected: the rows under `Tokens:`, each with its `ID`, `ISSUED AT` and `EXPIRING AT`. Note the ID of every token listed now. Any token this procedure did not make (an unexpected `ISSUED AT`, or `EXPIRING AT` shown as `never`) means the account's token was used to make another, and the [credential leak runbook](../../runbooks/credential-leak.md) applies.
-
-2. **Make the new token** with Part 3 step 2's second block. Expected: one more row under `Tokens:`.
-
-3. **Delete each old token by its ID** (`argocd account delete-token --account <account-name> ID`, [`argocd account delete-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_delete-token/)), one command per ID noted in step 1, each a block of its own since it asks for confirmation:
+1. **Join `russetleaf-platform-admin@` for the length of this part** ([spec 4.7](../../specs/phase-1/4.7-cluster-access.md), decision 3B: the operator joins the group when needed and leaves after). Every `argocd` command below reaches `argocd-server` through a port-forward, which needs `create` on `pods/portforward` in `argocd`; only `platform-admin` grants it, so without the group the port-forward is refused. Group membership is changed in the Admin console signed in as the admin-only account, since the daily account holds no admin role. In a private browser window, open `https://admin.google.com` and sign in as `<name>-admin@russetleaf.dev`: the page asks for the password, from the Bitwarden item `Google Workspace russetleaf - super admin login`, then for a security key: touch a YubiKey (and enter its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it). Then, as Google gives the steps ([Add or invite users to a group](https://knowledge.workspace.google.com/admin/groups/add-or-invite-users-to-a-group)): **Menu → Directory → Users**, click the daily account `<name>@russetleaf.dev`, and at the top click **Groups**. First the read-only check: if `russetleaf-platform-admin@russetleaf.dev` is already listed, an earlier run left the operator in the group; do not add it again, go on, and still leave the group at this part's last step. Otherwise click **Add user to groups**, enter `russetleaf-platform-admin`, select the group when it appears, and click **Add**. Expected: `russetleaf-platform-admin@russetleaf.dev` listed on the account's **Groups** page (Google's page does not describe the list after **Add**; the screen decides). Keep the window open for the last step. Dex reads the groups at each sign-in, so the membership reaches the cluster and Argo CD only at the next sign-in, which the next two steps make.
+2. **Sign in to the cluster again, with the new group, and check the port-forward right,** changing nothing. `kubectl oidc-login clean` deletes kubelogin's cached tokens, which still hold the groups of the last sign-in; the next `kubectl` command then opens kubelogin's own sign-in in the browser, through the kubeconfig:
 
     ```bash
-    argocd account delete-token --port-forward --port-forward-namespace argocd --account staging-test <ID>
+    kubectl oidc-login clean
+    kubectl auth can-i create pods/portforward -n argocd
     ```
 
-    It asks `Are you sure you want to delete '<ID>' token? [y/n]` (the source's prompt); answer `y`. Expected: no error. Then step 1's block again lists only the new token.
+    The sign-in screens come in this order, which no vendor documents as a whole, so the screen decides: first Cloudflare Access's login page, only when the browser has no Access session, where the operator chooses Google and the account `<name>@russetleaf.dev`; then Google's sign-in for `<name>@russetleaf.dev`, which asks for its password, from the Bitwarden item `Google Workspace russetleaf - operator login`, then a touch of a YubiKey (and its FIDO2 PIN, from `YubiKeys - PINs`, if the browser asks for it); Dex shows no approval screen.
 
-4. **Check that the runner still reaches Argo CD** with Part 3 step 3's block (the ExternalSecret re-synced, the staging Applications listed, the production one refused).
+    Expected: `Deleted the token cache from <folder>`, and a line about the keyring (`Deleted the token cache from the keyring`, or `Could not delete the token cache from the keyring: <reason>` when nothing is kept there; either is fine), the messages of kubelogin's source ([`clean.go`](https://github.com/int128/kubelogin/blob/master/pkg/usecases/clean/clean.go)); then, after the sign-in, `yes`. A `no` means the token lacks the group: check the account's **Groups** page in the Admin console, then run this block again.
+3. **Sign in to Argo CD through Dex,** a block of its own since it waits for the browser. With `--port-forward`, no server address is given: Argo CD's source accepts no argument then and names the context `port-forward` (`if len(args) != 1 && !clientOpts.PortForward && !clientOpts.Core {` and `server = "port-forward"`, [`login.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/login.go)), although the reference's usage line reads `argocd login SERVER [flags]` ([`argocd login`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_login/)). `--plaintext` is needed on every `argocd` command here: `argocd-server` runs with `server.insecure: true` (`russetleaf-gitops`, `platform/argocd/overlays/onprem/values.yaml`), serving plain HTTP behind the tunnel, and the client still tries TLS through a port-forward unless told not to (`apiclient.go`):
 
-The `<ID>` is the only value the operator types; it comes from step 1's output on the screen.
+    ```bash
+    argocd login --plaintext --port-forward --port-forward-namespace argocd --sso
+    ```
+
+    It opens the browser at Dex's sign-in. The sign-in screens come in this order, which no vendor documents as a whole, so the screen decides: first Cloudflare Access's login page, only when the browser has no Access session, where the operator chooses Google and the account `<name>@russetleaf.dev`; then Google's sign-in for `<name>@russetleaf.dev`, which asks for its password, from the Bitwarden item `Google Workspace russetleaf - operator login`, then a touch of a YubiKey (and its FIDO2 PIN, from `YubiKeys - PINs`, if the browser asks for it); Dex shows no approval screen.
+
+    Expected: `Performing authorization_code flow login: <url>`, `Opening system default browser for authentication`, then `'<name>@russetleaf.dev' logged in successfully` and `Context 'port-forward' updated` (the source's messages).
+4. **List the account's tokens and check the secret,** changing nothing:
+
+    ```bash
+    argocd account get --plaintext --port-forward --port-forward-namespace argocd --account staging-test
+    aws secretsmanager describe-secret --profile rl-onprem-readonly --region us-east-1 \
+      --secret-id rl/onprem/actions-runner-controller-runners/argocd-staging-test-token \
+      --query '{Name: Name, Versions: VersionIdsToStages}' --output json
+    ```
+
+    Expected: the lines `Name:` `staging-test`, `Enabled:` `true` and `Capabilities:` `apiKey`, then `Tokens:` and either `NONE` or a table with the columns `ID`, `ISSUED AT` and `EXPIRING AT`, one row per token, its `EXPIRING AT` a date and time, `never` for a token without an expiry, or followed by `(expired)` once it has passed (the source's `printAccountDetails`, [`account.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/account.go)). Note the ID of every token listed now. Any token this procedure did not make (an unexpected `ISSUED AT`, or `EXPIRING AT` shown as `never`) means the account's token was used to make another, and the [credential leak runbook](../../runbooks/credential-leak.md) applies. Then the secret's name and its versions, one of them with `AWSCURRENT`. OpenTofu creates the secret with no version, and AWS says "Secrets Manager only returns fields that have a value in the response"; a version listed with `AWSCURRENT` does not by itself prove a value is stored: "The `VersionIdsToStages` field in the response includes every version ID that has a staging label attached, even if that version doesn’t contain a secret value. In contrast, `ListSecretVersionIds` only returns versions that contain a secret value. To check whether a secret version contains a value, call GetSecretValue." ([`describe-secret`](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/describe-secret.html)). The check of the token's use reads the value with `get-secret-value`.
+5. **Put a new token straight into Secrets Manager,** never shown. The write needs the admin AWS session (the profile `rl-onprem-admin`); if it has expired, sign in again with the AWS sign-in block in Part 1, which gives both profiles:
+
+    ```bash
+    argocd account generate-token --plaintext --port-forward --port-forward-namespace argocd \
+        --account staging-test --expires-in 2160h \
+      | jq -Rc '{token: .}' \
+      | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id rl/onprem/actions-runner-controller-runners/argocd-staging-test-token \
+          --secret-string file:///dev/stdin --query VersionId --output text
+    argocd account get --plaintext --port-forward --port-forward-namespace argocd --account staging-test
+    ```
+
+    Expected: a version ID, then the account's details, with one more row under `Tokens:` than in step 4, its `EXPIRING AT` about 90 days from now. If `generate-token` answers `permission denied`, the signed-in account is not in `russetleaf-platform-admin@`: check step 1, then repeat steps 2 and 3. Set the reminder `rl-reminder-argocd-staging-token` to a week before the new date (`scripts/workstation/reminders/rl-reminder-argocd-staging-token.timer`, by a pull request, then a rerun of `scripts/workstation/setup-ubuntu.sh`).
+6. **Check that it works, and only for staging:** External Secrets syncs it into the runners' namespace within an hour (`refreshInterval: 1h`), or at once with a force-sync annotation; the block then reads it from Secrets Manager, calls Argo CD through a port-forward, and prints only the HTTP codes and the Application names. The port-forward and the token stay inside this one block, which ends by stopping the port-forward:
+
+    ```bash
+    kubectl -n actions-runner-controller-runners annotate externalsecret staging-test-argocd-token force-sync="$(date +%s)" --overwrite
+    kubectl -n actions-runner-controller-runners get externalsecret staging-test-argocd-token
+    kubectl -n argocd port-forward svc/argocd-server 18080:80 >/dev/null 2>&1 &
+    pf=$!
+    sleep 3
+    t="$(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+      --secret-id rl/onprem/actions-runner-controller-runners/argocd-staging-test-token \
+      --query SecretString --output text | jq -r .token)"
+    if [ -n "${t}" ]; then
+      printf 'Authorization: Bearer %s\n' "${t}" | curl -s --header @- 'http://127.0.0.1:18080/api/v1/applications?projects=staging' | jq -r '.items[].metadata.name'
+      printf 'Authorization: Bearer %s\n' "${t}" | curl -s -o /dev/null -w 'production Application: HTTP %{http_code}\n' --header @- 'http://127.0.0.1:18080/api/v1/applications/wordpress'
+    else
+      echo "token EMPTY in Secrets Manager"
+    fi
+    unset t
+    kill "${pf}"
+    ```
+
+    Expected: `externalsecret.external-secrets.io/staging-test-argocd-token annotated`, then the ExternalSecret `SecretSynced` and `True`; `mariadb-staging` and `wordpress-staging`; then `production Application: HTTP 403` (Argo CD refuses an Application the account has no rule for; a `404` is also a refusal, depending on the version, and is checked on the screen). If the staging Applications are not listed, or the production one answers `200`, stop: the account's rules are wrong.
+7. **Delete each old token by its ID** (`argocd account delete-token --account <account-name> ID`, [`argocd account delete-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_delete-token/)), one command per ID noted in step 4, each a block of its own and not logged, since it asks for confirmation. `--prompts-enabled` makes it ask; without it, the command deletes at once:
+
+    ```bash
+    argocd account delete-token --plaintext --port-forward --port-forward-namespace argocd --prompts-enabled --account staging-test <ID>
+    ```
+
+    It asks `Are you sure you want to delete '<ID>' token? [y/n]` (the source's prompt); answer `y`. Expected: nothing printed, no error. An answer `n` prints `The command to delete '<ID>' was cancelled.` and deletes nothing. The `<ID>` is the only value the operator types; it comes from step 4's output on the screen.
+8. **List the tokens again,** changing nothing:
+
+    ```bash
+    argocd account get --plaintext --port-forward --port-forward-namespace argocd --account staging-test
+    ```
+
+    Expected: the account's details, with one row under `Tokens:`, the token made in step 5 (its `ISSUED AT` today, its `EXPIRING AT` about 90 days from now). A row with an ID noted in step 4 means its deletion did not happen: run step 7 again for that ID.
+9. **Leave `russetleaf-platform-admin@`, and sign out of Argo CD.** In the Admin console window kept open from the first step (signed in as `<name>-admin@russetleaf.dev`; if it has signed out, sign in again as in the first step), as Google gives the steps ([Remove or ban users from a group](https://knowledge.workspace.google.com/admin/groups/remove-or-ban-users-from-a-group)): **Menu → Directory → Groups**, click `russetleaf-platform-admin`, then **Members**; point to `<name>@russetleaf.dev` and click **Remove**, then click **Remove Members** to confirm. Expected: `<name>@russetleaf.dev` no longer listed among the members. Close the private window. Then, on the workstation, the Argo CD context's token and kubelogin's cached tokens, which still carry the group, are removed:
+
+    ```bash
+    argocd logout --plaintext port-forward
+    kubectl oidc-login clean
+    ```
+
+    Expected: `Logged out from 'port-forward'` (`argocd logout` takes the context's name, [`logout.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/logout.go)). Before it, the source first tries to revoke the token on the server at the context's name, which is not an address with a port-forward, so the warnings `failed to check the TLS config settings for the server` and `failed to invalidate token on server` most likely appear (read from the source, not yet seen on the screen); the session token then stays valid on the server until it expires, but is gone from the workstation's `~/.config/argocd/config`. Then `Deleted the token cache from <folder>` and the keyring line, as in the second step. The next `kubectl` sign-in carries the operator's own groups only.
 
 ## Checks
 
@@ -580,7 +665,7 @@ The `<ID>` is the only value the operator types; it comes from step 1's output o
 
 - **The run stopped before deleting staging:** follow the runbook `StagingLeftRunning` in `russetleaf-gitops` (`docs/runbooks/StagingLeftRunning.md`), which deletes both Applications with cascade.
 - **The scrub fails on an erasure request:** a request not yet handled in production (any status but `request-completed`) stops staging runs until it is handled there, and, until step 5.12's erasure log exists, no past erasure is re-applied ([improvement I1-102](../improvements.md)).
-- **The token check in Part 3 answers `401`:** the token in Secrets Manager is not one Argo CD issued (a wrong value, or deleted); generate a new one with Part 3 step 2.
+- **The token check in Part 3 answers `401`:** the token in Secrets Manager is not one Argo CD issued (a wrong value, or deleted); make a new one with Part 7, which also deletes the wrong one.
 
 ## References
 
@@ -588,6 +673,9 @@ Read on 2026-12-28 for this guide; every other page linked above is checked by t
 
 - Argo CD, [`argocd account generate-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_generate-token/), checked 2026-12-28.
 - Argo CD, [`argocd account delete-token`](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_account_delete-token/), checked 2026-12-28.
+- Argo CD's source, [`account.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/account.go), [`login.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/login.go) and [`logout.go`](https://github.com/argoproj/argo-cd/blob/master/cmd/argocd/commands/logout.go), checked 2026-12-28.
+- kubelogin's source, [`clean.go`](https://github.com/int128/kubelogin/blob/master/pkg/usecases/clean/clean.go), checked 2026-12-28.
+- Google Workspace Help, [Add or invite users to a group](https://knowledge.workspace.google.com/admin/groups/add-or-invite-users-to-a-group) and [Remove or ban users from a group](https://knowledge.workspace.google.com/admin/groups/remove-or-ban-users-from-a-group), checked 2026-12-28.
 - Argo CD, [user management](https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/) and [App Deletion](https://argo-cd.readthedocs.io/en/stable/user-guide/app_deletion/), checked 2026-12-28.
 - AWS CLI, [`secretsmanager describe-secret`](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/describe-secret.html), checked 2026-12-28.
 - GitHub CLI, [`gh workflow run`](https://cli.github.com/manual/gh_workflow_run) and [`gh run watch`](https://cli.github.com/manual/gh_run_watch), checked 2026-12-28.
