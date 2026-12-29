@@ -21,6 +21,7 @@ CISA(?:'s)?
 cloudflared
 CNIs?
 commenters?
+Compucycle
 comrak
 cookieless
 Crossplane
@@ -33,6 +34,7 @@ EKS
 enricher
 Ente
 Env
+Erecycler(?:'s)?
 etcd
 Falco
 Falcosidekick
@@ -53,6 +55,7 @@ hadolint
 HCL
 HPAs?
 HTTPRoutes?
+IEEE(?:'s)?
 Infracost
 Inkscape
 inodes?
@@ -87,6 +90,7 @@ Moto
 mypy
 mysqlnd
 New York
+NIST(?:'s)?
 Omada
 OPcache
 Opengrep
@@ -120,6 +124,7 @@ showback
 Sidero
 Sigstore
 SLIs?
+SNIA(?:'s)?
 Spacelift
 sshd
 Stakater
