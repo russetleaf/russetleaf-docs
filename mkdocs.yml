@@ -219,6 +219,7 @@ nav:
           - "3009 WAF at the edge on CloudFront's flat-rate Free plan, plus the full rule set on the ALB during demos": phase-3-aws-russetleaf-dev/adr/3009-edge-waf-on-cloudfront-free-plan.md
           - "3010 The AWS site on a subdomain of russetleaf.dev": phase-3-aws-russetleaf-dev/adr/3010-aws-site-on-a-subdomain.md
   - Step specs:
+      - "Phase 1 step 0.3: Network segmentation": specs/phase-1/0.3-network-segmentation.md
       - "Phase 1 step 1.2: Security and risk governance": specs/phase-1/1.2-security-governance.md
       - "Phase 1 step 2.0: AWS Organization and accounts": specs/phase-1/2.0-aws-organization.md
       - "Phase 1 step 2.1: OpenTofu bootstrap": specs/phase-1/2.1-opentofu-bootstrap.md
