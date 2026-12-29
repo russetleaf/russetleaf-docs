@@ -1348,7 +1348,7 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Cost visibility | OpenCost | OpenCost or Kubecost EKS bundle | $0 |
 | Staging (on demand) | Created per promotion on the on-premises cluster, deleted after tests; own bucket and secrets (Phase 2 adds a queue and a small Bedrock budget) | None (AWS versions are tested on premises first) | ~$0–1 |
 | ci test clusters | kind in GitHub Actions with Moto (Phase 2 adds a mock LLM) | Same | $0 |
-| Source hosting and CI | GitHub **Team** plan, one user, for the private repository `russetleaf-onprem-jobs` that the self-hosted runners serve ([step 5.5 spec](../specs/phase-1/5.5-self-hosted-runners.md#decisions)); GitHub-hosted runners in the public repositories and the self-hosted runners stay free | Same | $4 |
+| Source hosting and CI | GitHub **Team** plan, one user, bought 2026-12-28, for the private repositories `russetleaf-onprem-jobs`, which the self-hosted runners serve, and `russetleaf-agent-state` ([step 5.5 spec](../specs/phase-1/5.5-self-hosted-runners.md#decisions)); GitHub-hosted runners in the public repositories and the self-hosted runners stay free | Same | $4 |
 | Logs | Loki (single binary, S3 storage) + Alloy, 7-day retention | Same, 14-day retention | <$1 |
 | Alerting | Alertmanager → Slack, dead man's switch, uptime checks, Cloudflare notifications | Same, plus CloudWatch alarms via SNS and Amazon Q Developer | $0 |
 | Account threat detection | Organization CloudTrail + GuardDuty (always on) | Same organization | ~$1–5 |
