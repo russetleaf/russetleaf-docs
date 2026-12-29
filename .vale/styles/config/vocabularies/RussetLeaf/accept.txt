@@ -115,6 +115,7 @@ Pyrra
 Qwen
 RCPs?
 [Rr]ebuildable
+[Rr]edrive
 Rekor
 Reloader
 Renovate
