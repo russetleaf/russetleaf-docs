@@ -219,6 +219,7 @@ nav:
           - "3009 WAF at the edge on CloudFront's flat-rate Free plan, plus the full rule set on the ALB during demos": phase-3-aws-russetleaf-dev/adr/3009-edge-waf-on-cloudfront-free-plan.md
           - "3010 The AWS site on a subdomain of russetleaf.dev": phase-3-aws-russetleaf-dev/adr/3010-aws-site-on-a-subdomain.md
   - Step specs:
+      - "Phase 1 step 0.3: Network segmentation": specs/phase-1/0.3-network-segmentation.md
       - "Phase 1 step 1.2: Security and risk governance": specs/phase-1/1.2-security-governance.md
       - "Phase 1 step 2.0: AWS Organization and accounts": specs/phase-1/2.0-aws-organization.md
       - "Phase 1 step 2.1: OpenTofu bootstrap": specs/phase-1/2.1-opentofu-bootstrap.md
@@ -281,6 +282,7 @@ nav:
       - "Phase 1 step 9.2: Documentation and polish": specs/phase-1/9.2-documentation.md
       - "Phase 1 step 9.3: Post go-live improvements": specs/phase-1/9.3-post-go-live-improvements.md
       - "Phase 1: Naming rules across providers": specs/phase-1/naming-cross-provider.md
+      - "Phase 1: Chart baseline deviations with no requirement found": specs/phase-1/chart-baseline-deviations.md
       - "Phase 1 project work: Agent push credential": specs/phase-1/agent-push-credential.md
       - "Phase 2 step 1.1: The russetleaf-llm-summarizer repo": specs/phase-2/1.1-summarizer-repo.md
       - "Phase 2 step 1.1b: Agent workspace and guardrails": specs/phase-2/1.1b-agent-workspace.md

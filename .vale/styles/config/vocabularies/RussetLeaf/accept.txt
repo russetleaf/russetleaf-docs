@@ -16,6 +16,7 @@ Bitwarden
 blackbox
 Bottlerocket
 Buildx
+burndown
 [Cc]anarying
 CAs
 Ceph
@@ -151,6 +152,7 @@ Suricata
 Syft
 Talos
 talosconfigs?
+tcpdump
 teardowns?
 Tekton
 Tetragon
