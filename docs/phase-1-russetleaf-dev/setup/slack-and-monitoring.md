@@ -70,7 +70,7 @@ The clusters and workflows post through one custom Slack app, with a single perm
       token_rotation_enabled: false
     ```
 
-2. **Install it** to the workspace from the app's settings page, and copy the **Bot token** (it starts with `xoxb-`) into a new Bitwarden **Login** item named `Slack russetleaf - bot token`, in its **Password** field. It moves to AWS Secrets Manager in step 4.2; it is never committed or put in a shell profile. Add it to the credential inventory when that is written (step 4.2).
+2. **Install it** to the workspace from the app's settings page, and copy the **Bot token** (it starts with `xoxb-`) into a new Bitwarden **Login** item named `Slack russetleaf - bot token`, in its **Password** field. It is never committed or put in a shell profile. Bitwarden stays its source: it is copied from the item into the Secrets Manager entries `rl/onprem/argocd/slack-bot-token` and, once [improvement I1-106](../improvements.md) is applied, `rl/onprem/monitoring/slack-bot-token` in russetleaf-onprem, as `russetleaf-infra`'s `envs/onprem/README.md` describes ("The values set by hand in Secrets Manager"), and External Secrets writes it from there into the cluster for Argo CD Notifications and Alertmanager. The [credential leak runbook](../../runbooks/credential-leak.md#slack-bot-token) lists it in its credential inventory.
 3. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): in the Bitwarden app, with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `Slack russetleaf - bot token`. Expected: exactly one item, whose **Password** field is filled; do not reveal or copy it. Then check that the token **works**, with Slack's `auth.test`, the token read from the item and sent in a header, never printed. First check the CLI, read-only, in the project's data folder:
 
     ```bash
@@ -296,7 +296,7 @@ Step 4.4. Alertmanager on `rl-onprem` sends its always-firing `Watchdog` alert t
 
     Expected: `Your vault is locked.`
 
-The check stays **new** until Alertmanager's first ping. The URL reaches the cluster as the Secret `monitoring-heartbeat-url` (`russetleaf-gitops`' `bootstrap/onprem/README.md`), and a leaked URL is replaced as the [credential leak runbook](../../runbooks/credential-leak.md#heartbeat-url) describes.
+The check stays **new** until Alertmanager's first ping. The URL reaches the cluster as the Secret `monitoring-heartbeat-url`: once [improvement I1-106](../improvements.md) is applied, it is copied from the item into the Secrets Manager entry `rl/onprem/monitoring/heartbeat-url` in russetleaf-onprem (`russetleaf-infra`'s `envs/onprem/README.md`, "The values set by hand in Secrets Manager"), and External Secrets writes the Secret from there; until then the Secret is made by hand (`russetleaf-gitops`' `bootstrap/onprem/README.md`). A changed URL is always put in the entry, never in the Secret, which External Secrets would overwrite within the hour. A leaked URL is replaced as the [credential leak runbook](../../runbooks/credential-leak.md#heartbeat-url) describes.
 
 ## Part 7: The uptime monitor (`https://russetleaf.dev`)
 
