@@ -87,7 +87,16 @@ ls -ld "${RL_KIT}" "${RL_KIT}/gnupg" | awk '{print $1, $NF}'
 
 2. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): with the app still showing the project's account, search for `age russetleaf - backups key`. **Expected:** exactly one item is found, with the custom field `Passphrase` filled. It **works** when `age` accepts it, copied from the item, in step 3, and step 4's test decryption succeeds with it; step 5 checks the item again through the CLI.
 
-3. **Generate the key pair** in memory. First the key, which `age-keygen` never writes over an existing file ("If <OUTPUT> already exists, it is not overwritten") and creates with mode 600 (`os.OpenFile(outFlag, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)` in [`cmd/age-keygen/keygen.go`](https://github.com/FiloSottile/age/blob/v1.4.0/cmd/age-keygen/keygen.go)), and its recipient, which `-y` reads from the identity ("output the corresponding recipient(s), one per line, with no comments"; [`age-keygen(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-keygen.1.ronn)):
+3. **Generate the key pair** in memory. First check, read-only, that no identity file is there already, since `age-keygen -o` refuses to write over one:
+
+    ```bash
+    RL_KIT=/dev/shm/rl-kit
+    test -e "${RL_KIT}/age-identity.txt" && echo "age-identity.txt EXISTS" || echo "no age-identity.txt"
+    ```
+
+    **Expected:** `no age-identity.txt`. `age-identity.txt EXISTS` means a key pair was already generated, earlier in this sitting or in an interrupted one, and its recipient is in no Bitwarden item yet: do not reuse it, since what happened to it since is unknown, and do not delete only that file. Run [Part 4, step 6](#part-4-the-encrypted-export-of-the-bitwarden-vault), which deletes the whole folder in memory, then start again from "Before starting"; in step 1, keep the `age russetleaf - backups key` item already saved (step 2's search then still finds exactly one) rather than creating a second.
+
+    Then the key, which `age-keygen` never writes over an existing file ("If <OUTPUT> already exists, it is not overwritten") and creates with mode 600 (`os.OpenFile(outFlag, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)` in [`cmd/age-keygen/keygen.go`](https://github.com/FiloSottile/age/blob/v1.4.0/cmd/age-keygen/keygen.go)), and its recipient, which `-y` reads from the identity ("output the corresponding recipient(s), one per line, with no comments"; [`age-keygen(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-keygen.1.ronn)):
 
     ```bash
     RL_KIT=/dev/shm/rl-kit
