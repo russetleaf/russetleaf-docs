@@ -52,6 +52,17 @@ AGENTS.md (hand-offs), checked on every reply:
   that names the same step, followed by a full brief (a quoted passage with its URL,
   Options A and B, and a Recommendation). Reply lines that answer nothing (`next`, `ssh
   open`, `reply-line rule: yes`) pass (decision log, 2026-12-28).
+- **The stop at the usage threshold:** when ~/.local/state/russetleaf/usage.json, which the
+  status line writes (tools/claude_usage.py), shows a window at or above the threshold
+  (claude_usage.threshold(), 90 per cent unless usage-threshold says otherwise), the reply is
+  sent back, on every turn, agent-only turns included, with the order to stop every
+  background agent, push the resume point and schedule the restart one minute after the
+  later reset ("Work resumes by itself after a usage limit"). It is not sent back once a
+  line starting "Agents stopped at threshold:" appears, in the reply or in the transcript
+  since the window started, with no agent launched or resumed after it. Missing, unreadable
+  or stale figures (saved more than 6 hours ago, or a window whose reset has passed) never
+  block (decision log, 2026-12-29: overnight, turns started by agents' notices never see the
+  UserPromptSubmit line, and a watch armed by hand is lost with the session).
 
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
@@ -66,6 +77,13 @@ Configured in .claude/settings.json.
 import json
 import re
 import sys
+import time
+from datetime import datetime
+
+try:
+    import claude_usage as usage
+except ImportError:  # The usage check fails open without its module.
+    usage = None
 
 # The heading may be Markdown (## Open items), bold (**Open items**) or plain, with a colon.
 HEADING = re.compile(r'^\s*(#{1,6}\s*)?(\*\*|__)?open items\b', re.IGNORECASE | re.MULTILINE)
@@ -233,6 +251,18 @@ NEXT_REASON = (
     '(hand-offs, "Copied one step at a time"): every message ends with that next reply '
     'written out (for example "Reply: **next**"), after the Open items section.'
 )
+USAGE_REASON = (
+    'Claude usage is at or above the threshold of {limit}% in the {windows} window ({figures}). '
+    'AGENTS.md (hand-offs, "Work resumes by itself after a usage limit"): stop every background '
+    'agent now (each commits and pushes its work, to a wip/ branch when its own cannot take a '
+    'fast-forward, and reports its next steps), rewrite and push the resume point '
+    '(~/.local/state/russetleaf/resume.md and open-items.md, to russetleaf-agent-state), and '
+    'schedule the restart {restart} with a one-shot CronCreate job. Then end the reply with a '
+    'line starting "Agents stopped at threshold:" that names the agents stopped and the restart '
+    'time; this check passes once that line is written, until an agent is launched or resumed.'
+)
+# The line that records the stop; a launch or resume after it voids it.
+STOPPED = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?Agents stopped at threshold:', re.IGNORECASE | re.MULTILINE)
 
 
 def is_prompt(entry):
@@ -570,17 +600,91 @@ def answer_problems(reply):
     return [ANSWER_REASON.format(line=line.strip(), step=step, found=found)]
 
 
-def decide(data):
+def entry_time(entry):
+    """The entry's timestamp in Unix seconds, or None."""
+    stamp = entry.get('timestamp')
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return datetime.fromisoformat(stamp.replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
+def stop_recorded(path, since):
+    """True when the transcript has an "Agents stopped at threshold:" line written at or after
+    since (Unix seconds), with no agent launched or resumed after it. A line with no timestamp
+    counts; an unreadable transcript records nothing."""
+    stopped = False
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                if 'Agents stopped at threshold' not in line and not any(k in line for k in AGENT_KEYS):
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get('type') == 'assistant':
+                    for block in (entry.get('message') or {}).get('content') or []:
+                        if isinstance(block, dict) and block.get('type') == 'text' \
+                                and STOPPED.search(block.get('text') or ''):
+                            when = entry_time(entry)
+                            stopped = stopped or when is None or when >= since
+                    continue
+                for text in entry_texts((entry.get('message') or {}).get('content')):
+                    launched = ('Async agent launched' in text or 'Fork started' in text) \
+                        and AGENT_LAUNCH.search(text)
+                    if launched or AGENT_RESUMED.search(text):
+                        stopped = False
+    except OSError:
+        return False
+    return stopped
+
+
+def usage_problems(path, reply, now):
+    """The reason to stop the background agents at the usage threshold, if any."""
+    if usage is None:
+        return []
+    try:
+        limit = usage.threshold()
+        due = usage.due_stop(usage.load(), limit, now)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+    if not due or STOPPED.search(reply or ''):
+        return []
+    if path and stop_recorded(path, min(start for _, _, start in due)):
+        return []
+    record = usage.load() or {}
+    figures = []
+    for key, name, _ in usage.WINDOWS:
+        pct, reset = record.get(f'{key}_used_percentage'), record.get(f'{key}_resets_at')
+        if isinstance(pct, (int, float)):
+            figures.append(f'{name} {pct:.0f}%' + (f', resets {usage.ny_time(reset, with_date=True)} New York'
+                                                   if isinstance(reset, (int, float)) else ''))
+    resets = [reset for _, reset, _ in due if reset is not None]
+    restart = (f'for {usage.ny_time(max(resets) + 60, with_date=True)} New York, one minute after '
+               f'{usage.ny_time(max(resets), with_date=True)}, the later reset of the windows at or above it'
+               if resets else 'for one minute after the window resets')
+    return [USAGE_REASON.format(limit=limit, windows=' and '.join(name for name, _, _ in due),
+                                figures='; '.join(figures), restart=restart)]
+
+
+def decide(data, now=None):
     """The hook's output for its input: None to let the stop through, or a block."""
     if data.get('stop_hook_active'):
         return None
+    now = time.time() if now is None else now
     path = data.get('transcript_path') or ''
     reply, calls = read_turn(path) if path else (None, None)
     last = data.get('last_assistant_message')
     if isinstance(last, str) and last.strip():
         reply = last
+    stop = usage_problems(path, reply, now)
     if not reply:
-        return None
+        return {'decision': 'block', 'reason': ' '.join(stop)} if stop else None
     if agent_turn(path):
         # No operator message since the last reply: the Open items section is not asked for.
         problems = []
@@ -599,6 +703,7 @@ def decide(data):
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
     problems += answer_problems(reply)
+    problems = stop + problems
     if not problems:
         return None
     return {'decision': 'block', 'reason': ' '.join(problems)}
