@@ -54,6 +54,7 @@ The image pipelines already had gitleaks, Checkov, Trivy (critical vulnerabiliti
 - Phase 1 step 5.1 and Phase 2 step 2.4: implement the pipeline in both repos; record the first release's Rekor links.
 - Phase 1 step 6.1: confirm Kyverno can verify the GitHub provenance attestation with the release workflow's identity, and enforce it.
 - Record the initial OpenSSF Scorecard scores in the decision log.
+- Which tool writes the SBOM, Syft or Trivy: the documents name Syft, and the step 5.1 build uses Trivy (project review finding 6g); pending the operator as the [step 5.1 spec](../../specs/phase-1/5.1-wordpress-image.md)'s decision 11.
 
 ## References
 
