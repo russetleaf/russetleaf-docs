@@ -300,7 +300,15 @@ nav:
       - "Phase 2 step 4.3: Evaluation gate and releases": specs/phase-2/4.3-evaluation-gate.md
       - "Phase 2 step 4.4: Experiment tracking and model registry (MLflow)": specs/phase-2/4.4-mlflow.md
       - "Phase 2 step 4.5: Guardrails": specs/phase-2/4.5-guardrails.md
+      - "Phase 2 step 4.6: Online evaluation and drift monitoring": specs/phase-2/4.6-online-evaluation-and-drift.md
+      - "Phase 2 step 4.7: Feedback loop and data versioning": specs/phase-2/4.7-feedback-and-dvc.md
+      - "Phase 2 step 4.8: Fine-tuning pipeline on a rented GPU": specs/phase-2/4.8-fine-tuning-on-a-rented-gpu.md
+      - "Phase 2 step 4.9: Deploy a fine-tuned challenger": specs/phase-2/4.9-fine-tuned-challenger.md
+      - "Phase 2 step 4.10: Drift-triggered retraining": specs/phase-2/4.10-drift-triggered-retraining.md
       - "Phase 2 step 5.1: Security for the AI components": specs/phase-2/5.1-ai-security.md
+      - "Phase 2 step 5.2: Observability and operations for the AI components": specs/phase-2/5.2-ai-observability-and-operations.md
+      - "Phase 2 step 5.2b: AI operations assistant (kagent)": specs/phase-2/5.2b-kagent-operations-assistant.md
+      - "Phase 2 step 5.2c: AI diagnosis and remediation proposals": specs/phase-2/5.2c-ai-diagnosis-and-remediation.md
       - "Phase 2 step 5.3: Documentation": specs/phase-2/5.3-documentation.md
       - "Phase 3 step 0.1: Long-lead items and guardrails": specs/phase-3/0.1-long-lead-items-and-guardrails.md
       - "Phase 3 step 0.2: Decisions to make before writing code": specs/phase-3/0.2-decisions.md
