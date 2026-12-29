@@ -27,12 +27,21 @@ AGENTS.md (hand-offs), checked on every reply:
   ~/.local/state/russetleaf/usage.json (tools/claude_usage.py), each window's elapsed share
   is 1 - (reset - now) / length (five hours, seven days), and its pacing target is that share
   x 0.95 x 100. The binding window is the one with the least room, the smallest target minus
-  usage; when it is more than 5 points behind its target, the reply is sent back unless the
-  turn launched or resumed an agent since the operator's message, or the section has a line
-  starting "No background work available:" that names the scanner and its run's time. This
-  replaces the fixed agent counts (under 3, 3 to 9), which let usage run well behind the
-  clock (decision log, 2026-12-29). Missing, unreadable or stale figures (saved more than
-  6 hours ago) never block, and a window whose reset has passed is left out.
+  usage; when it is more than 5 points behind its target, the substantive agents the
+  transcript shows running must number at least the floor, max(4, ceil(gap / 2)), at most 16.
+  Below it, the reply is sent back with the gap, the floor, the count and the order to start
+  the difference from ~/.local/state/russetleaf/independent-work.md or run the scanner; the
+  message says to run the scanner first when that file is missing, older than 60 minutes or
+  lists fewer queued tasks than the floor. The one escape is a line starting "No background
+  work available:" that names the scanner and its run's time (HH:MM, New York), less than 30
+  minutes before now. The floor applies on agent-only turns too, where the escape line may
+  stand anywhere in the reply and the one-line quiet reply passes once the floor is met; it
+  never applies while a window calls for the stop. It replaces the check that let any one
+  launch or resume in the turn excuse any gap: on 2026-12-29 one or two agents ran for over
+  an hour with the five-hour window 6% used against a 19-23% target, and finished agents
+  were not replaced on agent-only turns (decision log, 2026-12-29). Missing, unreadable or
+  stale figures (saved more than 6 hours ago), and a transcript that cannot be read, never
+  block, and a window whose reset has passed is left out.
 - **The full list in its file:** the section is found by its last heading anywhere in the
   reply; only list lines may follow it; the only pointer allowed is to `open-items.md`: a
   line that points to another reply ("the rest", "as in my earlier reply") instead of
@@ -104,12 +113,13 @@ Configured in .claude/settings.json.
 """
 import html
 import json
+import math
 import os
 import re
 import shlex
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 try:
     import claude_usage as usage
@@ -174,7 +184,19 @@ BACKGROUND_COUNT = re.compile(r'independent background work:\s*(\*\*|__)?\s*(\d+
 NO_WORK = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?No background work available:', re.IGNORECASE | re.MULTILINE)
 # What that line must name: the scanner, and the time of its latest run (2026-12-29).
 SCANNER = re.compile(r'\bscanner', re.IGNORECASE)
-CLOCK = re.compile(r'\b([01]?\d|2[0-3]):[0-5]\d\b')
+CLOCK = re.compile(r'\b([01]?\d|2[0-3]):([0-5]\d)\b')
+# The floor of running agents when the binding window is behind: max(4, ceil(gap / 2)), at most
+# 16; a scanner run named on the no-work line counts for 30 minutes (a clock up to 5 minutes
+# ahead allowed); the scanner's list is stale after 60 minutes (decision log, 2026-12-29).
+FLOOR_MIN, FLOOR_MAX = 4, 16
+SCANNER_FRESH, CLOCK_SKEW = 30 * 60, 5 * 60
+WORK_STALE = 60 * 60
+WORK_LIST = '~/.local/state/russetleaf/independent-work.md'
+# The scanner's list: the rows of the table under its "Independent work" label, up to the next
+# label ("Merge-ready", "Blocked", "Not scanned").
+WORK_SECTION = re.compile(r'^\s*(#{1,6}\s*|\*\*|__)?independent work\b', re.IGNORECASE)
+NEXT_SECTION = re.compile(r'^\s*(#{1,6}\s*|\*\*|__)?(merge-ready|blocked|not scanned)\b', re.IGNORECASE)
+TABLE_RULE = re.compile(r'^\s*\|[\s:|-]*-[\s:|-]*$')
 # The Pace line. The pacing (about 95% of each window by its reset; a batch due when the binding
 # window is more than 5 points behind) comes from claude_usage (decision log, 2026-12-29).
 PACE = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?Pace:', re.IGNORECASE | re.MULTILINE)
@@ -255,14 +277,20 @@ PACE_LINE_REASON = (
     'a "Pace:" line giving both windows\' usage and elapsed share and what was started, for '
     'example "Pace: five-hour 40% used at 55% elapsed, seven-day 30% at 45%; started 3 agents".'
 )
-BEHIND_REASON = (
+FLOOR_REASON = (
     'Usage is behind the pace: {figures}; the binding window, {binding}, is {gap:.0f} points '
-    'below its target (elapsed share x 95%). ' + RULE + ' Start a batch from the scanner\'s '
-    'list (~/.local/state/russetleaf/independent-work.md) sized to close the gap, in this '
-    'turn, and update the count and the Pace line; or, only if the scanner\'s latest run found '
-    'nothing, add a line starting "No background work available:" that names the scanner and '
-    'its run\'s time (New York).'
+    'below its target (elapsed share x 95%), which sets a floor of {floor} substantive agents '
+    'running (max(4, ceil(gap / 2)), at most 16), and the transcript shows {count}. ' + RULE +
+    ' In this turn, start {need} agents from ' + WORK_LIST + ' or run the scanner.{scanner} '
+    'Update the count and the Pace line when writing to the operator. The only escape is a line '
+    'starting "No background work available:" that names the scanner and its run\'s time (New '
+    'York), a run less than 30 minutes old that found nothing.'
 )
+SCANNER_FIRST = (
+    ' The scanner\'s list {state}: run the scanner first (the scanner agent, reading every queue, '
+    'derived work included), write its list to ' + WORK_LIST + ', then start the agents from it.'
+)
+
 SSH_REASON = (
     'The reply mentions `ssh -T git@github.com` but no code block ends with it. AGENTS.md '
     '(hand-offs, "Copied one step at a time"): when your next action needs the SSH '
@@ -580,60 +608,93 @@ def pace_windows(record, now):
     return usage.pace_windows(record, now) if usage is not None else []
 
 
-def turn_launched(path):
-    """True when the transcript shows an agent launched or resumed since the operator's last
-    message; hook feedback and tool results are not the operator's, so they keep the turn."""
-    launched = False
-    try:
-        with open(path, encoding='utf-8') as f:
-            for line in f:
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(entry, dict):
-                    continue
-                if input_kind(entry) == 'operator':
-                    launched = False
-                    continue
-                for text in entry_texts((entry.get('message') or {}).get('content')):
-                    if (('Async agent launched' in text or 'Fork started' in text)
-                            and AGENT_LAUNCH.search(text)) or AGENT_RESUMED.search(text):
-                        launched = True
-    except OSError:
-        return False
-    return launched
+def agent_floor(gap):
+    """The agents that must run when the binding window is gap points behind its target."""
+    return min(FLOOR_MAX, max(FLOOR_MIN, math.ceil(gap / 2)))
 
 
-def scanner_line(section):
-    """True when the section has a "No background work available:" line that names the
-    scanner and its run's time (HH:MM)."""
-    found = NO_WORK.search(section)
+def scanner_line(text, now):
+    """True when the text has a "No background work available:" line that names the scanner
+    and its run's time (HH:MM, New York), less than 30 minutes before now."""
+    found = NO_WORK.search(text)
     if not found:
         return False
-    text = section[found.start():]
-    end = text.find('\n', 1)
-    text = text if end < 0 else text[:end]
-    return bool(SCANNER.search(text) and CLOCK.search(text))
+    line = text[found.start():]
+    end = line.find('\n', 1)
+    line = line if end < 0 else line[:end]
+    clock = CLOCK.search(line)
+    if not (SCANNER.search(line) and clock):
+        return False
+    here = datetime.fromtimestamp(now, usage.NEW_YORK) if usage is not None else datetime.fromtimestamp(now)
+    run = here.replace(hour=int(clock.group(1)), minute=int(clock.group(2)), second=0, microsecond=0)
+    if (run - here).total_seconds() > CLOCK_SKEW:
+        run -= timedelta(days=1)
+    return -CLOCK_SKEW <= (here - run).total_seconds() < SCANNER_FRESH
 
 
-def pace_problems(reply, path, now):
-    """The reasons the reply breaks the pacing rule: no Pace line, or the binding window more
-    than 5 points behind its target with no agent launched this turn and no scanner line.
-    Missing, unreadable or stale usage figures never block the second check."""
-    section = open_items(reply) or ''
-    if not PACE.search(section):
-        return [PACE_LINE_REASON]
+def queued_tasks(path):
+    """The rows of the scanner list's Independent work table, or None when it cannot be read."""
+    try:
+        lines = open(path, encoding='utf-8').read().splitlines()
+    except OSError:
+        return None
+    rows, inside = [], False
+    for line in lines:
+        if WORK_SECTION.match(line):
+            inside = True
+        elif inside and NEXT_SECTION.match(line):
+            break
+        elif inside and line.lstrip().startswith('|') and not TABLE_RULE.match(line):
+            rows.append(line)
+    return max(0, len(rows) - 1)  # the first row is the header
+
+
+def scanner_state(floor, now):
+    """Why the scanner must run first, or '' when its list is fresh and long enough."""
+    path = os.path.join(str(usage.STATE_DIR), 'independent-work.md') if usage is not None \
+        else os.path.expanduser(WORK_LIST)
+    try:
+        age = now - os.path.getmtime(path)
+    except OSError:
+        return SCANNER_FIRST.format(state='is missing')
+    if age > WORK_STALE:
+        return SCANNER_FIRST.format(state=f'is older than 60 minutes ({age / 60:.0f} minutes)')
+    queued = queued_tasks(path) or 0
+    if queued < floor:
+        return SCANNER_FIRST.format(state=f'has {queued} queued tasks, fewer than the floor of {floor}')
+    return ''
+
+
+def usage_record(now):
+    """The saved usage record when it is readable and fresh, otherwise None."""
     if usage is None:
-        return []
+        return None
     try:
         record = usage.load()
     except (OSError, ValueError, TypeError, AttributeError):
-        return []
+        return None
     if not isinstance(record, dict):
-        return []
+        return None
     saved = record.get('saved_at')
     if not isinstance(saved, (int, float)) or now - saved > usage.STALE_AFTER:
+        return None
+    return record
+
+
+def stop_due(record, now):
+    """True when a window calls for the stop (claude_usage.should_stop()): no floor then."""
+    try:
+        return bool(usage.should_stop(record, usage.load_history(), now, usage.threshold_override()))
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return False
+
+
+def floor_problems(text, path, now):
+    """The reason the running agents are fewer than the floor, if any. text is where the
+    escape line may stand (the Open items section, or the whole reply on an agent-only turn).
+    Missing, unreadable or stale figures, an unreadable transcript and a due stop never block."""
+    record = usage_record(now)
+    if record is None or stop_due(record, now):
         return []
     paces = pace_windows(record, now)
     if not paces:
@@ -642,11 +703,26 @@ def pace_problems(reply, path, now):
     gap = binding[3] - binding[1]
     if gap <= usage.PACE_SLACK:
         return []
-    if (path and turn_launched(path)) or scanner_line(section):
+    running = running_agents(path) if path else None
+    if running is None:
+        return []
+    floor = agent_floor(gap)
+    if len(running) >= floor or scanner_line(text, now):
         return []
     figures = '; '.join(f'{name} {used:.0f}% used at {elapsed:.0f}% elapsed (target {target:.0f}%)'
                         for name, used, elapsed, target in paces)
-    return [BEHIND_REASON.format(figures=figures, binding=binding[0], gap=gap)]
+    return [FLOOR_REASON.format(figures=figures, binding=binding[0], gap=gap, floor=floor,
+                                count=len(running), need=floor - len(running),
+                                scanner=scanner_state(floor, now))]
+
+
+def pace_problems(reply, path, now):
+    """The reasons the reply breaks the pacing rule: no Pace line, or fewer agents running than
+    the floor (floor_problems)."""
+    section = open_items(reply) or ''
+    if not PACE.search(section):
+        return [PACE_LINE_REASON]
+    return floor_problems(section, path, now)
 
 
 def unquote(line, depth, indent):
@@ -1076,11 +1152,15 @@ def decide(data, now=None):
     if isinstance(last, str) and last.strip():
         reply = last
     stop = usage_problems(path, reply, now)
+    quiet = agent_turn(path)
+    # On an agent-only turn the floor still holds: finished agents are replaced (2026-12-29).
+    floor = floor_problems(reply or '', path, now) if quiet else []
     if not reply:
-        return {'decision': 'block', 'reason': ' '.join(stop)} if stop else None
-    if agent_turn(path):
+        problems = stop + floor
+        return {'decision': 'block', 'reason': ' '.join(problems)} if problems else None
+    if quiet:
         # No operator message since the last reply: the Open items section is not asked for.
-        problems = []
+        problems = floor
     elif not has_open_items(reply):
         problems = [REASON]
     elif not has_background_line(reply):
