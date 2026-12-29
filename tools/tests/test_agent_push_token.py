@@ -11,6 +11,7 @@ import secrets
 import ssl
 import subprocess
 import sys
+import tempfile
 import unittest
 import urllib.error
 import urllib.request
@@ -91,7 +92,7 @@ class ReadPrivateKey(unittest.TestCase):
         key = apt.read_private_key(run=run)
         self.assertEqual(key.private_numbers(), KEY.private_numbers())
         args, kwargs = run.call_args
-        self.assertEqual(args[0], ["secret-tool", "lookup", "service", "russetleaf-agent-push",
+        self.assertEqual(args[0], ["/usr/bin/secret-tool", "lookup", "service", "russetleaf-agent-push",
                                    "kind", "private-key"])
         self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
         self.assertTrue(kwargs["capture_output"])
@@ -120,8 +121,41 @@ class ReadAppIds(unittest.TestCase):
     def test_reads_the_two_id_attributes_of_the_one_item(self):
         run = secret_tool()
         self.assertEqual(apt.read_app_ids(run=run), (APP, INSTALLATION))
-        self.assertEqual(run.call_args.args[0], ["secret-tool", "search", "--all", "service",
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/secret-tool", "search", "--all", "service",
                                                  "russetleaf-agent-push", "kind", "private-key"])
+
+    def test_secret_tool_runs_by_absolute_path_with_an_allowlisted_environment(self):
+        environ = {"PATH": "/tmp/evil-bin:/usr/bin", "LD_PRELOAD": "/tmp/evil.so",
+                   "LD_LIBRARY_PATH": "/tmp/evil", "PYTHONPATH": "/tmp/evil", "HOME": "/home/operator",
+                   "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+                   "XDG_RUNTIME_DIR": "/run/user/1000", "GIT_DIR": "/elsewhere"}
+        run = secret_tool()
+        apt.run_secret_tool(["lookup"], run=run, environ=environ)
+        command, env = run.call_args.args[0], run.call_args.kwargs["env"]
+        self.assertEqual(command[0], "/usr/bin/secret-tool")
+        self.assertEqual(env, {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
+                               "HOME": "/home/operator",
+                               "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+                               "XDG_RUNTIME_DIR": "/run/user/1000"})
+
+    def test_a_fake_secret_tool_earlier_on_path_is_never_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            marker = Path(folder, "ran")
+            fake = Path(folder, "secret-tool")
+            fake.write_text(f"#!/bin/sh\ntouch '{marker}'\nprintf fake\n")
+            fake.chmod(0o755)
+            calls = []
+
+            def run(command, **kwargs):
+                calls.append((command, kwargs["env"]))
+                return subprocess.CompletedProcess(command, 1, b"", b"")
+            with mock.patch.dict("os.environ", {"PATH": f"{folder}:/usr/bin:/bin", "LD_PRELOAD": "/tmp/evil.so"}):
+                with self.assertRaises(apt.TokenError):
+                    apt.read_private_key(run=run)
+            self.assertFalse(marker.exists())
+            self.assertEqual(calls[0][0][0], "/usr/bin/secret-tool")
+            self.assertNotIn("LD_PRELOAD", calls[0][1])
+            self.assertEqual(calls[0][1]["PATH"], "/usr/bin:/bin")
 
     def test_no_item_two_items_or_a_missing_or_bad_id_is_refused_without_echoing_the_output(self):
         for out, reason in ((b"label = something else\n", "0 keyring items"),
@@ -215,6 +249,24 @@ class Revoke(unittest.TestCase):
         apt.revoke(apt.InstallationToken(github.token, REPO, None), request=github)
         self.assertEqual(github.calls, [("DELETE", "https://api.github.com/installation/token",
                                          github.token, None)])
+
+    def test_a_network_error_is_not_revoked_and_the_check_exits_3(self):
+        token = apt.InstallationToken(fake_token(), REPO, None)
+
+        def unreachable(method, url, bearer, body=None):
+            raise apt.TokenError(f"{method} /installation/token failed: URLError")
+        with self.assertRaisesRegex(apt.NotRevoked, "URLError"):
+            apt.revoke(token, request=unreachable)
+
+        github = FakeGitHub(fake_token())
+
+        def mint_then_unreachable(method, url, bearer, body=None):
+            if method == "DELETE":
+                return unreachable(method, url, bearer, body)
+            return github(method, url, bearer, body)
+        with mock.patch.object(apt.subprocess, "run", secret_tool()), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(apt.main(["check", "--repository", REPO], request=mint_then_unreachable), 3)
 
     def test_any_answer_but_204_is_not_revoked(self):
         github = FakeGitHub(fake_token(), revoke_status=401)

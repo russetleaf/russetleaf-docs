@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import agent_push as ap
@@ -118,7 +119,7 @@ class Pushes(Base):
     def test_pushes_the_checked_commit_to_the_agent_branch_over_https_and_revokes(self):
         self.assertEqual(self.run_main(["agent/prep-6.1-kyverno"]), ap.EXIT_PUSHED)
         (args, _, kwargs), = self.git.pushes()
-        self.assertEqual(args[:4], ["git", "push", "--no-verify", "--no-recurse-submodules"])
+        self.assertEqual(args[:4], ["/usr/bin/git", "push", "--no-verify", "--no-recurse-submodules"])
         self.assertEqual(args[4], ap.push_address("russetleaf-docs"))
         self.assertTrue(args[4].endswith("@github.com/russetleaf/russetleaf-docs.git"))
         self.assertEqual(args[5], f"{COMMIT}:refs/heads/agent/prep-6.1-kyverno")
@@ -140,6 +141,17 @@ class Pushes(Base):
             for name in NETWORK:
                 self.assertNotIn(name, env)
         self.assertFalse(os.path.exists(self.git.calls[0][1]["HOME"]))  # removed afterwards
+
+    def test_git_runs_by_absolute_path_with_only_allowlisted_variables(self):
+        self.environ.update({"PATH": "/tmp/evil-bin:/usr/bin:/bin", "LD_PRELOAD": "/tmp/evil.so",
+                             "LD_LIBRARY_PATH": "/tmp/evil", "PYTHONPATH": "/tmp/evil", "TERM": "xterm"})
+        self.run_main(["agent/x"])
+        for args, env, _ in self.git.calls:
+            self.assertEqual(args[0], "/usr/bin/git")
+            names = set(env) - {ap.TOKEN_VARIABLE, ap.ASKPASS_VARIABLE, "GIT_ASKPASS"}
+            self.assertEqual(names, {"HOME", "PATH", "LANG", "LC_ALL", "GIT_CONFIG_NOSYSTEM",
+                                     "GIT_TERMINAL_PROMPT"})
+            self.assertEqual((env["PATH"], env["LANG"], env["LC_ALL"]), ("/usr/bin:/bin", "C.UTF-8", "C.UTF-8"))
 
     def test_the_log_has_time_repository_branch_commit_and_result(self):
         self.run_main(["agent/x"])
@@ -245,9 +257,50 @@ class Refusals(Base):
                 self.assert_refused(["agent/x"], FakeGit(names=ALLOWED + [name]), name)
 
     def test_usage(self):
-        for argv in ([], ["agent/x", "extra"], ["--force"]):
+        for argv in ([], ["agent/x", "extra"], ["--force"], ["--check", "extra"]):
             with self.subTest(argv=argv):
                 self.assertEqual(self.run_main(argv), ap.EXIT_USAGE)
+
+    def test_main_is_refused_outside_russetleaf_agent_state(self):
+        for origin in ("git@github.com:russetleaf/russetleaf-docs.git",
+                       "git@github.com:russetleaf/russetleaf-gitops.git"):
+            with self.subTest(origin=origin):
+                self.assert_refused(["main"], FakeGit(origin=origin), "main only in russetleaf-agent-state")
+
+
+class AgentState(Base):
+    def test_main_is_pushed_directly_in_russetleaf_agent_state(self):
+        git = FakeGit(origin="git@github.com:russetleaf/russetleaf-agent-state.git")
+        self.assertEqual(self.run_main(["main"], git=git), ap.EXIT_PUSHED)
+        (args, _, _), = self.git.pushes()
+        self.assertTrue(args[4].endswith("/russetleaf/russetleaf-agent-state.git"))
+        self.assertEqual(args[5], f"{COMMIT}:refs/heads/main")
+        self.assertEqual(self.tokens.events[1], ("mint", "987654", "42", "russetleaf-agent-state"))
+
+    def test_agent_branches_are_pushed_there_too(self):
+        git = FakeGit(origin="git@github.com:russetleaf/russetleaf-agent-state.git")
+        self.assertEqual(self.run_main(["agent/x"], git=git), ap.EXIT_PUSHED)
+
+
+class Check(Base):
+    def test_check_mints_for_the_clones_repository_and_revokes_without_pushing_or_logging(self):
+        self.assertEqual(self.run_main(["--check"]), ap.EXIT_PUSHED)
+        self.assertEqual(self.tokens.events,
+                         [("ids",), ("mint", "987654", "42", "russetleaf-docs"), ("revoke", True)])
+        self.assertEqual(self.git.pushes(), [])
+        self.assertFalse(self.log.exists())
+        self.assertIn("minted a token for russetleaf-docs", self.out)
+        self.assertNotIn(self.tokens.value, self.out + self.err)
+
+    def test_check_outside_the_five_repositories_is_refused(self):
+        code = self.run_main(["--check"], git=FakeGit(origin="git@github.com:someone/x.git"))
+        self.assertEqual(code, ap.EXIT_REFUSED)
+        self.assertEqual(self.tokens.events, [])
+
+    def test_check_whose_revocation_fails_exits_3_and_a_refused_mint_exits_1(self):
+        self.assertEqual(self.run_main(["--check"], tokens=FakeTokens(revoke_error="down")), 3)
+        self.assertEqual(self.run_main(["--check"], tokens=FakeTokens(
+            mint_error=apt.TokenError("GitHub refused the token: HTTP 401"))), 1)
 
 
 class TokenNeverShown(Base):
@@ -326,6 +379,20 @@ class RealGitPreflight(unittest.TestCase):
         cwd = os.getcwd()
         os.chdir(self.repo)
         self.addCleanup(os.chdir, cwd)
+
+    def test_a_fake_git_earlier_on_path_and_ld_preload_do_not_reach_the_checks(self):
+        fake_bin = os.path.join(self.folder, "fake-bin")
+        os.mkdir(fake_bin)
+        marker = os.path.join(self.folder, "fake-git-ran")
+        Path(fake_bin, "git").write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
+        os.chmod(os.path.join(fake_bin, "git"), 0o755)
+        poisoned = {"PATH": f"{fake_bin}:/usr/bin:/bin", "LD_PRELOAD": os.path.join(self.folder, "missing.so"),
+                    "LD_LIBRARY_PATH": fake_bin, "GIT_DIR": "/nonexistent"}
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, poisoned):
+            repository, commit = ap.preflight("agent/x", home)
+        self.assertEqual(repository, "russetleaf-docs")
+        self.assertRegex(commit, r"^[0-9a-f]{40}$")
+        self.assertFalse(os.path.exists(marker))
 
     def git(self, *args):
         subprocess.run(["git", *args], env=self.env, check=True, stdin=subprocess.DEVNULL,

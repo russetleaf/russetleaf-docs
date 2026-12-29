@@ -50,7 +50,10 @@ GitHub's documentation, read 2026-12-29:
 
 The token is never printed, logged, written to a file or put on a command line: it is held in an
 InstallationToken, whose repr and str show only the repository and the expiry, and the only
-subprocesses this module runs are the two secret-tool calls, before any token exists. Error
+subprocesses this module runs are the two secret-tool calls, before any token exists. secret-tool
+is /usr/bin/secret-tool, never found through PATH, and runs in an environment built from an
+allowlist (PATH=/usr/bin:/bin, LANG and LC_ALL=C.UTF-8, HOME, and DBUS_SESSION_BUS_ADDRESS and
+XDG_RUNTIME_DIR to reach the keyring), so LD_PRELOAD, LD_LIBRARY_PATH and the rest never pass. Error
 messages name the HTTP status and GitHub's `message` field only. Requests go to GitHub's API only,
 redirects are refused, no proxy from the environment is used (HTTPS_PROXY and the like), and the
 TLS certificates are the system's own, never a file named by SSL_CERT_FILE, SSL_CERT_DIR or the
@@ -83,6 +86,12 @@ API = "https://api.github.com"
 API_VERSION = "2026-03-10"
 APP_NAME = "russetleaf-agent-push"
 KEYRING_ATTRIBUTES = (("service", APP_NAME), ("kind", "private-key"))
+# secret-tool by its absolute path (package libsecret-tools), never found through PATH.
+SECRET_TOOL = "/usr/bin/secret-tool"
+SAFE_PATH = "/usr/bin:/bin"
+# The only variables passed on to secret-tool besides PATH, the locale and HOME: what libsecret
+# needs to reach the session bus, where the GNOME keyring's secret service runs.
+SECRET_TOOL_PASS = ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR")
 ID_ATTRIBUTES = ("app-id", "installation-id")
 # The five repositories of decision 2 A; a token is minted for one of them at a time.
 REPOSITORIES = frozenset({
@@ -131,19 +140,30 @@ class InstallationToken:
 
 
 def keyring_command(action):
-    """Return the secret-tool command for an action on the App's item."""
-    command = ["secret-tool", *action]
+    """Return the secret-tool command for an action on the App's item, by its absolute path."""
+    command = [SECRET_TOOL, *action]
     for attribute, value in KEYRING_ATTRIBUTES:
         command += [attribute, value]
     return command
 
 
-def run_secret_tool(action, run=None):
+def secret_tool_env(environ=None):
+    """Return secret-tool's environment, built from an allowlist: a fixed PATH and locale, the
+    home folder, and only what it needs to reach the session's secret service over D-Bus. No
+    LD_PRELOAD, LD_LIBRARY_PATH or any other variable passes."""
+    environ = os.environ if environ is None else environ
+    env = {"PATH": SAFE_PATH, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
+           "HOME": environ.get("HOME") or os.path.expanduser("~")}
+    env.update({name: environ[name] for name in SECRET_TOOL_PASS if environ.get(name)})
+    return env
+
+
+def run_secret_tool(action, run=None, environ=None):
     """Run secret-tool on the App's item; return its standard output (bytes)."""
     run = subprocess.run if run is None else run
     try:
-        result = run(keyring_command(action), stdin=subprocess.DEVNULL, capture_output=True,
-                     timeout=LOOKUP_TIMEOUT, check=False)
+        result = run(keyring_command(action), env=secret_tool_env(environ), stdin=subprocess.DEVNULL,
+                     capture_output=True, timeout=LOOKUP_TIMEOUT, check=False)
     except FileNotFoundError as error:
         raise TokenError("secret-tool is not installed (package libsecret-tools)") from error
     except subprocess.TimeoutExpired as error:
@@ -289,8 +309,14 @@ def mint(app_id, installation_id, repository, private_key=None, request=http, no
 
 
 def revoke(token, request=http):
-    """Revoke the token with DELETE /installation/token; GitHub answers 204."""
-    status, parsed = request("DELETE", f"{API}/installation/token", token.value)
+    """Revoke the token with DELETE /installation/token; GitHub answers 204. Any failure,
+    a network error included, raises NotRevoked: the token may still be valid."""
+    try:
+        status, parsed = request("DELETE", f"{API}/installation/token", token.value)
+    except NotRevoked:
+        raise
+    except TokenError as error:
+        raise NotRevoked(f"GitHub did not revoke the token: {error}") from None
     if status != 204:
         raise NotRevoked(f"GitHub did not revoke the token: HTTP {status}{github_message(parsed)}")
 

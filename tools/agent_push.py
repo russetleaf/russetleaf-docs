@@ -14,9 +14,14 @@ outside every clone, with agent_push_token.py beside it (mode 0444), which it lo
 folder by path. Run inside a clone of one of the five repositories, on the branch to push:
 
   rl-agent-push agent/<name>
+  rl-agent-push main          (in russetleaf-agent-state only)
+  rl-agent-push --check       (the setup guide's check: mints a token for the clone's
+                               repository and revokes it at once; pushes nothing)
 
 It refuses, sending nothing, unless the branch is `agent/<name>` (lower-case letters, digits,
-dots, underscores and hyphens, in parts joined by `/`), the checked-out commit is that branch's
+dots, underscores and hyphens, in parts joined by `/`), or `main` in russetleaf-agent-state (the
+step 1.2 spec's decision 1, answered A: a direct push to main there, held by its ruleset), the
+checked-out commit is that branch's
 (HEAD and refs/heads/agent/<name> are the same commit), the clone's `origin` is the SSH address
 of one of the five repositories, every setting in the clone's own configuration (local and
 worktree; the global and system files are not read) is on a short allowlist, and no tracked file
@@ -33,12 +38,16 @@ clone can rewrite the push address, add a header or a proxy, or run a program. T
      to https://x-access-token@github.com/russetleaf/<repo>.git, without a force, with the commit
      read in the checks; the token reaches Git only through the environment, as the password Git
      asks GIT_ASKPASS for, and GIT_ASKPASS is this same installed file, which in that mode prints
-     the token from the variable RL_AGENT_PUSH_TOKEN to Git and nothing else; Git runs with an
-     empty temporary HOME, GIT_CONFIG_NOSYSTEM=1, no GIT_* variable from outside, and no proxy or
-     certificate variable (HTTPS_PROXY, ALL_PROXY, SSL_CERT_FILE, CURL_CA_BUNDLE and the like),
-     so no global or system setting (the HTTPS-to-SSH rewrite, a credential helper, a hooks
-     folder) and nothing in the environment can send the push or the token elsewhere; and with
-     --no-verify, so no pre-push hook runs with the token in its environment;
+     the token from the variable RL_AGENT_PUSH_TOKEN to Git and nothing else (pending the spec's
+     decision 9, which weighs this against a credential helper given on the command); Git is
+     /usr/bin/git, never found through PATH, and every Git command runs in an environment built
+     from an allowlist: the empty temporary HOME, PATH=/usr/bin:/bin, LANG and LC_ALL=C.UTF-8,
+     GIT_CONFIG_NOSYSTEM=1, GIT_TERMINAL_PROMPT=0 and, in the push, the askpass variables;
+     nothing else from the caller passes (no GIT_*, proxy or certificate variable, no LD_PRELOAD
+     or LD_LIBRARY_PATH), so no global or system setting (the HTTPS-to-SSH rewrite, a credential
+     helper, a hooks folder) and nothing in the environment can send the push or the token
+     elsewhere or load other code into Git; and with --no-verify, so no pre-push hook runs with
+     the token in its environment;
   3. revokes the token (DELETE /installation/token), whatever the push's result;
   4. appends one line to ~/.local/state/russetleaf/agent-push.log, for decision 6's daily
      check: the time (UTC), the repository, the branch, the commit and the result, never the
@@ -85,6 +94,12 @@ USERNAME = "x-access-token"
 PUSH_HOST = "github.com"
 OWNER = "russetleaf"
 BRANCH = re.compile(r"agent(?:/[a-z0-9][a-z0-9._-]*)+")
+# main is pushed directly only in this repository (the step 1.2 spec's decision 1, answered A:
+# a direct push to main there, protected by its ruleset; agent push credential decision 3).
+MAIN_REPOSITORY = "russetleaf-agent-state"
+# Git by its absolute path, never found through PATH, and the fixed PATH its children get.
+GIT = "/usr/bin/git"
+SAFE_PATH = "/usr/bin:/bin"
 ORIGIN = re.compile(r"git@github\.com:russetleaf/(?P<repo>[a-z0-9-]+?)(?:\.git)?")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 # The only settings the clone's own configuration may hold (an allowlist, matched on the
@@ -94,11 +109,6 @@ ALLOWED_SETTING = re.compile(
     r"|remote\.origin\.(?:url|fetch)|branch\..+\.(?:remote|merge)"
     r"|user\.(?:name|email|signingkey)|commit\.gpgsign|gpg\.format|extensions\.worktreeconfig",
     re.DOTALL)
-# Variables that could send Git's connection through a proxy or make it trust other
-# certificates; matched without regard to case (curl reads http_proxy and HTTPS_PROXY alike).
-NETWORK_VARIABLES = frozenset({
-    "http_proxy", "https_proxy", "all_proxy", "no_proxy", "ssl_cert_file", "ssl_cert_dir",
-    "curl_ca_bundle", "requests_ca_bundle"})
 PUSH_TIMEOUT = 600  # seconds
 GIT_TIMEOUT = 60    # seconds
 
@@ -131,16 +141,21 @@ def askpass(argv, environ):
     return 1
 
 
-def check_branch(branch):
-    """Refuse a branch that is not agent/<name>, or that Git would not take as a branch name."""
+def check_branch(branch, repository=None):
+    """Refuse a branch that is not agent/<name> (or main in russetleaf-agent-state), or that
+    Git would not take as a branch name. Without a repository, main passes the first check and
+    is checked again once the repository is known."""
+    if branch == "main" and repository in (None, MAIN_REPOSITORY):
+        return
     if not BRANCH.fullmatch(branch or "") or ".." in branch or branch.endswith((".", ".lock")) \
             or "/." in branch:
-        raise Refused(f"{branch!r} is not a branch under agent/ (agent/<name>, lower case)")
+        raise Refused(f"{branch!r} is not a branch under agent/ (agent/<name>, lower case; main "
+                      f"only in {MAIN_REPOSITORY})")
 
 
 def git(args, env=None, run=subprocess.run, timeout=GIT_TIMEOUT):
-    """Run one Git command in the current folder; return its standard output, stripped."""
-    result = run(["git", *args], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+    """Run one Git command, /usr/bin/git, in the current folder; return its standard output."""
+    result = run([GIT, *args], env=env, stdin=subprocess.DEVNULL, capture_output=True,
                  text=True, timeout=timeout, check=False)
     if result.returncode != 0:
         raise Refused(f"git {args[0]} {args[1] if len(args) > 1 else ''} failed (exit {result.returncode})")
@@ -148,28 +163,35 @@ def git(args, env=None, run=subprocess.run, timeout=GIT_TIMEOUT):
 
 
 def isolated_env(home, token=None, environ=None):
-    """Return Git's environment: no GIT_* variables from outside, no proxy or certificate
-    variables, an empty HOME and no system file."""
-    environ = os.environ if environ is None else environ
-    env = {name: value for name, value in environ.items()
-           if not name.startswith("GIT_") and name.lower() not in NETWORK_VARIABLES
-           and name not in (TOKEN_VARIABLE, ASKPASS_VARIABLE, "SSH_ASKPASS", "XDG_CONFIG_HOME")}
-    env.update({"HOME": home, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
-                "LC_ALL": "C"})
+    """Return Git's environment, built from an allowlist: the empty temporary HOME, PATH
+    /usr/bin:/bin, the C.UTF-8 locale, no system file and no terminal prompt, and in the push
+    only the askpass variables. Nothing else from the caller's environment passes: no GIT_*,
+    proxy or certificate variable, and no LD_PRELOAD or LD_LIBRARY_PATH."""
+    del environ  # nothing is taken from the caller's environment
+    env = {"HOME": home, "PATH": SAFE_PATH, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
     if token is not None:
         env.update({"GIT_ASKPASS": os.path.join(HERE, os.path.basename(__file__)),
                     ASKPASS_VARIABLE: "1", TOKEN_VARIABLE: token})
     return env
 
 
-def preflight(branch, home, run=subprocess.run):
-    """Check the branch and the clone; return (repository, commit). Raises Refused."""
-    check_branch(branch)
-    env = isolated_env(home)
+def origin_repository(env, run=subprocess.run):
+    """Return the repository whose SSH address the clone's origin is, one of the five."""
     origin = git(["config", "--get", "remote.origin.url"], env, run)
     match = ORIGIN.fullmatch(origin)
     if not match or match["repo"] not in apt.REPOSITORIES:
         raise Refused("origin is not the SSH address of one of the App's five repositories")
+    return match["repo"]
+
+
+def preflight(branch, home, run=subprocess.run):
+    """Check the branch and the clone; return (repository, commit). Raises Refused."""
+    check_branch(branch)
+    env = isolated_env(home)
+    repository = origin_repository(env, run)
+    check_branch(branch, repository)
+    match = {"repo": repository}
     names = git(["config", "--list", "--name-only", "-z"], env, run).split("\0")
     other = sorted({name for name in names if name and not ALLOWED_SETTING.fullmatch(name.lower())})
     if other:
@@ -206,7 +228,7 @@ def append_log(path, repository, branch, commit, result, now=None):
 def push(branch, commit, home, repository, token, run=subprocess.run):
     """Push the commit to agent/<name> with the token in the environment only; return
     (code, output, result)."""
-    args = ["git", "push", "--no-verify", "--no-recurse-submodules", push_address(repository),
+    args = [GIT, "push", "--no-verify", "--no-recurse-submodules", push_address(repository),
             f"{commit}:refs/heads/{branch}"]
     try:
         result = run(args, env=isolated_env(home, token), stdin=subprocess.DEVNULL,
@@ -242,6 +264,29 @@ def push_with_token(branch, commit, home, repository, token_api, run):
     return output, result, revoked
 
 
+def check(run=subprocess.run, token_api=None):
+    """`rl-agent-push --check`: the check of the keyring item that the setup guide runs. In a
+    clone of one of the five repositories, mint a token for it and revoke it at once, printing
+    only the repository and the expiry; push nothing and log nothing."""
+    token_api = apt if token_api is None else token_api
+    with tempfile.TemporaryDirectory(prefix="rl-agent-push-") as home:
+        try:
+            repository = origin_repository(isolated_env(home), run)
+        except Refused as error:
+            print(f"rl-agent-push: refused: {error}", file=sys.stderr)
+            return EXIT_REFUSED
+    try:
+        app_id, installation_id = token_api.read_app_ids()
+        token = token_api.mint(app_id, installation_id, repository)
+        print(f"rl-agent-push: minted a token for {token.repository}, expiring {token.expires_at}")
+        token_api.revoke(token)
+        print("rl-agent-push: revoked it")
+    except apt.TokenError as error:
+        print(f"rl-agent-push: {error}", file=sys.stderr)
+        return EXIT_NOT_REVOKED if isinstance(error, apt.NotRevoked) else EXIT_FAILED
+    return EXIT_PUSHED
+
+
 def main(argv=None, run=subprocess.run, token_api=None, environ=None):
     """Run rl-agent-push; return the exit code."""
     environ = os.environ if environ is None else environ
@@ -249,8 +294,11 @@ def main(argv=None, run=subprocess.run, token_api=None, environ=None):
     token_api = apt if token_api is None else token_api
     if environ.get(ASKPASS_VARIABLE) == "1":
         return askpass(argv, environ)
+    if argv[1:] == ["--check"]:
+        return check(run, token_api)
     if len(argv) != 2 or argv[1].startswith("-"):
-        print("Usage: rl-agent-push agent/<name>", file=sys.stderr)
+        print("Usage: rl-agent-push agent/<name>   (or main in russetleaf-agent-state)\n"
+              "       rl-agent-push --check", file=sys.stderr)
         return EXIT_USAGE
     branch = argv[1]
     user_home = environ.get("HOME") or os.path.expanduser("~")
