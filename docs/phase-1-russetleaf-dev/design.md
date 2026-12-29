@@ -267,7 +267,7 @@ Each Kubernetes component has explicit controls and a repeatable check, recorded
 How **people** sign in and what they may do, recorded in [ADR 1033](adr/1033-identity-and-access.md):
 
 - **OIDC sign-in on the on-premises cluster:** **Dex** (OIDC provider, with a Google connector) issues short-lived tokens; the API server trusts Dex through Kubernetes' structured authentication configuration; people use **kubelogin**. On EKS, people sign in through **IAM Identity Center**, mapped to **access entries** with the EKS view, edit and cluster-admin access policies.
-- **Human roles:** `platform-admin`, `operator` (deploy, restart, view logs; no RBAC or Secret changes) and `read-only` ClusterRoles bound to Dex groups or users. **No day-to-day cluster-admin**; Argo CD's service account is the identity that changes production.
+- **Human roles:** `platform-admin`, `operator` (deploy, restart through Argo CD's restart action, view logs; no RBAC or Secret changes, no `patch` on workloads: [step 4.7 spec](../specs/phase-1/4.7-cluster-access.md#decisions), decision 16A) and `read-only` ClusterRoles bound to Dex groups or users. **No day-to-day cluster-admin**; Argo CD's service account is the identity that changes production.
 - **Break-glass:** the Talos-generated admin kubeconfig (a cluster-admin client certificate that cannot be revoked) lives only in the break-glass kit; **`KubeBreakGlassAdminUsed`** alerts `#rl-security` and `#rl-critical` whenever it is used. Day-to-day Talos API access uses the read-only **`os:reader`** role.
 - **SSO inside the admin tools:** Argo CD, Grafana and Backstage sign in through Dex with roles mapped from groups, behind Cloudflare Access as well.
 

@@ -11,6 +11,8 @@
 
 > **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md), 2026-12-27):** the API server's structured authentication trusts Dex without a `certificateAuthority`, since Dex is reached through Cloudflare at `https://login.russetleaf.dev` and presents Cloudflare's public certificate, not one from the internal CA; Talos renders the configuration as `apiserver.config.k8s.io/v1beta1`.
 
+> **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 16, 2026-12-28):** the `operator` role restarts workloads through Argo CD's restart action, not `kubectl rollout restart`: it holds no `patch` on Deployments, StatefulSets or DaemonSets, since `patch` can rewrite a pod template's ServiceAccount and volumes ([decision log](../plan.md#decision-log)).
+
 ## Context
 
 Workload identity was well covered (projected service-account tokens off by default, Pod Identity on EKS, scoped keys on premises), and the admin UIs sat behind Cloudflare Access with Google. But for **people**:
