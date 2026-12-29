@@ -20,10 +20,18 @@ inside those folders, or when Write or Edit would put any of those things in a f
 than a Markdown document (a script, a configuration, a hook would run them later).
 
 The content check on Write and Edit, and its Markdown exception, is a speed bump, not a
-boundary: a Markdown file can still be run by its own path, copied and run, or given to a
-program that reads it as code (`pre-commit -c`, `make -f`, `lua`); an edit can be split so
-that no single part names anything; and Bash can write any file. The control is the Bash
-check when a command runs, which sees every command whole.
+boundary: a Markdown file can still be copied and run under another name; an edit can be
+split so that no single part names anything; and Bash can write any file. The control is the
+Bash check when a command runs, which sees every command whole. That check refuses a command
+that runs a Markdown file (an interpreter given it as a file, on standard input or through a
+pipe; its own path as the command; `make -f`, `pre-commit -c`; sed given it with a script
+file). Only one form is exempt, whatever words its pattern or program holds: a single simple
+command (no pipe, list, subshell, substitution, glob, variable, assignment prefix or
+redirection but one `>>` append to a Markdown document outside code folders) from a fixed
+allowlist with fixed options (`markdown_read()`): cat; head or tail with `-n N`; grep or rg
+with listed short flags; `sed -n` with line-number addresses and `p`; `git show
+<rev>:<path>.md`. awk is not on the list: its programs cannot be checked safely.
+Any other command is checked as before, so a form not listed fails closed.
 
 The Bash check is origin/main's check, unchanged (`main_refusal()`), followed by checks that
 only refuse more (`extra_refusal()`), so it is never weaker than origin/main: a command
@@ -45,6 +53,7 @@ Configured in .claude/settings.json. Risk R18 in docs/security/risk-register.md.
 import json
 import os
 import re
+import shlex
 import sys
 
 # Paths of files that hold credentials, as they appear in a command or a name pattern:
@@ -161,10 +170,39 @@ READ_INTO_WORDS = re.compile(
     r'|\bxargs\b[^;&|\n]*\s(?:-a\S*|--arg-file\S*)|\$\(\s*<')
 # A Markdown file given to a shell or an interpreter, as a file, on standard input or through
 # a pipe: Markdown may name credential paths (check_file_tool()), so it is never run.
-INTERPRETERS = r'(?:\S*/)?(?:bash|sh|zsh|dash|ksh|fish|source|\.|python|python3|perl|ruby|node|awk|gawk)'
+INTERPRETERS = (r'(?:\S*/)?(?:bash|sh|zsh|dash|ksh|mksh|fish|busybox|source|eval|\.|python|python3|perl'
+                r'|ruby|node|nodejs|deno|bun|php|lua|luajit|tclsh|expect|awk|gawk|mawk|nawk)')
+# Where a word is a command: the start of a segment, a substitution, a shell keyword, or after
+# a program that runs the next word (exec, env, sudo, xargs and the like).
+COMMAND_START = (r'(?:^|[;&|(\n`]|\$\(|\b(?:do|then|else|exec|env|sudo|nohup|nice|setsid|xargs|time'
+                 r'|command|builtin|watch|timeout\s+\S+)\s)\s*(?:\w+=\S*\s+)*')
 RUNS_MARKDOWN = re.compile(
     r'(?:^|[\s;&|(])' + INTERPRETERS + r'\s[^;&|\n]*\.md\b'
-    r'|\.md\b[^;&\n]*\|\s*' + INTERPRETERS + r'(?=[\s;&|)]|$)', re.IGNORECASE)
+    r'|\.md\b[^;&\n]*\|\s*' + INTERPRETERS + r'(?=[\s;&|)]|$)'
+    # v3.1: a pipe after a redirection whose & is not a separator (`2>&1 |`, `&> f |`),
+    r'|\.md\b(?:[^;&\n]|(?<=[<>])&|&(?=>))*\|\s*' + INTERPRETERS + r'(?=[\s;&|)]|$)'
+    # a Markdown file run by its path, read by make or pre-commit as their own
+    # configuration, or given to sed as its file of scripts.
+    r'|' + COMMAND_START + r'["\']?[^\s;&|()]*/[^\s;&|()]*\.md\b'
+    r'|(?:^|[\s;&|(])(?:\S*/)?g?make\s[^;&|\n]*(?:-f\s*|--file[=\s]|--makefile[=\s])["\']?[^\s;&|]*\.md\b'
+    r'|(?:^|[\s;&|(])(?:\S*/)?pre-commit\s[^;&|\n]*(?:-c\s*|--config[=\s])["\']?[^\s;&|]*\.md\b'
+    r'|(?:^|[\s;&|(])(?:\S*/)?sed\s[^;&|\n]*(?:-[A-Za-z]*f\s*|--file[=\s])["\']?[^\s;&|]*\.md\b',
+    re.IGNORECASE)
+# v3.1: a read of a Markdown file is exempt from RUNS_MARKDOWN only when the whole command is
+# one simple command from this allowlist, with only these options, and nothing else: no pipe,
+# list, subshell, substitution, glob, escape, variable, assignment prefix or redirection but
+# one `>>` append to a Markdown document. Anything else is checked exactly as by v3 (fail
+# closed: a form not listed here is never exempt).
+READ_FLAGS = {
+    'grep': ('nichHlLvwxoEFrRsq', 'mABCe'),  # flags; options that take the next word
+    'rg': ('nicHlvwxoFsq', 'mABCe'),
+}
+NUMERIC_OPTIONS = set('mABC')
+SED_LINES = re.compile(r'(?:\d+|\$)(?:,(?:\d+|\$))?p(?:;(?:\d+|\$)(?:,(?:\d+|\$))?p)*')
+# awk is not on the list: no pattern for its programs can be both useful and safe, since awk
+# reads `p /x/ p` as a division, so `p /system("...")/ p` passes a regular-expression check
+# and still calls system() (the re-review of 2026-12-29). grep, sed -n, head, tail and cat read.
+GIT_BLOB = re.compile(r'[A-Za-z0-9_][\w./~^-]*:[\w./-]+\.md')
 READ_REASON = ("Words read from a file or a pipe into a command are refused: the file could name a "
                "credential path or an address; pass the path itself.")
 BRACE_GROUP = re.compile(r'\{([^{}\s]*,[^{}\s]*)\}')
@@ -243,6 +281,91 @@ def sed_script_is_text(script):
     return not re.search(r'(?:^|[;\n{}]|[/|#,!0-9$])\s*[eErRwW](?:\s|$|[;}])|/[gpiImM0-9]*[ew]', script)
 
 
+def simple_command(command):
+    """Return (words, append_target) when the command is one simple command: outside single
+    quotes nothing but words, spaces and at most one ` >> ` near the end (no pipe, list,
+    subshell, substitution, glob, escape, variable, other redirection or new line), double
+    quotes holding none of $ ` \\; otherwise None."""
+    stripped = command.strip()
+    append, quote = None, None
+    for i, c in enumerate(stripped):
+        if quote:
+            if c == quote:
+                quote = None
+            elif quote == '"' and c in '$`\\':
+                return None
+            continue
+        if c in '\'"':
+            quote = c
+        elif c == '>' and append is None and stripped[i:i + 2] == '>>' and stripped[i - 1:i] == ' ' \
+                and stripped[i + 2:i + 3] == ' ':
+            append = i
+        elif c == '>' and append is not None and i == append + 1:
+            continue
+        elif c in '|;&()<>`$\\*?[]{}!#\n\t':
+            return None
+    if quote:
+        return None
+    left, target = (stripped[:append], stripped[append + 2:]) if append is not None else (stripped, None)
+    try:
+        words = shlex.split(left, posix=True)
+        targets = shlex.split(target, posix=True) if target is not None else None
+    except ValueError:
+        return None
+    if not words or re.match(r'\w+=', words[0]) or (targets is not None and len(targets) != 1):
+        return None
+    return words, (targets[0] if targets else None)
+
+
+def options_allowed(words, flags, takes_value):
+    """Return True if words (after the command name) hold only the given single-letter flags,
+    alone or combined, and the options in takes_value each alone and followed by its value
+    (a number for -m, -A, -B, -C); no long option, and `--` only before operands."""
+    rest = iter(words)
+    for word in rest:
+        if word == '--':
+            return True
+        if not word.startswith('-') or word == '-':
+            continue
+        letters = word[1:]
+        if len(letters) == 1 and letters in takes_value:
+            value = next(rest, None)
+            if value is None or (letters in NUMERIC_OPTIONS and not value.isdigit()):
+                return False
+        elif not letters or word.startswith('--') or any(c not in flags for c in letters):
+            return False
+    return True
+
+
+def markdown_read(command):
+    """Return True if the command is one simple command that only reads a file from the
+    allowlist (READ_FLAGS, SED_LINES, GIT_BLOB), optionally appending its output
+    to a Markdown document outside code folders; such a command does not run a Markdown file."""
+    parsed = simple_command(command)
+    if parsed is None:
+        return False
+    words, target = parsed
+    if target is not None and not documentation_file(target):
+        return False
+    name, args = words[0], words[1:]
+    if name == 'cat':
+        return all(not a.startswith('-') for a in args)
+    if name in ('head', 'tail'):
+        if args[:1] == ['-n']:
+            if len(args) < 2 or not args[1].isdigit():
+                return False
+            args = args[2:]
+        return all(not a.startswith('-') for a in args)
+    if name in READ_FLAGS:
+        return options_allowed(args, *READ_FLAGS[name])
+    if name == 'sed':
+        return len(args) >= 2 and args[0] == '-n' and bool(SED_LINES.fullmatch(args[1])) \
+            and all(not a.startswith('-') for a in args[2:])
+    if name == 'git':
+        return len(args) == 2 and args[0] == 'show' and bool(GIT_BLOB.fullmatch(args[1]))
+    return False
+
+
 def brace_variants(command):
     """Return the command's brace expansions (`{a,b}`), up to MAX_BRACE_VARIANTS, or None
     when there are more."""
@@ -266,7 +389,7 @@ def extra_refusal(command):
             return reason
     if READ_INTO_WORDS.search(command):
         return READ_REASON
-    if RUNS_MARKDOWN.search(command):
+    if not markdown_read(command) and RUNS_MARKDOWN.search(command):
         return "A Markdown file is not run: it may name credential paths, which only documents may."
     if CREDENTIAL_PATHS.search(narrow_strip(command)):
         return PATH_REASON_BASH
