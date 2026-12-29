@@ -157,10 +157,14 @@ class DecideTest(unittest.TestCase):
 
 
 END = '\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + FULL + '\n\nReply: **next**'
-SSH_BLOCK = '```bash\ngit log --oneline -1\nssh -T git@github.com\n```'
-STEP_BLOCK = '**Step 2. Plan.**\n\n```bash\ntofu plan\n```\n\nExpected: no changes.'
-COPY = json.dumps({'command': 'printf x | timeout 10 wl-copy'})
+LOG = '2>&1 | tee ~/.local/state/russetleaf/handoff/step-2.log'
+SSH_BLOCK = '```bash\n{ git log --oneline -1; } ' + LOG + '\nssh -T git@github.com\n```'
+STEP_BLOCK = '**Step 2. Plan.**\n\n```bash\n{ tofu plan; } ' + LOG + '\n```\n\nExpected: no changes.'
+COPY = json.dumps({'command': 'timeout 10 wl-copy -n < s.sh >/dev/null 2>&1; '
+                              'wl-paste -n | cmp -s - s.sh && echo copied'})
 OTHER = json.dumps({'command': 'git status'})
+# The reply that passed on 2026-12-29: one command, no Step label, not copied, not logged.
+MERGE = 'Merge it now:\n\n```bash\ngh pr merge 497 --squash --admin\n```'
 
 
 class HandoffTest(unittest.TestCase):
@@ -184,10 +188,111 @@ class HandoffTest(unittest.TestCase):
     def test_copy_check_skipped_without_transcript(self):
         self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, None), [])
 
-    def test_code_without_a_step_is_not_a_handoff(self):
-        reply = 'The hook runs:\n\n```bash\npython3 tools/x.py\n```' + '\n\n## Open items\n\nNone'
-        self.assertEqual(hook.handoff_problems(reply, []), [])
+    def test_code_labelled_as_example_or_text_is_not_a_handoff(self):
+        for block in ['For example, the hook runs:\n\n```bash\npython3 tools/x.py\n```',
+                      'Example:\n\n```bash\npython3 tools/x.py\n```',
+                      'Output:\n\n```sh\nok\n```',
+                      '**Expected:**\n\n```bash\nNo changes.\n```',
+                      'The old command (not to be run):\n\n```bash\ngh pr merge 1 --admin\n```',
+                      '```bash\n# example\ngh pr merge 1 --admin\n```',
+                      'The hook runs:\n\n```text\npython3 tools/x.py\n```',
+                      'The hook:\n\n```python\nprint(1)\n```']:
+            reply = block + '\n\n## Open items\n\nNone'
+            self.assertEqual(hook.handoff_problems(reply, []), [], block)
 
+
+class ClipboardTest(unittest.TestCase):
+    """(a) Any shell block to be run, Step label or not, needs wl-copy then a wl-paste | cmp
+    check in the turn (decision log, 2026-12-29)."""
+
+    def test_one_command_block_without_a_step_needs_the_copy(self):
+        reply = MERGE.replace('gh pr merge 497 --squash --admin', '{ gh pr merge 497 --squash; } ' + LOG)
+        self.assertEqual(hook.handoff_problems(reply + END, [OTHER]), [hook.COPY_REASON])
+        self.assertEqual(hook.handoff_problems(reply + END, [COPY]), [])
+
+    def test_wl_copy_without_the_cmp_check_refused(self):
+        calls = [json.dumps({'command': 'printf x | timeout 10 wl-copy'})]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_check_before_the_last_copy_refused(self):
+        calls = [json.dumps({'command': 'wl-copy -n < a.sh; wl-paste -n | cmp -s - a.sh'}),
+                 json.dumps({'command': 'wl-copy -n < b.sh >/dev/null 2>&1'})]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_check_in_a_later_call_accepted(self):
+        calls = [json.dumps({'command': 'timeout 10 wl-copy -n < s.sh >/dev/null 2>&1'}), OTHER,
+                 json.dumps({'command': 'wl-paste -n | cmp -s - s.sh && echo copied'})]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [])
+
+    def test_wl_copy_named_in_a_search_or_a_file_does_not_count(self):
+        calls = [json.dumps({'command': 'grep -n wl-copy tools/x.py; wl-paste -n | cmp -s - s.sh'}),
+                 json.dumps({'file_path': 'x.md', 'content': 'wl-copy < s; wl-paste -n | cmp -s - s'})]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_decide_refuses_the_reply_of_2026_12_29(self):
+        path = transcript(TEN + [
+            entry('user', 'merge it'),
+            entry('assistant', [{'type': 'tool_use', 'id': 't', 'name': 'Bash',
+                                 'input': {'command': 'gh pr checks 497'}}]),
+            entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'pass'}]),
+            entry('assistant', [{'type': 'text', 'text': MERGE + END}]),
+        ])
+        reason = hook.decide({'transcript_path': path})['reason']
+        self.assertIn(hook.COPY_REASON, reason)
+        self.assertIn('not wrapped in the logging wrapper: `gh pr merge 497 --squash --admin`', reason)
+
+
+class WrapperTest(unittest.TestCase):
+    """(b) A copied block that does not prompt is wrapped in the logging wrapper; a prompting
+    command goes on its own, unlogged (decision log, 2026-12-29)."""
+
+    def problems(self, body):
+        return hook.handoff_problems('Run:\n\n```bash\n' + body + '\n```' + END, [COPY])
+
+    def test_wrapped_blocks_accepted(self):
+        for body in ['{ gh pr merge 497 --squash; } ' + LOG,
+                     '{\n  git switch main\n  git pull --ff-only\n} ' + LOG,
+                     '{ git fetch; git status; } 2>&1 | tee -a ~/.local/state/russetleaf/handoff/merge.log',
+                     '{ git log -1; } ' + LOG + '\nssh -T git@github.com',
+                     '# Check the branch first.\n{ git branch --show-current; } ' + LOG]:
+            self.assertEqual(self.problems(body), [], body)
+
+    def test_unwrapped_blocks_refused(self):
+        for body in ['gh pr merge 497 --squash --admin',
+                     'git switch main\ngit pull',
+                     '{ git status; } | tee ~/.local/state/russetleaf/handoff/x.log',
+                     '{ git status; } 2>&1 | tee /tmp/x.log',
+                     '{ git status; } ' + LOG + '\ngit push',
+                     'git status\nssh -T git@github.com']:
+            problems = self.problems(body)
+            self.assertEqual(len(problems), 1, body)
+            self.assertIn('not wrapped in the logging wrapper', problems[0])
+
+    def test_prompting_command_on_its_own_accepted(self):
+        for body in ['sudo apt-get install -y wl-clipboard', 'ssh-add -K',
+                     'export BW_SESSION="$(bw unlock --raw)"', 'bw unlock',
+                     'read -r -s -p "Passphrase: " TF_VAR_x', 'ssh -T git@github.com']:
+            self.assertEqual(self.problems(body), [], body)
+
+    def test_setting_block_accepted(self):
+        for body in ['cd ~/GitHub/russetleaf-infra', 'export AWS_PROFILE=rl-org\nunset TF_LOG']:
+            self.assertEqual(self.problems(body), [], body)
+
+    def test_prompting_command_with_others_refused(self):
+        self.assertIn('not wrapped', self.problems('sudo apt-get update\ngit status')[0])
+
+    def test_wrapper_checked_without_a_transcript(self):
+        self.assertIn('not wrapped', hook.handoff_problems(MERGE + END, None)[0])
+
+    def test_each_unwrapped_block_named(self):
+        reply = ('```bash\n{ git status; } ' + LOG + '\n```\n\n```bash\ngit push\n```\n\n'
+                 '```sh\ngh pr merge 1\n```' + END)
+        problems = hook.handoff_problems(reply, [COPY])
+        self.assertEqual(len(problems), 1)
+        self.assertIn('`git push`; `gh pr merge 1`', problems[0])
+
+
+class StepTest(unittest.TestCase):
     def test_step_without_next_reply_refused(self):
         reply = STEP_BLOCK + '\n\n## Open items\n\nNone'
         self.assertEqual(hook.handoff_problems(reply, [COPY]), [hook.NEXT_REASON])
@@ -208,8 +313,9 @@ class HandoffTest(unittest.TestCase):
         path = transcript(TEN + [
             entry('user', 'next'),
             entry('assistant', [{'type': 'tool_use', 'id': 't', 'name': 'Bash',
-                                 'input': {'command': 'timeout 10 wl-copy < s.sh'}}]),
-            entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'rc=0'}]),
+                                 'input': {'command': 'timeout 10 wl-copy < s.sh >/dev/null 2>&1; '
+                                                      'wl-paste -n | cmp -s - s.sh && echo copied'}}]),
+            entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'copied'}]),
             entry('assistant', [{'type': 'text', 'text': STEP_BLOCK + END}]),
         ])
         self.assertIsNone(hook.decide({'transcript_path': path}))

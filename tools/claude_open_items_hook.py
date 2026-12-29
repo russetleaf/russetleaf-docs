@@ -38,10 +38,19 @@ AGENTS.md (hand-offs), checked on every reply:
   AGENTS.md.
 - **The SSH connection:** a reply that asks for `ssh -T git@github.com` gives it as the
   last line of a code block, never only in prose (decision log, 2026-12-21).
-- **Copied one step at a time:** a reply that gives a step (a bold **Step N** label) with
-  a shell code block, or a block ending in `ssh -T git@github.com`, has copied it with
-  `wl-copy` in the same turn; and a reply that gives a step ends with the next reply
-  written out (`Reply: ...`).
+- **Copied one step at a time:** a reply with a shell code block for the operator to run
+  (bash, sh, shell, zsh or console; with or without a **Step N** label), or a block ending
+  in `ssh -T git@github.com`, has run `wl-copy` in the same turn, followed by a check of
+  the clipboard with `wl-paste ... | cmp`; a block labelled on the line before it as an
+  example or output ("Example:", "Output:", "Expected:", "(not to be run)"), or written as
+  a text block, is not to be run and is exempt. A reply that gives a step ends with the
+  next reply written out (`Reply: ...`). (Decision log, 2026-12-29: a one-line
+  `gh pr merge` block with no Step label passed uncopied.)
+- **Safe to paste:** every shell block to be run is wrapped as `{ <commands>; } 2>&1 | tee
+  ~/.local/state/russetleaf/handoff/<name>.log`, optionally followed by
+  `ssh -T git@github.com` as its last line; a command that prompts (sudo, ssh-add,
+  bw unlock or bw login, read) in a block of its own, and a block that only sets, exports,
+  unsets or changes directory, go unlogged (decision log, 2026-12-29).
 - **Decision briefs follow a fixed form:** a reply with a decision (a heading or bold line
   starting "Decision", such as "**Decision 2 of 4: ...**") has, after it, a passage quoted
   word for word with its URL, an "Options" part with options A and B, and a
@@ -113,7 +122,29 @@ POINTER = re.compile(
 
 SSH = 'ssh -T git@github.com'
 FENCE = re.compile(r'^\s*```([^\n]*)\n(.*?)^\s*```', re.MULTILINE | re.DOTALL)
-SHELL_LANGS = {'bash', 'sh', 'shell', 'console'}
+SHELL_LANGS = {'bash', 'sh', 'shell', 'zsh', 'console'}
+# A shell block that is not for the operator to run: the line before it labels it as an
+# example or as output ("Example:", "Output:", "Expected:", "... (not to be run):"), or its
+# first line is such a comment ("# example", "# output"). Anything else is to be run
+# (decision log, 2026-12-29: a one-line `gh pr merge` block with no Step label passed
+# uncopied and unlogged).
+EXAMPLE_LABEL = re.compile(
+    r'^[\s>*_#-]*(\d+[.)]\s*)?(\*\*|__)?\s*(for example|example|sample|output|expected|illustration)\b|'
+    r'\((example|sample|output|example output|expected output|not to be run|do not run|not run)\)|'
+    r'\bnot to be run\b|\bdo not run\b', re.IGNORECASE)
+EXAMPLE_COMMENT = re.compile(r'^#\s*(example|sample|output|not to be run|do not run)\b', re.IGNORECASE)
+# The copy and its check, in the turn's Bash calls: wl-copy run as a command (not a word in a
+# grep pattern), then, after the last copy, the clipboard compared with `wl-paste ... | cmp`.
+WL_COPY = re.compile(r'(^|[|;&(]\s*|\btimeout\s+\S+\s+|\bthen\s+)wl-copy\b', re.MULTILINE)
+WL_CHECK = re.compile(r'\bwl-paste\b[^\n]*\|\s*cmp\b')
+# The logging wrapper AGENTS.md ("Safe to paste") asks for on every copied block that does
+# not prompt: `{ <commands>; } 2>&1 | tee ~/.local/state/russetleaf/handoff/<name>.log`.
+WRAPPED = re.compile(r'^\{\s.*(;|\n)\s*\}\s*2>&1\s*\|\s*tee\s+(-a\s+)?'
+                     r'~/\.local/state/russetleaf/handoff/[\w.-]+\.log$', re.DOTALL)
+# A command that prompts goes in a block of its own, unlogged; so does a block that only
+# sets, exports, unsets or changes directory for later blocks.
+PROMPTS = re.compile(r'^(sudo|ssh-add|read|passwd)\b|\bbw (unlock|login)\b|^ssh -T git@github\.com$')
+SETTER = re.compile(r'^(cd|export|unset|source|\.)(\s|$)')
 STEP = re.compile(r'^\s*\*\*Step \d+[a-z]?\b', re.IGNORECASE | re.MULTILINE)
 NEXT_REPLY = re.compile(r'^\s*(\*\*)?Reply:', re.IGNORECASE | re.MULTILINE)
 BACKGROUND = re.compile(r'independent background work:', re.IGNORECASE)
@@ -222,10 +253,25 @@ SSH_REASON = (
     'say so in one line.'
 )
 COPY_REASON = (
-    'The reply gives a step with shell commands, but no wl-copy ran in this turn. '
-    'AGENTS.md (hand-offs, "Copied one step at a time"): every step with commands is '
-    'copied (timeout 10 wl-copy) in the reply that gives it. Copy the step\'s commands now '
-    'and say they are on the clipboard.'
+    'The reply gives shell commands for the operator to run (a bash or sh code block), but no '
+    'wl-copy followed by a `wl-paste -n | cmp -s - <file>` check ran in this turn. AGENTS.md '
+    '(hand-offs, "Copied one step at a time"): every step with commands is copied in the reply '
+    'that gives it, and "the copy is checked, never assumed: after `wl-copy`, the agent compares '
+    'the clipboard with what it copied (`wl-paste -n | cmp -s - <file>`)". Write the block to a '
+    'file, copy it (`wl-copy -n < <file> >/dev/null 2>&1`), check it with `wl-paste -n | cmp -s - '
+    '<file> && echo copied`, and say it is on the clipboard. A block that is not to be run is '
+    'written as a text block, or labelled on the line before it ("Example:", "Output:", '
+    '"Expected:", or "(not to be run)").'
+)
+WRAP_REASON = (
+    'A shell block for the operator to run is not wrapped in the logging wrapper: {first}. '
+    'AGENTS.md (hand-offs, "Safe to paste"): "Every copied block that does not prompt is '
+    'wrapped so that its output also goes to a log the agent reads". Wrap it as '
+    '`{{ <commands>; }} 2>&1 | tee ~/.local/state/russetleaf/handoff/<name>.log`, so the '
+    'operator replies `next` without pasting; `ssh -T git@github.com` may follow the wrapper as '
+    'the block\'s last line. A command that prompts (sudo, ssh-add, bw unlock, read) goes in a '
+    'block of its own, unlogged, as does a block that only sets, exports, unsets or changes '
+    'directory for later blocks. Copy the corrected block again and check the copy.'
 )
 DECISION_REASON = (
     'The reply puts a decision to the operator that is not in the fixed form. AGENTS.md '
@@ -532,17 +578,70 @@ def code_blocks(reply):
             for m in FENCE.finditer(reply)]
 
 
+def runnable_blocks(reply):
+    """The lines of each shell block the operator is to run: a bash, sh, shell, zsh or console
+    block not labelled as an example or as output."""
+    blocks = []
+    for m in FENCE.finditer(reply):
+        if m.group(1).strip().lower() not in SHELL_LANGS:
+            continue
+        lines = [line.strip() for line in m.group(2).strip().splitlines() if line.strip()]
+        if not lines or EXAMPLE_COMMENT.match(lines[0]):
+            continue
+        before = [line for line in reply[:m.start()].splitlines() if line.strip()]
+        if before and EXAMPLE_LABEL.search(before[-1]):
+            continue
+        blocks.append(lines)
+    return blocks
+
+
+def copied_and_checked(calls):
+    """True when a Bash call in the turn ran wl-copy and a later `wl-paste ... | cmp` checked it."""
+    commands = []
+    for call in calls:
+        try:
+            command = json.loads(call).get('command')
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(command, str):
+            commands.append(command)
+    text = '\n'.join(commands)
+    copies = list(WL_COPY.finditer(text))
+    return bool(copies) and bool(WL_CHECK.search(text, copies[-1].end()))
+
+
+def block_logged(lines):
+    """True when a block to be run is wrapped in the logging wrapper (optionally followed by
+    `ssh -T git@github.com` as its last line), or is a block of its own that prompts or only
+    sets, unsets or changes directory for later blocks."""
+    body = [line for line in lines if not line.startswith('#')]
+    if not body:
+        return True
+    if len(body) == 1 and PROMPTS.search(body[0]):
+        return True
+    if all(SETTER.match(line) or PROMPTS.search(line) for line in body):
+        return True
+    if body[-1] == SSH and len(body) > 1:
+        body = body[:-1]
+    return bool(WRAPPED.match('\n'.join(body)))
+
+
 def handoff_problems(reply, calls):
-    """The reasons the reply breaks the SSH and copy rules; calls None skips the copy check."""
+    """The reasons the reply breaks the SSH, copy and logging rules; calls None skips the copy
+    check, which needs the turn's tool calls."""
     problems = []
     blocks = code_blocks(reply)
     ssh_block = any(lines and lines[-1].strip() == SSH for _, lines in blocks)
     if SSH.lower() in FENCE.sub('', reply).lower() and not ssh_block:
         problems.append(SSH_REASON)
     is_step = bool(STEP.search(reply))
-    gives_commands = ssh_block or (is_step and any(lang in SHELL_LANGS for lang, _ in blocks))
-    if gives_commands and calls is not None and not any('wl-copy' in c for c in calls):
+    runnable = runnable_blocks(reply)
+    gives_commands = ssh_block or bool(runnable)
+    if gives_commands and calls is not None and not copied_and_checked(calls):
         problems.append(COPY_REASON)
+    unlogged = [lines[0] for lines in runnable if not block_logged(lines)]
+    if unlogged:
+        problems.append(WRAP_REASON.format(first='; '.join(f'`{line[:80]}`' for line in unlogged)))
     if is_step and not NEXT_REPLY.search(reply[-TAIL:]):
         problems.append(NEXT_REASON)
     return problems
