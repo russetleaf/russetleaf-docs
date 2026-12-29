@@ -5,13 +5,15 @@
 - **Applies to:** aws.russetleaf.dev, `russetleaf-infra/envs/aws-edge` and `envs/aws`, the demo workflows
 - **Phase:** 3
 
+> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-29):** the project's budget is a **ceiling of $85 a month across all suppliers**, replacing $50, with Phase 3's demo hours still the variable that keeps the total under it. Every recurring cost is counted: the always-on total, with the three Google Workspace licences and the domain's renewal that no table had counted, is about $38–59 a month, and about $53–74 with Phase 3's edge and 20 demo hours. The AWS budget alarm stays at $50 and covers AWS alone; the monthly cost review adds the other suppliers' bills ([step 7.16 spec](../../specs/phase-1/7.16-mail-and-identity-monitoring.md#decisions), decision 4, the operator's answer A with C).
+
 > **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** the project's budget is a **ceiling of $50 a month across all suppliers** (AWS, GitHub, Cloudflare and the others), with Phase 3's demo hours as the variable that keeps the total under it. The AWS budget alarm ($50) covers AWS only, so the monthly cost review adds the other suppliers' bills.
 
 > **Update ([ADR 3010](3010-aws-site-on-a-subdomain.md), 2026-11-10):** the site is `aws.russetleaf.dev`, a subdomain of russetleaf.dev, and `envs/aws-edge` holds the delegated Route 53 zone and its NS and DS records at Cloudflare.
 
 ## Context
 
-The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways, ALB, WAF) costs roughly $515–575 a month if left running: far too much for the project's budget, a ceiling of $50 a month across all suppliers. But aws.russetleaf.dev should still answer when the stack is down, and bringing it up should be one command, not an afternoon.
+The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways, ALB, WAF) costs roughly $515–575 a month if left running: far too much for the project's budget, a ceiling of $85 a month across all suppliers (the Update of 2026-12-29). But aws.russetleaf.dev should still answer when the stack is down, and bringing it up should be one command, not an afternoon.
 
 ## Decision
 

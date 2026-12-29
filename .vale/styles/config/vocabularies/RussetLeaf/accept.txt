@@ -242,6 +242,7 @@ Wazuh
 yubikey-(?:primary|backup)
 [Ww]orkspace
 parsedmarc
+mailsuite
 Uptime Kuma
 Kuma
 Gatus
