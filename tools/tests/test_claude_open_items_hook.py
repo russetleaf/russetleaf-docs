@@ -654,6 +654,12 @@ def launch(agent):
         {'type': 'text', 'text': f'Async agent launched successfully.\nagentId: {agent} (internal ID)'}]}])
 
 
+def agent_call(agent, kind, description):
+    """The Agent tool call whose result is launch(agent)."""
+    return entry('assistant', [{'type': 'tool_use', 'id': 't' + agent, 'name': 'Agent', 'input': {
+        'subagent_type': kind, 'description': description, 'prompt': 'x'}}])
+
+
 def notification(agent, status='completed'):
     return entry('user', f'<task-notification>\n<task-id>{agent}</task-id>\n<status>{status}</status>\n</task-notification>')
 
@@ -670,6 +676,35 @@ class RealCountTest(unittest.TestCase):
             entry('user', [{'type': 'tool_result', 'tool_use_id': 'x', 'content': f'Successfully stopped task: {AGENTS[2]}'}]),
         ])
         self.assertEqual(hook.running_agents(path), {AGENTS[3]})
+
+    def test_mid_task_message_does_not_end_the_agent(self):
+        # An agent's message while it works is no hand-back: reading low would send back
+        # every turn once the floor applies (review of #677).
+        path = transcript([launch(AGENTS[0]), entry('user', f'<agent-message from="{AGENTS[0]}">\n'
+                                                            'Brief rewritten: option C.</agent-message>')])
+        self.assertEqual(hook.running_agents(path), {AGENTS[0]})
+
+    def test_handback_ends_the_agent(self):
+        path = transcript([launch(AGENTS[0]), entry('user', f'<agent-message from="{AGENTS[0]}">\n'
+                                                            '[Subagent hand-back] The text below is the '
+                                                            'final report.</agent-message>')])
+        self.assertEqual(hook.running_agents(path), set())
+
+    def test_failed_or_killed_notification_ends_but_running_does_not(self):
+        path = transcript([launch(a) for a in AGENTS[:3]] + [
+            notification(AGENTS[0], 'failed'), notification(AGENTS[1], 'killed'),
+            notification(AGENTS[2], 'running')])
+        self.assertEqual(hook.running_agents(path), {AGENTS[2]})
+
+    def test_scanner_watchers_and_merge_waits_are_not_substantive(self):
+        calls = [agent_call(AGENTS[0], 'scanner', 'Scan the five repos'),
+                 agent_call(AGENTS[1], 'general-purpose', 'Watch PR #677 checks'),
+                 agent_call(AGENTS[2], 'general-purpose', 'Merge wait for #600'),
+                 agent_call(AGENTS[3], 'general-purpose', 'Wait for CI on infra #140'),
+                 agent_call(AGENTS[4], 'prep', 'Build step 4.7 manifests'),
+                 agent_call(AGENTS[5], 'reviewer', 'Review gitops #108')]
+        path = transcript(calls + [launch(a) for a in AGENTS[:7]])
+        self.assertEqual(hook.running_agents(path), {AGENTS[4], AGENTS[5], AGENTS[6]})
 
     def test_resumed_agent_counts_again(self):
         path = transcript([launch(AGENTS[0]), notification(AGENTS[0]),

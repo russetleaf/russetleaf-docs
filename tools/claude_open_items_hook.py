@@ -21,7 +21,10 @@ AGENTS.md (hand-offs), checked on every reply:
   running>" (decision log, 2026-12-27 and 2026-12-28). The written count is checked against
   the session's transcript, which records each agent's launch and end: a count above the
   transcript's is refused. Claude Code's Stop input has no list of running agents, so the
-  transcript is the only source; if its message formats change, the count reads low.
+  transcript is the only source. Only a recognized end (a final task notification, a
+  hand-back, a stop) lowers the count, never an agent's message while it works, and scanner
+  runs, watchers and waits are left out; a format change that hides a launch would read
+  low, the unsafe direction with the floor, which the tests guard by sampling each format.
 - **Background work is paced to the usage windows:** that section also carries a line
   starting "Pace:", giving both windows' usage and elapsed share and what was started. From
   ~/.local/state/russetleaf/usage.json (tools/claude_usage.py), each window's elapsed share
@@ -253,7 +256,7 @@ POINTER_REASON = (
 BACKGROUND_REASON = (
     'The Open items section has no "Independent background work: <n running>" line. '
     'AGENTS.md (hand-offs, "Background work is paced to the usage windows"): count the '
-    'substantive background agents running (watchers and timers do not count) and write the '
+    'substantive background agents running (scanner runs, watchers and waits do not count) and write the '
     'line in the Open items section.'
 )
 RULE = (
@@ -379,18 +382,27 @@ def is_prompt(entry):
 # What the session's transcript records about background agents. Claude Code's Stop input has
 # no list of running agents (its fields are the common ones, stop_hook_active and
 # last_assistant_message), so the count is rebuilt from the transcript: an agent is running
-# from its launch ("Async agent launched" / "Fork started", with its agentId) until a
-# task-notification for it, a hand-back message from it, a stop by TaskStop, or a summary
+# from its launch ("Async agent launched" / "Fork started", with its agentId) until it ends:
+# a task-notification giving it a final status (completed, failed, killed or stopped), its
+# hand-back (an agent-message marked "[Subagent hand-back]"), a stop by TaskStop, or a summary
 # line giving it a status other than running; a SendMessage that resumes it makes it running
-# again. Watchers and timers are shell tasks with no agentId, so they are not counted.
+# again. An agent's message while it works is no end: since the floor sends back every turn
+# while too few agents run, reading low is the unsafe direction (review of #677). Only
+# substantive agents count: a scanner run (its type) and a watcher, a merge wait or a CI wait
+# (its description) find or wait for work rather than doing it, so the Agent call that
+# launched them leaves them out. Watchers and timers that are shell tasks have no agentId.
 AGENT_LAUNCH = re.compile(r'agentId: (a[0-9a-f]{8,})')
 AGENT_NOTE = re.compile(r'<task-id>(\w+)</task-id>.*?<status>(\w+)</status>', re.DOTALL)
-AGENT_HANDBACK = re.compile(r'agent-message from="(\w+)"')
+AGENT_ENDS = {'completed', 'failed', 'killed', 'stopped'}
+AGENT_HANDBACK = re.compile(r'agent-message from="(\w+)">\s*\[Subagent hand-back\]')
 AGENT_STOPPED = re.compile(r'Successfully stopped task: (\w+)')
 AGENT_SUMMARY = re.compile(r'Task (a\w+) \(type: local_agent\) \(status: (\w+)\)')
 AGENT_RESUMED = re.compile(r'"resumedAgentId":\s*"(\w+)"')
 AGENT_KEYS = ('agentId', 'task-notification', 'stopped task', 'resumedAgentId', 'agent-message',
-              'local_agent')
+              'local_agent', 'subagent_type')
+NOT_SUBSTANTIVE_TYPES = {'scanner'}
+NOT_SUBSTANTIVE = re.compile(r'\b(scanner|watch(?:er|es|ing)?|wait(?:s|ing)?|timer)\b',
+                             re.IGNORECASE)
 
 
 def entry_texts(content):
@@ -407,9 +419,40 @@ def entry_texts(content):
                 yield from entry_texts(block.get('content'))
 
 
+def substantive(call):
+    """False for an Agent call that launches a scanner, a watcher or a wait."""
+    kind = str(call.get('subagent_type') or '')
+    return kind not in NOT_SUBSTANTIVE_TYPES \
+        and not NOT_SUBSTANTIVE.search(str(call.get('description') or ''))
+
+
+def agent_calls(content):
+    """The Agent tool calls in an assistant entry's content, by tool_use id."""
+    if not isinstance(content, list):
+        return {}
+    return {block.get('id'): block.get('input') or {} for block in content
+            if isinstance(block, dict) and block.get('type') == 'tool_use'
+            and isinstance(block.get('input'), dict) and 'subagent_type' in block['input']}
+
+
+def result_ids(content):
+    """(text, tool_use_id) for each text in an entry's content; the id is None outside tool
+    results."""
+    if not isinstance(content, list):
+        return [(text, None) for text in entry_texts(content)]
+    found = []
+    for block in content:
+        if isinstance(block, dict) and block.get('type') == 'tool_result':
+            found += [(text, block.get('tool_use_id')) for text in entry_texts(block.get('content'))]
+        else:
+            found += [(text, None) for text in entry_texts([block])]
+    return found
+
+
 def running_agents(path):
-    """The agentIds the transcript shows running, or None when it cannot be read."""
-    running = {}
+    """The substantive agents' agentIds the transcript shows running, or None when it cannot
+    be read."""
+    running, calls, minor = {}, {}, set()
     try:
         with open(path, encoding='utf-8') as f:
             for line in f:
@@ -419,11 +462,19 @@ def running_agents(path):
                     entry = json.loads(line)
                 except ValueError:
                     continue
-                for text in entry_texts((entry.get('message') or {}).get('content')):
+                if not isinstance(entry, dict):
+                    continue
+                content = (entry.get('message') or {}).get('content')
+                if entry.get('type') == 'assistant':
+                    calls.update(agent_calls(content))
+                    continue
+                for text, call_id in result_ids(content):
                     if 'Async agent launched' in text or 'Fork started' in text:
                         for agent in AGENT_LAUNCH.findall(text):
                             running[agent] = True
-                    ended = [a for a, _ in AGENT_NOTE.findall(text)]
+                            if call_id in calls and not substantive(calls[call_id]):
+                                minor.add(agent)
+                    ended = [a for a, status in AGENT_NOTE.findall(text) if status in AGENT_ENDS]
                     for agent in ended + AGENT_HANDBACK.findall(text) + AGENT_STOPPED.findall(text):
                         if agent in running:
                             running[agent] = False
@@ -435,7 +486,7 @@ def running_agents(path):
                             running[agent] = True
     except OSError:
         return None
-    return {agent for agent, alive in running.items() if alive}
+    return {agent for agent, alive in running.items() if alive and agent not in minor}
 
 
 # Which input started the turn (decision log, 2026-12-28: a reply on every finished agent made
