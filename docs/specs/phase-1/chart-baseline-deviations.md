@@ -32,7 +32,7 @@ Each answer rewrites its rows' "Why it is required" and "Controls that limit it"
 
 All six are pending. Decision 6 was added on 2026-12-29 for the Falco rows of step 7.1.
 
-### Decision 1 of 5: network policies (9 rows, 27 findings)
+### Decision 1 of 6: network policies (9 rows, 27 findings)
 
 **The problem.** Checkov's `CKV2_K8S_6` fails for every pod that no Kubernetes `NetworkPolicy` selects. On `main`, no network policy of either kind selects the pods of Cilium, cert-manager, External Secrets, MariaDB Operator, the monitoring charts, trust-manager, Valkey, `cloudflared`, `smoke`, local-path-provisioner or the control-plane agent, so their traffic is not limited. CoreDNS (row N3) is added to this list by the operator's answer to the step 4.5 spec's CoreDNS decision (2026-12-29, option B), once [`russetleaf-gitops` pull request #64](https://github.com/russetleaf/russetleaf-gitops/pull/64) moves it to Argo CD; step 6.3's branch has its `CiliumNetworkPolicy` `coredns`, not merged. Trivy Operator (row Q2, step 7.2) joins the list once [`russetleaf-gitops` pull request #85](https://github.com/russetleaf/russetleaf-gitops/pull/85) merges, outside the counts in this decision's title; its pod needs the API server, `mirror.gcr.io` and Prometheus, and its scan Jobs the registries of the images they scan. Step 6.3 plans Cilium's policies (default-deny with least-privilege rules), which Checkov cannot see, because its check reads only Kubernetes `NetworkPolicy` objects.
 
@@ -49,7 +49,7 @@ All six are pending. Decision 6 was added on 2026-12-29 for the Falco rows of st
 
 **Recommendation: A.** SP 800-190 asks for app-aware filtering, which step 6.3's Cilium policies give (they filter by identity and DNS name, which Kubernetes policies cannot), and Kubernetes leaves enforcement to the network plugin, here Cilium; a second set of policies now would be rewritten within the same phase.
 
-### Decision 2 of 5: probes missing from the charts (4 rows, 9 findings)
+### Decision 2 of 6: probes missing from the charts (4 rows, 9 findings)
 
 **The problem.** `CKV_K8S_8` and `CKV_K8S_9` fail where a container has no liveness or readiness probe. The Hubble UI's backend, cert-manager's controller (readiness) and CA injector, MariaDB Operator's controller and webhook (liveness), and trust-manager (liveness) have none, and their charts' templates offer no value to add one.
 
@@ -65,7 +65,7 @@ All six are pending. Decision 6 was added on 2026-12-29 for the Falco rows of st
 
 **Recommendation: A.** No standard asks for probes, the upstream charts leave them out by design, and the alerts already report a stalled controller; B adds patches whose health endpoints are not documented upstream.
 
-### Decision 3 of 5: Cilium's node agents
+### Decision 3 of 6: Cilium's node agents
 
 This decision covers 7 rows and 20 findings.
 
@@ -85,7 +85,7 @@ This decision covers 7 rows and 20 findings.
 
 **Recommendation: A.** The CIS remediation text scopes its policies to namespaces with user workloads, and the Pod Security Standards place infrastructure agents at the privileged level. The gap is that nothing limits who may deploy there, and a dedicated AppProject closes it at little cost. B puts the cluster's network at risk for settings no vendor documents.
 
-### Decision 4 of 5: Argo CD's cache password in the environment (1 row, 4 findings)
+### Decision 4 of 6: Argo CD's cache password in the environment (1 row, 4 findings)
 
 **The problem.** Argo CD's application controller, repo server, server and Redis receive the Redis password as environment variables (`CKV_K8S_35`). Argo CD itself can read it from files (`REDIS_CREDS_DIR_PATH`, [`cache.go`](https://github.com/argoproj/argo-cd/blob/v3.6.6/util/cache/cache.go)), but the argo-cd chart 10.20.12 always sets the variables, and no value removes them.
 
@@ -101,7 +101,7 @@ This decision covers 7 rows and 20 findings.
 
 **Recommendation: B.** The application already does what 5.4.1's remediation asks; only the chart lacks the setting, so asking upstream is the cheapest path to meeting the item, and the row is accepted with its controls meanwhile.
 
-### Decision 5 of 5: network policies for the approver and metrics-server
+### Decision 5 of 6: network policies for the approver and metrics-server
 
 This decision covers 2 rows (S4, R3) and 2 findings.
 
@@ -134,6 +134,8 @@ This decision covers 3 rows (F2, F4, F6) and 10 findings, from [`russetleaf-gito
 - Kubernetes, [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/): "The Privileged policy is purposely-open, and entirely unrestricted. This type of policy is typically aimed at system- and infrastructure-level workloads managed by privileged, trusted users."
 - Falco, [kernel event sources](https://falco.org/docs/concepts/event-sources/kernel/), "Least privileged mode": "The minimal set of capabilities required by Falco to run the modern eBPF probe is the following: CAP_SYS_BPF CAP_SYS_PERFMON CAP_SYS_RESOURCE CAP_SYS_PTRACE", and "Please note : we will try to do our best to keep this as the minimum required set but due to some issues with CO-RE relocations it is possible that this changes in the future." The page says nothing on the user, the seccomp profile or the root file system.
 
+**How comparable systems handle it:** Tetragon, Cilium's eBPF runtime security agent, in its chart 1.8.0 (`https://helm.cilium.io`, `values.yaml`, `tetragon.securityContext`, read on 2026-12-29), runs its node agent unprivileged by default with `capabilities.drop: [ALL]` and adds back only `SYS_ADMIN`, `SYS_PTRACE`, `SYS_RESOURCE`, `DAC_OVERRIDE` and `SYSLOG`, with `allowPrivilegeEscalation: false`, as root (no `runAsUser` on the agent), and with the AppArmor profile `Unconfined`, the chart's comment saying "The runtime default profile denies mount and cross-profile ptrace." It sets no seccomp profile and no read-only root file system for the agent. That is option B's shape, short of the seccomp profile and the read-only root, which B tests. No other comparable agent's settings were read.
+
 **Options:**
 
 - **A: Accept the three rows as an infrastructure agent's, with step 6.1's Kyverno exception as the added control.** The rows' reasons: Falco is a node-level security agent in its own privileged namespace, in least-privileged mode, and the tokens grant nothing beyond discovery (F4) and `get` on `endpoints` in `falco` (F6). The control: the `PolicyException` `falco-host-access` (step 7.1, once step 6.1's Kyverno is on `main`) names the four capabilities and the host paths, so any other pod asking for them is refused. Cost: about 0.5 hours, $0. Risk: a process that takes over the `falco` container runs as root with `NET_RAW` and no seccomp filter, besides the four capabilities. Work later: none. Departure: from CIS 5.2.7 and 5.2.8 for this one workload, accepted.
@@ -144,7 +146,7 @@ This decision covers 3 rows (F2, F4, F6) and 10 findings, from [`russetleaf-gito
 
 ## Tasks
 
-- [ ] Record the six answers in the decision log and rewrite the 22 rows.
+- [ ] Record the six answers in the decision log and rewrite the 28 rows: the 22 first drafted, CoreDNS's N3, Trivy Operator's Q2 and Falco's F2, F4, F6 and F8.
 - [ ] Carry out the fixes the answers choose, each in its own pull request.
 
 ## Acceptance criteria
