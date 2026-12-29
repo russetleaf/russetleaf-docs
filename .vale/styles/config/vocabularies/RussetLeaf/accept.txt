@@ -301,3 +301,4 @@ conntrack
 [Ss]calers?
 Uvicorn
 botocore
+[Dd]esync

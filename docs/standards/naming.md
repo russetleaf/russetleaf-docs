@@ -28,6 +28,9 @@ A system that takes only letters, digits and underscores in a name gets the gene
 
 - **The ER605 router:** every name takes only letters, digits and underscores ([the router](#the-router), below; [server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
 - **Route 53 key-signing keys:** AWS's CreateKeySigningKey reads "`Name` can include numbers, letters, and underscores (_)." ([CreateKeySigningKey](https://docs.aws.amazon.com/Route53/latest/APIReference/API_CreateKeySigningKey.html)); the row is in the [AWS](#aws) table (Phase 3 step 1.2, decision 2).
+- **Cloudflare lists:** "The name uses only lowercase letters, numbers, and the underscore ( `_`) character in the name", at most 50 characters ([Cloudflare, list names](https://developers.cloudflare.com/waf/tools/lists/#list-names)); a list is `rl_<scope>_<purpose>`, such as `rl_onprem_crowdsec_bans`, proposed in the [step 7.9 spec](../specs/phase-1/7.9-crowdsec.md) (decision 1, option B).
+
+Identifiers inside a programming or configuration language are not names in this sense and follow that language's own rules rather than this section: OpenTofu's labels, variables and outputs ([OpenTofu](#opentofu), below), Python's identifiers, shell variables, and environment variables (upper case with underscores, as for [Actions secrets and variables](#git-and-github)). They need no note.
 
 ## Machines, nodes and clusters
 
