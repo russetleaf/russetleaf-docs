@@ -105,7 +105,9 @@ The clusters and workflows post through one custom Slack app, with a single perm
     ```
 
     Expected: `Your vault is locked.`
-4. **Add the bot to every channel:** in each one, select the channel name in the header, open the **Agents & apps** tab, select **Add agents and apps**, and add `russetleaf-bot`. The bot can post only to channels it is a member of.
+4. **Add the bot to every channel:** in each one, select the channel name in the header, open the **Agents & apps** tab, select **Add Agent or App** (or **Add more**, when the channel already has an app), then **Add** next to `russetleaf-bot`. The bot can post only to channels it is a member of: Slack answers a post to any other channel with `not_in_channel`, and the token's one scope, `chat:write`, gives no way to post to a channel the bot was not added to (`chat:write.public`, which would allow it for public channels only, is not requested). The private channels `#rl-critical` and `#rl-security` matter most, since only a member of a private channel can add anyone to it and Alertmanager's critical and security alerts go there. Typing `/invite @russetleaf-bot` in the channel does the same.
+
+    Expected: in each of the eight channels, the **Agents & apps** tab lists `russetleaf-bot`. The checks at the end of this guide post a test message from the bot to `#rl-onprem-alerts` and to `#rl-security`.
 5. **Note each channel's ID** in the bot token's Bitwarden item: it is at the bottom of the first tab of the same channel details, and starts with `C`. The API addresses channels most reliably by ID, and private channels only by ID.
 
 Incoming webhooks, which Falcosidekick and Policy Reporter use instead of the token, are added to this app when those tools are installed (Policy Reporter in step 6.1, Falcosidekick in step 7.1).
@@ -396,7 +398,17 @@ The test for step 0.1:
         --data '{"channel":"<the #rl-onprem-alerts channel ID>","text":"[dev] Test message from russetleaf-bot (Phase 1 step 0.1)"}'
     ```
 
-    The response starts with `{"ok":true`; `not_in_channel` means the bot was not invited to that channel. Last, in a block of its own, not logged, since `unset` must act on the terminal itself:
+    The response starts with `{"ok":true`; `not_in_channel` means the bot was not invited to that channel. Then the same for the private channel `#rl-security`, where Alertmanager posts every alert with `team = "security"` through the bot (the incoming webhook of Part 5 posts without the bot's membership, so its test does not show it):
+
+    ```bash
+    printf 'Authorization: Bearer %s\n' "${SLACK_BOT_TOKEN}" |
+      curl -sS -X POST https://slack.com/api/chat.postMessage \
+        -H @- \
+        -H 'Content-type: application/json; charset=utf-8' \
+        --data '{"channel":"<the #rl-security channel ID>","text":"[dev] Test message from russetleaf-bot (Phase 1 step 0.1)"}'
+    ```
+
+    The response starts with `{"ok":true`, and the message appears in `#rl-security`; `not_in_channel` means the bot is not a member of `#rl-security`: add it as step 4 of Part 2 says and send the message again. Last, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     unset SLACK_BOT_TOKEN
@@ -427,6 +439,10 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Slack: ["Pause your Slack notifications"](https://slack.com/help/articles/214908388-Pause-notifications-with-Do-Not-Disturb) (the notification schedule and resuming a pause), checked 2026-12-09
 - Slack: ["Configure your Slack notifications"](https://slack.com/help/articles/201355156-Configure-your-Slack-notifications), checked 2026-11-12
 - Slack: ["Manage notifications for specific channels and direct messages"](https://slack.com/help/articles/360056534254-Manage-notifications-for-specific-channels-and-direct-messages), checked 2026-11-12
+- Slack: ["chat.postMessage method"](https://docs.slack.dev/reference/methods/chat.postMessage) (`not_in_channel`, `chat:write.public`), checked 2026-12-28
+- Slack: ["Guide to apps in Slack"](https://slack.com/help/articles/360001537467-Guide-to-apps-in-Slack) (adding an app to a channel), checked 2026-12-28
+- Slack: ["Work with AI agents in Slack"](https://slack.com/help/articles/33076000248851-Work-with-AI-agents-in-Slack) (the **Agents & apps** tab), checked 2026-12-28
+- Slack: ["Use built-in slash commands"](https://slack.com/help/articles/201259356-Use-built-in-slash-commands) (`/invite`), checked 2026-12-28
 - Slack: ["Configuring apps with app manifests"](https://docs.slack.dev/app-manifests/configuring-apps-with-app-manifests), checked 2026-11-16
 - Slack: ["App manifest reference"](https://docs.slack.dev/reference/app-manifest) (the manifest's keys are current), checked 2026-11-16
 - Slack: ["Guide to apps in Slack"](https://slack.com/help/articles/360001537467-Guide-to-apps-in-Slack) (adding an app to a channel from the **Agents & apps** tab), checked 2026-11-16
