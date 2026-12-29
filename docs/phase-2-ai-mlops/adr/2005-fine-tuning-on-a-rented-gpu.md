@@ -40,8 +40,8 @@
 
 ## Open items
 
-- Phase 2 step 1.2: the GPU quota request; step 4.6: Evidently drift reports; steps 4.8–4.10: the training pipeline, the challenger and drift-triggered retraining.
-- Confirm the teacher model's terms before generating training data.
+- Phase 2 step 1.2: the GPU quota request, sized by decision 3 of the [step 1.2 spec](../../specs/phase-2/1.2-aws-ai-resources.md#decisions) (answered A on 2026-12-29: 4 vCPUs of "All G and VT Spot Instance Requests", `L-3819A6DF`, in `us-east-1` for russetleaf-onprem, enough for one g6.xlarge) and made by the operator through the [GPU Spot quota setup guide](../setup/gpu-spot-quota.md); step 4.6: Evidently drift reports; steps 4.8–4.10: the training pipeline, the challenger and drift-triggered retraining.
+- Phase 2 step 4.8: confirm the teacher model's terms before generating training data.
 
 ## References
 
