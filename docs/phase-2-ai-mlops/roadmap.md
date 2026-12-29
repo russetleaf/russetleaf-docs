@@ -118,9 +118,7 @@ Every **weekly progress review** recalculates each open row from that week's for
 
 | Item | Starts in | Needed by | Lead time | Status |
 |---|---|---|---|---|
-| Anthropic's first-time use case details for Claude Haiku on Bedrock: AWS says "Anthropic requires first-time customers to submit use case details before invoking a model earlier than Claude Opus 4.7, once per account or once at the organization's management account" ([Bedrock model access](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)) | Step 1.1, from the management account, so every account inherits it | Step 1.2's test (`aws bedrock-runtime converse`) | 1 day, assumed: usually granted at once; otherwise the agreement stays pending until AWS emails, with no time given | Not started |
-| The G and VT Spot vCPU quota in russetleaf-onprem (AWS's default is **0**) | Step 1.2 | Step 4.8, the first fine-tuning run | 7 days, assumed: an AWS review ("larger requests are submitted to Support"), with no time given | Not started |
-| Meta's approval for Llama 3.2 3B on Hugging Face, if it is the chosen model (the model is gated, with each request reviewed by hand; Qwen2.5-3B is not gated) | Step 1.1, when the model is chosen | Step 3.1 | 7 days, assumed: Meta's review, with no time given | Not started; not needed if another model is chosen |
+| The G and VT Spot vCPU quota ("All G and VT Spot Instance Requests", `L-3819A6DF`; AWS's default is **0**): **4 vCPUs** in `us-east-1` for russetleaf-onprem, enough for one g6.xlarge (step 1.2, decision 3 A, 2026-12-29) | Step 1.2, requested by the operator's hand-off in the Service Quotas console | Step 4.8, the first fine-tuning run | 7 days, assumed: an AWS review ("larger requests are submitted to Support"), with no time given | Not started |
 | A week of online evaluation before a challenger is promoted (step 4.9, and each retrained challenger of step 4.10) | Step 4.9, when the challenger is deployed | Step 4.9, its promotion | 1 week | Not started |
 
 ## Tracking and reporting
