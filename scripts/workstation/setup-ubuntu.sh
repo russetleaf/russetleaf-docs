@@ -15,7 +15,8 @@ set -Eeuo pipefail
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
 # reminders kept in reminders/, and rl-agent-push, the background agents' push
-# command, in ~/.local/bin with its token module beside it. Safe to
+# command, in ~/.local/bin with its token module beside it, with
+# rl-agent-push-audit, the daily check of its pushes, and its user timer. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
 # rerun also upgrades the packages it installs, if newer versions exist.
 #
@@ -720,8 +721,12 @@ function install_reminders() {
 # ~/.local/bin/rl-agent-push (mode 0555), outside every clone, so an agent runs
 # the reviewed copy rather than one it can edit in a worktree, and
 # tools/agent_push_token.py beside it (mode 0444), which the command loads from
-# its own folder by path. A rerun replaces both files, so a change merged in the
-# repo reaches the workstation.
+# its own folder by path; and tools/agent_push_audit.py as
+# ~/.local/bin/rl-agent-push-audit (mode 0555), the daily check of the App's
+# pushes (decision 6 A and item 5), which loads the same token module, with the
+# user timer rl-agent-push-audit.timer that runs it at 06:00 New York time. A
+# rerun replaces the files, so a change merged in the repo reaches the
+# workstation.
 # Globals:
 #   LOCAL_BIN_DIR, SCRIPT_DIR (read)
 # Arguments:
@@ -730,10 +735,16 @@ function install_reminders() {
 function install_agent_push() {
   local tools_dir="${SCRIPT_DIR}/../../tools"
 
-  log_step "rl-agent-push (${LOCAL_BIN_DIR})"
+  log_step "rl-agent-push and rl-agent-push-audit (${LOCAL_BIN_DIR})"
   mkdir -p "${LOCAL_BIN_DIR}"
   install -m 0555 "${tools_dir}/agent_push.py" "${LOCAL_BIN_DIR}/rl-agent-push"
   install -m 0444 "${tools_dir}/agent_push_token.py" "${LOCAL_BIN_DIR}/agent_push_token.py"
+  install -m 0555 "${tools_dir}/agent_push_audit.py" "${LOCAL_BIN_DIR}/rl-agent-push-audit"
+  install_user_timer rl-agent-push-audit \
+    "Check the pushes of the GitHub App russetleaf-agent-push (RussetLeaf)" \
+    "${LOCAL_BIN_DIR}/rl-agent-push-audit" \
+    "Check the agent push App's pushes every day at 06:00 (RussetLeaf)" \
+    "*-*-* 06:00:00 America/New_York"
 }
 
 ########################################
