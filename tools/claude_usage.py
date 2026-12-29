@@ -13,9 +13,9 @@ Two modes:
   statusline  Reads the status line's JSON, saves the rate limits to
               ~/.local/state/russetleaf/usage.json, and prints one line for the status bar:
               the five-hour use, its reset time in New York time, the seven-day use, the
-              pacing segment ("Pace 5h U31%/T49% ▼ · 7d U21%/T60% ▼": each window's usage U,
-              its target T, elapsed share x 85, and ▼ behind by more than 5 points, ▲ ahead
-              by more than 5, = on pace) and the threshold at which the agent stops its
+              pacing segment ("Pace 5h U53%/T78% ▼ · 7d U27%/T70% ▼": each window's usage U,
+              its elapsed share T, and an arrow against the target, T x 0.85: ▼ behind by
+              more than 5 points, ▲ ahead by more than 5, = on pace) and the threshold at which the agent stops its
               background agents.
   prompt      (UserPromptSubmit hook) Adds one line to Claude's context with the saved figures,
               how old they are, and the threshold, which applies to each window reported (a
@@ -168,10 +168,12 @@ def pace_arrow(used, target):
 
 
 def pace_segment(record, now):
-    """The status bar's pacing segment, such as "Pace 5h U31%/T49% ▼ · 7d U21%/T60% ▼", or ''."""
+    """The status bar's pacing segment, such as "Pace 5h U53%/T78% ▼ · 7d U27%/T70% ▼", or ''.
+    T is the elapsed share of the window; the arrow compares usage with the target, 85% of T
+    (decision log, 2026-12-29, "status T: time")."""
     short = {'five-hour': '5h', 'seven-day': '7d'}
-    parts = [f'{short.get(name, name)} U{used:.0f}%/T{target:.0f}% {pace_arrow(used, target)}'
-             for name, used, _, target in pace_windows(record, now)]
+    parts = [f'{short.get(name, name)} U{used:.0f}%/T{elapsed:.0f}% {pace_arrow(used, target)}'
+             for name, used, elapsed, target in pace_windows(record, now)]
     return 'Pace ' + ' · '.join(parts) if parts else ''
 
 
