@@ -6,7 +6,7 @@
 - **Related decisions:** [ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md); the [step 5.1c spec](../specs/phase-3/5.1c-forensic-hold-and-forensics-drill-on-eks.md#decisions)'s decision 1 (the hold's credential, pending); the [step 1.5 spec](../specs/phase-3/1.5-karpenter-infrastructure.md#decisions)'s decision 3 (no SSM policy on the node role, pending, option A assumed here as the plan has it); the [Phase 1 step 7.13 spec](../specs/phase-1/7.13-compromised-container.md) (the toolkit, the evidence bucket and the permission sets `forensic-upload` and `forensic-read`); the [Phase 3 decision log](../phase-3-aws-russetleaf-dev/plan.md#decision-log), 2026-12-29 (Bottlerocket nodes)
 
 > [!WARNING]
-> **Draft until rehearsed.** Drafted on 2026-12-29 from the [step 5.1c spec](../specs/phase-3/5.1c-forensic-hold-and-forensics-drill-on-eks.md), before `envs/aws`, the demo workflows (step 5.1), the toolkit and evidence bucket (Phase 1 step 7.13) and the demo's EKS cluster exist, and not yet run. Every command marked **Verifier** (the Systems Manager, Bottlerocket, AVML, EC2, IAM, S3 and kubelet commands) is checked by the verifier against AWS's, Bottlerocket's and the tools' documentation before the drill, as `AGENTS.md` requires of any procedure. **Open points**, each settled before the drill: (1) the credential the `forensic-hold` workflow uses to set and release the hold is the spec's **decision 1, pending the operator** (Part 2, step 2, and Part 8, step 4); until it is answered, those steps name the workflow and its inputs only; (2) how the admin container gets the AVML binary, since the DNS Firewall allow-list blocks downloads from unknown domains and nothing in the cluster holds the evidence bucket's credentials (Part 4, step 5); (3) whether S3 accepts the AVML image's upload through a presigned URL with an unsigned `Content-MD5` header, which Object Lock requires on every upload with a retention period (Part 4, step 7); (4) whether Bottlerocket's kernel lockdown lets AVML read memory, which [Phase 3 step 1.4](../specs/phase-3/1.4-eks-cluster.md#tasks)'s spike answers first. Until the first drill, the runbook stays **Planned** in the [runbook index](../runbooks.md). Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
+> **Draft until rehearsed.** Drafted on 2026-12-29 from the [step 5.1c spec](../specs/phase-3/5.1c-forensic-hold-and-forensics-drill-on-eks.md), before `envs/aws`, the demo workflows (step 5.1), the toolkit and evidence bucket (Phase 1 step 7.13) and the demo's EKS cluster exist, and not yet run. Every command marked **Verifier** (the Systems Manager, Bottlerocket, AVML, EC2, IAM, S3 and kubelet commands) is checked by the verifier against AWS's, Bottlerocket's and the tools' documentation before the drill, as `AGENTS.md` requires of any procedure. **Open points**, each settled before the drill: (1) the credential the `forensic-hold` workflow uses to set and release the hold is the spec's **decision 1, pending the operator** (Part 2, step 2, and Part 8, step 5); until it is answered, those steps name the workflow and its inputs only; (2) how the AVML binary reaches the node past the DNS Firewall is **decision 2, pending** (Part 4, step 5); (3) the checksum header Object Lock requires on the memory image's upload is **decision 3, pending** (Part 4, step 7, written for its recommended option B); (4) whether Bottlerocket's kernel lockdown lets AVML read memory, which [Phase 3 step 1.4](../specs/phase-3/1.4-eks-cluster.md#tasks)'s spike answers first; (5) how long the evidence snapshots are kept after `demo-down` is **decision 4, pending** (Part 6 and Checks after the drill); (6) which resources keep the hold set is **decision 5, pending** (Checks, step 2, and Part 8, written for its recommended option A, the stack's resources with the tag); (7) **unwritten dependency:** Part 2, step 3, Part 3 and Part 8, step 6 run steps of `compromised-container.md` (Phase 1 step 7.13), which is not written yet; copying them in is the **Deferred** row I1-188 of the [improvements list](../phase-1-russetleaf-dev/improvements.md), due before the drill. Until the first drill, the runbook stays **Planned** in the [runbook index](../runbooks.md). Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
 
 ## Summary
 
@@ -19,7 +19,7 @@ Use this runbook once per year, and at Phase 3 step 5.1c, to run the compromised
 5. **Part 5, the kubelet checkpoint API,** tried once on the quarantined pod; the result goes into [ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md).
 6. **Part 6, disk:** an EBS snapshot of each of the node's volumes, tagged `ForensicHold=true`.
 7. **Part 7, isolate:** every network interface of the instance moved to `rl-use1-isolation`, termination protection on, and the VPC flow log and Resolver query log time ranges recorded.
-8. **Part 8, the hold, then release:** `demo-down` refuses and the safety net alerts without tearing down; then termination protection off, the policy detached, the hold released, and `demo-down` completes.
+8. **Part 8, the hold, then release:** `demo-down` refuses and the safety net alerts without tearing down, with `DEMO_MAX_HOURS` restored from its saved value; then termination protection off, the policy detached, the hold released, and `demo-down` completes.
 
 The time from the alert to the last upload goes into the [Phase 3 decision log](../phase-3-aws-russetleaf-dev/plan.md#decision-log). Parts 2 and 4 to 8 are the procedure the EKS section of `compromised-container.md` is written from, with the drill's corrections.
 
@@ -44,10 +44,10 @@ The pod chosen is cut off and replaced, so the site keeps serving. One node is h
 
     **Expected:** an ARN with `AWSReservedSSO_admin_`; a context whose name ends in `cluster/rl-use1`; the WordPress pods `Running`, with their nodes; `200`.
 
-2. **Nothing is held, and the policy is attached to nothing** (**Verifier**):
+2. **Nothing in the stack is held, and the policy is attached to nothing** (**Verifier**; the tag filters follow decision 5's recommended option A, **pending the operator**):
 
     ```bash
-    aws resourcegroupstaggingapi get-resources --profile rl-aws-admin --region us-east-1 --tag-filters Key=ForensicHold,Values=true --query 'ResourceTagMappingList[].ResourceARN' --output text
+    aws resourcegroupstaggingapi get-resources --profile rl-aws-admin --region us-east-1 --tag-filters Key=ForensicHold,Values=true Key=Stack,Values=demo --query 'ResourceTagMappingList[].ResourceARN' --output text
     acct="$(aws sts get-caller-identity --profile rl-aws-admin --query Account --output text)"
     aws iam list-entities-for-policy --profile rl-aws-admin --policy-arn "arn:aws:iam::${acct}:policy/rl-aws-node-ssm-incident" --query '[PolicyRoles,PolicyUsers,PolicyGroups]' --output text
     aws ec2 describe-security-groups --profile rl-aws-admin --region us-east-1 --filters Name=group-name,Values=rl-use1-isolation --query 'SecurityGroups[0].[GroupId,length(IpPermissions),length(IpPermissionsEgress)]' --output text
@@ -108,13 +108,13 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
 
     **Expected:** the run is created; once it finishes, `#rl-security` has the hold's message, and the tagging query of Checks, step 2 prints the VPC's ARN.
 
-3. **Freeze Argo CD:** turn off auto-sync and self-heal on the root Application, then on `wordpress`, as the shared freeze step of `compromised-container.md` gives (Phase 1 step 7.13). **Expected:** both Applications show `Auto sync is not enabled`.
+3. **Freeze Argo CD** (**pending: unwritten dependency**, open point (7)): turn off auto-sync and self-heal on the root Application, then on `wordpress`. The commands are the shared freeze step of `compromised-container.md` (Phase 1 step 7.13), not written yet; they are copied in here in full once it is (improvements list row I1-188), and the drill does not start before then. **Expected:** both Applications show `Auto sync is not enabled`.
 
 ### Part 3: Contain and capture the pod
 
 **Risk:** low: the pod leaves its Service and a replacement starts. **Reversible:** the quarantined pod is deleted after Part 8.
 
-Run the shared contain, capture and export steps of `compromised-container.md` (Phase 1 step 7.13) on `${pod}`, in its order: the label `rl/quarantine=true`, the Rollout's selector label removed, the node cordoned (never drained); the toolkit pod pinned to `${node}` with `nodeName`; `gcore` on the container's processes, the network state, the process list, the writable layer and the pod's YAML, events and image digest; the hashes and the upload with the `forensic-upload` session. **Expected:** as that runbook gives, and a replacement pod `Running` on another node, with `curl` of the site still `200`. On EKS, `tcpdump` from the toolkit pod replaces `talosctl pcap`.
+**Pending: unwritten dependency** (open point (7)). The steps below are `compromised-container.md`'s shared contain, capture and export steps (Phase 1 step 7.13), not written yet; they are copied in here in full, with their commands and **Expected** results, once it is (improvements list row I1-188), and the drill does not start before then. What they do, on `${pod}`, in order: the label `rl/quarantine=true`, the Rollout's selector label removed, the node cordoned (never drained); the toolkit pod pinned to `${node}` with `nodeName`; `gcore` on the container's processes, the network state, the process list, the writable layer and the pod's YAML, events and image digest; the hashes and the upload with the `forensic-upload` session. **Expected:** each copied step's own result, and a replacement pod `Running` on another node, with `curl` of the site still `200`. On EKS, `tcpdump` from the toolkit pod replaces `talosctl pcap`.
 
 ### Part 4: Whole-node memory
 
@@ -163,7 +163,7 @@ Run the shared contain, capture and export steps of `compromised-container.md` (
 
     **Expected:** the session opens in the control container; the admin container starts; `sheltie` gives a root shell on the host (`id -u` prints `0`).
 
-5. **Get AVML onto the host** (open point (2)): the source and the pinned SHA-256 are set before the drill. **Expected:** `sha256sum /local/rl-forensics/avml` prints the pinned checksum.
+5. **Get AVML onto the host** (**pending: decision 2**, open point (2)): the commands are written once decision 2 is answered; under its recommended option C, a presigned `GET` URL for the pinned binary in the evidence bucket is made and used in one logged block on the workstation, as step 7 does for the upload. **Expected:** `sha256sum /local/rl-forensics/avml` prints the pinned checksum.
 
 6. **Capture the memory** from the root shell (**Verifier**: the AVML option `--compress`, and the space on `/local`):
 
@@ -176,18 +176,22 @@ Run the shared contain, capture and export steps of `compromised-container.md` (
 
     **Expected:** free space on `/local` above the node's memory (4 GiB on a `t3.medium`); AVML ends without an error; a SHA-256 line, written in the notes. An error that names kernel lockdown is open point (4): record it, skip to Part 5, and the capture's gap goes to [ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md) and to the operator as a decision. Writing the image to `/local` changes the data volume Part 6 snapshots; the notes record the file's path, size and time.
 
-7. **Upload it with a presigned URL,** made on the workstation with the `forensic-upload` session (profile `rl-logs-forensic-upload`, the Log Archive account with `forensic-upload`) and valid for 15 minutes, so no credential reaches the node (open point (3); **Verifier**: the presigned `put_object` URL and the `Content-MD5` header). On the workstation, in a second terminal:
+7. **Upload it with a presigned URL** (**pending: decision 3**, open point (3); written for its recommended option B, the `Content-MD5` value signed into the URL). The URL is made on the workstation with the `forensic-upload` session (profile `rl-logs-forensic-upload`, the Log Archive account with `forensic-upload`), valid for 15 minutes, and used in the same block, so no credential reaches the node, the screen or the clipboard: one non-interactive Session Manager command reads the image's MD5 digest in the admin container, the URL is signed with it, and a second command uploads the image from the admin container (not the `sheltie` shell, which has no `curl`; the host's `/local` is under `/.bottlerocket/rootfs/local` there). **Verifier:** the `AWS-StartNonInteractiveCommand` document on Bottlerocket's control container, `apiclient exec admin`, the host path in the admin container, `openssl` and `curl` in the admin container, the presigned `put_object` URL with `ContentMD5`, and whether Session Manager's log records the command and so the URL, which has expired by the time anyone reads it. On the workstation, in a second terminal:
 
     ```bash
+    id="i-<id>"
+    run_on_node() { aws ssm start-session --profile rl-aws-admin --region us-east-1 --target "${id}" --document-name AWS-StartNonInteractiveCommand --parameters "$(jq -cn --arg s "$1" '{command: ["apiclient exec admin bash -c " + ($s | @sh)]}')"; }
+    md5="$(run_on_node 'f=$(ls /.bottlerocket/rootfs/local/rl-forensics/*-memory.lime.compressed); printf "md5=%s\n" "$(openssl dgst -md5 -binary "$f" | base64)"' | sed -n 's/^md5=//p' | tr -d '\r')"
+    printf 'Content-MD5 %s\n' "${md5}"
     bucket="$(aws s3api list-buckets --profile rl-logs-forensic-upload --query "Buckets[?starts_with(Name, 'rl-org-forensic-evidence-')].Name | [0]" --output text)"
-    key="eks/$(date -u +%Y%m%d)/i-<id>-memory.lime.compressed"
-    url="$(AWS_PROFILE=rl-logs-forensic-upload python3 -c 'import sys, boto3; print(boto3.client("s3", region_name="us-east-1").generate_presigned_url("put_object", Params={"Bucket": sys.argv[1], "Key": sys.argv[2]}, ExpiresIn=900))' "${bucket}" "${key}")"
-    printf 'f=$(ls /local/rl-forensics/*-memory.lime.compressed); curl -sS -o /dev/null -w "%%{http_code}\\n" -H "Content-MD5: $(openssl dgst -md5 -binary "$f" | base64)" --upload-file "$f" %q\n' "${url}" >/dev/shm/rl-forensics-upload
-    wl-copy -n </dev/shm/rl-forensics-upload >/dev/null 2>&1
+    key="eks/$(date -u +%Y%m%d)/${id}-memory.lime.compressed"
+    url="$(AWS_PROFILE=rl-logs-forensic-upload python3 -c 'import sys, boto3; print(boto3.client("s3", region_name="us-east-1").generate_presigned_url("put_object", Params={"Bucket": sys.argv[1], "Key": sys.argv[2], "ContentMD5": sys.argv[3]}, ExpiresIn=900))' "${bucket}" "${key}" "${md5}")"
+    run_on_node "f=\$(ls /.bottlerocket/rootfs/local/rl-forensics/*-memory.lime.compressed); curl -sS -o /dev/null -w 'http %{http_code}\n' -H 'Content-MD5: ${md5}' --upload-file \"\$f\" '${url}'"
+    unset url
     printf '%s\n' "${key}" >>~/rl-forensics/keys
     ```
 
-    Then paste the clipboard into the admin container (not the `sheltie` shell, which has no `curl`; the host's `/local` is under `/.bottlerocket/rootfs/local` there, so the pasted line's path is changed to that when the build confirms it). **Expected:** `200`. Note the time: this is the drill's evidence-uploaded time. Delete the file on the workstation with `rm -f /dev/shm/rl-forensics-upload`.
+    **Expected:** `Content-MD5` followed by a 24-character Base64 value, which goes in the notes; then, among the session's start and end lines, `http 200`. Note the time: this is the drill's evidence-uploaded time. A single `PUT` takes at most 5 GB, so a node whose compressed image is larger needs a multipart upload instead, which the drill's notes record.
 
 ### Part 5: The kubelet checkpoint API
 
@@ -203,9 +207,9 @@ Run the shared contain, capture and export steps of `compromised-container.md` (
 
 ### Part 6: Disk
 
-**Risk:** low. **Reversible:** the snapshots are kept as evidence; they are not part of the demo stack.
+**Risk:** low. **Reversible:** the snapshots are kept as evidence; they are not part of the demo stack. How long they are kept, and at what cost, is **decision 4, pending the operator** (open point (5)); its recommended option C deletes a drill's snapshots once the checks after the drill pass, and keeps an incident's for 1 year.
 
-1. **Snapshot each of the node's volumes,** tagged `ForensicHold=true` and not `Stack=demo`, so `demo-down` neither destroys them nor counts them as part of the stack (**Verifier**):
+1. **Snapshot each of the node's volumes,** tagged `ForensicHold=true` and not `Stack=demo`, so `demo-down` neither destroys them nor, under decision 5's recommended option A (**pending**), counts them as part of the stack (**Verifier**):
 
     ```bash
     id="i-<id>"
@@ -260,16 +264,27 @@ Run the shared contain, capture and export steps of `compromised-container.md` (
 
     **Expected:** the run fails at its first step with `Forensic hold set: release it with the forensic-hold workflow before demo-down`, and destroys nothing.
 
-2. **The safety net alerts without tearing down:** set the repository variable `DEMO_MAX_HOURS` to `0` and run the safety net by hand:
+2. **The safety net alerts without tearing down:** save the repository variable `DEMO_MAX_HOURS` to a file, set it to `0` and run the safety net by hand (the workflow's file name is set when step 5.1 builds it):
 
     ```bash
+    gh variable get DEMO_MAX_HOURS -R russetleaf/russetleaf-infra >~/rl-forensics/demo-max-hours
+    test -s ~/rl-forensics/demo-max-hours && printf 'saved %s\n' "$(cat ~/rl-forensics/demo-max-hours)"
     gh variable set DEMO_MAX_HOURS -R russetleaf/russetleaf-infra --body 0
     gh workflow run demo-safety-net.yml -R russetleaf/russetleaf-infra
     ```
 
-    **Expected:** messages in `#rl-costs` and `#rl-critical`, and the stack still up (`kubectl get nodes` answers). Then set it back: `gh variable set DEMO_MAX_HOURS -R russetleaf/russetleaf-infra --body 6`. The workflow's file name is set when step 5.1 builds it.
+    **Expected:** `saved <hours>`, the value in force before the drill, written in the notes; if `saved` does not print, stop before the variable is changed and find the value in the repository's settings. Then messages in `#rl-costs` and `#rl-critical`, and the stack still up (`kubectl get nodes` answers).
 
-3. **Turn off termination protection and detach the policy** (**Verifier**):
+3. **Restore `DEMO_MAX_HOURS`** from the saved value:
+
+    ```bash
+    gh variable set DEMO_MAX_HOURS -R russetleaf/russetleaf-infra --body "$(cat ~/rl-forensics/demo-max-hours)"
+    gh variable get DEMO_MAX_HOURS -R russetleaf/russetleaf-infra
+    ```
+
+    **Expected:** the value printed is the one saved in step 2.
+
+4. **Turn off termination protection and detach the policy** (**Verifier**):
 
     ```bash
     id="i-<id>"
@@ -281,15 +296,15 @@ Run the shared contain, capture and export steps of `compromised-container.md` (
 
     **Expected:** no output from the first two commands, and none from the last: the policy is attached to nothing.
 
-4. **Release the hold** (open point (1), as Part 2, step 2):
+5. **Release the hold** (open point (1), as Part 2, step 2):
 
     ```bash
     gh workflow run forensic-hold.yml -R russetleaf/russetleaf-infra -f action=release
     ```
 
-    **Expected:** the release message in `#rl-security`; the tagging query of Checks, step 2 prints nothing for the stack (the snapshots of Part 6 keep their tag, and are not part of the stack).
+    **Expected:** the release message in `#rl-security`; the tagging query of Checks, step 2 prints nothing (under decision 5's recommended option A, **pending**, it counts only the stack's resources; the snapshots of Part 6 keep their tag and are not part of the stack).
 
-5. **Turn Argo CD's automation back on** and delete the quarantined pod, as the hand-off step of `compromised-container.md` gives, once the evidence is checked (Checks after the drill). Then run `demo-down` at the demo's end as usual. **Expected:** `demo-down` completes.
+6. **Turn Argo CD's automation back on** and delete the quarantined pod (**pending: unwritten dependency**, open point (7)), once the evidence is checked (Checks after the drill). The commands are the hand-off step of `compromised-container.md` (Phase 1 step 7.13), not written yet; they are copied in here in full once it is (improvements list row I1-188). Then run `demo-down` at the demo's end as usual. **Expected:** `demo-down` completes.
 
 ### Checks after the drill
 
@@ -304,7 +319,7 @@ rm -f /dev/shm/rl-memory.lime.compressed
 aws ec2 describe-snapshots --profile rl-aws-admin --region us-east-1 --owner-ids self --filters Name=tag:ForensicHold,Values=true --query 'Snapshots[].[SnapshotId,State]' --output text
 ```
 
-**Expected:** the same SHA-256 as Part 4, step 6; the snapshots `completed`. The marker from Part 1 is searched for in the image during the analysis, with the AVML tools to decompress it, after the drill, from a machine that the `forensic-read` session downloads to; finding it is the drill's memory test. Write in the decision log the time from the alert to the upload in Part 4, step 7, and the registration delay of Part 4, step 3; record the checkpoint result in [ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md); and correct this runbook and `compromised-container.md` wherever the drill differed.
+**Expected:** the same SHA-256 as Part 4, step 6; the snapshots `completed`. What then happens to the snapshots is **decision 4, pending the operator**: under its recommended option C, a drill's snapshots are deleted here, by ID from the notes, once these checks pass. The marker from Part 1 is searched for in the image during the analysis, with the AVML tools to decompress it, after the drill, from a machine that the `forensic-read` session downloads to; finding it is the drill's memory test. Write in the decision log the time from the alert to the upload in Part 4, step 7, and the registration delay of Part 4, step 3; record the checkpoint result in [ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md); and correct this runbook and `compromised-container.md` wherever the drill differed.
 
 ## Escalation
 
@@ -327,7 +342,8 @@ The pages each command marked **Verifier** is checked against before the drill; 
 
 - AWS CLI: [`get-resources`](https://docs.aws.amazon.com/cli/latest/reference/resourcegroupstaggingapi/get-resources.html), [`list-entities-for-policy`](https://docs.aws.amazon.com/cli/latest/reference/iam/list-entities-for-policy.html), [`attach-role-policy`](https://docs.aws.amazon.com/cli/latest/reference/iam/attach-role-policy.html), [`detach-role-policy`](https://docs.aws.amazon.com/cli/latest/reference/iam/detach-role-policy.html), [`describe-instance-information`](https://docs.aws.amazon.com/cli/latest/reference/ssm/describe-instance-information.html), [`start-session`](https://docs.aws.amazon.com/cli/latest/reference/ssm/start-session.html), [`create-snapshot`](https://docs.aws.amazon.com/cli/latest/reference/ec2/create-snapshot.html), [`modify-network-interface-attribute`](https://docs.aws.amazon.com/cli/latest/reference/ec2/modify-network-interface-attribute.html), [`modify-instance-attribute`](https://docs.aws.amazon.com/cli/latest/reference/ec2/modify-instance-attribute.html)
 - AWS: [Uploading objects to an Object Lock enabled bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html#object-lock-put-object) (open point (3)), [Uploading objects with presigned URLs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/PresignedUrlUploadObject.html), [Logging session activity](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-logging.html)
-- Bottlerocket: the control and admin containers, `enable-admin-container`, `enter-admin-container` and `sheltie`, and the kernel lockdown setting (open point (4))
+- AWS Systems Manager: the `AWS-StartNonInteractiveCommand` session document and what Session Manager logs of a non-interactive command (Part 4, step 7)
+- Bottlerocket: the control and admin containers, `enable-admin-container`, `enter-admin-container`, `apiclient exec admin` and `sheltie`, the host's `/local` under `/.bottlerocket/rootfs/local` in the admin container, and the kernel lockdown setting (open point (4))
 - Microsoft: [AVML](https://github.com/microsoft/avml) (`acquire --compress`, its memory sources, open point (2) on where the binary comes from)
 - Kubernetes: [Kubelet Checkpoint API](https://kubernetes.io/docs/reference/node/kubelet-checkpoint-api/)
 - Falco: the terminal-shell rule that Part 1 relies on
