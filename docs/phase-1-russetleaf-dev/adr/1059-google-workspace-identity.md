@@ -15,6 +15,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27, re-check):** the kit's backup codes are no longer a compensating control for the super administrator: it is in Advanced Protection, and "You can't download backup codes if you're in the Advanced Protection Program." ([Google Account Help, backup codes](https://support.google.com/accounts/answer/1187538)). The controls are self-recovery kept on and checked each quarter, the recovery email and phone kept current, two registered security keys, and Google's support-assisted administrator recovery through a DNS record at Cloudflare. The residual is a recovery that can take days, "It takes a few days for Google to verify it's you." ([Advanced Protection FAQ](https://support.google.com/accounts/answer/7539956)), during which only administrative changes stop.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-29):** step 7.16 adds a third Business Starter user, `russetleaf-dmarc-reports@russetleaf.dev`, the DMARC reports mailbox that parsedmarc reads ([step 7.16 spec](../../specs/phase-1/7.16-mail-and-identity-monitoring.md#decisions), decision 1, the operator's answer A), so the organization has three licences, about $21 a month on the Annual plan. A review of lower-cost alternatives to paid licences is [improvement I1-148](../improvements.md).
+
 ## Context
 
 The project needs an identity for its accounts and sign-ins: the AWS root email addresses, Slack, the Google sign-in for the WordPress admins and Dex, and the Google Cloud project that issues the OAuth clients. Registering them to the operator's personal Google Account would tie the platform's identity to a personal mailbox, offer no groups for role-based access (Dex maps cluster roles from groups, [ADR 1033](1033-identity-and-access.md)), and give no administrator control over how the identity signs in.
@@ -40,7 +42,7 @@ The project needs an identity for its accounts and sign-ins: the AWS root email 
 ## Consequences
 
 - One project identity on the project's domain, with roles from groups and sign-in restricted to the domain.
-- Business Starter for two users (the daily account and the admin-only super administrator): $7.00 a user a month on the Annual plan, $8.40 on the Flexible Plan (Google's pricing pages, 2026-12-27; check the current price and billing period at sign-up).
+- Business Starter for three users (the daily account, the admin-only super administrator and, from step 7.16, the DMARC reports mailbox; the Update of 2026-12-29 above): $7.00 a user a month on the Annual plan, $8.40 on the Flexible Plan (Google's pricing pages, 2026-12-27; check the current price and billing period at sign-up).
 - Mail to russetleaf.dev, including the AWS root email path, depends on the Workspace subscription and the domain's renewal; both stay on auto-renew, and the [disaster recovery plan](../disaster-recovery.md) covers their loss.
 - One super administrator, an accepted departure from Google's advice of more than one, each managed by a separate individual (the Update of 2026-12-27 above): the backup codes in the break-glass kit, two security keys and Google's administrator recovery through a DNS record take the second administrator's place.
 - Google Workspace is a proprietary hosted service, recorded as an exception in [ADR 1053](1053-open-source-tools-by-default.md).

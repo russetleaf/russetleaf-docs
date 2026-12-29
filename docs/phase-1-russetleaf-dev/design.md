@@ -1349,12 +1349,13 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Staging (on demand) | Created per promotion on the on-premises cluster, deleted after tests; own bucket and secrets (Phase 2 adds a queue and a small Bedrock budget) | None (AWS versions are tested on premises first) | ~$0–1 |
 | ci test clusters | kind in GitHub Actions with Moto (Phase 2 adds a mock LLM) | Same | $0 |
 | Source hosting and CI | GitHub **Team** plan, one user, bought 2026-12-28, for the private repositories `russetleaf-onprem-jobs`, which the self-hosted runners serve, and `russetleaf-agent-state` ([step 5.5 spec](../specs/phase-1/5.5-self-hosted-runners.md#decisions)); GitHub-hosted runners in the public repositories and the self-hosted runners stay free | Same | $4 |
+| Identity and email | Google Workspace Business Starter, three users at $7.00 a user a month on the Annual plan: the daily account, the admin-only super administrator and the DMARC reports mailbox `russetleaf-dmarc-reports@russetleaf.dev` ([ADR 1059](adr/1059-google-workspace-identity.md); [step 7.16 spec](../specs/phase-1/7.16-mail-and-identity-monitoring.md#decisions)); a fourth if Dex's group-lookup user `russetleaf-dex-groups@russetleaf.dev` cannot use a Cloud Identity Free licence ([step 4.7 spec](../specs/phase-1/4.7-cluster-access.md#decisions), decision 11) | Same | ~$21–28 |
 | Logs | Loki (single binary, S3 storage) + Alloy, 7-day retention | Same, 14-day retention | <$1 |
 | Alerting | Alertmanager → Slack, dead man's switch, uptime checks, Cloudflare notifications | Same, plus CloudWatch alarms via SNS and Amazon Q Developer | $0 |
 | Account threat detection | Organization CloudTrail + GuardDuty (always on) | Same organization | ~$1–5 |
 | AWS security services (SRA) | Security Hub, Config, KMS keys (organization-wide; GuardDuty and CloudTrail above) | Same organization | ~$5–15 |
 | Disaster recovery copies | Backup account: Object Lock buckets in `us-west-2`, replication, daily repo mirrors | Same (shared) | <$1 |
-| **Total (24/7)** | | | **~$18–$37 / month** |
+| **Total (24/7)** | | | **~$39–$65 / month** |
 
 ## Engineering practices
 
