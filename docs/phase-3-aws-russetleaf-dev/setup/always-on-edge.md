@@ -5,7 +5,7 @@ The parts of Phase 3 [step 1.2](../plan.md#step-12-always-on-edge-envsaws-edge) 
 Part 1 is read-only. Part 2 changes the account's billing plan for the distribution (to the Free plan, $0) and Part 4 submits a review request to AWS; each is made once, and its own read-only check first stops a second one. Part 3 is read-only unless the chain of trust is broken. Part 5 creates two monitors in Better Stack. This guide creates no Bitwarden item.
 
 > [!IMPORTANT]
-> Written on 2026-12-29 from the vendors' pages read that day, listed in [References](#references). The verifier has not yet checked this guide; its claims to check are under [For the verifier](#for-the-verifier). How the uptime check reaches Slack waits on the operator: the [step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md#decisions)'s decision 6, pending, and Part 5 follows its recommendation until it is answered.
+> Written on 2026-12-29 from the vendors' pages read that day, listed in [References](#references). The verifier has not yet checked this guide; its claims to check are under [For the verifier](#for-the-verifier). How the uptime check reaches Slack waits on the operator: the [step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md#decisions)'s decision 10, pending, and Part 5 follows its recommendation until it is answered.
 
 > [!NOTE]
 > The click paths and commands in this guide are those the vendors documented when it was written. Providers change their consoles and services without notice, and their own documentation can lag behind the console. Before following a step, check the provider's current documentation, linked in [References](#references); where the screen or the output still differs, follow what it shows and fix this guide to match.
@@ -182,7 +182,7 @@ Better Stack watches `aws.russetleaf.dev` from outside, through CloudFront, the 
 - `https://aws.russetleaf.dev`, up on **200** (a demo is running) or **503** (the offline page, served by the distribution's error responses);
 - `https://aws.russetleaf.dev/offline/index.html`, up while the page contains `The AWS demo is offline`, which the distribution's `/offline/*` behavior serves from the offline bucket at all times.
 
-Better Stack's free plan has one Slack integration, to `#rl-critical` ([Slack and outside monitoring guide](../../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-4-the-outside-monitoring-services), Part 4); whether the check must also post to `#rl-aws-alerts` is decision 6 of the [step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md#decisions), pending. These steps follow its recommendation, `#rl-critical` only.
+Better Stack's free plan has one Slack integration, to `#rl-critical` ([Slack and outside monitoring guide](../../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-4-the-outside-monitoring-services), Part 4); whether the check must also post to `#rl-aws-alerts` is decision 10 of the [step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md#decisions), pending. These steps follow its recommendation, `#rl-critical` only.
 
 <!-- vale off -->
 <!-- Better Stack's labels in this list use "me", "us" and "we". -->
