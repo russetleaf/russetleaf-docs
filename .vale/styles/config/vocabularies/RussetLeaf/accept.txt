@@ -68,6 +68,7 @@ Instatus
 JMeter
 JFrog
 kagent
+khook
 Kargo
 Karpenter
 Kasten
@@ -126,6 +127,7 @@ Rekor
 Reloader
 Renovate
 [Rr]eplatform(?:ing)?
+Robusta
 Rootly
 schedulable
 scriptable
