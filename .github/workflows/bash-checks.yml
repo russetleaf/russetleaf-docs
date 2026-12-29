@@ -68,7 +68,7 @@ jobs:
           fi
           # The matcher may be "Bash" alone or an alternation that names Bash
           # (russetleaf-docs uses "Bash|Read|Edit|..."); "BashOutput" does not count.
-          if ! jq -e '.hooks.PreToolUse[]? | select((.matcher // "") | split("|") | any(. == "Bash")) | .hooks[] | select(.command | test("claude_guard_hook\\.py"))' .claude/settings.json >/dev/null; then
+          if ! jq -e '.hooks.PreToolUse[]? | select((.matcher // "") | split("|") | any(. == "Bash")) | .hooks[] | select((.command // "") | test("claude_guard_hook\\.py"))' .claude/settings.json >/dev/null; then
             echo "::error file=.claude/settings.json::.claude/settings.json has no PreToolUse entry whose matcher includes Bash for tools/claude_guard_hook.py (risk R18)"
             exit 1
           fi
