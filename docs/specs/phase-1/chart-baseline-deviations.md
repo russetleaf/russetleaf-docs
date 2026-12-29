@@ -15,7 +15,7 @@ Each of the 22 rows of Checkov findings in `russetleaf-gitops`' `.checkov-manife
 
 ## Context
 
-- **The rows:** the [third-party charts' deviations](../../security/controls-matrix.md#accepted-configuration-deviations-third-party-charts) list the rows by group: no network policy (C22, M4, E4, D6, K9, T4, V4, P3, and CoreDNS's N3 from [`russetleaf-gitops` pull request #64](https://github.com/russetleaf/russetleaf-gitops/pull/64)), no probe in the chart (C16, M3, D5, T3), Cilium's node agents (C4, C7, C8, C10, C19, C20, C21), Argo CD's Redis password (A10), and no network policy for the kubelet serving-certificate approver and metrics-server (S4, R3), which [improvement I1-107](../../phase-1-russetleaf-dev/improvements.md) moves to Argo CD.
+- **The rows:** the [third-party charts' deviations](../../security/controls-matrix.md#accepted-configuration-deviations-third-party-charts) list the rows by group: no network policy (C22, M4, E4, D6, K9, T4, V4, P3, and CoreDNS's N3 from [`russetleaf-gitops` pull request #64](https://github.com/russetleaf/russetleaf-gitops/pull/64)), no probe in the chart (C16, M3, D5, T3), Cilium's node agents (C4, C7, C8, C10, C19, C20, C21), Argo CD's Redis password (A10), no network policy for the kubelet serving-certificate approver and metrics-server (S4, R3), which [improvement I1-107](../../phase-1-russetleaf-dev/improvements.md) moves to Argo CD, and Falco's node agent and tokens (F2, F4, F6), from step 7.1's [`russetleaf-gitops` pull request #84](https://github.com/russetleaf/russetleaf-gitops/pull/84), whose network-policy row F8 joins decision 1.
 - **The controls deployed on `russetleaf-gitops`' `main`:** Pod Security labels on most namespaces, the AppProjects, CI's Checkov job and the Argo CD chart's own ingress policies. Kyverno (step 6.1) and the Cilium network policies (step 6.3) are planned, not deployed.
 - **Depends on:** nothing. The decisions are ordered by the number of findings each settles.
 
@@ -30,7 +30,7 @@ Each answer rewrites its rows' "Why it is required" and "Controls that limit it"
 
 ## Decisions
 
-All five are pending.
+All six are pending. Decision 6 was added on 2026-12-29 for the Falco rows of step 7.1.
 
 ### Decision 1 of 5: network policies (9 rows, 27 findings)
 
@@ -122,9 +122,29 @@ This decision covers 2 rows (S4, R3) and 2 findings.
 
 **Recommendation: A.** SP 800-190 asks for app-aware filtering. Cilium's policies can name the API server as an entity rather than an address range, which Kubernetes policies cannot. Kubernetes leaves enforcement to the network plugin, which here is Cilium. B departs from the design for policies that step 6.3 would replace within the same phase.
 
+### Decision 6 of 6: Falco's node agent and the Falco tokens
+
+This decision covers 3 rows (F2, F4, F6) and 10 findings, from [`russetleaf-gitops` pull request #84](https://github.com/russetleaf/russetleaf-gitops/pull/84) (step 7.1). Falco's other rows are settled elsewhere: F1 states its requirement, F3 is a values fix or goes with step 7.1's decision 2, F7 is I1-155's, and F8 joins decision 1.
+
+**The problem.** The `falco` container runs as root, with no seccomp profile, a writable root file system, privilege escalation not denied and `NET_RAW` not dropped (F2); it has only the four capabilities the modern eBPF probe needs added to the runtime's default set. The chart offers one value for the container's security context, `containerSecurityContext`, and a value given there replaces the chart's own (the four capabilities included) rather than adding to it. Separately, Falco's and Falcosidekick's pods mount their ServiceAccounts' tokens: Falco's ServiceAccount has no binding in this render (F4), and Falcosidekick's has a Role allowing `get` on `endpoints` that no configured output was found to use (F6). Neither chart has a value to stop mounting the token, and the Applications render the charts with Helm alone, so no patch can add `automountServiceAccountToken: false`.
+
+**The standard:**
+
+- CIS Kubernetes Benchmark 1.10, remediation of 5.2.7 "Minimize the admission of root containers (Manual)" ([kube-bench `policies.yaml`](https://raw.githubusercontent.com/aquasecurity/kube-bench/main/cfg/cis-1.10/policies.yaml)): "Create a policy for each namespace in the cluster, ensuring that either `MustRunAsNonRoot` or `MustRunAs` with the range of UIDs not including 0, is set."; of 5.2.8: "Add policies to each namespace in the cluster which has user workloads to restrict the admission of containers with the `NET_RAW` capability."; of 5.2.10: "Review the use of capabilites in applications running on your cluster. Where a namespace contains applications which do not require any Linux capabities to operate consider adding a PSP which forbids the admission of containers which do not drop all capabilities."
+- Kubernetes, [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/): "The Privileged policy is purposely-open, and entirely unrestricted. This type of policy is typically aimed at system- and infrastructure-level workloads managed by privileged, trusted users."
+- Falco, [kernel event sources](https://falco.org/docs/concepts/event-sources/kernel/), "Least privileged mode": "The minimal set of capabilities required by Falco to run the modern eBPF probe is the following: CAP_SYS_BPF CAP_SYS_PERFMON CAP_SYS_RESOURCE CAP_SYS_PTRACE", and "Please note : we will try to do our best to keep this as the minimum required set but due to some issues with CO-RE relocations it is possible that this changes in the future." The page says nothing on the user, the seccomp profile or the root file system.
+
+**Options:**
+
+- **A: Accept the three rows as an infrastructure agent's, with step 6.1's Kyverno exception as the added control.** The rows' reasons: Falco is a node-level security agent in its own privileged namespace, in least-privileged mode, and the tokens grant nothing beyond discovery (F4) and `get` on `endpoints` in `falco` (F6). The control: the `PolicyException` `falco-host-access` (step 7.1, once step 6.1's Kyverno is on `main`) names the four capabilities and the host paths, so any other pod asking for them is refused. Cost: about 0.5 hours, $0. Risk: a process that takes over the `falco` container runs as root with `NET_RAW` and no seccomp filter, besides the four capabilities. Work later: none. Departure: from CIS 5.2.7 and 5.2.8 for this one workload, accepted.
+- **B: Tighten the container by `containerSecurityContext`, tested on one node first.** What gets built: `containerSecurityContext` with `capabilities.drop: [ALL]` and `add` the four, `allowPrivilegeEscalation: false`, `seccompProfile: RuntimeDefault` and `readOnlyRootFilesystem: true` (with `emptyDir`s for what Falco writes), keeping root; F4 and F6 accepted as in A. Cost: about 3 hours, including a test on a node that the probe loads, rules fire and nothing is dropped, $0. Risk: the runtime's default seccomp profile or a read-only root may stop the probe or Falco's writes, which shows as `FalcoNotRunning` on the test node; a Falco upgrade may need the settings revisited, as the vendor warns the set may change. Work later: re-checking the settings at each Falco minor upgrade. Departure: none for F2's `NET_RAW`, privilege escalation and seccomp findings if the test passes; root stays, accepted.
+- **C: As B, and also run Falco as a non-root user.** Cost: about 5 hours, $0. Risk: higher than B: Falco reads `/proc/<pid>/environ` and other processes' state, which the vendor's page ties to `CAP_SYS_PTRACE`, and no Falco page documents a non-root deployment. Work later: as B. Departure: none if it works.
+
+**Recommendation: B.** The CIS items ask to restrict root and `NET_RAW` where a workload does not need them, and Falco's own page lists only four capabilities as needed, so dropping the rest and adding the runtime's seccomp profile follows both, provided the test on one node shows the probe still loads; root stays, since nothing read documents Falco without it, and the tokens are accepted with their narrow grants.
+
 ## Tasks
 
-- [ ] Record the five answers in the decision log and rewrite the 22 rows.
+- [ ] Record the six answers in the decision log and rewrite the 22 rows.
 - [ ] Carry out the fixes the answers choose, each in its own pull request.
 
 ## Acceptance criteria

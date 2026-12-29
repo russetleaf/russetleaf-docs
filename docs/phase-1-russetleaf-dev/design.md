@@ -444,13 +444,13 @@ Both images are built in **GitHub Actions** and only reach GHCR after passing co
     - a **shell started** in a WordPress pod (and, from Phase 2, a summarizer or gateway pod), which normally never happens
     - **any process not on a workload's allow-list** (for example, anything other than `apache2` and `php` in WordPress); see [Process allow-listing](#process-allow-listing)
     - **files written under `/usr/src/wordpress`**, since WordPress code is built into the image and `DISALLOW_FILE_MODS` is set
-- **Falcosidekick** sends Falco alerts to Alertmanager, Grafana and Slack (`#rl-security`). (On AWS, GuardDuty EKS Runtime Monitoring is the managed alternative; Falco runs the same on both clusters.)
+- **Falcosidekick** sends Falco events at `warning` and above to Alertmanager, labeled `team=security`, which posts them to Slack (`#rl-security`), and every event to Loki's `security` tenant, which Grafana reads. (On AWS, GuardDuty EKS Runtime Monitoring is the managed alternative; Falco runs the same on both clusters.)
 - **Falco runs continuously, not on a schedule:** it is a DaemonSet (one pod per node) watching system calls live, so alerts arrive within seconds. Because nothing re-runs it if it stops, **Falco's own health is monitored**: Falco's and Falcosidekick's metrics are scraped by Prometheus (ServiceMonitors), with these alerts (runbooks in `docs/runbooks/`):
 
 | Alert | Fires when | Goes to |
 |---|---|---|
 | `FalcoNotRunning` | The Falco DaemonSet has fewer ready pods than nodes for 10 minutes (from kube-state-metrics), that is, a node is unprotected | `#rl-security` + `#rl-critical` |
-| `FalcosidekickOutputErrors` | Falcosidekick fails to deliver alerts to Alertmanager or Slack | `#rl-security` |
+| `FalcosidekickOutputErrors` | Falcosidekick fails to deliver events to Alertmanager or Loki | `#rl-security` |
 | `FalcoEventsDropped` | Falco reports dropped system-call events (it cannot keep up, so detections may be missed) | `#rl-security` |
 
 - **API server authorization: only Node and RBAC; ABAC and `AlwaysAllow` off** on both clusters.
@@ -930,7 +930,7 @@ Every message carries a **`site=dev` or `site=aws` label** (or a `[dev]` / `[aws
 - **Alertmanager routing:**
     - `severity=critical` → `#rl-critical` **and** the site's channel
     - `severity=warning` → the site's channel
-    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`
+    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`; a `team=security` alert with `severity=critical` (such as `FalcoNotRunning`) also goes to `#rl-critical` and the site's channel, through two child routes of the security route (the first sends to `#rl-security` and continues, the second to the critical receiver), so security warnings still reach `#rl-security` only (step 7.1)
     - `env=staging` alerts → `#rl-onprem-staging` only (never `#rl-critical`)
     - grouped by alert name and site, with repeat intervals (for example, 4 hours for warnings, 1 hour for critical alerts) so ongoing problems do not spam the channel
 - **Inhibition rules:** when a site is down, its downstream alerts (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out.
