@@ -190,6 +190,8 @@ nav:
       - Roadmap: phase-2-ai-mlops/roadmap.md
       - Baseline 2026-12-29: phase-2-ai-mlops/baselines/2026-12-29.md
       - Improvements: phase-2-ai-mlops/improvements.md
+      - Setup guides:
+          - The GPU quota for fine-tuning: phase-2-ai-mlops/setup/gpu-spot-quota.md
       - Decisions:
           - "2001 Full MLOps lifecycle: tracking and registry, guardrails, online evaluation, data versioning and feedback": phase-2-ai-mlops/adr/2001-mlops-lifecycle.md
           - "2002 Summary pipeline: event-driven summarizer behind an LLM gateway": phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md
@@ -202,6 +204,9 @@ nav:
       - Design: phase-3-aws-russetleaf-dev/design.md
       - Plan: phase-3-aws-russetleaf-dev/plan.md
       - Roadmap: phase-3-aws-russetleaf-dev/roadmap.md
+      - Setup guides:
+          - The always-on edge's steps by hand: phase-3-aws-russetleaf-dev/setup/always-on-edge.md
+          - Bottlerocket spike: phase-3-aws-russetleaf-dev/setup/bottlerocket-spike.md
       - Decisions:
           - "3001 kube-bench on both sites, on Talos with Sidero Labs' skip list": phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md
           - "3002 Fine-tuning on the EKS GPU node pool, with the challenger served on premises (superseded by 2005)": phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md
@@ -278,6 +283,7 @@ nav:
       - "Phase 1: Naming rules across providers": specs/phase-1/naming-cross-provider.md
       - "Phase 1 project work: Agent push credential": specs/phase-1/agent-push-credential.md
       - "Phase 2 step 1.1: The russetleaf-llm-summarizer repo": specs/phase-2/1.1-summarizer-repo.md
+      - "Phase 2 step 1.1b: Agent workspace and guardrails": specs/phase-2/1.1b-agent-workspace.md
       - "Phase 2 step 1.2: AWS resources for the AI pipeline": specs/phase-2/1.2-aws-ai-resources.md
       - "Phase 2 step 1.3: `rl-onprem-cp02` as the LLM node (memory fit)": specs/phase-2/1.3-memory-fit.md
       - "Phase 2 step 1.4: WordPress side of the pipeline": specs/phase-2/1.4-wordpress-summary-queue.md
@@ -286,10 +292,16 @@ nav:
       - "Phase 2 step 2.3: Summarizer code": specs/phase-2/2.3-summarizer-code.md
       - "Phase 2 step 2.4: Summarizer chart, release and deployment": specs/phase-2/2.4-summarizer-chart-and-release.md
       - "Phase 2 step 2.5: LLM monitoring": specs/phase-2/2.5-llm-monitoring.md
+      - "Phase 2 step 2.6: AI pipeline burst test": specs/phase-2/2.6-burst-test.md
       - "Phase 2 step 3.1: llama.cpp model server": specs/phase-2/3.1-llama-cpp.md
       - "Phase 2 step 3.2: Gateway routing to the local model": specs/phase-2/3.2-gateway-local-routing.md
       - "Phase 2 step 4.1: Evaluation set and scorers": specs/phase-2/4.1-evaluation-set.md
+      - "Phase 2 step 4.2: Runners for russetleaf-llm-summarizer": specs/phase-2/4.2-runners.md
+      - "Phase 2 step 4.3: Evaluation gate and releases": specs/phase-2/4.3-evaluation-gate.md
+      - "Phase 2 step 4.4: Experiment tracking and model registry (MLflow)": specs/phase-2/4.4-mlflow.md
       - "Phase 2 step 4.5: Guardrails": specs/phase-2/4.5-guardrails.md
+      - "Phase 2 step 5.1: Security for the AI components": specs/phase-2/5.1-ai-security.md
+      - "Phase 2 step 5.3: Documentation": specs/phase-2/5.3-documentation.md
       - "Phase 3 step 0.1: Long-lead items and guardrails": specs/phase-3/0.1-long-lead-items-and-guardrails.md
       - "Phase 3 step 0.2: Decisions to make before writing code": specs/phase-3/0.2-decisions.md
       - "Phase 3 step 0.3: Agent workspace and AWS access": specs/phase-3/0.3-agent-workspace-and-aws-access.md
@@ -309,6 +321,15 @@ nav:
       - "Phase 3 step 2.5: kube-bench and Kubescape scan": specs/phase-3/2.5-kube-bench-and-kubescape.md
       - "Phase 3 step 3.1: WordPress AWS overlay": specs/phase-3/3.1-wordpress-aws-overlay.md
       - "Phase 3 step 3.2: Seed and snapshot cycle": specs/phase-3/3.2-seed-and-snapshot-cycle.md
+      - "Phase 3 step 4.1: Security review": specs/phase-3/4.1-security-review.md
+      - "Phase 3 step 4.2: Cost review": specs/phase-3/4.2-cost-review.md
+      - "Phase 3 step 5.1: Demo workflows": specs/phase-3/5.1-demo-workflows.md
+      - "Phase 3 step 5.1b: Rollback drill on EKS": specs/phase-3/5.1b-rollback-drill-on-eks.md
+      - "Phase 3 step 5.1c: Forensic hold and forensics drill on EKS": specs/phase-3/5.1c-forensic-hold-and-forensics-drill-on-eks.md
+      - "Phase 3 step 5.2: Full rehearsal and end-to-end verification": specs/phase-3/5.2-full-rehearsal-and-end-to-end-verification.md
+      - "Phase 3 step 5.3: Documentation": specs/phase-3/5.3-documentation.md
+      - "Phase 3 step 5.4: Load, stress and spike tests": specs/phase-3/5.4-load-stress-and-spike-tests.md
+      - "Phase 3 step 5.5: Register EKS with the Argo CD hub": specs/phase-3/5.5-register-eks-with-the-argo-cd-hub.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md

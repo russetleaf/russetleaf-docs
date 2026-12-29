@@ -1,5 +1,7 @@
 Actuals
+[Aa]djustability
 Advisera(?:'s)?
+[Aa]gentless
 AICPA(?:'s)?
 ALBs?
 Alertmanager
@@ -40,6 +42,7 @@ Erecycler(?:'s)?
 etcd
 Falco
 Falcosidekick
+Fastmail(?:'s)?
 Firefox
 Firehose
 fmt
@@ -88,6 +91,7 @@ Luhn
 Macie
 Mattermost
 Midjourney
+Migadu(?:'s)?
 mise
 MLflow
 MLOps
@@ -175,6 +179,7 @@ ZAP
 Zeek
 Zensical
 zizmor
+Zoho(?:'s)?
 Zulip
 OpenTofu
 GitHub

@@ -567,7 +567,13 @@ The policy adds `ArnNotLikeIfExists` on `bedrock:InferenceProfileArn` to `DenyOu
 
 Only calls made in `us-east-1` are exempt. AWS's note on the exemption reads "This exemption can't bypass the Region restriction on the originating call": the same profile called from `us-west-2` carries a `us-west-2` profile ARN, which the condition does not match, so it is still denied when routed to `us-east-2`.
 
-Cost: 20 Claude Haiku 5.5 calls and 20 Amazon Nova Lite calls, each with at most 10 output tokens, a few cents in all, billed to `russetleaf-policy-test`. The first Haiku call subscribes that account to the model through AWS Marketplace and accepts the model's license, which the `admin` permission set (`AdministratorAccess`) allows ([request access to models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html)). The account IDs are masked in the output.
+Cost: 20 Claude Haiku 5.5 calls with at most 1,024 output tokens each, and 20 Amazon Nova Lite calls with at most 10, a few cents in all, billed to `russetleaf-policy-test`. The Haiku calls have the larger limit because Claude Haiku 5.5 thinks by default and its thinking counts toward the limit: "Adaptive thinking is on unless you turn thinking off with `thinking: {"type": "disabled"}`", and "**Thinking counts toward `max_tokens`.** A request with a small limit can stop with `stop_reason: "max_tokens"` before any text. Raise the limit to leave room for thinking, or choose a lower effort level" ([Claude Haiku 5.5 migration guide](https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide), read 2026-12-29). The account IDs are masked in the output.
+
+The first Haiku call subscribes that account to the model through AWS Marketplace and accepts the model's license ([request access to models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html), read 2026-12-29). The subscription has three prerequisites, which the same page lists:
+
+- **AWS Marketplace permissions:** "Your IAM role must have `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe`, and `aws-marketplace:ViewSubscriptions` permissions." The `admin` permission set (`AdministratorAccess`) grants them, and step 2's case 5 checks that Policy Staging's SCPs do not deny `aws-marketplace:Subscribe`.
+- **A payment method:** "Your AWS account must have a valid payment method configured for AWS Marketplace purchases."
+- **Time:** "During this setup period (up to 15 minutes), your API calls may succeed temporarily while the subscription is being finalized. If any prerequisites are missing, the subscription attempt fails and subsequent API calls will return `AccessDeniedException`. After granting the necessary permissions, it may take up to 2 minutes for the subscription to complete."
 
 1. **Check the sign-in and the SCPs on Policy Staging (read-only):** the profiles are `rl-policytest-admin` and `rl-mgmt-admin`, from [Before starting](#before-starting).
 
@@ -596,7 +602,7 @@ Cost: 20 Claude Haiku 5.5 calls and 20 Amazon Nova Lite calls, each with at most
 
     If a line shows `Token has expired` or `Error loading SSO Token`, sign in again as [Before starting](#before-starting) gives it (`aws sso login --sso-session russetleaf`), then run this step again. If `RestrictRegions` is listed or `RestrictRegionsBedrockProfile` is missing, the apply has not happened or failed: stop.
 
-2. **Simulate the SCP for four cases (read-only):** the IAM policy simulator evaluates the account's SCPs for the `admin` role, with the request context set by hand, so the outcome does not depend on which Region Bedrock routes a call to.
+2. **Simulate the SCPs for five cases (read-only):** the IAM policy simulator evaluates the account's SCPs for the `admin` role, with the request context set by hand, so the outcome does not depend on which Region Bedrock routes a call to.
 
     ```bash
     acct="$(aws sts get-caller-identity --profile rl-policytest-admin \
@@ -626,16 +632,19 @@ Cost: 20 Claude Haiku 5.5 calls and 20 Amazon Nova Lite calls, each with at most
       arn:aws:bedrock:us-east-2::foundation-model/amazon.nova-lite-v1:0 \
       "$r ${k}${nova}")"
     echo "4 sqs, us-east-2: $(sim sqs:ListQueues '*' "$r")"
+    m='ContextKeyName=aws:RequestedRegion,ContextKeyValues=us-east-1,ContextKeyType=string'
+    echo "5 marketplace subscribe, us-east-1: $(sim aws-marketplace:Subscribe '*' "$m")"
     ```
 
-    Expected: four lines, exactly:
+    Expected: five lines, each starting with the case and then this decision:
 
-    - `1 haiku profile, us-east-2: allowed True`
-    - `2 no profile, us-east-2: explicitDeny False`
-    - `3 nova profile, us-east-2: explicitDeny False`
-    - `4 sqs, us-east-2: explicitDeny False`
+    - `1 haiku profile, us-east-2: allowed`
+    - `2 no profile, us-east-2: explicitDeny`
+    - `3 nova profile, us-east-2: explicitDeny`
+    - `4 sqs, us-east-2: explicitDeny`
+    - `5 marketplace subscribe, us-east-1: allowed`
 
-    A line that shows `None` instead of `True` or `False` means the simulator gave no Organizations detail for that case, and any other value or an error means the step failed: stop in either case. The simulator gives evidence, not proof: the IAM documentation says SCP evaluation "does not return missing context values", and that simulator results "can differ" from the live environment ([testing IAM policies with the IAM policy simulator](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html)). So steps 3 and 4 decide the outcome, and a simulator result that disagrees with them is reported, not trusted.
+    The decision, the first word after the colon, is `EvalDecision`, which the simulator always returns ("Required: Yes"), with one of the valid values `allowed`, `explicitDeny` and `implicitDeny`, and it alone decides each case. The second word is `AllowedByOrganizations`, shown for information: `True` or `False`, or `None` when the simulator leaves out `OrganizationsDecisionDetail`, which is optional ("Required: No") and "omitted from the top-level result" for "resources that don't support organization-level evaluation" ([EvaluationResult](https://docs.aws.amazon.com/IAM/latest/APIReference/API_EvaluationResult.html), read 2026-12-29); `None` means no detail, not a failure. A different decision, or an error, means the step failed: stop. Case 5 shows that Policy Staging's SCPs let the `admin` role subscribe to the model through AWS Marketplace, which step 3's first call needs. The simulator gives evidence, not proof: the IAM documentation says SCP evaluation "does not return missing context values", and that simulator results "can differ" from the live environment ([testing IAM policies with the IAM policy simulator](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html)). So steps 3 and 4 decide the outcome, and a simulator result that disagrees with them is reported, not trusted.
 
 3. **Call Claude Haiku 5.5 through the profile 20 times (the exempted call works):** each call goes to `us-east-1` with the United States profile, and Bedrock may route any of them to `us-east-1`, `us-east-2` or `us-west-2`. Under plain `RestrictRegions`, a call routed to `us-east-2` would fail.
 
@@ -647,8 +656,8 @@ Cost: 20 Claude Haiku 5.5 calls and 20 Amazon Nova Lite calls, each with at most
       if aws bedrock-runtime converse --profile rl-policytest-admin \
         --region us-east-1 --model-id us.anthropic.claude-haiku-5-5 \
         --messages '[{"role":"user","content":[{"text":"Reply with the word OK."}]}]' \
-        --inference-config maxTokens=10 \
-        --query 'output.message.content[0].text' --output text \
+        --inference-config maxTokens=1024 \
+        --query 'stopReason' --output text \
         >/dev/null 2>"$err"; then
         ok=$((ok + 1))
       else
@@ -661,7 +670,7 @@ Cost: 20 Claude Haiku 5.5 calls and 20 Amazon Nova Lite calls, each with at most
     echo "haiku ok=${ok} failed=${fail}"
     ```
 
-    Expected: the last line is `haiku ok=20 failed=0`, with no error lines before it. A line with `explicit deny in a service control policy` means the exception does not match the routed request: stop. A line about model access or AWS Marketplace means the account's subscription is not ready, which is not an SCP failure: stop and check the account's model access before running the step again.
+    Expected: the last line is `haiku ok=20 failed=0`, with no error lines before it. A line with `explicit deny in a service control policy` means the exception does not match the routed request: stop. A line with `AccessDeniedException` about model access or AWS Marketplace means the account's subscription is not ready, which is not an SCP failure: the setup takes up to 15 minutes, and "subsequent API calls will return `AccessDeniedException`" when a prerequisite is missing, so check the three prerequisites above, wait 15 minutes and run the step again. An `AccessDeniedException` with neither wording is read in full before going on: "Some AWS services do not support this access denied error message format. The content of access denied error messages can vary depending on the service making the authorization request" ([troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html), read 2026-12-29), so an SCP deny may be worded differently.
 
 4. **Check that other requests in `us-east-2` are still refused:** an SQS call there, then 20 calls through the United States profile of Amazon Nova Lite, which the exception does not name.
 
@@ -695,7 +704,7 @@ Cost: 20 Claude Haiku 5.5 calls and 20 Amazon Nova Lite calls, each with at most
 
     Expected:
 
-    - The first line is an error that contains `explicit deny in a service control policy`; the rest of its wording does not matter.
+    - The first line is an error that contains `explicit deny in a service control policy`; the rest of its wording does not matter. Some services word the access-denied message differently ("The content of access denied error messages can vary depending on the service making the authorization request", [troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html)): an access-denied error without that phrase is not counted as an SCP deny until step 2's matching case shows `explicitDeny`, and a Nova call refused in other words is counted under `other-errors`, its line read before going on.
     - The last line is `nova ok=<n> scp-denied=<m> other-errors=0`, with `ok` and `scp-denied` adding up to 20.
     - Any call Bedrock routed to `us-east-2` is refused, so `scp-denied` is usually at least 1. If it is 0, Bedrock routed none of the 20 calls there, and this part is inconclusive rather than failed; step 2's case 3 is the deterministic check of the same thing, and the step may be run again.
     - `other-errors` above 0 means something else failed: stop and read the error lines.
@@ -742,3 +751,6 @@ These match the step's test in the [plan](../plan.md#step-20-aws-organization-an
 - AWS: ["Condition operators"](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html), IAM User Guide, checked 2026-12-29
 - AWS: ["IAM policy testing with the IAM policy simulator"](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html), checked 2026-12-29
 - AWS: ["simulate-principal-policy"](https://docs.aws.amazon.com/cli/latest/reference/iam/simulate-principal-policy.html) and ["converse"](https://docs.aws.amazon.com/cli/latest/reference/bedrock-runtime/converse.html), AWS CLI Command Reference, checked 2026-12-29
+- AWS: ["EvaluationResult"](https://docs.aws.amazon.com/IAM/latest/APIReference/API_EvaluationResult.html), IAM API Reference, checked 2026-12-29
+- AWS: ["Troubleshoot access denied error messages"](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html), IAM User Guide, checked 2026-12-29
+- Anthropic: ["Claude Haiku 5.5 migration guide"](https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide), checked 2026-12-29

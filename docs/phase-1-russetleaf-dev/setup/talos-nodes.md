@@ -52,7 +52,7 @@ Only for a node whose version is older than the latest. A firmware update can re
 **Dell (`rl-onprem-cp02`, `rl-onprem-cp03`):**
 
 1. Download the model's latest BIOS file (an `.exe`) from Dell support as in Part 1, step 7.
-2. Format the first USB stick as FAT32: in **Disks** on the workstation (as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick), steps 1 to 3), select the stick, then **Drive Options** (⋮) → **Format Disk…**, with **Partitioning** set to **Compatible with all systems and devices (MBR / DOS)** and **Erase** left at its default, the quick option that does not overwrite the data, then **Format…** and confirm. Then choose **+** (**Create partition in unallocated space**), keep the full size, and give it the **Volume Name** `RLBIOS` and the type **For use with all systems and devices (FAT)**. Dell's update needs FAT32, which Disks does not show as a choice, so check it in a terminal:
+2. Format the first USB stick as FAT32: in **Disks** on the workstation (as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick), steps 1 to 3), select the stick, then **Drive Options** (⋮) → **Format Disk…**, with **Partitioning** set to **Compatible with all systems and devices (MBR / DOS)** and **Erase** left at its default, the quick option that does not overwrite the data, then **Format…**; a confirmation window follows, warning that the data on the stick is lost, and its **Format** button confirms (the GNOME help page says only "continue to the confirmation window, check the details, and confirm the format"). Then choose **+** (**Create partition in unallocated space**), keep the full size and select **Next**, then give it the **Volume Name** `RLBIOS` and the type **For use with all systems and devices (FAT)**, and select **Create** (the last button of the dialog: Not documented in the GNOME help, which covers only formatting; it is the button at the top right of the dialog, where **Next** was). Expected: under **Volumes**, one partition, `RLBIOS`, filling the stick. Dell's update needs FAT32, which Disks does not show as a choice, so check it in a terminal:
 
     ```bash
     lsblk -o NAME,FSTYPE,FSVER,LABEL | grep RLBIOS
@@ -66,7 +66,7 @@ Only for a node whose version is older than the latest. A firmware update can re
 
 ## Part 3: Firmware settings
 
-Open setup on each node and set the options below, then save (Dell: `Esc`, then **Y** to save; Lenovo: **F10**, then **Yes**).
+Open setup on each node and set the options below, then save and exit. Lenovo: **F10**, then **Yes**. Dell: select **Exit**, at the bottom right of the setup screen, as in the server network guide's [Part 5](server-network.md#part-5-backups-and-bios-passwords) table; whether **Exit** saves at once or first asks whether to save is a screen check, since the two guides' sources differ (the server network guide's Dell manuals give **Exit**; `Esc`, then **Y** to save, was used before): if the screen asks, choose to save. Expected, for both: the node restarts, and setup opened again (with the administrator password) shows each option as set; an option that reverted was not saved, so set it again and save.
 
 | Setting | Dell OptiPlex 3050 and 5060 | Lenovo ThinkCentre M710q |
 |---|---|---|
@@ -111,9 +111,9 @@ Talos enrolls its keys only while the firmware is in **setup mode**, with all Se
 **Dell:** in setup, under **Secure Boot**:
 
 1. **Secure Boot Enable:** on. On the 5060, **Secure Boot Mode: Deployed Mode**.
-2. **Expert Key Management** (as both Dells' screens show it; the 3050's manual writes **Expert key Management**): turn on **Enable Custom Mode**, then choose **Delete All Keys** and confirm.
+2. **Expert Key Management** (as both Dells' screens show it; the 3050's manual writes **Expert key Management**): turn on **Enable Custom Mode**, then choose **Delete All Keys**. The confirmation that follows is Not documented in Dell's manuals: it is a dialog asking whether to delete all the keys, and its button that agrees (such as **Yes** or **OK**) confirms; the other (**No** or **Cancel**) leaves the keys. Expected: the key lists (**PK**, **KEK**, **db** and `dbx`) show no keys.
 3. Leave **Enable Custom Mode** on: Dell warns that turning it off erases the changes and restores the default keys.
-4. Save and exit.
+4. Save and exit, as in Part 3: **Exit**, at the bottom right, choosing to save if the screen asks. Expected: the node restarts; setup opened again shows **Secure Boot Enable** on, **Enable Custom Mode** on, and the key lists still empty.
 
 Dell's manuals do not use the words "setup mode": that deleting all keys leaves the firmware in it is checked in Part 6, when Talos offers to enroll its keys.
 
@@ -147,7 +147,7 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
 
     Expected: a 64-character hexadecimal ID (the form of every ID in Image Factory's documentation), and an ISO of a few hundred MB. OpenTofu's `talos_image_factory_schematic` in `envs/onprem` creates the same schematic and gets the same ID.
 4. Write the ISO to the second USB stick with **Disks**, as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick), selecting `~/Downloads/talos-1.14.8/metal-amd64-secureboot.iso` as the image (step 3 downloads it to that fixed folder, since a hand-off logs step 3's block in a child shell and its `cd` does not last).
-5. Plug it into the node, start it with the **one-time boot menu**, choose **UEFI: 0000…**, and enter the administrator password, as in Part 4. The Talos boot loader's menu opens by itself, with **Enroll Secure Boot keys: auto** among its entries while the firmware is in setup mode. Choose it, press `Enter` once, and then **press nothing**: the boot loader shows a warning that counts down, and any key pressed before it ends aborts the enrollment and returns to the menu, which leaves the firmware in setup mode. When the countdown ends, it confirms the enrollment and the node restarts.
+5. Plug it into the node, start it with the **one-time boot menu**, choose **UEFI: 0000…**, and enter the administrator password, as in Part 4. Press `Esc` to bring up the boot loader's menu (Sidero Labs: "On bare-metal, hit Esc to bring up the boot menu and select the `Enroll Secure Boot keys: auto` option to enroll the keys"); if the menu has already opened by itself, go on. While the firmware is in setup mode, **Enroll Secure Boot keys: auto** is among its entries. Choose it, press `Enter` once, and then **press nothing**: the boot loader shows a warning that counts down, and any key pressed before it ends aborts the enrollment and returns to the menu, which leaves the firmware in setup mode. When the countdown ends, it confirms the enrollment and the node restarts.
 6. Start it from the USB stick again, with the password, and choose the normal Talos entry; **Enroll Secure Boot keys** is no longer offered once the keys are in. Talos starts in **maintenance mode**, waiting for its configuration, and its console shows a dashboard with its address: the reserved one (`10.10.0.11`, `10.10.0.12` or `10.10.0.13`). If it shows another address, check the reservation's MAC address against the node's, then restart the node from the stick.
 7. **Record the node's network interface and disk** from the workstation, over WireGuard, with the node's address:
 
@@ -213,7 +213,7 @@ On the console, `Alt+F1` shows the kernel log and `Alt+F2` the dashboard, whose 
 - Dell: ["Dell Systems That Can Be Upgraded from TPM Version 1.2 to 2.0"](https://www.dell.com/support/kbdoc/en-us/000132583), checked 2026-12-10
 - Lenovo: ["ThinkCentre Important Product Information Guide"](https://download.lenovo.com/pccbbs/thinkcentre_pdf/ipig_thinkcentre_201702_en.pdf) (the Setup Utility program), checked 2026-12-10
 - Lenovo: ["M710q User Guide and Hardware Maintenance Manual"](https://download.lenovo.com/pccbbs/thinkcentre_pdf/m710q_ug_hmm_en.pdf), checked 2026-12-10
-- Sidero Labs: ["Secure Boot"](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/secureboot), checked 2026-12-10
+- Sidero Labs: ["Secure Boot"](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/secureboot) ("hit Esc to bring up the boot menu"), checked 2026-12-29
 - Sidero Labs: ["ISO"](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/iso), checked 2026-12-10
 - Sidero Labs: ["Interactive Dashboard"](https://docs.siderolabs.com/talos/v1.14/deploy-and-manage-workloads/interactive-dashboard) and ["Kernel"](https://docs.siderolabs.com/talos/v1.14/reference/kernel) (the kernel log on `/dev/tty1`, the dashboard on `/dev/tty2`, switched with `Alt+F1` and `Alt+F2`; the dashboard's screens on `F1` to `Fn`), checked 2026-12-17
 - Sidero Labs: ["Resetting a machine"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/lifecycle-management/resetting-a-machine), checked 2026-12-10
@@ -223,6 +223,6 @@ On the console, `Alt+F1` shows the kernel log and `Alt+F2` the dashboard, whose 
 - Lenovo: ["Flash BIOS update - CD-ROM ISO image version" README](https://download.lenovo.com/pccbbs/thinkcentre_bios/m1aj95ausa.txt), checked 2026-12-11
 - Dell: [driver catalog `CatalogPC.cab`](https://downloads.dell.com/catalog/CatalogPC.cab) (catalog version 26.06.12: OptiPlex 3050 System BIOS 1.32.0, October 8, 2024; OptiPlex 5060 System BIOS 1.32.0, November 11, 2024), checked 2026-12-11
 - Canonical: ["Install Ubuntu Desktop"](https://ubuntu.com/tutorials/install-ubuntu-desktop), checked 2026-12-10
-- GNOME: ["Wipe everything off a removable disk"](https://help.gnome.org/users/gnome-help/stable/disk-format.html.en), checked 2026-12-10
+- GNOME: ["Wipe everything off a removable disk"](https://help.gnome.org/users/gnome-help/stable/disk-format.html.en) (the confirmation window; creating a partition is not covered), checked 2026-12-29
 - util-linux: [`wipefs`](https://manpages.ubuntu.com/manpages/noble/en/man8/wipefs.8.html) and [`lsblk`](https://manpages.ubuntu.com/manpages/noble/en/man8/lsblk.8.html) manual pages, checked 2026-12-10
 - systemd: [`loader.conf`](https://www.freedesktop.org/software/systemd/man/latest/loader.conf.html) (`secure-boot-enroll-action`), checked 2026-12-10

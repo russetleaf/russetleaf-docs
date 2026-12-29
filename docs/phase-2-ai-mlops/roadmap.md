@@ -128,7 +128,7 @@ Every **weekly progress review** recalculates each open row from that week's for
 
 | Item | Starts in | Needed by | Lead time | Status |
 |---|---|---|---|---|
-| The G and VT Spot vCPU quota ("All G and VT Spot Instance Requests", `L-3819A6DF`; AWS's default is **0**): **4 vCPUs** in `us-east-1` for russetleaf-onprem, enough for one g6.xlarge (step 1.2, decision 3 A, 2026-12-29) | Step 1.2, requested by the operator's hand-off in the Service Quotas console | Step 4.8, the first fine-tuning run | 7 days, assumed: an AWS review ("larger requests are submitted to Support"), with no time given | Not started |
+| The G and VT Spot vCPU quota ("All G and VT Spot Instance Requests", `L-3819A6DF`; AWS's default is **0**): **4 vCPUs** in `us-east-1` for russetleaf-onprem, enough for one g6.xlarge (step 1.2, decision 3 A, 2026-12-29) | Step 1.2, requested by the operator's hand-off in the Service Quotas console ([GPU Spot quota setup guide](setup/gpu-spot-quota.md)) | Step 4.8, the first fine-tuning run | 7 days, assumed: an AWS review ("larger requests are submitted to Support"), with no time given | Not started |
 | A week of online evaluation before a challenger is promoted (step 4.9, and each retrained challenger of step 4.10) | Step 4.9, when the challenger is deployed | Step 4.9, its promotion | 1 week | Not started |
 
 ## Tracking and reporting
