@@ -49,6 +49,6 @@ Each post gets a short AI-generated summary. Summaries must not slow down publis
 - KEDA: ["AWS SQS Queue"](https://keda.sh/docs/latest/scalers/aws-sqs/), checked 2026-12-27
 - KEDA: ["Scaling Deployments, StatefulSets & Custom Resources"](https://keda.sh/docs/latest/concepts/scaling-deployments/) ("When no messages are pending processing, KEDA can scale the deployment to zero."), checked 2026-12-27
 - LiteLLM: ["Fallbacks (Provider Failover)"](https://docs.litellm.ai/docs/proxy/reliability), checked 2026-12-27
-- LiteLLM: ["litellm/LICENSE at main · BerriAI/litellm"](https://github.com/BerriAI/litellm/blob/main/LICENSE) (MIT License, except the `enterprise/` directory), checked 2026-12-27
+- LiteLLM: ["litellm/LICENSE at main · BerriAI/litellm"](https://github.com/BerriAI/litellm/blob/main/LICENSE) (MIT License, except the "litellm/enterprise/" directory, under its own `litellm/enterprise/LICENSE`), checked 2026-12-29
 - LiteLLM: ["Router - Load Balancing"](https://docs.litellm.ai/docs/routing) ("Set `weight` on a deployment to pick one deployment more often than others."), checked 2026-12-27
 - LiteLLM: ["Virtual Keys"](https://docs.litellm.ai/docs/proxy/virtual_keys) (`max_budget`, `tpm_limit` and `rpm_limit`), checked 2026-12-27
