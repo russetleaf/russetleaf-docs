@@ -67,12 +67,13 @@ kubectl get nodes
     a="$(cat /dev/shm/rl-platform-app 2>/dev/null)"
     kubectl config view --minify -o jsonpath='{..namespace}'; echo
     kubectl config set-context --current --namespace=argocd
+    argocd login --core
     argocd app history "${a}" --core | tail -5
     git -C ~/GitHub/russetleaf-gitops fetch origin
     git -C ~/GitHub/russetleaf-gitops log -5 --format='%h %ad %s' --date=format:'%Y-%m-%d %H:%M' origin/main -- "platform/${a}" "bootstrap/onprem/${a}.yaml" | cat -n
     ```
 
-    **Expected:** the current namespace (note it: [Checks after a fix](#checks-after-a-fix) restores it); `Context "admin@rl-onprem" modified.`; the Application's last syncs; up to five commits that changed the component, numbered from 1 (the newest). The broken change is usually `1`, and usually a Renovate pull request whose title names the new version.
+    **Expected:** the current namespace (note it: [Checks after a fix](#checks-after-a-fix) restores it); `Context "admin@rl-onprem" modified.`; no error from `argocd login --core`; the Application's last syncs; up to five commits that changed the component, numbered from 1 (the newest). The broken change is usually `1`, and usually a Renovate pull request whose title names the new version.
 
 3. **The component's pods and events,** for the record and to confirm the cause:
 

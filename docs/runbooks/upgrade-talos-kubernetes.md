@@ -140,9 +140,26 @@ The upgrade itself.
 
 3. **Validate, plan and check.** The configs are rendered and validated in memory, then the plan's JSON is checked and deleted at once, since it holds sensitive values in clear:
 
+    First a saved plan limited to the schematic and the configs' data, checked like any plan:
+
     ```bash
     tofu init -no-color >/dev/null && echo "init ok"
-    tofu apply -no-color -auto-approve -target=talos_image_factory_schematic.this -target=data.talos_machine_configuration.node 2>&1 | grep -E '^Apply complete|Error'
+    tofu plan -no-color -target=talos_image_factory_schematic.this -target=data.talos_machine_configuration.node -out=render.tfplan 2>&1 | grep -E '^Plan:|^No changes|Error'
+    tofu show -no-color -plan=render.tfplan > /dev/shm/rl-render-plan.txt
+    tofu show -json -plan=render.tfplan > /dev/shm/rl-render-plan.json
+    AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/rl-render-plan.json; rm -f /dev/shm/rl-render-plan.json
+    ```
+
+    **Expected:** `init ok`; a `Plan:` line that creates at most the schematic (Image Factory returns the same one for the same extensions) and changes nothing else; `0 problem(s)`. Read it, `less /dev/shm/rl-render-plan.txt`, then apply the saved plan:
+
+    ```bash
+    tofu apply -no-color render.tfplan 2>&1 | grep -E '^Apply complete|Error'
+    rm -f render.tfplan /dev/shm/rl-render-plan.txt
+    ```
+
+    **Expected:** an `Apply complete!` line with the plan's counts. Then validate the configs and make the full plan:
+
+    ```bash
     configs_dir="$(mktemp -d -p /dev/shm)"
     tofu output -json machine_configs > "${configs_dir}/all.json"
     for n in rl-onprem-cp01 rl-onprem-cp02 rl-onprem-cp03; do
@@ -151,12 +168,12 @@ The upgrade itself.
     done
     shred -u "${configs_dir}"/* && rmdir "${configs_dir}"
     tofu plan -no-color -out=upgrade.tfplan 2>&1 | grep -E '^Plan:|^No changes|Error'
-    tofu show -no-color upgrade.tfplan > /dev/shm/rl-upgrade-plan.txt
-    tofu show -json upgrade.tfplan > /dev/shm/rl-upgrade-plan.json
+    tofu show -no-color -plan=upgrade.tfplan > /dev/shm/rl-upgrade-plan.txt
+    tofu show -json -plan=upgrade.tfplan > /dev/shm/rl-upgrade-plan.json
     AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/rl-upgrade-plan.json; rm -f /dev/shm/rl-upgrade-plan.json
     ```
 
-    **Expected:** `init ok`; an `Apply complete!` line that creates at most the schematic (Image Factory returns the same one for the same extensions); three lines `... is valid for metal mode`; a `Plan:` line that changes the three `talos_machine_configuration_apply` resources (and the schematic, if it changed) and never replaces `talos_machine_secrets`; `0 problem(s)`. Read the plan, `less /dev/shm/rl-upgrade-plan.txt`: the installer image's new version, and nothing the branch does not change.
+    **Expected:** three lines `... is valid for metal mode`; a `Plan:` line that changes the three `talos_machine_configuration_apply` resources (and the schematic, if it changed) and never replaces `talos_machine_secrets`; `0 problem(s)`. Read the plan, `less /dev/shm/rl-upgrade-plan.txt`: the installer image's new version, and nothing the branch does not change.
 
 4. **Apply,** save the installer image, and delete the plan:
 
@@ -228,7 +245,7 @@ Repeat steps 1 to 3 for each node, in this order: `rl-onprem-cp02` (`10.10.0.12`
     curl -sS -o /dev/null -w '%{http_code}\n' https://russetleaf.dev/
     ```
 
-    **Expected:** the node's name; the server `Tag:` at the new version; the node `Ready`, without `SchedulingDisabled`; three etcd members with one leader; `SECUREBOOT` `true`; one `pcrlockstatus` resource (from v1.14.9 on); `cri` `Running` and healthy; every volume `ready`; `security=apparmor` and `selinux=0`; `ok` from the virtual IP; Cilium's DaemonSet with three pods ready; once CoreDNS is the project's own (step 4.5), its budget with `ALLOWED DISRUPTIONS` `1` and three pods `Ready`; both MariaDB members replicating (`slaveIORunning` and `slaveSQLRunning` `true`); `200`. If the node shows `SchedulingDisabled`, `kubectl uncordon <node>`, then check again. Anything else failing: stop ([When to stop](#when-to-stop)). Only then the next node, from step 1.
+    **Expected:** the node's name; the server `Tag:` at the new version; the node `Ready`, without `SchedulingDisabled`; three etcd members with one leader; `SECUREBOOT` `true`; one `pcrlockstatus` resource (from v1.14.9 on; this resource and its output are to be confirmed at the first drill, and until then `securitystate` above is the check that counts); `cri` `Running` and healthy; every volume `ready`; `security=apparmor` and `selinux=0`; `ok` from the virtual IP; Cilium's DaemonSet with three pods ready; once CoreDNS is the project's own (step 4.5), its budget with `ALLOWED DISRUPTIONS` `1` and three pods `Ready`; both MariaDB members replicating (`slaveIORunning` and `slaveSQLRunning` `true`); `200`. If the node shows `SchedulingDisabled`, `kubectl uncordon <node>`, then check again. Anything else failing: stop ([When to stop](#when-to-stop)). Only then the next node, from step 1.
 
 After the third node: `rm -f /dev/shm/rl-upgrade-node`.
 
@@ -254,7 +271,7 @@ Only to a version in the new Talos version's support matrix, and after every nod
     shred -u /dev/shm/upgrade-k8s-dry-run.txt && echo "dry run deleted"
     ```
 
-    **Expected:** `0`, then `dry run deleted`. A larger count means objects handed over to Argo CD are still in Talos's inventory, and the upgrade would delete them: stop, and follow "Handing Cilium and Argo CD over to Argo CD" in `envs/onprem/README.md` first.
+    **Expected:** `0`, then `dry run deleted`. The `< Pruned` marker is taken from the project's hand-over procedure (`envs/onprem/README.md`), not from Sidero Labs' documentation, and is to be confirmed at the first drill against a dry run that does prune something. A larger count means objects handed over to Argo CD are still in Talos's inventory, and the upgrade would delete them: stop, and follow "Handing Cilium and Argo CD over to Argo CD" in `envs/onprem/README.md` first.
 
 3. **Upgrade:**
 
@@ -272,7 +289,7 @@ Only to a version in the new Talos version's support matrix, and after every nod
 ### Part 6: After the upgrade
 
 1. **kube-bench** on each node, once step 7.2 has added it: the command is written in from step 7.2's runbook when that step is built. **Expected:** no new failures against the last run.
-2. **The record:** the timings and anything this runbook missed go into the decision log and into this runbook, in a pull request.
+2. **The record:** the timings and anything this runbook missed go into the decision log and into this runbook, in a pull request (no command). **Expected:** a decision-log row with the date, the versions before and after, each node's upgrade time and anything that went wrong, and a pull request open for any correction to this runbook.
 
 ## When to stop
 
