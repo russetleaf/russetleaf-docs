@@ -295,3 +295,8 @@ IOChaos
 [Ll]ockdown
 vCluster
 conntrack
+[Ss]calers?
+Uvicorn
+botocore
+[Rr]edrive
+[Dd]atasources?
