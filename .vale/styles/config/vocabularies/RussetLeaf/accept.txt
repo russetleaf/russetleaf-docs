@@ -288,3 +288,4 @@ IOChaos
 [Ll]ockdown
 vCluster
 conntrack
+kubesec
