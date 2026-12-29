@@ -1,12 +1,16 @@
 # This program is licensed under the terms of the GNU General Public License v3.0.
 """Tests for tools/claude_open_items_hook.py: which replies it sends back."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+# The hook reads usage.json from the state directory; the tests never read the real one.
+STATE_HOME = tempfile.mkdtemp()
+os.environ['XDG_STATE_HOME'] = STATE_HOME
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import claude_open_items_hook as hook  # noqa: E402
 
@@ -552,3 +556,99 @@ class AgentTurnTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+NOW = 1798500000  # 2026-12-28 18:20 New York
+RESET = NOW + 3600  # the five-hour window resets 2026-12-28 19:20 New York
+
+
+class UsageStopTest(unittest.TestCase):
+    """The stop at the usage threshold, on every turn (decision log, 2026-12-29)."""
+
+    def setUp(self):
+        self.dir = Path(STATE_HOME) / 'russetleaf'
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        for name in ('usage.json', 'usage-threshold'):
+            (self.dir / name).unlink(missing_ok=True)
+
+    def save(self, five=95.0, seven=40.0, saved=NOW - 60, five_reset=RESET, seven_reset=RESET + 86400):
+        (self.dir / 'usage.json').write_text(json.dumps({
+            'five_hour_used_percentage': five, 'five_hour_resets_at': five_reset,
+            'seven_day_used_percentage': seven, 'seven_day_resets_at': seven_reset,
+            'saved_at': saved}), encoding='utf-8')
+
+    def decide(self, reply='Done.', lines=None):
+        data = {'last_assistant_message': reply}
+        if lines is not None:
+            data['transcript_path'] = transcript(lines)
+        return hook.decide(data, now=NOW)
+
+    def agent_lines(self):
+        return [tagged('<task-notification>done</task-notification>', origin='task-notification')]
+
+    def test_over_threshold_blocks_an_agent_turn(self):
+        self.save()
+        result = self.decide('', self.agent_lines())
+        self.assertIn('at or above the threshold of 90% in the five-hour window', result['reason'])
+        self.assertIn('2026-12-28 19:21 New York, one minute after 2026-12-28 19:20', result['reason'])
+
+    def test_restart_after_the_later_reset(self):
+        self.save(five=95.0, seven=92.0)
+        result = self.decide('', self.agent_lines())
+        self.assertIn('five-hour and seven-day window', result['reason'])
+        self.assertIn('2026-12-29 19:21 New York', result['reason'])
+
+    def test_under_threshold_passes(self):
+        self.save(five=89.0)
+        self.assertIsNone(self.decide('', self.agent_lines()))
+
+    def test_threshold_file_is_used(self):
+        self.save(five=75.0)
+        (self.dir / 'usage-threshold').write_text('70\n', encoding='utf-8')
+        self.assertIn('threshold of 70%', self.decide('', self.agent_lines())['reason'])
+
+    def test_missing_stale_or_passed_figures_never_block(self):
+        self.assertIsNone(self.decide('', self.agent_lines()))
+        self.save(saved=NOW - 6 * 3600 - 1)
+        self.assertIsNone(self.decide('', self.agent_lines()))
+        self.save(five_reset=NOW - 1)
+        self.assertIsNone(self.decide('', self.agent_lines()))
+        (self.dir / 'usage.json').write_text('not json', encoding='utf-8')
+        self.assertIsNone(self.decide('', self.agent_lines()))
+
+    def test_stopped_line_in_the_reply_passes(self):
+        self.save()
+        reply = 'Agents stopped at threshold: 4 agents; restart 2026-12-28 19:21 New York.'
+        self.assertIsNone(self.decide(reply, self.agent_lines()))
+
+    def stopped_entry(self, when):
+        return json.dumps({'type': 'assistant', 'timestamp': when, 'message': {
+            'role': 'assistant', 'stop_reason': 'end_turn',
+            'content': [{'type': 'text', 'text': '**Agents stopped at threshold:** 4 agents.'}]}})
+
+    def test_stopped_line_earlier_in_the_window_passes(self):
+        self.save()
+        lines = [self.stopped_entry('2026-12-28T22:00:00Z')] + self.agent_lines()
+        self.assertIsNone(self.decide('', lines))
+
+    def test_stopped_line_before_the_window_blocks(self):
+        self.save()
+        lines = [self.stopped_entry('2026-12-28T10:00:00Z')] + self.agent_lines()
+        self.assertIsNotNone(self.decide('', lines))
+
+    def test_launch_after_the_stopped_line_blocks_again(self):
+        self.save()
+        lines = [self.stopped_entry('2026-12-28T22:00:00Z'), launch('a1234567890')] + self.agent_lines()
+        self.assertIsNotNone(self.decide('', lines))
+
+    def test_operator_turn_gets_both_reasons(self):
+        self.save()
+        result = self.decide('Done.', [entry('user', 'go on')])
+        self.assertTrue(result['reason'].startswith('Claude usage is at or above'))
+        self.assertIn(hook.REASON, result['reason'])
+
+    def test_never_blocks_twice_in_a_row(self):
+        self.save()
+        self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': ''}, now=NOW))

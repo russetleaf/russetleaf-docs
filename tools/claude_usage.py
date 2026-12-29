@@ -20,6 +20,9 @@ Two modes:
               stops its agents at the threshold and schedules their restart for one minute after the reset (AGENTS.md,
               "Work resumes by itself after a usage limit").
 
+The Stop hook, tools/claude_open_items_hook.py, imports threshold() and due_stop() from here, so
+the stop is enforced after every turn, agent-only turns included, with the same figures.
+
 The threshold is 90 (per cent) unless ~/.local/state/russetleaf/usage-threshold holds another
 whole number from 1 to 100; the operator changes it in the session ("agents threshold 70"), and
 the agent writes the file. Both modes always exit 0: a problem here never blocks the status line
@@ -42,6 +45,10 @@ USAGE_FILE = STATE_DIR / 'usage.json'
 THRESHOLD_FILE = STATE_DIR / 'usage-threshold'
 DEFAULT_THRESHOLD = 90
 NEW_YORK = ZoneInfo('America/New_York')
+# Figures older than this never stop the agents: the status line stopped reporting them.
+STALE_AFTER = 6 * 3600
+# Each window: the record's key prefix, its name in messages, and its length in seconds.
+WINDOWS = (('five_hour', 'five-hour', 5 * 3600), ('seven_day', 'seven-day', 7 * 86400))
 
 
 def threshold():
@@ -62,6 +69,35 @@ def window(limits, name):
     pct = float(pct) if isinstance(pct, (int, float)) else None
     reset = int(reset) if isinstance(reset, (int, float)) else None
     return pct, reset
+
+
+def windows_over(record, limit):
+    """[(name, used per cent, resets_at, length in seconds)] for each window at or above the threshold."""
+    over = []
+    for key, name, length in WINDOWS:
+        pct, reset = record.get(f'{key}_used_percentage'), record.get(f'{key}_resets_at')
+        if isinstance(pct, (int, float)) and pct >= limit:
+            over.append((name, pct, reset if isinstance(reset, (int, float)) else None, length))
+    return over
+
+
+def due_stop(record, limit, now):
+    """[(name, resets_at, window start)] for each window that calls for the stop now.
+
+    Empty when there is no record, when it has no saved_at or is older than STALE_AFTER, and
+    for a window whose reset time has passed, so old or missing figures never stop the agents.
+    resets_at is None when the window gave no reset; the window then starts its length before now."""
+    if not isinstance(record, dict):
+        return []
+    saved = record.get('saved_at')
+    if not isinstance(saved, (int, float)) or now - saved > STALE_AFTER:
+        return []
+    due = []
+    for name, _, reset, length in windows_over(record, limit):
+        if reset is not None and reset <= now:
+            continue
+        due.append((name, reset, (reset if reset is not None else now) - length))
+    return due
 
 
 def ny_time(seconds, with_date=False):
@@ -119,8 +155,8 @@ def prompt_context(record, limit, now):
         return ('Usage: no figures saved yet (the status line saves them after the session\'s first '
                 f'response). Threshold {limit}%.')
     age = int((now - record.get('saved_at', now)) // 60)
-    parts, over = [], []
-    for key, name in (('five_hour', 'five-hour'), ('seven_day', 'seven-day')):
+    parts = []
+    for key, name, _ in WINDOWS:
         pct, reset = record.get(f'{key}_used_percentage'), record.get(f'{key}_resets_at')
         if pct is None:
             parts.append(f'{name} not reported')
@@ -129,8 +165,7 @@ def prompt_context(record, limit, now):
         if reset:
             text += f', resets {ny_time(reset, with_date=True)} New York'
         parts.append(text)
-        if pct >= limit:
-            over.append((name, reset))
+    over = [(name, reset) for name, _, reset, _ in windows_over(record, limit)]
     line = 'Usage: ' + '; '.join(parts) + f'; saved {age} min ago; threshold {limit}% (applies to each window).'
     if over:
         resets = [reset for _, reset in over if reset]
