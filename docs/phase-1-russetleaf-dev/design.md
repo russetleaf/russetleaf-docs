@@ -1407,10 +1407,10 @@ The on-premises Argo CD becomes the **hub** for other clusters. In Phase 1 the s
 
 ADRs record decisions; these set direction:
 
-- **Technical roadmap** (`docs/strategy/roadmap.md`): what comes next, in what order, and why.
+- **Technical roadmap** ([`docs/strategy/roadmap.md`](../strategy/roadmap.md)): what comes next, in what order, and why.
 - **Capacity and cost plan** (`docs/strategy/capacity-plan.md`): **load tests on premises** (k6) showing how the HPA responds on fixed nodes, the limits found, and an estimated **cost per 1,000 visitors** on AWS at different traffic levels (replaced by EKS measurements in Phase 3).
 - **Migration plan** (`docs/strategy/migration-plan.md`): for example, moving russetleaf.dev fully into AWS, or going multi-region: phases, risks, rollback points.
-- **Build-vs-buy analysis** (`docs/strategy/build-vs-buy.md`): the self-hosted stack compared with managed alternatives (for example, Grafana Cloud, managed Argo CD, Kubecost, Security Hub-only), with costs and trade-offs.
+- **Build-vs-buy analysis** ([`docs/strategy/build-vs-buy.md`](../strategy/build-vs-buy.md)): the self-hosted stack compared with managed alternatives (for example, Grafana Cloud, managed Argo CD, Kubecost, Security Hub-only), with costs and trade-offs.
 
 ### Knowledge sharing
 

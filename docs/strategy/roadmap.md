@@ -53,7 +53,7 @@ The [improvements list](../phase-1-russetleaf-dev/improvements.md) had 101 rows 
 | Naming briefs and reviews pending the operator | I1-134 to I1-141, I1-147, I1-148, I1-180 | When the operator answers each brief |
 | Process and drills | I1-50, I1-120, I1-121, I1-133, I1-175 | By each Deferred row's Due; the rest at step 9.3 |
 
-Doing a theme's rows in one change reduces the overhead each change carries (a pull request, its checks, the governance documents it updates), which the [documentation style guide](../standards/documentation.md) and `AGENTS.md`'s rule "Fix related gaps in the same piece of work" both favor. The table gives examples, not the list: the list itself stays the one source of each row's status.
+Doing a theme's rows in one change reduces the overhead each change carries (a pull request, its checks, the governance documents it updates), which the [documentation style guide](../standards/documentation.md) and [`AGENTS.md`](https://github.com/russetleaf/russetleaf-docs/blob/main/AGENTS.md)'s rule "Fix related gaps in the same piece of work" both favor. The table gives examples, not the list: the list itself stays the one source of each row's status.
 
 ### 5. Estimates for the later phases
 
@@ -65,7 +65,7 @@ Doing a theme's rows in one change reduces the overhead each change carries (a p
 ### 6. A migration is a separate decision
 
 - The step 8.7 spec's [decision 1](../specs/phase-1/8.7-strategy-documents.md#decisions) (**pending the operator**) chooses which migration the migration plan describes in depth: moving russetleaf.dev fully into AWS (option A, recommended), or a second site in AWS as a standby (option B). Its [decision 2](../specs/phase-1/8.7-strategy-documents.md#decisions) (**pending**) sets how the capacity plan's AWS prices are worked out. Both documents are written once those are answered.
-- Either migration would run the site on AWS at a recurring cost of the order of the Phase 3 design's $510–$555 a month, against the on-premises cluster's power and hardware, so it is a money decision and a scope change, which `AGENTS.md` reserves to the operator.
+- Either migration would run the site on AWS at a recurring cost of the order of the Phase 3 design's $510–$555 a month, against the on-premises cluster's power and hardware, so it is a money decision and a scope change, which [`AGENTS.md`](https://github.com/russetleaf/russetleaf-docs/blob/main/AGENTS.md) reserves to the operator.
 - AWS Prescriptive Guidance recommends "rehosting, relocating, or replatforming the application and then modernizing the application after the migration is complete" ([About the migration strategies](https://docs.aws.amazon.com/prescriptive-guidance/latest/large-migration-guide/migration-strategies.html)); Phase 3 builds and tests the target such a replatform would move to, so the earliest point at which a migration rests on a tested design is after Phase 3.
 
 ## Assumptions
