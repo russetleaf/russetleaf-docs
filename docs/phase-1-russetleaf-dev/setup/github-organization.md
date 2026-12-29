@@ -107,11 +107,11 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
     | Repo | Required checks |
     |---|---|
     | `russetleaf-docs` | `build`, `checks / bash`, `checks / docs`, `python-tools`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
-    | `russetleaf-gitops` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor`; from step 3.1, also `manifests` |
+    | `russetleaf-gitops` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor`; from step 3.1, also `manifests`; from step 5.4, also `kind-platform` |
     | `russetleaf-infra` | `bash / bash`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor`; from step 2.4, also `plan-github` and `static` |
-    | `russetleaf-wordpress` | `bash / bash`, `dependency-review`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor` |
+    | `russetleaf-wordpress` | `bash / bash`, `dependency-review`, `docs / docs`, `security / checkov`, `security / gitleaks`, `security / zizmor`; from step 5.4, also `ci-kind` |
 
-    From step 2.4 the rulesets are managed by OpenTofu in `russetleaf-infra/envs/github` (`rulesets.tf`), which imports the ones created here; a later change is made there, never in the settings page. Step 2.4 adds `plan-github` and `static` to `russetleaf-infra`'s required checks, from its OpenTofu workflows, and turns on **Require branches to be up to date before merging** (`strict_required_status_checks_policy: true`) for that repo only, so the saved plan its apply uses was made from the code that merged ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 7). Step 3.1's `manifests` job in `russetleaf-gitops` (every Application rendered, schema-checked and scanned) is among that repo's required checks in `rulesets.tf`, added once the job existed (decision log, 2026-12-27); a build from scratch creates the ruleset here without it, and step 3.1's apply adds it.
+    From step 2.4 the rulesets are managed by OpenTofu in `russetleaf-infra/envs/github` (`rulesets.tf`), which imports the ones created here; a later change is made there, never in the settings page. Step 2.4 adds `plan-github` and `static` to `russetleaf-infra`'s required checks, from its OpenTofu workflows, and turns on **Require branches to be up to date before merging** (`strict_required_status_checks_policy: true`) for that repo only, so the saved plan its apply uses was made from the code that merged ([step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 7). Step 3.1's `manifests` job in `russetleaf-gitops` (every Application rendered, schema-checked and scanned) is among that repo's required checks in `rulesets.tf`, added once the job existed (decision log, 2026-12-27); a build from scratch creates the ruleset here without it, and step 3.1's apply adds it. Step 5.4 adds `ci-kind` (`russetleaf-wordpress`: the chart installed and tested in a throwaway kind cluster) and `kind-platform` (`russetleaf-gitops`: changed platform components started in kind) the same way, once both workflows are on each repo's `main`, so no open pull request waits for a check its branch cannot report ([step 5.4 spec](../../specs/phase-1/5.4-ci-test-clusters.md)).
 
 3. Create the ruleset, with the repo's checks in `checks` (`15368` is the GitHub Actions app, so only a check from the repo's own workflows counts):
 
@@ -201,7 +201,7 @@ Workflows in the organization's repos may use only the organization's own action
     - In **Allow or block specified actions and reusable workflows**, enter the outside actions the repos use, each for all its versions (`@*`), so Renovate's updates to newer pinned commits still match:
 
         ```text
-        DavidAnson/markdownlint-cli2-action@*, jdx/mise-action@*, kujov/gitlab-sync@*, ossf/scorecard-action@*, renovatebot/github-action@*
+        DavidAnson/markdownlint-cli2-action@*, helm/kind-action@*, jdx/mise-action@*, kujov/gitlab-sync@*, ossf/scorecard-action@*, renovatebot/github-action@*
         ```
 
     - Leave **Require actions to be pinned to a full-length commit SHA** cleared. The repos' own workflows already pin every action by commit (zizmor and Checkov check it), but two of the actions they use call others by tag (`actions/upload-pages-artifact` calls `actions/upload-artifact@v4`, and `kujov/gitlab-sync` calls `actions/checkout@v5`), which the setting could refuse ([improvements list](../improvements.md)).
