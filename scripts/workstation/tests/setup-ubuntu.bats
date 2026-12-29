@@ -194,6 +194,31 @@ exit 255"
   [ ! -e "${BATS_TEST_TMPDIR}/.local/libexec" ]
 }
 
+@test "rl-agent-push-audit is installed read-only beside the token module" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local dir="${BATS_TEST_TMPDIR}/.local/bin" tools="${SCRIPTS_DIR}/../../tools"
+  cmp -s "${tools}/agent_push_audit.py" "${dir}/rl-agent-push-audit"
+  [ "$(stat -c %a "${dir}/rl-agent-push-audit")" = 555 ]
+  [ ! -L "${dir}/rl-agent-push-audit" ]
+}
+
+@test "the agent push audit timer runs the installed copy daily at 06:00 New York time" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  stub_script systemctl "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/systemctl.log'"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local units="${BATS_TEST_TMPDIR}/.config/systemd/user"
+  grep -qx "ExecStart=${BATS_TEST_TMPDIR}/.local/bin/rl-agent-push-audit" "${units}/rl-agent-push-audit.service"
+  grep -qx 'Type=oneshot' "${units}/rl-agent-push-audit.service"
+  grep -qx 'OnCalendar=\*-\*-\* 06:00:00 America/New_York' "${units}/rl-agent-push-audit.timer"
+  grep -qx 'Persistent=true' "${units}/rl-agent-push-audit.timer"
+  grep -qx -- '--user enable --now rl-agent-push-audit.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
+}
+
 @test "a second run replaces rl-agent-push with the repo's copy" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run

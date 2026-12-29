@@ -33,6 +33,7 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 
 | Credential | Where it lives | What it reaches | Rotation | What breaks while it is replaced |
 |---|---|---|---|---|
+| Agent push App private key (`russetleaf-agent-push`) | The workstation's GNOME keyring only, the item `GitHub russetleaf-agent-push - app private key`; no copy in Bitwarden ([agent push credential spec](../specs/phase-1/agent-push-credential.md), decision 8) | Minting installation tokens with Contents write on five repositories, which the rulesets hold to `agent/` branches, and `main` in `russetleaf-agent-state` | Yearly | Background agents' pushes while the operator is away, until the new key is stored; agents push over SSH meanwhile |
 | Bitwarden API key | The break-glass kit only (printed and encrypted copies), never the vault (decision log, 2026-12-27) | Signs the Bitwarden CLI in to the project's account without a YubiKey; the vault still needs the master password to unlock | On events | The CLI on the workstation, until it signs in with the new key |
 | Git signing key | The workstation (`~/.ssh/`, its passphrase in `rl-onprem-ws01 - RussetLeaf Git signing key`); its public part on GitHub and GitLab | Commits that show as verified | On events | Signed commits, until the new key is added |
 | GitHub CLI token | The workstation: the system keyring, or `~/.config/gh/hosts.yml` when there is none (`gh auth status` shows which) | The operator's GitHub account, with the scopes granted at `gh auth login` | On events | `gh` on the workstation, until it signs in again |
@@ -179,6 +180,10 @@ export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 bw lock
 unset BW_SESSION
 ```
+
+### Agent push app private key
+
+Follow the [agent push credential runbook](revoke-agent-push-credential.md), whose steps are written out there in full: suspend the App's installation, which blocks every token at once; generate a new key, store it in the keyring and check it; delete the old keys on GitHub; remove what the App should not have pushed; then reinstate the installation and check that the new key mints a token.
 
 ### Bitwarden API key
 

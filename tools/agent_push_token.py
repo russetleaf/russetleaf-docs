@@ -6,7 +6,9 @@ The token-minting core of the agent push credential (docs/specs/phase-1/agent-pu
 option C; the operator's answers of 2026-12-29: decision 1 A, a GitHub App; decision 2 A, Contents
 write and Metadata on five repositories; decision 4 A, the App's private key in the GNOME keyring
 through libsecret, a token minted per push; decision 5 A, one installed command, rl-agent-push,
-which is tools/agent_push.py and imports this module from beside it).
+which is tools/agent_push.py and imports this module from beside it; decision 6 A, the daily
+audit, tools/agent_push_audit.py, which mints tokens with Contents and Metadata read only,
+READ_PERMISSIONS, the only other permission set mint() accepts).
 
 The keyring item is stored (by the setup guide, not by this module) as the spec's item 3 says:
 
@@ -61,8 +63,8 @@ like, so the environment cannot send a credential elsewhere or trust another cer
 Signing uses the `cryptography` package (Ubuntu's python3-cryptography); nothing else outside the
 standard library.
 
-Usage, as the check of the keyring item that mints a token and revokes it at once (prints no
-secret):
+Usage, as the check of the keyring item that mints a read-only token (READ_PERMISSIONS: Contents
+and Metadata read) and revokes it at once (prints no secret):
 
   python3 -I ~/.local/bin/agent_push_token.py check --repository russetleaf-docs
 """
@@ -98,9 +100,13 @@ REPOSITORIES = frozenset({
     "russetleaf-agent-state", "russetleaf-docs", "russetleaf-gitops", "russetleaf-infra",
     "russetleaf-wordpress"})
 PERMISSIONS = {"contents": "write"}
-# What a granted token may hold: the permissions asked for, and Metadata read, which every App
-# with repository permissions holds (decision 2 A).
-ALLOWED_GRANT = {"contents": "write", "metadata": "read"}
+# The daily audit's token (decision 6 A, the spec's item 5): Metadata and Contents read only.
+READ_PERMISSIONS = {"contents": "read", "metadata": "read"}
+# The only permission sets a token may be asked for: the push's and the audit's.
+PERMISSION_SETS = (PERMISSIONS, READ_PERMISSIONS)
+# Metadata read, which every App with repository permissions holds (decision 2 A), may be
+# granted beside what was asked for.
+IMPLIED_GRANT = {"metadata": "read"}
 JWT_BACKDATE = 60      # seconds: GitHub's recommended iat, 60 seconds in the past
 JWT_LIFETIME = 540     # seconds after now: under GitHub's 10-minute limit, with a margin
 HTTP_TIMEOUT = 30      # seconds
@@ -285,8 +291,13 @@ def github_message(parsed):
     return ""
 
 
-def mint(app_id, installation_id, repository, private_key=None, request=http, now=None):
-    """Return an InstallationToken for one repository with Contents write only."""
+def mint(app_id, installation_id, repository, private_key=None, request=http, now=None,
+         permissions=None):
+    """Return an InstallationToken for one repository with Contents write only, or, for the
+    daily audit, with permissions=READ_PERMISSIONS (Contents and Metadata read only)."""
+    permissions = dict(PERMISSIONS if permissions is None else permissions)
+    if permissions not in PERMISSION_SETS:
+        raise TokenError("a token is asked for with the push's or the audit's permissions only")
     if repository not in REPOSITORIES:
         raise TokenError(f"{repository!r} is not one of the App's repositories")
     if not str(installation_id).isdigit():
@@ -294,14 +305,16 @@ def mint(app_id, installation_id, repository, private_key=None, request=http, no
     key = private_key if private_key is not None else read_private_key()
     app_jwt = build_jwt(key, app_id, now=now)
     status, parsed = request("POST", f"{API}/app/installations/{installation_id}/access_tokens",
-                             app_jwt, {"repositories": [repository], "permissions": PERMISSIONS})
+                             app_jwt, {"repositories": [repository], "permissions": permissions})
     if status != 201 or not isinstance(parsed, dict) or not isinstance(parsed.get("token"), str):
         raise TokenError(f"GitHub refused the token: HTTP {status}{github_message(parsed)}")
     token = InstallationToken(parsed["token"], repository, parsed.get("expires_at"))
     granted = parsed.get("permissions")
     names = [item.get("name") for item in parsed.get("repositories") or [] if isinstance(item, dict)]
-    wider = (not isinstance(granted, dict) or granted.get("contents") != "write"
-             or any(ALLOWED_GRANT.get(name) != level for name, level in granted.items()))
+    allowed = {**IMPLIED_GRANT, **permissions}
+    wider = (not isinstance(granted, dict)
+             or any(granted.get(name) != level for name, level in permissions.items())
+             or any(allowed.get(name) != level for name, level in granted.items()))
     if wider or names != [repository]:
         problem = "GitHub granted a token wider than asked, or not for that repository"
         try:
@@ -327,15 +340,18 @@ def revoke(token, request=http):
 
 
 def main(argv=None, request=http, read_ids=read_app_ids):
-    """`check`: mint a token and revoke it at once; print only the repository and the expiry."""
+    """`check`: mint a read-only token (READ_PERMISSIONS) and revoke it at once; print only the
+    repository and the expiry. The check needs no write access, so it asks for none."""
     parser = argparse.ArgumentParser(description="Mint and revoke a russetleaf-agent-push token.")
     sub = parser.add_subparsers(dest="command", required=True)
-    check = sub.add_parser("check", help="mint a token for one repository and revoke it at once")
+    check = sub.add_parser("check", help="mint a read-only token for one repository and revoke it "
+                                         "at once")
     check.add_argument("--repository", required=True, choices=sorted(REPOSITORIES))
     args = parser.parse_args(argv)
     try:
         app_id, installation_id = read_ids()
-        token = mint(app_id, installation_id, args.repository, request=request)
+        token = mint(app_id, installation_id, args.repository, request=request,
+                     permissions=READ_PERMISSIONS)
         print(f"Minted a token for {token.repository}, expiring {token.expires_at}")
         revoke(token, request=request)
         print("Revoked it")

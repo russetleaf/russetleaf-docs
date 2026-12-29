@@ -136,7 +136,7 @@ GitHub's page: [installing your own GitHub App](https://docs.github.com/en/apps/
 
     **Expected:** exactly five lines from the search, `label = GitHub russetleaf-agent-push - app private key`, `attribute.service = russetleaf-agent-push`, `attribute.kind = private-key`, `attribute.app-id = <the App ID>` and `attribute.installation-id = <the installation ID>`, the two numbers that step 1 printed (in any order; the format of `secret-tool search`'s output is not on its manual page, so these lines are checked on the screen; two of each means a second item was stored, so remove both with `secret-tool clear service russetleaf-agent-push kind private-key` and run step 1 again); `bytes:` followed by a number between about 1600 and 1800 for GitHub's 2048-bit key; and `-----BEGIN RSA PRIVATE KEY-----`, the header of the `PKCS#1 RSAPrivateKey` format that GitHub's page names.
 
-3. **Check the item: works.** The stored key is the downloaded file byte for byte, its fingerprint is the one GitHub lists, and it mints a token for each of the five repositories, which the check revokes at once; no key or token is shown:
+3. **Check the item: works.** The stored key is the downloaded file byte for byte, its fingerprint is the one GitHub lists, and it mints a read-only token (**Contents** and **Metadata** read) for each of the five repositories, which the check revokes at once; no key or token is shown:
 
     ```bash
     pem="$(ls -t ~/Downloads/russetleaf-agent-push.*.private-key.pem 2>/dev/null | head -n 1)"
@@ -148,7 +148,7 @@ GitHub's page: [installing your own GitHub App](https://docs.github.com/en/apps/
     done
     ```
 
-    **Expected:** `keyring item: match`; a `fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the new key (GitHub's page gives this command for that comparison, there reading the `.pem` file); and, with the App ID and the installation ID read from the item's attributes as `rl-agent-push` reads them, for each of the five repositories, `Minted a token for <repository>, expiring <time>` followed by `Revoked it`. The module refuses, and revokes, any token that grants more than **Contents** write and **Metadata** read or another repository, and prints `agent_push_token:` with the reason; an error then means Part 2's permissions or Part 4's repositories differ from this guide. Keep the download until every check in this step has passed, the token minted for all five repositories included: until then the download is the only proof of which key GitHub holds, and a failed mint may need the key stored again.
+    **Expected:** `keyring item: match`; a `fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the new key (GitHub's page gives this command for that comparison, there reading the `.pem` file); and, with the App ID and the installation ID read from the item's attributes as `rl-agent-push` reads them, for each of the five repositories, `Minted a token for <repository>, expiring <time>` followed by `Revoked it`. The check asks for **Contents** read and **Metadata** read only, since it needs no write access; the module refuses, and revokes, any token that grants more than that or another repository, and prints `agent_push_token:` with the reason; an error then means Part 2's permissions or Part 4's repositories differ from this guide. The **Contents** write that pushes need is checked in Part 8, step 2, by `rl-agent-push --check`, which mints the push's own token once the setup script has installed the command. Keep the download until every check in this step has passed, the token minted for all five repositories included: until then the download is the only proof of which key GitHub holds, and a failed mint may need the key stored again.
 
 ## Part 6: Delete the download
 
@@ -199,9 +199,23 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
     [ "${name}" = agent/test-app ] && echo "GitHub agent/test-app: exists" || echo "GitHub agent/test-app: does not exist"
     ```
 
-    **Expected:** `~/.local/bin/rl-agent-push`; the ruleset names, among them `agent-branches`, `agent-branch-rules`, `main`, `main-updates` and `tags`; `worktree path: free`; `local agent/test-app: does not exist`; and `GitHub agent/test-app: does not exist`. Anything else is left from an earlier test: remove it as in step 4 first.
+    **Expected:** `~/.local/bin/rl-agent-push`; the ruleset names, among them `agent-branches`, `agent-branch-rules`, `main`, `main-updates` and `tags`; `worktree path: free`; `local agent/test-app: does not exist`; and `GitHub agent/test-app: does not exist`. Anything else is left from an earlier test: remove it as in step 5 first.
 
-2. **Make the test commit and push it with the App.** Git signs the commit with the Git signing key through the desktop session's SSH agent; if the agent does not hold the key, it asks for the key's passphrase, from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
+2. **Check Contents write for each repository.** `rl-agent-push --check` mints a token with the push's own permission, **Contents** write, for the repository whose SSH address is the clone's `origin`, and revokes it at once, pushing nothing; it reads only `remote.origin.url`, so each repository is checked from an empty temporary repository in `${XDG_RUNTIME_DIR}` whose `origin` is that repository's address, removed after its check. Nothing prompts:
+
+    ```bash
+    for repo in russetleaf-agent-state russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress; do
+      dir="$(mktemp -d "${XDG_RUNTIME_DIR}/rl-agent-check.XXXXXX")"
+      git -C "${dir}" init -q && git -C "${dir}" remote add origin "git@github.com:russetleaf/${repo}.git" \
+        && (cd "${dir}" && rl-agent-push --check)
+      echo "${repo}: exit $?"
+      rm -rf "${dir}"
+    done
+    ```
+
+    **Expected:** for each of the five repositories, `rl-agent-push: minted a token for <repository>, expiring <time>`, `rl-agent-push: revoked it` and `<repository>: exit 0`. The module asks GitHub for **Contents** write on that one repository, and refuses, and revokes, a token whose permissions are not exactly **Contents** write and **Metadata** read or that names another repository, so a minted token proves the push's permission. A line starting `rl-agent-push:` with GitHub's refusal and `exit 1` means Part 2's permissions or Part 4's repositories differ from this guide: check them as in Part 4, step 4, and run this step again. `exit 3` means a token was minted but not revoked: it stays valid until it expires, at most an hour, unless the App is suspended as in the [agent push credential revocation runbook](../../runbooks/revoke-agent-push-credential.md).
+
+3. **Make the test commit and push it with the App.** Git signs the commit with the Git signing key through the desktop session's SSH agent; if the agent does not hold the key, it asks for the key's passphrase, from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
 
     ```bash
     git -C ~/GitHub/russetleaf-docs fetch origin main
@@ -212,7 +226,7 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
 
     **Expected:** the commit is made; `rl-agent-push` reports the push of `agent/test-app` without asking for a YubiKey touch. Then `gh api repos/russetleaf/russetleaf-docs/branches/agent/test-app --jq .commit.commit.verification.verified` prints `true`, and the repository's activity view (`https://github.com/russetleaf/russetleaf-docs/activity`) shows the push by `russetleaf-agent-push[bot]`.
 
-3. **Try a push to `main`, which must be refused:**
+4. **Try a push to `main`, which must be refused:**
 
     ```bash
     (cd "${XDG_RUNTIME_DIR}/rl-agent-test-app" && rl-agent-push main)
@@ -220,7 +234,7 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
 
     **Expected:** refused, with nothing pushed: `rl-agent-push` refuses any branch but `agent/<name>` outside `russetleaf-agent-state`, and if a push of `main` ever reached GitHub with the App's token, the `main` and `main-updates` rulesets would refuse it. A refusal by the rulesets themselves, for a token used outside the command, is tested by the spec's acceptance criteria.
 
-4. **Clean up:** remove the temporary worktree and delete the test branch, locally and on GitHub (as the operator, over SSH, since the App cannot delete it through the rulesets' bypass):
+5. **Clean up:** remove the temporary worktree and delete the test branch, locally and on GitHub (as the operator, over SSH, since the App cannot delete it through the rulesets' bypass):
 
     ```bash
     git -C ~/GitHub/russetleaf-docs worktree remove --force "${XDG_RUNTIME_DIR}/rl-agent-test-app"
@@ -236,6 +250,7 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
 - [ ] One keyring item has the label `GitHub russetleaf-agent-push - app private key` and the attributes `service` `russetleaf-agent-push`, `kind` `private-key`, `app-id` and `installation-id`; its fingerprint matches the App's only key on GitHub; and `tools/agent_push_token.py check` mints and revokes a token for each of the five repositories (Part 5).
 - [ ] No `russetleaf-agent-push.*.private-key.pem` is left in `~/Downloads` (Part 6).
 - [ ] `gh variable get AGENT_PUSH_APP_ID -R russetleaf/russetleaf-infra` prints the App ID (Part 7).
+- [ ] `rl-agent-push --check` mints and revokes a **Contents** write token for each of the five repositories (Part 8).
 - [ ] `rl-agent-push agent/test-app` pushes a commit that shows **Verified**, and `rl-agent-push main` is refused (Part 8).
 
 ## If something goes wrong
