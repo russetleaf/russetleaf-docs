@@ -218,7 +218,7 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | NAT Gateways | 3 (one per AZ, demos included) + light data processing | ~$100 |
 | Public IPv4 addresses | ~6 (ALB + NAT), $0.005/hr each | ~$22 |
 | CloudFront | ~1 TB out / 10M requests (on-demand pricing, or a flat-rate plan; the project uses the Free plan, [ADR 3009](adr/3009-edge-waf-on-cloudfront-free-plan.md)) | $0–$15 |
-| AWS WAF | 1 web ACL, 7 managed rule groups and 2 custom rules (if left running) | ~$15 |
+| AWS WAF | The ALB's web ACL (if left running): through January 2027, 1 web ACL, 7 managed rule groups and 2 custom rules plus requests; from February 2027, AWS WAF's new pricing, $0.01 an hour for the ALB as a protected resource (~$7.30) plus $0.60 per million requests, with no rule charge, since none of its rule groups is premium. The edge's always-on web ACL stays in the CloudFront Free plan at $0 (the always-on cost below) | ~$15; ~$8 from February 2027 |
 | S3 (media) | ~50 GB + requests, versioning on | ~$2 |
 | Secrets Manager | ~5 secrets | ~$2 |
 | KMS key for the demo stack's secrets | `alias/rl-aws-secrets` in `envs/aws-edge`, always on: $1 a month, then $2 and $3 after its first and second yearly rotations (Phase 3 step 1.6 decision 7) | ~$1–$3 |
@@ -233,14 +233,14 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | kube-bench | One Job per node pool, every demo (in `demo-up`) | $0 |
 | Loki log storage (S3) | 14-day retention, demo-hours volume | <$1 |
 | Tempo trace storage (S3) | 7-day retention, demo-hours volume | <$1 |
-| CloudTrail + GuardDuty | Organization trail (management events); GuardDuty, with EKS audit-log monitoring if Phase 3 step 1.4 turns on EKS Protection | ~$1–5 |
+| CloudTrail + GuardDuty | Organization trail (management events); GuardDuty, with EKS audit-log monitoring (EKS Protection, a few cents a month, Phase 3 step 1.4 decision 3) | ~$1–5 |
 | Security Hub + Config + KMS | Organization-wide standards; focused Config recording; KMS keys for logs and backups | ~$5–15 |
 | Alerting (SNS, Amazon Q Developer in chat applications, Slack free plan) | CloudWatch alarms and budget alerts to Slack | $0 |
-| **Total** | | **~$516–$578 / month** |
+| **Total** | | **~$516–$578 / month; ~$509–$571 from February 2027** |
 
-The last two rows (CloudTrail and GuardDuty; Security Hub, Config and KMS) are organization-wide services, already counted in the on-premises environment's always-on cost; without them, the demo stack alone is about **$510–$555 / month** if left running. GuardDuty RDS Protection's ~$2 a month in the RDS row is billed only while the instance exists, so it counts toward the demo stack, not the organization-wide rows, and falls within the totals' rounding.
+The last two rows (CloudTrail and GuardDuty; Security Hub, Config and KMS) are organization-wide services, already counted in the on-premises environment's always-on cost; without them, the demo stack alone is about **$510–$555 / month** if left running, and about **$503–$548** from February 2027, when AWS WAF's pricing changes ([AWS WAF pricing](https://aws.amazon.com/waf/pricing/): "Web ACL, rule, rule group, capacity, body inspection, CAPTCHA, and Challenge charges are removed."). GuardDuty RDS Protection's ~$2 a month in the RDS row is billed only while the instance exists, so it counts toward the demo stack, not the organization-wide rows, and falls within the totals' rounding. GuardDuty EKS Protection (decided on 2026-12-29) is billed per million EKS audit-log events analyzed ($1.60 a million for the first 100 million in `us-east-1`), and only the demo cluster produces them, so it adds a few cents a month at 20 demo hours, after a 30-day free trial in each Region; it stays in the CloudTrail and GuardDuty row's range, leaves the totals unchanged, and is checked on the first bill.
 
-GuardDuty EKS Runtime Monitoring, if used instead of Falco, is billed per vCPU monitored and would add roughly $10–$20/month at this size.
+GuardDuty EKS Runtime Monitoring stays off (Phase 3 step 1.4's decision 4, 2026-12-29), since Falco is the runtime detection control; it is billed per vCPU monitored and would have added roughly $10–$20/month at this size, so it adds nothing to the totals.
 
 ## aws.russetleaf.dev between demos
 
@@ -299,7 +299,7 @@ Each demo creates a new RDS instance, so content needs a plan:
 
 | Item | Est. monthly cost (USD) |
 |---|---|
-| CloudFront flat-rate Free plan (distribution, edge WAF, Route 53 hosted zone and queries) | $0 |
+| CloudFront flat-rate Free plan (distribution, edge WAF, Route 53 hosted zone and queries; the plan includes AWS WAF, so AWS WAF's pricing change of February 2027 does not apply to it) | $0 |
 | S3 (offline page + aws.russetleaf.dev media) | <$0.50 |
 | ACM certificates | $0 |
 | RDS final snapshot storage | <$0.25 |
@@ -307,7 +307,7 @@ Each demo creates a new RDS instance, so content needs a plan:
 
 ### Short AWS demos
 
-The full AWS design costs roughly **$0.80 an hour** while running (about $0.10 of it the second and third NAT gateways and their addresses, added on 2026-12-29, and about $0.003 GuardDuty RDS Protection on the database, decided on 2026-12-29 and to be checked on the first bill). Run `tofu apply` in `envs/aws`, run the end-to-end verification (Phase 3 step 5.2), then tear it down. The `demo-up` and `demo-down` GitHub Actions workflows in `russetleaf-infra` do this in the right order, and a scheduled safety-net workflow alerts (or tears down) if the stack is left running too long; see [Building it from scratch](../overview.md#building-it-from-scratch). The always-on edge (`envs/aws-edge`) is never destroyed, so aws.russetleaf.dev switches to its offline page automatically.
+The full AWS design costs roughly **$0.80 an hour** while running (about $0.10 of it the second and third NAT gateways and their addresses, added on 2026-12-29, and about $0.003 GuardDuty RDS Protection on the database, decided on 2026-12-29 and to be checked on the first bill). From February 2027, the ALB's web ACL costs $0.01 an hour instead of about $0.02 (AWS WAF's new pricing), about $0.20 less at 20 demo hours, within the rounding of the figures below. Run `tofu apply` in `envs/aws`, run the end-to-end verification (Phase 3 step 5.2), then tear it down. The `demo-up` and `demo-down` GitHub Actions workflows in `russetleaf-infra` do this in the right order, and a scheduled safety-net workflow alerts (or tears down) if the stack is left running too long; see [Building it from scratch](../overview.md#building-it-from-scratch). The always-on edge (`envs/aws-edge`) is never destroyed, so aws.russetleaf.dev switches to its offline page automatically.
 
 | Demo time per month | Est. cost |
 |---|---|
@@ -337,7 +337,8 @@ These parts of Phase 1's shared platform sections apply only to the EKS site.
 
 ### Intrusion detection and prevention
 
-- **EKS:** audit logs go to **CloudWatch** (already planned), and **GuardDuty's EKS audit-log monitoring**, if Phase 3 step 1.4 turns on EKS Protection (off organization-wide until then), flags known attack patterns automatically. **CloudWatch Logs metric filters** for the persistence alerts (`KubeWorkloadCreatedOutsideArgoCD`, `KubeAdmissionWebhookChanged`, `KubeTokenSecretCreated`) raise CloudWatch alarms to `#rl-security`, created and destroyed with the demo stack.
+- **EKS:** audit logs go to **CloudWatch** (already planned), and **GuardDuty's EKS audit-log monitoring** (EKS Protection, on organization-wide by Phase 3 step 1.4's decision 3, 2026-12-29, from GuardDuty's own independent stream of the audit logs) flags known attack patterns automatically. **CloudWatch Logs metric filters** for the persistence alerts (`KubeWorkloadCreatedOutsideArgoCD`, `KubeAdmissionWebhookChanged`, `KubeTokenSecretCreated`) raise CloudWatch alarms to `#rl-security`, created and destroyed with the demo stack.
+- **Runtime on the EKS nodes:** **Falco**, with the same rules and process allow-lists as on premises and its alerts to `#rl-security` (Phase 3 step 2.4, [ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)), is the runtime detection control; **GuardDuty Runtime Monitoring stays off** (Phase 3 step 1.4's decision 4, 2026-12-29), so no second privileged agent runs on each node, and Security Hub's GuardDuty.7 and GuardDuty.11 are an accepted deviation in the [statement of applicability](../security/controls-matrix.md).
 
 ### Compromised containers
 
