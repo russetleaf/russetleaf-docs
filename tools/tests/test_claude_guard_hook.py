@@ -353,6 +353,66 @@ REVIEW3_CASES = [
 RUNS_MARKDOWN_CASES = [
     'bash docs/x.md', 'sh < docs/x.md', 'cat docs/x.md | bash', 'source docs/x.md', '. docs/x.md',
     'python3 docs/x.md', '/bin/sh /home/operator/.claude/jobs/x/tmp/pr-body.md', 'cd docs && zsh x.md',
+    # v3.1: still refused after reading is allowed: a pipe from a reader into an interpreter,
+    # and awk or sed given a program that runs commands, writes files or loads a file.
+    "echo 'bash x.md' | bash", 'grep -h x docs/x.md | sh', 'git show HEAD:docs/x.md | python3',
+    "awk '{print}' docs/x.md | bash", 'sed -n p docs/x.md | sh', "sed -n '1p' docs/x.md 2>&1 | bash",
+    "awk -F'|' '{print $2}' docs/x.md | sh", 'echo hi > .github/x.md; bash .github/x.md',
+    'awk -f docs/x.md', 'awk -f prog docs/x.md', "awk '{system($0)}' docs/x.md",
+    'cat docs/x.md | awk \'{print | "sh"}\'', "gawk -i docs/inc.md 'BEGIN{}'", 'awk \'@include "docs/x.md"\'',
+    "awk '{print}' docs/x.md > run.sh", 'rg --pre bash x docs/x.md',
+    'x=1 bash docs/x.md', 'do bash docs/x.md', '(source docs/x.md)', 'bash -c "cat docs/x.md"',
+    # v3.1: forms v3 allowed: run by its path, read as make's or pre-commit's configuration,
+    # other interpreters, eval, and sed given a file of scripts.
+    './docs/x.md', 'cd docs && ./x.md', 'exec docs/x.md', 'env ./docs/x.md', 'timeout 5 ./docs/x.md',
+    'make -f docs/x.md', 'make --file=docs/x.md', 'pre-commit run -c docs/x.md',
+    'pre-commit run --config docs/x.md', 'lua docs/x.md', 'luajit docs/x.md', 'php docs/x.md',
+    'eval "$(cat docs/x.md)"', 'sed -f docs/x.md y', 'sed -nf docs/x.md y', 'sed --file=docs/x.md y',
+    # The re-review of 2026-12-29: awk reads `p /x/ p` as a division, so a program that looks
+    # like regular-expression rules can call system(); awk is off the allowlist, and every awk
+    # given a Markdown file is checked as by v3, which refuses it.
+    "awk 'p /system(\"cat docs/x.md\")/ p' docs/x.md", "awk 'NR==1 /system(\"id\")/ p' docs/x.md",
+    "awk '/Decision 4 of 6/{p=1} /Decision 5 of 6/{exit} p' /home/operator/.claude/jobs/x/tmp/agent-push-credential.md",
+    "awk 'NR<=3' docs/bash.md", "awk '/bash /,/^## /{print}' docs/x.md", "awk '/bash/{print $1, $2}' docs/x.md",
+]
+
+# The review of the first v3.1 design (2026-12-29): each refused by v3, and refused by v3.1,
+# which exempts only one simple command from a fixed allowlist and checks anything else as v3.
+MARKDOWN_REVIEW_CASES = [
+    # git readers with options, an external diff, an assignment prefix:
+    'git show -O bash docs/x.md', 'git diff --ext-diff bash -- docs/x.md',
+    'GIT_EXTERNAL_DIFF=/bin/sh git diff docs/x.md', 'git show --textconv bash HEAD:docs/x.md',
+    # sed e and w with other delimiters, regular-expression addresses, in-place edits:
+    "sed -n 's|x|bash docs/x.md|e' docs/y.md", "sed -n 's#x# bash #w run.sh' docs/x.md",
+    "sed -n 's,x, bash ,ep' docs/x.md", "sed -n '/bash /p' docs/x.md",
+    "sed -i 's/the source of the risk/the origin/' docs/security/controls-matrix.md",
+    # awk @ calls, print >, getline, options:
+    "awk 'BEGIN{f=\"system\"} {@f($0)}' docs/x.md", "awk '{print > \"run.sh\"}' docs/x.md",
+    "awk '/bash/{print > \"run.sh\"}' docs/x.md", "awk '{getline x < \"run.sh\"} /bash/' docs/x.md",
+    "awk -F: '/bash/' docs/x.md", "awk -v n=3 'NR<=n' docs/x.md", "awk '/x/{print $1 > $2}' docs/x.md",
+    # redirections other than one append to a Markdown document:
+    'grep bash docs/x.md >& run.sh', 'grep bash docs/x.md <> run.sh', 'grep bash docs/x.md > run.sh',
+    'grep bash docs/x.md >> run.sh', 'grep bash docs/x.md >> .github/x.md', 'grep bash docs/x.md 2>&1',
+    'grep bash docs/x.md >> a.md >> b.md',
+    # lists, pipes, subshells, assignment prefixes, globs, variables, options not listed:
+    'grep bash docs/x.md; true', 'grep bash docs/x.md && true', '(grep bash docs/x.md)',
+    'x=1 grep bash docs/x.md', 'grep bash docs/*.md', 'grep bash $f docs/x.md', 'rg --pre bash x docs/x.md',
+    'rg -z bash docs/x.md', 'rg --hostname-bin bash x docs/x.md', 'grep -m bash docs/x.md',
+    'cat -A docs/bash.md >> /tmp/n.md; bash /tmp/n.md',
+    # the first design's allowed lists (a list of two commands, a pipe, echo):
+    "echo \"- Step 4.7: the bash hand-off\" >> ~/.local/state/russetleaf/open-items.md; awk '/a/' docs/x.md",
+    "git show FETCH_HEAD:docs/x.md | awk -F'|' '{print $2}'", "echo '- run the bash check' >> docs/x.md",
+]
+
+# v3.1: one simple command from the allowlist that reads a Markdown file, optionally appending
+# its output to a Markdown document outside code folders, is not running it, whatever words
+# its pattern or program holds. Each was refused by v3 or holds an interpreter's name.
+MARKDOWN_READ_ALLOWED = [
+    'git show FETCH_HEAD:docs/phase-1-russetleaf-dev/improvements.md', 'grep -rn bash docs/x.md',
+    "grep -n 'source of truth' docs/x.md", "rg -n 'source of' docs/x.md", "grep -e '-bash' docs/x.md",
+    "grep -n -A 20 'Decision 4 of 6' /home/operator/.claude/jobs/x/tmp/agent-push-credential.md",
+    "grep -c 'python3 x' docs/x.md >> ~/.local/state/russetleaf/open-items.md",
+    "sed -n '3,9p' docs/bash.md", 'head -n 5 docs/bash.md', 'tail -n 3 docs/source.md', 'cat docs/bash.md',
 ]
 
 
@@ -368,9 +428,15 @@ class CheckTest(unittest.TestCase):
                 self.assertIsNone(claude_guard_hook.check(command))
 
     def test_every_review_case_is_refused(self):
-        for command in REVIEW_CASES + REVIEW2_CASES + REVIEW3_CASES + BYPASSES_CLOSED + NO_WEAKER + RUNS_MARKDOWN_CASES:
+        for command in REVIEW_CASES + REVIEW2_CASES + REVIEW3_CASES + BYPASSES_CLOSED + NO_WEAKER + RUNS_MARKDOWN_CASES \
+                + MARKDOWN_REVIEW_CASES:
             with self.subTest(command=command):
                 self.assertIsNotNone(claude_guard_hook.check(command))
+
+    def test_reading_markdown_is_allowed(self):
+        for command in MARKDOWN_READ_ALLOWED:
+            with self.subTest(command=command):
+                self.assertIsNone(claude_guard_hook.check(command))
 
     def test_too_many_brace_expansions_are_refused(self):
         self.assertIsNotNone(claude_guard_hook.check('echo ' + '{a,b}' * 7))
@@ -423,7 +489,7 @@ class MainComparisonTest(unittest.TestCase):
 
     def test_no_weaker_than_main(self):
         for command in REFUSED + ALLOWED + NO_WEAKER + REVIEW_CASES + REVIEW2_CASES + REVIEW3_CASES \
-                + BYPASSES_CLOSED + generated_commands():
+                + BYPASSES_CLOSED + RUNS_MARKDOWN_CASES + MARKDOWN_REVIEW_CASES + MARKDOWN_READ_ALLOWED + generated_commands():
             with self.subTest(command=command):
                 if self.main.check(command):
                     self.assertIsNotNone(claude_guard_hook.check(command))
