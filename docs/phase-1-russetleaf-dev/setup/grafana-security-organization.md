@@ -2,7 +2,8 @@
 
 The procedure that creates Grafana's organization `Security` and its data source `Loki` for Loki's `security` tenant, which holds the Kubernetes audit log and Argo CD's audit events (Phase 1 [step 4.6](../plan.md#step-46-logging-loki--alloy); [ADR 1035](../adr/1035-platform-security.md)). Grafana keeps both in its own database on its volume `monitoring-grafana`, so the procedure runs once when Grafana is first installed, and again only if that volume is lost (the runbook `grafana-security-org-missing.md` in `russetleaf-gitops` gives the same steps). They are created by hand because Grafana cannot provision organizations, and a data source provisioned into an organization that does not exist yet stops Grafana from starting ([step 4.6 spec](../../specs/phase-1/4.6-logging.md#decisions), decision 2).
 
-**Note:** the click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
+> [!NOTE]
+> The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
 ## Before starting
 
