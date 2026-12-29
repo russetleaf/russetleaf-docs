@@ -26,10 +26,12 @@ jobs:
           persist-credentials: false
           # The guard hook's test reads its baseline by commit ID (decision log, 2026-12-29).
           fetch-depth: 0
-      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
-        with:
-          python-version: "3.12"
+      # The system Python 3.12 of Ubuntu 24.04, with Ubuntu's python3-cryptography, as on the
+      # workstation (setup-ubuntu.sh), so the tools are tested with the packages they run with;
+      # no package source beyond Ubuntu's (agent push credential, #486).
+      - name: Install Ubuntu's python3-cryptography
+        run: sudo apt-get update -q && sudo apt-get install -y -q python3-cryptography
       - name: Test the Python tools
-        run: python3 -m unittest discover -s tools/tests
+        run: /usr/bin/python3 -m unittest discover -s tools/tests
       - name: Check that improvement IDs are unique
-        run: python3 tools/check_improvement_ids.py
+        run: /usr/bin/python3 tools/check_improvement_ids.py
