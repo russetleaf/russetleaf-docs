@@ -240,7 +240,7 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 
 The last two rows (CloudTrail and GuardDuty; Security Hub, Config and KMS) are organization-wide services, already counted in the on-premises environment's always-on cost; without them, the demo stack alone is about **$510–$555 / month** if left running, and about **$503–$548** from February 2027, when AWS WAF's pricing changes ([AWS WAF pricing](https://aws.amazon.com/waf/pricing/): "Web ACL, rule, rule group, capacity, body inspection, CAPTCHA, and Challenge charges are removed."). GuardDuty RDS Protection's ~$2 a month in the RDS row is billed only while the instance exists, so it counts toward the demo stack, not the organization-wide rows, and falls within the totals' rounding. GuardDuty EKS Protection (decided on 2026-12-29) is billed per million EKS audit-log events analyzed ($1.60 a million for the first 100 million in `us-east-1`), and only the demo cluster produces them, so it adds a few cents a month at 20 demo hours, after a 30-day free trial in each Region; it stays in the CloudTrail and GuardDuty row's range, leaves the totals unchanged, and is checked on the first bill.
 
-GuardDuty EKS Runtime Monitoring, if used instead of Falco, is billed per vCPU monitored and would add roughly $10–$20/month at this size.
+GuardDuty EKS Runtime Monitoring stays off (Phase 3 step 1.4's decision 4, 2026-12-29), since Falco is the runtime detection control; it is billed per vCPU monitored and would have added roughly $10–$20/month at this size, so it adds nothing to the totals.
 
 ## aws.russetleaf.dev between demos
 
@@ -338,6 +338,7 @@ These parts of Phase 1's shared platform sections apply only to the EKS site.
 ### Intrusion detection and prevention
 
 - **EKS:** audit logs go to **CloudWatch** (already planned), and **GuardDuty's EKS audit-log monitoring** (EKS Protection, on organization-wide by Phase 3 step 1.4's decision 3, 2026-12-29, from GuardDuty's own independent stream of the audit logs) flags known attack patterns automatically. **CloudWatch Logs metric filters** for the persistence alerts (`KubeWorkloadCreatedOutsideArgoCD`, `KubeAdmissionWebhookChanged`, `KubeTokenSecretCreated`) raise CloudWatch alarms to `#rl-security`, created and destroyed with the demo stack.
+- **Runtime on the EKS nodes:** **Falco**, with the same rules and process allow-lists as on premises and its alerts to `#rl-security` (Phase 3 step 2.4, [ADR 1017](../phase-1-russetleaf-dev/adr/1017-intrusion-detection-and-prevention.md)), is the runtime detection control; **GuardDuty Runtime Monitoring stays off** (Phase 3 step 1.4's decision 4, 2026-12-29), so no second privileged agent runs on each node, and Security Hub's GuardDuty.7 and GuardDuty.11 are an accepted deviation in the [statement of applicability](../security/controls-matrix.md).
 
 ### Compromised containers
 
