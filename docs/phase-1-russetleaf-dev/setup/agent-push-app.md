@@ -5,7 +5,7 @@ The step-by-step procedure for **`russetleaf-agent-push`**, the GitHub App whose
 The private key is the App's only credential: GitHub keeps only its public half, and "Private keys do not expire and instead need to be manually revoked" ([managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). The key is renewed yearly ([ADR 1061](../adr/1061-credential-rotation.md)) and replaced at once if it may have leaked, by generating a new key and deleting the old one; it is never restored from a copy.
 
 > [!IMPORTANT]
-> This guide was written on 2026-12-29 from GitHub's documentation read that day, but it has not yet been through the verifier. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed. Part 8 waits for the command `rl-agent-push` (the spec's decision 5, pending) and for the rulesets of [`russetleaf-infra` pull request #108](https://github.com/russetleaf/russetleaf-infra/pull/108) to be applied.
+> This guide was written on 2026-12-29 from GitHub's documentation read that day, and checked by the verifier the same day. Labels that GitHub's pages do not document are marked as checks on the screen: confirm each one when following the guide, and fix the guide where the screen differs. Part 8 waits for the command `rl-agent-push` (the spec's decision 5, pending) and for the rulesets of [`russetleaf-infra` pull request #108](https://github.com/russetleaf/russetleaf-infra/pull/108) to be applied.
 
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
@@ -14,8 +14,8 @@ The private key is the App's only credential: GitHub keeps only its public half,
 
 Have these ready:
 
-- **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), signed in on `https://github.com` in the browser, with a YubiKey. GitHub may ask to confirm access (its **sudo mode**) before creating the App or a key: choose the security key, touch the YubiKey (no PIN); if GitHub asks for the account's password instead, it is in the Bitwarden item `GitHub personal - operator login`.
-- **The GitHub CLI** signed in as the operator, with the `read:org` scope (or `admin:org`), to read the App's IDs and the organization's installations.
+- **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), signed in on `https://github.com` in the browser, with a YubiKey. GitHub may ask to confirm access (its **sudo mode**) before creating the App or a key; GitHub's App pages do not say whether it does, so this is checked on the screen: choose the security key, touch the YubiKey (no PIN); if GitHub asks for the account's password instead, it is in the Bitwarden item `GitHub personal - operator login`.
+- **The GitHub CLI** signed in as the operator, with the `read:org` scope (or `admin:org`), to read the App's IDs and the organization's installations. Listing the installations needs an owner: "The authenticated user must be an organization owner to use this endpoint." GitHub's page also says that "OAuth app tokens and personal access tokens (classic) need the admin:read scope to use this endpoint" ([list app installations for an organization](https://docs.github.com/en/rest/orgs/orgs#list-app-installations-for-an-organization)); GitHub's list of scopes has no `admin:read`, and the `gh` token with `read:org` listed the installations on 2026-12-24 and 2026-12-29.
 - **`secret-tool`** (Ubuntu's `libsecret-tools`) and **`python3-cryptography`**, both installed by `scripts/workstation/setup-ubuntu.sh`. Part 1 checks for them.
 - **A clone of `russetleaf-docs` on `main`** at `~/GitHub/russetleaf-docs`, with `tools/agent_push_token.py`, which mints and revokes a token for the check in Part 5.
 - **The workstation's desktop session unlocked,** so the GNOME login keyring is unlocked.
@@ -30,7 +30,7 @@ Names used in this guide, from the [naming standard](../../standards/naming.md):
 | The Actions variable in `russetleaf-infra` | `AGENT_PUSH_APP_ID` |
 | The test branch | `agent/test-app` |
 
-**No copy in Bitwarden, pending the operator.** Whether a backup copy of the key also goes in Bitwarden, as a note named `GitHub russetleaf-agent-push - app private key`, is pending the operator ([spec](../../specs/phase-1/agent-push-credential.md), the Approach, item 3). The recommendation is not to keep one: a lost or leaked key is replaced by generating a new one in the App's settings, never restored, so a second copy would add a place the key can leak from without adding a way to recover. This guide keeps the key only in the keyring; if the operator decides otherwise, a step that saves the note, and the check of the item that must follow it ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)), are added after Part 5.
+**No copy in Bitwarden.** The key is kept only in the keyring; no backup copy goes in Bitwarden ([spec](../../specs/phase-1/agent-push-credential.md), decision 8, answered A by the operator on 2026-12-29). A lost key, after a workstation rebuild for example, is replaced, never restored: generate a new key (Part 3), store and check it (Part 5), then delete the old key on GitHub ("If something goes wrong", below). A second copy would add a place the key can leak from without adding a way to recover.
 
 ## Part 1: Check first
 
@@ -42,14 +42,15 @@ Read-only: the signed-in account owns the organization, the App does not exist y
     gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
     me="$(gh api user --jq .login)"
     gh api "orgs/russetleaf/memberships/${me}" --jq '"russetleaf role: \(.role)"'
-    gh api apps/russetleaf-agent-push --jq .slug 2>/dev/null || echo "russetleaf-agent-push: does not exist"
+    slug="$(gh api apps/russetleaf-agent-push --jq .slug 2>/dev/null)"
+    [ "${slug}" = russetleaf-agent-push ] && echo "russetleaf-agent-push: exists" || echo "russetleaf-agent-push: does not exist"
     gh api orgs/russetleaf/installations --jq '.installations[].app_slug'
     command -v secret-tool || echo "secret-tool: NOT installed"
     python3 -I -c 'import cryptography; print("cryptography", cryptography.__version__)'
     git -C ~/GitHub/russetleaf-docs ls-files --error-unmatch tools/agent_push_token.py
     ```
 
-    **Expected:** signed in as the operator's account, with `read:org` or `admin:org` among the token's scopes (if neither, run `gh auth refresh -s read:org`, which opens the browser for GitHub's device sign-in); `russetleaf role: admin`, which is an organization owner; `russetleaf-agent-push: does not exist`; the installed Apps, without `russetleaf-agent-push`; a path ending in `secret-tool`; `cryptography` and a version; and `tools/agent_push_token.py`. If the App already exists, go on with the first part it still lacks instead of creating it again. A private App owned by another account is also not found, so GitHub may still refuse the name in Part 2; App names are unique across GitHub.
+    **Expected:** signed in as the operator's account, with `read:org` or `admin:org` among the token's scopes (if neither, run `gh auth refresh -s read:org`, which opens the browser for GitHub's device sign-in); `russetleaf role: admin`, which is an organization owner; `russetleaf-agent-push: does not exist` (on a missing App, `gh api` writes GitHub's `{"message":"Not Found",…,"status":"404"}` body to standard output and `gh: Not Found (HTTP 404)` to standard error, tried on 2026-12-29, so the command compares the slug rather than trusting the exit status); the installed Apps, without `russetleaf-agent-push` (`gh: Not Found (HTTP 404)` or `HTTP 403` instead means the signed-in account is not an owner of `russetleaf` or the token lacks `read:org`: sign in as the owner, or run `gh auth refresh -s read:org`, then run the step again); a path ending in `secret-tool`; `cryptography` and a version; and `tools/agent_push_token.py`. If the App already exists, go on with the first part it still lacks instead of creating it again. A private App owned by another account is also not found, so GitHub may still refuse the name in Part 2; App names are unique across GitHub.
 
 2. **Install the missing tools,** only if step 1 printed `secret-tool: NOT installed` or no `cryptography` version. `sudo` asks for a YubiKey touch (the key blinks; no PIN), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
 
@@ -67,20 +68,27 @@ GitHub's page: [registering a GitHub App](https://docs.github.com/en/apps/creati
 2. In the left sidebar, click **Developer settings**, then **GitHub Apps** (the screen showed **Registered GitHub Apps** on 2026-12-24), then **New GitHub App**. **Expected:** the **Register new GitHub App** form.
 3. Fill in the form, from the top:
     - **GitHub App name:** `russetleaf-agent-push`
-    - **Description** (the box with the **Write** and **Preview** tabs below the name): `Background coding agents' pushes to agent/ branches in the RussetLeaf repositories`
+    - **Description** (on 2026-12-24 a box with **Write** and **Preview** tabs below the name, which GitHub's page does not describe; check on the screen): `Background coding agents' pushes to agent/ branches in the RussetLeaf repositories`
     - **Homepage URL:** `https://github.com/russetleaf/russetleaf-docs`
-    - **Callback URL** (the screen showed **Redirect URL** on 2026-12-24): empty. **Expire user authorization tokens:** leave selected, as GitHub "strongly recommends". **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared. **Setup URL:** empty. **Redirect on update:** cleared. The App acts only as itself, never for a user.
+    - **Callback URL** (the screen showed **Redirect URL** on 2026-12-24, a label GitHub's page does not use; check on the screen): empty. **Expire user authorization tokens:** leave selected, as GitHub "strongly recommends". **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared. **Setup URL:** empty. **Redirect on update:** cleared. The App acts only as itself, never for a user.
     - **Webhook:** clear **Active**. The App receives no events, so the **Webhook URL**, **Webhook secret** and **SSL verification** fields do not apply.
-    - **Permissions:** under **Repository permissions**, set **Contents** to **Read and write** (GitHub's page writes **Read & write**). **Metadata** turns to **Read-only** on its own, since every App with repository permissions has it. Leave every other repository permission, and every **Organization permissions** and **Account permissions** entry, at **No access**.
+    - **Permissions:** under **Repository permissions**, set **Contents** to **Read and write** (GitHub's page writes **Read & write**). **Metadata** turned to **Read-only** on its own for the OpenTofu Apps on 2026-12-24; GitHub's registration page does not say so, so check on the screen that it shows **Read-only**, and set it if not. Leave every other repository permission, and every **Organization permissions** and **Account permissions** entry, at **No access**.
     - **Where can this GitHub App be installed?:** **Only on this account**.
-4. Click **Create GitHub App**. **Expected:** the App's settings page, its **General** section, showing **App ID** and **Client ID**; nothing needs copying, since Part 5 reads both from GitHub's API. If GitHub reports that the name is already in use, stop: the name is taken by another account, and a new name needs the naming standard and the spec changed first.
+4. Click **Create GitHub App**. **Expected:** the App's settings page, showing **App ID** and **Client ID** (the section's name, **General** or **Basic information**, is not in GitHub's page; check on the screen); nothing needs copying, since Part 5 reads both from GitHub's API. If GitHub reports that the name is already in use, stop: the name is taken by another account, and a new name needs the naming standard and the spec changed first.
+5. **Check the App exists** (read-only):
+
+    ```bash
+    gh api apps/russetleaf-agent-push --jq .slug
+    ```
+
+    **Expected:** `russetleaf-agent-push`. If it prints `{"message":"Not Found",…,"status":"404"}` and `gh: Not Found (HTTP 404)` (the output `gh api` gave for a missing App on 2026-12-29), the App was not created: repeat steps 1 to 4.
 
 ## Part 3: Generate the key
 
 GitHub's page: [managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps).
 
 1. On the App's settings (from `https://github.com`: profile picture → **Your organizations** → **Settings** to the right of `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-agent-push`), in the left sidebar, click **Credentials**, then **Key pairs**. <!-- style: allow -->
-2. Click **New key**. **Expected:** the browser downloads a private key in PEM format to `~/Downloads`, named `russetleaf-agent-push.<date>.private-key.pem`, as the OpenTofu Apps' keys were ([GitHub organization setup guide](github-organization.md#part-13-the-opentofu-apps-step-24)); GitHub's page names no file. The page lists the new key with its SHA256 fingerprint, which Part 5 compares. The download is the only copy of the private key: "GitHub only stores the public portion of the key".
+2. Click **New key**. **Expected:** the browser downloads a private key in PEM format to `~/Downloads`, named `russetleaf-agent-push.<date>.private-key.pem`, as the OpenTofu Apps' keys were ([GitHub organization setup guide](github-organization.md#part-13-the-opentofu-apps-step-24)); GitHub's page names no file, so check the name on the screen (the browser's downloads list), since Part 5 finds the file by it. The page lists the new key with its SHA256 fingerprint, which Part 5 compares. The download is the only copy of the private key: "GitHub only stores the public portion of the key".
 
 ## Part 4: Install the app
 
@@ -95,7 +103,7 @@ GitHub's page: [installing your own GitHub App](https://docs.github.com/en/apps/
     gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-agent-push") | {repository_selection, permissions, events}'
     ```
 
-    **Expected:** one line, `{"repository_selection":"selected","permissions":{"contents":"write","metadata":"read"},"events":[]}` (the keys may come in another order). Any other permission means Part 2's form was saved with it: remove it on the App's **Permissions & events** page (GitHub then asks the organization to accept the changed permissions) before going on.
+    **Expected:** one line, `{"repository_selection":"selected","permissions":{"contents":"write","metadata":"read"},"events":[]}` (the keys may come in another order). Any other permission means Part 2's form was saved with it. Fix it before going on: on the App's settings (as in Part 3, step 1), in the left sidebar, click **Permissions & events** (the label on 2026-12-24, not in GitHub's registration page; check on the screen), set each extra permission back to **No access**, and click the page's save button at its foot (**Save changes** on 2026-12-24; check on the screen). If the installation's settings page then shows a request to review the changed permissions, accept it. Run this step's command again. **Expected:** the line above.
 
 ## Part 5: Store the key in the keyring, and check it
 
@@ -138,11 +146,11 @@ GitHub's page: [installing your own GitHub App](https://docs.github.com/en/apps/
     done
     ```
 
-    **Expected:** `keyring item: match`; a `fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the new key (GitHub's page gives this command for that comparison, there reading the `.pem` file); and, for each of the five repositories, `Minted a token for <repository>, expiring <time>` followed by `Revoked it`. The module refuses, and revokes, any token that grants more than **Contents** write and **Metadata** read or another repository, and prints `agent_push_token:` with the reason; an error then means Part 2's permissions or Part 4's repositories differ from this guide. Keep the download until all three checks pass.
+    **Expected:** `keyring item: match`; a `fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the new key (GitHub's page gives this command for that comparison, there reading the `.pem` file); and, for each of the five repositories, `Minted a token for <repository>, expiring <time>` followed by `Revoked it`. The module refuses, and revokes, any token that grants more than **Contents** write and **Metadata** read or another repository, and prints `agent_push_token:` with the reason; an error then means Part 2's permissions or Part 4's repositories differ from this guide. Keep the download until every check in this step has passed, the token minted for all five repositories included: until then the download is the only proof of which key GitHub holds, and a failed mint may need the key stored again.
 
 ## Part 6: Delete the download
 
-Once every check in Part 5 has passed, the keyring holds the only copy of the key:
+Only once every check in Part 5 has passed, including the five tokens minted and revoked in step 3, the keyring holds the only copy of the key:
 
 ```bash
 shred -u ~/Downloads/russetleaf-agent-push.*.private-key.pem
@@ -172,7 +180,7 @@ The App ID, the client ID and the installation ID are not secret: GitHub shows t
       && echo "AGENT_PUSH_APP_ID: matches the App ID" || echo "AGENT_PUSH_APP_ID: DIFFERS"
     ```
 
-    **Expected:** `✓ Created variable AGENT_PUSH_APP_ID for russetleaf/russetleaf-infra`, then `AGENT_PUSH_APP_ID: matches the App ID`. CI's `plan-github` job on [`russetleaf-infra` pull request #108](https://github.com/russetleaf/russetleaf-infra/pull/108) can now plan; its review and apply follow that pull request's own change procedure.
+    **Expected:** `✓ Created variable AGENT_PUSH_APP_ID for russetleaf/russetleaf-infra` (only in a terminal: `gh` prints the confirmation only when its output is a terminal, so a logged or piped run shows none), then `AGENT_PUSH_APP_ID: matches the App ID`. CI's `plan-github` job on [`russetleaf-infra` pull request #108](https://github.com/russetleaf/russetleaf-infra/pull/108) can now plan; its review and apply follow that pull request's own change procedure.
 
 3. **The command's configuration:** `rl-agent-push` reads the App's client ID and installation ID from its own configuration, which the build of the command (the spec's decision 5, pending) creates and describes; that build adds the step that writes them here. Until then, nothing on the workstation holds the IDs, and both stay readable from GitHub's API as in Part 5, step 3.
 
@@ -231,7 +239,7 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
 
 ## If something goes wrong
 
-- **The key may have leaked** (the download copied elsewhere, the key shown on a screen or in a log): on the App's **Credentials** → **Key pairs** page, click **New key**, store the new key as in Part 5 (remove the old item first with `secret-tool clear service russetleaf-agent-push kind private-key`), then, next to the old key, click **Delete** and confirm with **Delete**. GitHub requires a new key before the old one can be deleted: "If your GitHub App has only one key, you will need to generate a new key before deleting the old key."
+- **The key is lost or may have leaked** (the workstation rebuilt or its keyring lost, the download copied elsewhere, the key shown on a screen or in a log): there is no copy to restore, so the key is replaced. On the App's **Credentials** → **Key pairs** page, click **New key**, store the new key as in Part 5 (remove the old item first with `secret-tool clear service russetleaf-agent-push kind private-key`), then, next to the old key, click **Delete** and confirm with **Delete**. GitHub requires a new key before the old one can be deleted: "If your GitHub App has only one key, you will need to generate a new key before deleting the old key."
 - **`secret-tool` prints nothing, or Part 5 reports `no keyring item`:** the login keyring is locked or the item was stored under other attributes. Unlock the session, then run Part 5's step 2; `secret-tool search --all service russetleaf-agent-push` (filtered as in that step) lists what was stored.
 - **A token check fails with `401`:** the client ID or the key does not belong to this App, or the workstation's clock is wrong (the JSON Web Token is valid for minutes only); `timedatectl` shows whether the clock is synchronized.
 - **A token check fails with `404` or `422`:** the installation ID is wrong or the repository is not in the installation; add it on the installation's settings page (Part 4).
