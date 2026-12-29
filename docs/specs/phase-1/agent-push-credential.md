@@ -180,6 +180,53 @@ Six decisions, in the order the build needs them. Each is put to the operator on
 
     **Recommendation: A.** AU-6 a. asks for review at a set frequency for defined unusual activity, which a daily, automatic comparison gives without the noise of B, and IA-5 d. asks for a written revocation procedure, which the runbook is; the dead man's switch covers the check's own failure.
 
+## Pending decisions (2026-12-29): the build
+
+The build ([pull request #486](https://github.com/russetleaf/russetleaf-docs/pull/486)) raised this decision. It waits for the operator.
+
+**Decision 9: how the token reaches Git (C D9).**
+
+**The problem:** `rl-agent-push` hands the installation token to one `git push`. The Approach, item 4.3, has the token reach Git through a credential helper given only on the one push command: an empty helper first, which resets the list, then a helper that prints the token from the program's own environment. The build in #486 uses `GIT_ASKPASS` instead: the same installed file answers Git's password prompt with the token from an inherited environment variable.
+
+The reason is the guard hook. Its Write and Edit content check refuses any file that is not Markdown and names Git's credential-helper setting (`credential.helper`), so an agent cannot write the spec's form into `tools/agent_push.py` or its tests. The difference is a departure from the approved spec, and changing the hook is a change to a security control, so the choice is the operator's.
+
+**The standard:**
+
+- Git, [`gitcredentials`](https://git-scm.com/docs/gitcredentials), "Requesting credentials":
+    - "Without any credential helpers defined, Git will try the following strategies to ask the user for usernames and passwords:" and "If the `GIT_ASKPASS` environment variable is set, the program specified by the variable is invoked. A suitable prompt is provided to the program on the command line, and the user's input is read from its standard output."
+    - On helpers: "If `credential.helper` is configured to the empty string, this resets the helper list to empty (so you may override a helper set by a lower-priority config file by configuring the empty-string helper, followed by whatever set of helpers you would like)." and "If there are multiple instances of the `credential.helper` configuration variable, each helper will be tried in turn, and may provide a username, password, or nothing."
+- GitHub, [Authenticating as a GitHub App installation](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation): "You can then use the installation access token as the HTTP password."
+- OWASP, [CICD-SEC-6: Insufficient Credential Hygiene](https://owasp.github.io/www-project-top-10-ci-cd-security-risks/CICD-SEC-06-Insufficient-Credential-Hygiene): "Prefer using temporary credentials over static credentials."; "Use built-in vendor options or 3rd party tools to prevent secrets from being printed to console outputs of future builds."; and "Ensure each set of credentials follows the principle of least privilege".
+- No industry standard was found on choosing between Git's `GIT_ASKPASS` program and a credential helper for handing over a short-lived token. Sources searched: NIST SP 800-53 Rev. 5 (IA-5), the OWASP Top 10 CI/CD Security Risks (CICD-SEC-6) and Git's `gitcredentials` page.
+
+**Security comparison:**
+
+- **The same in both options.** The token is never on a command line, in a file or in any output. It lives only in the environment of `git` and the programs Git starts. It is limited to one repository and Contents write, and it is revoked after the push.
+- **A (`GIT_ASKPASS`).** Git uses `GIT_ASKPASS` only "without any credential helpers defined". If a helper were defined, Git would give the token to that helper to store once the push succeeded. A relies on there being none, which three things ensure:
+    - an empty temporary `HOME`, so no global configuration is read;
+    - `GIT_CONFIG_NOSYSTEM=1`;
+    - the allowlist, which refuses any `credential` setting in the clone's own configuration.
+
+    Nothing names a helper, so the hook needs no change.
+- **B (the spec's helper).** The empty helper resets the list whatever any configuration says, so Git asks and tells only the command's own helper. This holds even if a helper were configured, which makes B independent of the allowlist for this one risk. The helper setting and its path are on Git's command line (`-c`), which shows in the process list but holds no secret.
+
+**Options:**
+
+- **A: keep `GIT_ASKPASS` as built.**
+    - What gets built: nothing more. The Approach, item 4.3, is changed to describe `GIT_ASKPASS` and the three things that keep any helper away.
+    - Cost: about 0.5 hours; $0.
+    - Risk: a helper reaching the push depends on the allowlist and the empty `HOME` both failing. Each is tested.
+    - Work later: none.
+    - Departure: from the spec's text as approved, which this decision changes.
+- **B: the spec's credential helper.** The operator writes the helper code in `tools/agent_push.py` and its tests (about 20 lines), or grants a content-check exception that lets those two files name the helper setting.
+    - What gets built: the helper mode in the command, its tests, and either the operator's commit or the hook exception.
+    - Cost: 1 to 2 hours of the operator's time, or about 1 hour for the exception and its tests; $0.
+    - Risk: with the exception, two files may name text that the hook otherwise refuses everywhere outside documents, which weakens a control.
+    - Work later: an exception is kept in step with any move of those files.
+    - Departure: none from the spec. With the exception, the hook's design changes.
+
+**Recommendation: A.** Both options keep the token temporary, out of any output and limited in scope, as CICD-SEC-6 asks, and both keep it off the command line and out of files. B's one added protection, independence from the allowlist, covers a case that the empty `HOME`, `GIT_CONFIG_NOSYSTEM=1` and the allowlist already close, and each of those is tested. B would cost either a hook exception or the operator's own code. A keeps the hook as it is and changes only the spec's wording.
+
 ## Governance updates, in the build's pull request
 
 As `AGENTS.md` asks for a change that adds a control, a trust boundary, a use of cryptography and a supplier's App:
