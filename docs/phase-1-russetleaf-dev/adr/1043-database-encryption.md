@@ -58,7 +58,7 @@ Cilium's WireGuard encryption already protects pod traffic between on-premises n
 ## Consequences
 
 - Every database connection on both sites is encrypted, enforced by the server.
-- Backups and snapshots can only be read by roles the key policies name.
+- Backups and snapshots can only be read by roles the key policies name. On premises, the account's administrators can change the backup key's policy or create an access key for a user it names, so the key policy alone does not keep them out; whether that is detected, denied or accepted is decision 6 in the [step 2.5 spec](../../specs/phase-1/2.5-disaster-recovery-copies.md#decisions) ([project review](../../reviews/project-review-2026-12-27.md), finding `7a`).
 - About $1 a month per customer-managed key (the backup key on premises; the RDS key in russetleaf-aws, only while it exists).
 - A slight TLS handshake cost on new connections, negligible at this scale, and absorbed by RDS Proxy's pooling on AWS.
 - Certificate expiry becomes a failure mode; cert-manager renews the certificates, and its certificate-expiry alert covers them.
