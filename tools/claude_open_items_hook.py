@@ -173,10 +173,9 @@ NO_WORK = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?No background work available:', r
 # What that line must name: the scanner, and the time of its latest run (2026-12-29).
 SCANNER = re.compile(r'\bscanner', re.IGNORECASE)
 CLOCK = re.compile(r'\b([01]?\d|2[0-3]):[0-5]\d\b')
-# The Pace line, and the pacing: usage aims at about 85% of each window by its reset, and a
-# batch is due when the binding window is more than 5 points behind (decision log, 2026-12-29).
+# The Pace line. The pacing (about 85% of each window by its reset; a batch due when the binding
+# window is more than 5 points behind) comes from claude_usage (decision log, 2026-12-29).
 PACE = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?Pace:', re.IGNORECASE | re.MULTILINE)
-PACE_AIM, PACE_SLACK = 0.85, 5.0
 # A decision put to the operator: "**Decision ...", "## Decision ...", "Decision 2 of 4" (never
 # "Decisions", as in the Open items list's "Decisions waiting").
 DECISION = re.compile(r'^\s*(#{1,6}\s*)?(\*\*|__)?Decision(?!s)\b', re.MULTILINE)
@@ -574,19 +573,9 @@ def count_problems(reply, real=None):
 
 
 def pace_windows(record, now):
-    """[(name, used per cent, elapsed per cent, target per cent)] for each window with a usage
-    figure and a reset still to come. Elapsed is 1 - (reset - now) / length, kept within 0 to
-    1; the target is elapsed x 0.85 x 100 (decision log, 2026-12-29)."""
-    paces = []
-    if usage is None or not isinstance(record, dict):
-        return paces
-    for key, name, length in usage.WINDOWS:
-        pct, reset = record.get(f'{key}_used_percentage'), record.get(f'{key}_resets_at')
-        if not isinstance(pct, (int, float)) or not isinstance(reset, (int, float)) or reset <= now:
-            continue
-        elapsed = min(1.0, max(0.0, 1 - (reset - now) / length))
-        paces.append((name, float(pct), elapsed * 100, elapsed * PACE_AIM * 100))
-    return paces
+    """The windows' usage, elapsed share and target, from claude_usage.pace_windows(), the
+    function the status bar's pacing segment uses; [] without that module."""
+    return usage.pace_windows(record, now) if usage is not None else []
 
 
 def turn_launched(path):
@@ -649,7 +638,7 @@ def pace_problems(reply, path, now):
         return []
     binding = min(paces, key=lambda p: p[3] - p[1])
     gap = binding[3] - binding[1]
-    if gap <= PACE_SLACK:
+    if gap <= usage.PACE_SLACK:
         return []
     if (path and turn_launched(path)) or scanner_line(section):
         return []
