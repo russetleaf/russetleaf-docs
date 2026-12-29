@@ -63,8 +63,8 @@ like, so the environment cannot send a credential elsewhere or trust another cer
 Signing uses the `cryptography` package (Ubuntu's python3-cryptography); nothing else outside the
 standard library.
 
-Usage, as the check of the keyring item that mints a token and revokes it at once (prints no
-secret):
+Usage, as the check of the keyring item that mints a read-only token (READ_PERMISSIONS: Contents
+and Metadata read) and revokes it at once (prints no secret):
 
   python3 -I ~/.local/bin/agent_push_token.py check --repository russetleaf-docs
 """
@@ -340,15 +340,18 @@ def revoke(token, request=http):
 
 
 def main(argv=None, request=http, read_ids=read_app_ids):
-    """`check`: mint a token and revoke it at once; print only the repository and the expiry."""
+    """`check`: mint a read-only token (READ_PERMISSIONS) and revoke it at once; print only the
+    repository and the expiry. The check needs no write access, so it asks for none."""
     parser = argparse.ArgumentParser(description="Mint and revoke a russetleaf-agent-push token.")
     sub = parser.add_subparsers(dest="command", required=True)
-    check = sub.add_parser("check", help="mint a token for one repository and revoke it at once")
+    check = sub.add_parser("check", help="mint a read-only token for one repository and revoke it "
+                                         "at once")
     check.add_argument("--repository", required=True, choices=sorted(REPOSITORIES))
     args = parser.parse_args(argv)
     try:
         app_id, installation_id = read_ids()
-        token = mint(app_id, installation_id, args.repository, request=request)
+        token = mint(app_id, installation_id, args.repository, request=request,
+                     permissions=READ_PERMISSIONS)
         print(f"Minted a token for {token.repository}, expiring {token.expires_at}")
         revoke(token, request=request)
         print("Revoked it")

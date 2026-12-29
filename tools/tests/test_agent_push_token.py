@@ -293,7 +293,7 @@ class Revoke(unittest.TestCase):
         with self.assertRaisesRegex(apt.NotRevoked, "URLError"):
             apt.revoke(token, request=unreachable)
 
-        github = FakeGitHub(fake_token())
+        github = FakeGitHub(fake_token(), grant=dict(apt.READ_PERMISSIONS))
 
         def mint_then_unreachable(method, url, bearer, body=None):
             if method == "DELETE":
@@ -309,6 +309,31 @@ class Revoke(unittest.TestCase):
             apt.revoke(apt.InstallationToken(github.token, REPO, None), request=github)
 
 
+class Check(unittest.TestCase):
+    """`check` asks for a read-only token, so the runbook's "read-only check token" is true."""
+
+    def test_the_check_asks_for_contents_and_metadata_read_only(self):
+        github = FakeGitHub(fake_token(), grant=dict(apt.READ_PERMISSIONS))
+        with mock.patch.object(apt.subprocess, "run", secret_tool()), \
+                contextlib.redirect_stdout(io.StringIO()):
+            status = apt.main(["check", "--repository", REPO], request=github)
+        self.assertEqual(status, 0)
+        self.assertEqual(github.calls[0][3], {"repositories": [REPO],
+                                              "permissions": {"contents": "read",
+                                                              "metadata": "read"}})
+        self.assertEqual([call[0] for call in github.calls], ["POST", "DELETE"])
+
+    def test_a_check_granted_write_is_revoked_and_fails(self):
+        github = FakeGitHub(fake_token())  # grants Contents write
+        err = io.StringIO()
+        with mock.patch.object(apt.subprocess, "run", secret_tool()), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            status = apt.main(["check", "--repository", REPO], request=github)
+        self.assertEqual(status, 1)
+        self.assertIn("it was revoked", err.getvalue())
+        self.assertEqual(github.calls[-1][0], "DELETE")
+
+
 class TokenNeverShown(unittest.TestCase):
     """The token is never printed, logged, written to a file or put on a command line."""
 
@@ -321,7 +346,7 @@ class TokenNeverShown(unittest.TestCase):
             pickle.dumps(token)
 
     def test_the_check_prints_logs_runs_and_writes_nothing_with_the_token(self):
-        github = FakeGitHub(fake_token())
+        github = FakeGitHub(fake_token(), grant=dict(apt.READ_PERMISSIONS))
         out, err = io.StringIO(), io.StringIO()
         popen = mock.Mock(side_effect=AssertionError("no process may start once a token exists"))
         opened = mock.Mock(side_effect=AssertionError("no file may be opened"))
@@ -344,7 +369,7 @@ class TokenNeverShown(unittest.TestCase):
         opened.assert_not_called()
 
     def test_a_check_whose_revocation_fails_exits_3_and_prints_no_token(self):
-        github = FakeGitHub(fake_token(), revoke_status=500)
+        github = FakeGitHub(fake_token(), grant=dict(apt.READ_PERMISSIONS), revoke_status=500)
         err = io.StringIO()
         with mock.patch.object(apt.subprocess, "run", secret_tool()), contextlib.redirect_stderr(err), \
                 contextlib.redirect_stdout(io.StringIO()):
