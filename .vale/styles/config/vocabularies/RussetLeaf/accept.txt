@@ -1,5 +1,6 @@
 Actuals
 Advisera(?:'s)?
+[Aa]gentless
 AICPA(?:'s)?
 ALBs?
 Alertmanager
