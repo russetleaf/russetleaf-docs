@@ -81,6 +81,38 @@ class UsageTest(unittest.TestCase):
         record = self.mod.save({'rate_limits': {'seven_day': {'used_percentage': 40, 'resets_at': RESET}}}, 0)
         self.assertNotIn('AT OR ABOVE', self.mod.prompt_context(record, 90, 0))
 
+    def test_pace_windows(self):
+        # An hour before the five-hour reset: 80% elapsed, target 68%; the seven-day window
+        # resets a day later, 90000 s of 604800 left: 85.1% elapsed, target 72%.
+        record = self.mod.save(payload(), 1798500000)
+        paces = {p[0]: p[1:] for p in self.mod.pace_windows(record, RESET - 3600)}
+        self.assertAlmostEqual(paces['five-hour'][1], 80.0)
+        self.assertAlmostEqual(paces['five-hour'][2], 68.0)
+        self.assertAlmostEqual(paces['seven-day'][2], (1 - 90000 / 604800) * 85)
+
+    def test_pace_windows_leave_out_passed_or_missing(self):
+        record = self.mod.save({'rate_limits': {'five_hour': {'used_percentage': 10, 'resets_at': RESET}}}, 0)
+        self.assertEqual(self.mod.pace_windows(record, RESET), [])
+        self.assertEqual(self.mod.pace_windows(None, RESET), [])
+
+    def test_pace_arrow(self):
+        self.assertEqual(self.mod.pace_arrow(40, 50), '▼')
+        self.assertEqual(self.mod.pace_arrow(45, 50), '=')
+        self.assertEqual(self.mod.pace_arrow(55, 50), '=')
+        self.assertEqual(self.mod.pace_arrow(56, 50), '▲')
+
+    def test_pace_segment_in_status_line(self):
+        record = self.mod.save(payload(), 1798500000)
+        self.assertEqual(self.mod.pace_segment(record, RESET - 3600), 'Pace 5h U42%/T68% ▼ · 7d U12%/T72% ▼')
+        line = self.mod.status_line(record, 90, RESET - 3600)
+        self.assertEqual(line, '5h 42% (resets 23:20) · 7d 12% (resets 2026-12-29 23:20) · '
+                               'Pace 5h U42%/T68% ▼ · 7d U12%/T72% ▼ · stop agents at 90%')
+
+    def test_pace_segment_empty_without_windows(self):
+        record = self.mod.save(payload(), 1798500000)
+        self.assertEqual(self.mod.pace_segment(record, RESET + 86400), '')
+        self.assertNotIn('Pace', self.mod.status_line(record, 90, RESET + 86400))
+
     def test_bad_values_ignored(self):
         self.assertIsNone(self.mod.save({'rate_limits': {'five_hour': {'used_percentage': 'x'}}}, 0))
         self.assertEqual(self.mod.window('nope', 'five_hour'), (None, None))
