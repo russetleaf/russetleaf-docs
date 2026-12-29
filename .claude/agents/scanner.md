@@ -1,6 +1,6 @@
 ---
 name: scanner
-description: Scans the project's five working repos for open work that needs neither the operator's decision nor the operator's hands nor the cluster, and returns the list. Read-only. Run at the start of every session, after every batch of merges, and whenever fewer than 10 substantive agents run and no queued task is known, as AGENTS.md requires.
+description: Scans the project's five working repos for open work that needs neither the operator's decision nor the operator's hands nor the cluster, and returns the list. Read-only. Run at the start of every session, after every batch of merges, and whenever the Stop hook's floor of running agents calls for more and the saved list is older than 60 minutes or holds fewer tasks than the floor, as AGENTS.md requires.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -17,6 +17,13 @@ Scan, in each repo where the source exists:
 5. The decision queue: the **Decisions** section of `~/.local/state/russetleaf/open-items.md`, for rows an agent may settle under AGENTS.md ("The agent decides the rest").
 6. Open pull requests and drafts in all five repos (`gh pr list --repo russetleaf/<repo> --state open --json number,title,isDraft,headRefName,reviewDecision,statusCheckRollup`): failing checks, drafts awaiting review, conflicts, and pull requests ready to merge (not a draft, every required check passing, no conflict, and no pending decision in them), with the work each merge unblocks: dependent pull requests, rebases, and builds that need its code on `main`.
 7. The code: `TODO` and `FIXME` comments (`git grep -n -E 'TODO|FIXME' origin/main`), the latest runs on `main` that failed (`gh run list --repo russetleaf/<repo> --branch main --limit 10`), and scripts without the bats test the [bash script standard](../../docs/standards/bash.md) requires (`<dir>/tests/<name>.bats` next to each `*.sh`).
+8. The derived work, on every run, since it appears as other work finishes and no plan row lists it (decision log, 2026-12-29: a scanner that listed none of it let the main session believe nothing was left to run):
+    - **Unreviewed agent pull request heads:** each open pull request from an `agent/` branch whose head commit (`gh pr view <n> --json headRefOid`) no reviewer report in `~/GitHub/russetleaf-agent-state/agents/` names, a task for the `reviewer`.
+    - **Unverified quotes in recent specs:** each spec in `docs/specs/` changed in the last 3 days (`git -C <clone> log --since='3 days ago' --name-only origin/main -- docs/specs`, and the open pull requests' changed files) whose quoted passages or procedures no verifier report after that change names, a task for the `verifier`.
+    - **Answered decisions not yet built:** each decision a spec or the decision log records as answered whose work no merged change and no open branch has built, a task for `prep`.
+    - **Deferred rows whose blocker is gone:** each **Deferred** row of an improvements list whose named blocker (a step, a pull request, a decision, a date) is now done, merged, answered or past.
+    - **Drafts failing CI:** each draft pull request with a failing check, a fix for the agent that owns its branch or for `prep`.
+    - **Fewer than 8 ready briefs:** when the session's scratch folder holds fewer than eight ranked decision briefs written out in full (AGENTS.md, "Briefs are kept ready ahead of the operator"), a task to write the next ones, one per pending decision, for the general-purpose agent.
 
 For each item, decide whether it needs any of the following, checking AGENTS.md's "The operator decides" with its five categories, including the cases most easily missed (what is published, a "when to revisit" trigger judged as met, a departure from a vendor's "must", making work block go-live or moving a milestone):
 
@@ -24,7 +31,7 @@ For each item, decide whether it needs any of the following, checking AGENTS.md'
 - **the operator's hands:** a hand-off, a console behind a sign-in, a credential, a purchase, a machine's screen, an SSH touch;
 - **the cluster:** anything that runs against or waits on a running cluster.
 
-An item that needs none of them is independent work. Leave out work already running or on an open branch, as `~/.local/state/russetleaf/agents-status.md` and the open pull requests show.
+An item that needs none of them is independent work. Leave out only work an agent is actively running, as `~/.local/state/russetleaf/agents-status.md` shows. An open pull request is never left out because it is open or was updated recently: its review, its failing check, its conflict and the work its merge unblocks are tasks of their own, unless an agent is running on that pull request now.
 
 Report, as the Markdown file the coding agent saves, in this form:
 
