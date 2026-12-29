@@ -302,8 +302,13 @@ nav:
       - "Phase 3 step 1.7: App resources and permissions": specs/phase-3/1.7-app-resources-and-permissions.md
       - "Phase 3 step 1.8: Argo CD on EKS": specs/phase-3/1.8-argo-cd-on-eks.md
       - "Phase 3 step 1.9: russetleaf-infra CI for AWS": specs/phase-3/1.9-russetleaf-infra-ci-for-aws.md
+      - "Phase 3 step 2.1: AWS root app and sync waves": specs/phase-3/2.1-aws-root-app.md
+      - "Phase 3 step 2.2: Load Balancer Controller, ExternalDNS and storage": specs/phase-3/2.2-load-balancer-external-dns-storage.md
       - "Phase 3 step 2.3: Karpenter NodePool": specs/phase-3/2.3-karpenter-nodepool.md
+      - "Phase 3 step 2.4: Shared platform overlays": specs/phase-3/2.4-shared-platform-overlays.md
       - "Phase 3 step 2.5: kube-bench and Kubescape scan": specs/phase-3/2.5-kube-bench-and-kubescape.md
+      - "Phase 3 step 3.1: WordPress AWS overlay": specs/phase-3/3.1-wordpress-aws-overlay.md
+      - "Phase 3 step 3.2: Seed and snapshot cycle": specs/phase-3/3.2-seed-and-snapshot-cycle.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md
