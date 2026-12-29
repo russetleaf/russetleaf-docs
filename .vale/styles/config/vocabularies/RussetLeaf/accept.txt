@@ -83,7 +83,7 @@ kubeconform
 Kubecost
 Kubeflow
 kubelogin
-Kubernetes
+[Kk]ubernetes
 Kubescape
 Kyverno
 Lenovo
