@@ -103,10 +103,15 @@ class UsageTest(unittest.TestCase):
 
     def test_pace_segment_in_status_line(self):
         record = self.mod.save(payload(), 1798500000)
-        self.assertEqual(self.mod.pace_segment(record, RESET - 3600), 'Pace 5h U42%/T68% ▼ · 7d U12%/T72% ▼')
+        self.assertEqual(self.mod.pace_segment(record, RESET - 3600), 'Pace 5h U42%/T80% ▼ · 7d U12%/T85% ▼')
         line = self.mod.status_line(record, 90, RESET - 3600)
         self.assertEqual(line, '5h 42% (resets 23:20) · 7d 12% (resets 2026-12-29 23:20) · '
-                               'Pace 5h U42%/T68% ▼ · 7d U12%/T72% ▼ · stop agents at 90%')
+                               'Pace 5h U42%/T80% ▼ · 7d U12%/T85% ▼ · stop agents at 90%')
+
+    def test_pace_segment_t_is_elapsed_and_arrow_uses_target(self):
+        # T shows the elapsed share (80%); the arrow compares usage with 85% of it (68%).
+        record = self.mod.save(payload(pct=70.0, seven=80.0), 1798500000)
+        self.assertEqual(self.mod.pace_segment(record, RESET - 3600), 'Pace 5h U70%/T80% = · 7d U80%/T85% ▲')
 
     def test_pace_segment_empty_without_windows(self):
         record = self.mod.save(payload(), 1798500000)
