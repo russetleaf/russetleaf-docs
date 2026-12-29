@@ -71,10 +71,73 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 4. **Then look for use of it,** from the time it was exposed until it was revoked:
     - **GitHub:** the organization's audit log (the organization's **Settings → Archive → Logs → Audit log**), filtered by the actor or the app.
     - **GitLab:** a token's usage dates and its last five addresses under the avatar, then **Edit profile → Access → Personal access tokens**; browser sign-ins under **Edit profile → Access → Active sessions**; and the mirror project's **Manage → Activity**.
-    - **AWS:** CloudTrail for the access key ID, from the account that owns the key, once for each Region the key could reach (`aws cloudtrail lookup-events --region <Region> --lookup-attributes AttributeKey=AccessKeyId,AttributeValue=<key ID>`; it covers management events of the last 90 days), and GuardDuty's findings in the Security Tooling account.
+    - **AWS:** CloudTrail's event history for the access key ID, from the account that owns the key, in `us-east-1` and `us-west-2` (`aws cloudtrail lookup-events --region <Region> --lookup-attributes AttributeKey=AccessKeyId,AttributeValue=<key ID>`; it covers management events of the last 90 days), since the `RestrictRegions` SCP denies `cloudtrail:LookupEvents` in every other Region; then the organization trail's logs, for every Region and up to a year back ([searching the organization trail in every Region](#searching-the-organization-trail-in-every-region)); and GuardDuty's findings in the Security Tooling account.
     - **The cluster:** the Kubernetes audit log for the user or service account, and Argo CD's history for unexpected syncs.
     - **Slack:** unexpected messages in the channels the bot can post to.
 5. **Remove the exposure** where it can be removed (delete the paste, the message or the file), and for a credential in a commit, leave the history as it is: the credential is revoked, and rewriting a public repo's history does not remove copies already made.
+
+### Searching the organization trail in every region
+
+The organization trail `rl-org-trail` records every account's management events in every Region, the calls the `RestrictRegions` SCP refused included, in the bucket `rl-org-cloudtrail-<suffix>` in russetleaf-log-archive, kept for 365 days. CloudTrail delivers each account's logs under `AWSLogs/<organization ID>/<account ID>/CloudTrail/<Region>/<YYYY>/<MM>/<DD>/` as gzip-compressed JSON files, each holding a `Records` list of events. The search reads them from Security Tooling, the only account that can: the bucket's policy lets Security Tooling's principals list and read the objects (`SecurityToolingReads`), and the objects are encrypted with the trail's key `alias/rl-org-cloudtrail`, whose policy lets Security Tooling's own IAM principals decrypt with it (`AccountRoot`), which the `admin` permission set's `AdministratorAccess` allows; S3 needs `kms:Decrypt` on that key to return each object. Nothing is created: no Athena table, no CloudTrail Lake event data store, and no change to a policy. The logs older than 30 days are in S3 Glacier Instant Retrieval, which is read at once like S3 Standard ([ADR 1042](../phase-1-russetleaf-dev/adr/1042-s3-versioning-lifecycle-and-storage-classes.md)), and the AWS CLI downloads it without a restore; reading a year of one account's logs costs cents in requests and retrieval.
+
+The search finds an IAM user's calls by its name, so that every key the user had in the window is covered, the leaked key and its replacement alike; CloudTrail's `accessKeyId` field "might not be present, or might be displayed as an empty string", while an `IAMUser` event always names the user. It covers the account that owns the key, where CloudTrail records the calls the key made.
+
+In the operator's own terminal, signed in to AWS: if `aws sts get-caller-identity --profile rl-security-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button. The same sign-in serves both profiles the search uses: `rl-security-admin`, russetleaf-security-tooling with the `admin` permission set, and the profile of the account that owns the key, `rl-onprem-admin` (russetleaf-onprem with the `admin` permission set) for the cluster's IAM users.
+
+1. **Check first** (read-only): both sessions, and the trail as Security Tooling sees it:
+
+    ```bash
+    aws sts get-caller-identity --profile rl-security-admin --query Arn --output text | sed -E 's/::[0-9]{12}:/::<account>:/'
+    aws sts get-caller-identity --profile rl-onprem-admin --query Arn --output text | sed -E 's/::[0-9]{12}:/::<account>:/'
+    aws cloudtrail describe-trails --profile rl-security-admin --region us-east-1 \
+      --query "trailList[?Name=='rl-org-trail'].[S3BucketName,IsOrganizationTrail,IsMultiRegionTrail]" --output text
+    ```
+
+    Expected: two lines `arn:aws:sts::<account>:assumed-role/AWSReservedSSO_admin_<ID>/<user name>`, then `rl-org-cloudtrail-<suffix>`, `True` and `True` on one line. An `ExpiredToken` or `Error when retrieving token from sso` error means the sign-in above is needed first. An empty third line means the trail is missing or renamed: the search stops there, and the missing trail is handled as an incident of its own, through incident response ([runbook index](../runbooks.md)).
+
+2. **Enter the start of the window,** the time the key was exposed, in UTC, such as `2026-12-20T00:00:00Z`, at the prompt `Start time (UTC):`, in a block of its own, not logged, since `read` waits for the answer and the next pasted line would become it. Skip this step when `start` is already set in the terminal (by step 6 of the [External Secrets bootstrap key](#external-secrets-bootstrap-key) fix):
+
+    ```bash
+    read -r -p 'Start time (UTC): ' start
+    ```
+
+3. **Download and search the logs,** from the start of the window's month to today, for every Region, into a folder in memory (`/dev/shm`) that the block deletes when it finishes. The block sets its own values: `user` is the IAM user whose key leaked, and `profile` the profile of the account that owns it; for another IAM user, those two lines change.
+
+    ```bash
+    (
+      user=rl-onprem-external-secrets
+      profile=rl-onprem-admin
+      [ -n "${start:-}" ] || { echo "start is not set: run step 2"; exit 1; }
+      bucket="$(aws cloudtrail describe-trails --profile rl-security-admin --region us-east-1 \
+        --query "trailList[?Name=='rl-org-trail'].S3BucketName | [0]" --output text)"
+      org="$(aws organizations describe-organization --profile rl-security-admin --query Organization.Id --output text)"
+      account="$(aws sts get-caller-identity --profile "${profile}" --query Account --output text)"
+      dir="$(mktemp -d /dev/shm/rl-trail-search.XXXXXX)"
+      months=()
+      m="$(date -u -d "${start%%T*}" +%Y-%m-01)"
+      while [ "$(date -u -d "${m}" +%Y%m)" -le "$(date -u +%Y%m)" ]; do
+        months+=(--include "*/$(date -u -d "${m}" +%Y/%m)/*")
+        m="$(date -u -d "${m} +1 month" +%Y-%m-%d)"
+      done
+      aws s3 cp "s3://${bucket}/AWSLogs/${org}/${account}/CloudTrail/" "${dir}/" --recursive --only-show-errors \
+        --profile rl-security-admin --region us-east-1 --exclude "*" "${months[@]}"
+      echo "Log files: $(find "${dir}" -name '*.json.gz' | wc -l)"
+      echo "Regions: $(find "${dir}" -mindepth 1 -maxdepth 1 -type d -printf '%f ' | tr ' ' '\n' | sort | tr '\n' ' ')"
+      echo "== Calls by ${user} since ${start}"
+      find "${dir}" -name '*.json.gz' -exec gzip -dc {} + \
+        | jq -r --arg u "${user}" --arg a "${account}" --arg s "${start}" '.Records[]
+            | select(.eventTime >= $s and .userIdentity.type == "IAMUser"
+                and .userIdentity.userName == $u and .userIdentity.accountId == $a)
+            | "\(.awsRegion) \(.sourceIPAddress) \(.eventName) \(.errorCode // "ok")"' \
+        | sort | uniq -c
+      rm -rf "${dir}"
+      echo "Folder removed"
+    )
+    ```
+
+    (The block runs in a child shell, so its values and the account and organization IDs, which are never printed, do not outlast it; `start` stays set in the terminal, since it is a time, not a secret.) Expected: `Log files:` and a number above zero; `Regions:` and every Region where a call on the account was recorded in the window, `us-east-1` among them; then, under the heading, lines of a count, a Region, an address, an action and a result; and last `Folder removed`. `Log files: 0` means the account or organization ID, or the window, found nothing: the search stops, and the block is checked before it is run again. An `AccessDenied` from `aws s3 cp` means the session is not Security Tooling's `admin`, or the bucket's or the key's policy has changed, which step 1 and the [statement of applicability](../security/controls-matrix.md)'s 8.15 row are then checked against.
+
+    The lines are read as [Checks](#checks) step 4 says: the key's own work (for the External Secrets key, `GetSecretValue` and `DescribeSecret`, `ok`, in `us-east-1`, from the on-premises network's public address) is expected; any other address, any call outside `us-east-1` and `us-west-2` (refused by the SCP, so its result is an error such as `AccessDenied`, and a sign that someone tried the key), and any read of a secret the key's job does not need show use by someone else, and every resource the key could reach since the leak began is then treated as leaked too. The record of the start (Checks step 1) gets the lines and the time the search ran.
 
 ## Likely causes
 
@@ -487,7 +550,7 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
 
     (`start` is left set: an `unset` in this logged block would not reach the terminal, and the value is a time, not a secret.) Expected: under each Region's heading, lines of a count, an address, an action and a result. The cluster's calls (`GetSecretValue` and `DescribeSecret`, `ok`) come from the on-premises network's public address, and the checks of steps 2, 3 and 5 (`GetCallerIdentity`) may appear from the workstation's. Any other address, or reads of secrets that no `ExternalSecret` names, show use by someone else; every secret the key could read since the leak began is then treated as leaked too, and replaced by its own fix.
 
-    The loop covers only `us-east-1` and `us-west-2`, because the `RestrictRegions` SCP denies `cloudtrail:LookupEvents`, like every action not on its list, in every other Region, the operator's roles included. A call the leaked key made in another Region was refused by the same SCP, and is recorded in that Region's event history and in the organization trail `rl-org-trail`, whose logs are in the bucket `rl-org-cloudtrail-<suffix>` in russetleaf-log-archive, under `AWSLogs/<organization ID>/<russetleaf-onprem account ID>/CloudTrail/<Region>/`. Searching those logs is not yet a written procedure ([improvement I1-34](../phase-1-russetleaf-dev/improvements.md)); after a confirmed leak, it is planned in the incident's session.
+    The loop covers only `us-east-1` and `us-west-2`, because the `RestrictRegions` SCP denies `cloudtrail:LookupEvents`, like every action not on its list, in every other Region, the operator's roles included. A call the leaked key made in another Region was refused by the same SCP, and is recorded in that Region's event history and in the organization trail `rl-org-trail`. Then search the organization trail's logs, for every Region, with `start` still set from this step, as [searching the organization trail in every Region](#searching-the-organization-trail-in-every-region) sets out, whose block already names `rl-onprem-external-secrets` and `rl-onprem-admin`.
 7. **Move the reminder:** set `rl-reminder-rotate-iam-keys` to two weeks before the next due date, 90 days from today, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
 
 ### Grafana admin password
@@ -757,6 +820,10 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 - GitLab: ["Personal access tokens"](https://docs.gitlab.com/user/profile/personal_access_tokens/), ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), ["Use SSH keys to communicate with GitLab"](https://docs.gitlab.com/user/ssh/) and ["Sign commits with SSH keys"](https://docs.gitlab.com/user/project/repository/signed_commits/ssh/), checked 2026-12-17
 - Slack: ["auth.revoke"](https://docs.slack.dev/reference/methods/auth.revoke), ["Installing with OAuth"](https://docs.slack.dev/authentication/installing-with-oauth) (revoking tokens removes their webhooks) and ["Token types"](https://docs.slack.dev/authentication/tokens/), checked 2026-12-17
 - AWS: ["lookup-events"](https://docs.aws.amazon.com/cli/latest/reference/cloudtrail/lookup-events.html) (AWS CLI), checked 2026-12-17
+- AWS: ["Getting and viewing your CloudTrail log files"](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-find-log-files.html) ("CloudTrail publishes log files to your S3 bucket in a gzip archive"; for organization trails, `AWSLogs/<O-ID>/<Account ID>/CloudTrail/<Region>/<YYYY>/<MM>/<DD>/`) and ["CloudTrail userIdentity element"](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-user-identity.html) (`accessKeyId` "might not be present, or might be displayed as an empty string"), checked 2026-12-28
+- AWS: ["describe-trails"](https://docs.aws.amazon.com/cli/latest/reference/cloudtrail/describe-trails.html) (shadow trails, "the replication of an organization trail in member accounts", are included by default), ["describe-organization"](https://docs.aws.amazon.com/cli/latest/reference/organizations/describe-organization.html) ("You can call this operation from any account in a organization"), ["s3"](https://docs.aws.amazon.com/cli/latest/reference/s3/) ("Use of Exclude and Include Filters": "the filters that appear later in the command take precedence", each "evaluated against the source directory") and ["s3 cp"](https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html) (`--recursive`, `--only-show-errors`) (AWS CLI), checked 2026-12-28
+- AWS: ["Using server-side encryption with AWS KMS keys (SSE-KMS)"](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html) ("To download an object encrypted with an AWS KMS key, you need `kms:Decrypt` permissions for the key"), checked 2026-12-28
+- AWS CLI source: [`awscli/customizations/s3/fileinfo.py`](https://github.com/aws/aws-cli/blob/v2/awscli/customizations/s3/fileinfo.py) (only `GLACIER` and `DEEP_ARCHIVE` objects are treated as needing a restore, so `GLACIER_IR` downloads directly), checked 2026-12-28
 - AWS: ["Configuring IAM Identity Center authentication with the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) ("The sign in process might prompt you to allow the AWS CLI access to your data"), checked 2026-12-26
 - AWS: ["update-access-key"](https://docs.aws.amazon.com/cli/latest/reference/iam/update-access-key.html), ["list-access-keys"](https://docs.aws.amazon.com/cli/latest/reference/iam/list-access-keys.html), ["get-secret-value"](https://docs.aws.amazon.com/cli/latest/reference/secretsmanager/get-secret-value.html) and ["get-caller-identity"](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) ("No permissions are required to perform this operation") (AWS CLI), checked 2026-12-26
 - External Secrets: ["AWS Secrets Manager"](https://external-secrets.io/latest/provider/aws-secrets-manager/), and its source at v2.15.0, `providers/v1/aws/secretsmanager/secretsmanager.go` (the store's `Validate` only retrieves the static credentials, so a revoked key leaves the store `Valid`), checked 2026-12-26

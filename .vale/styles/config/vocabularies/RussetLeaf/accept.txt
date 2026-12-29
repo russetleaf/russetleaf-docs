@@ -61,6 +61,7 @@ Inkscape
 inodes?
 Instatus
 JMeter
+JFrog
 kagent
 Kargo
 Karpenter
