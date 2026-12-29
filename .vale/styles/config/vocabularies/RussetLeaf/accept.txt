@@ -63,6 +63,7 @@ hadolint
 HCL
 HPAs?
 HTTPRoutes?
+[Hh]ugepages
 IEEE(?:'s)?
 Infracost
 Inkscape
