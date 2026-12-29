@@ -36,6 +36,12 @@ AGENTS.md (hand-offs), checked on every reply:
   starting "Decision", such as "**Decision 2 of 4: ...**") has, after it, a passage quoted
   word for word with its URL, an "Options" part with options A and B, and a
   "Recommendation" (decision log, 2026-12-27).
+- **The written next reply answers a decision only beside its brief:** when the last
+  `Reply:` line answers a step's decision (a step number, then a colon and a letter A to E,
+  such as `4.7: C` or `5.6 decision 6: A`), the reply has a heading containing "Decision"
+  that names the same step, followed by a full brief (a quoted passage with its URL,
+  Options A and B, and a Recommendation). Reply lines that answer nothing (`next`, `ssh
+  open`, `reply-line rule: yes`) pass (decision log, 2026-12-28).
 
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
@@ -98,6 +104,12 @@ URL = re.compile(r'https?://\S+')
 QUOTED = re.compile(r'"[^"\n]{15,}"|“[^”]{15,}”|^\s*>\s*\S', re.MULTILINE)
 OPTIONS = re.compile(r'^\s*([-*]\s*|\d+\.\s*)?(#{1,6}\s*)?(\*\*|__)?Options\b', re.MULTILINE | re.IGNORECASE)
 RECOMMENDATION = re.compile(r'\bRecommendation\b', re.IGNORECASE)
+# A written next reply that answers a step's decision: "4.7: C", "**5.6 decision 6: A**".
+REPLY_ANSWER = re.compile(r'\b(\d+\.\d+)\b[^:\n]*:\s*(\*\*|__|`)?([A-E])\b')
+# A heading or bold line that contains "Decision" ("**Decision 1 of 1: 4.7 ...**",
+# "## Step 4.7, decision 11"); never "Decisions".
+DECISION_HEADING = re.compile(r'^\s*(#{1,6}\s+|\*\*|__)[^\n]*\bDecision\b[^\n]*$',
+                              re.IGNORECASE | re.MULTILINE)
 
 
 def option_label(letter):
@@ -185,6 +197,16 @@ DECISION_REASON = (
     'what gets built, its cost, its risk, the work left for later and any departure; and a '
     'recommendation tied to the standard. Missing: {missing}. Rewrite the brief; if the '
     'point has only one sensible answer, state it as the plan instead of asking.'
+)
+ANSWER_REASON = (
+    'The reply written out at the end ("{line}") answers decision {step}, but this reply does '
+    'not contain that decision\'s full brief. AGENTS.md (hand-offs, "Copied one step at a '
+    'time"): "The reply written out may answer a decision only when the same message contains '
+    'that decision\'s full brief; otherwise it names something that needs no decision, such '
+    'as `next`, `ssh open` or a request for the next brief." {found} Either give the brief '
+    'in this reply, under a heading containing "Decision" that names step {step}, with the '
+    'standard quoted word for word with its URL, Options A and B, and a Recommendation; or '
+    'change the reply line to one that answers nothing, such as a request for the brief.'
 )
 NEXT_REASON = (
     'The reply gives a step but does not end with the next reply written out. AGENTS.md '
@@ -398,12 +420,9 @@ def handoff_problems(reply, calls):
     return problems
 
 
-def decision_problems(reply):
-    """The reason a decision brief in the reply lacks a part of the fixed form, if any."""
-    found = DECISION.search(reply)
-    if not found:
-        return []
-    brief = reply[found.start():]
+def brief_missing(reply, start):
+    """The parts of the fixed form missing from the brief that starts at start."""
+    brief = reply[start:]
     heading = HEADING.search(brief)
     if heading:
         brief = brief[:heading.start()]
@@ -414,7 +433,43 @@ def decision_problems(reply):
         missing.append('an "Options" part with options A and B')
     if not RECOMMENDATION.search(brief):
         missing.append('a "Recommendation"')
+    return missing
+
+
+def decision_problems(reply):
+    """The reason a decision brief in the reply lacks a part of the fixed form, if any."""
+    found = DECISION.search(reply)
+    if not found:
+        return []
+    missing = brief_missing(reply, found.start())
     return [DECISION_REASON.format(missing='; '.join(missing))] if missing else []
+
+
+def answer_problems(reply):
+    """The reason the written next reply answers a decision whose brief is not here, if any."""
+    replies = list(NEXT_REPLY.finditer(reply))
+    if not replies:
+        return []
+    line = reply[replies[-1].end():].split('\n', 1)[0]
+    answer = REPLY_ANSWER.search(line)
+    if not answer:
+        return []
+    step = answer.group(1)
+    names_step = re.compile(r'(?<![\d.])' + re.escape(step) + r'(?!\.?\d)')
+    headings = [h for h in DECISION_HEADING.finditer(reply[:replies[-1].start()])
+                if names_step.search(h.group(0))]
+    best = None
+    for heading in headings:
+        missing = brief_missing(reply[:replies[-1].start()], heading.start())
+        if not missing:
+            return []
+        if best is None or len(missing) < len(best):
+            best = missing
+    if best is None:
+        found = 'No heading containing "Decision" names step ' + step + '.'
+    else:
+        found = 'The brief for step ' + step + ' lacks: ' + '; '.join(best) + '.'
+    return [ANSWER_REASON.format(line=line.strip(), step=step, found=found)]
 
 
 def decide(data):
@@ -440,6 +495,7 @@ def decide(data):
         problems = floor_problems(reply, running_agents(path) if path else None)
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
+    problems += answer_problems(reply)
     if not problems:
         return None
     return {'decision': 'block', 'reason': ' '.join(problems)}
