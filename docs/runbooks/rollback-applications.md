@@ -54,12 +54,13 @@ kubectl get nodes
     ```bash
     kubectl config view --minify -o jsonpath='{..namespace}'; echo
     kubectl config set-context --current --namespace=argocd
+    argocd login --core
     argocd app get wordpress --core | grep -E '^(Sync Status|Health Status):'
     argocd app history wordpress --core | tail -5
     kubectl -n wordpress get pods -l app.kubernetes.io/name=wordpress -o wide
     ```
 
-    **Expected:** the current namespace (note it: [Checks after a fix](#checks-after-a-fix) restores it); `Context "admin@rl-onprem" modified.`; the Application's sync and health; its last syncs, each with its commit; the WordPress pods and their state.
+    **Expected:** the current namespace (note it: [Checks after a fix](#checks-after-a-fix) restores it); `Context "admin@rl-onprem" modified.`; no error from `argocd login --core`; the Application's sync and health; its last syncs, each with its commit; the WordPress pods and their state.
 
 2. **During a canary only** (from step 6.2), the Rollout's state:
 
@@ -97,7 +98,7 @@ kubectl argo rollouts abort wordpress -n wordpress
 kubectl argo rollouts get rollout wordpress -n wordpress
 ```
 
-**Expected:** `rollout 'wordpress' aborted`, then the Rollout `Degraded` with the canary scaled down and the stable ReplicaSet serving all traffic. Argo Rollouts' page: "This command stops progressing the current rollout and reverts all steps. The previous ReplicaSet will be active." Then Fix 2, so that the Rollout does not try the new version again.
+**Expected:** a line confirming the abort (its exact text is not documented on Argo Rollouts' page, and is recorded at the first drill), then the Rollout `Degraded` with the canary scaled down and the stable ReplicaSet serving all traffic. Argo Rollouts' page: "This command stops progressing the current rollout and reverts all steps. The previous ReplicaSet will be active." Then Fix 2, so that the Rollout does not try the new version again.
 
 ### Fix 2: revert the release in Git
 

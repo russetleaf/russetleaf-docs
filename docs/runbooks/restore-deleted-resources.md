@@ -48,10 +48,11 @@ kubectl get nodes
     ```bash
     kubectl config view --minify -o jsonpath='{..namespace}'; echo
     kubectl config set-context --current --namespace=argocd
+    argocd login --core
     kubectl -n argocd get applications -o custom-columns=NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status
     ```
 
-    **Expected:** the current namespace (note it: [Checks after a fix](#checks-after-a-fix) restores it); `Context "admin@rl-onprem" modified.`; each Application. Those `OutOfSync` or `Missing` hold the deleted objects. For each, `argocd app resources <name> --core | grep -v Synced` lists the objects missing from the cluster.
+    **Expected:** the current namespace (note it: [Checks after a fix](#checks-after-a-fix) restores it); `Context "admin@rl-onprem" modified.`; no error from `argocd login --core`; each Application. Those `OutOfSync` or `Missing` hold the deleted objects. For each, `argocd app resources <name> --core | grep -v Synced` lists the objects missing from the cluster.
 
 2. **Whether data was lost:** the claims, and the namespaces with their age:
 
@@ -112,6 +113,15 @@ kubectl get nodes
 **Risk:** see the data rollback runbook. **Command.**
 
 If MariaDB's claims were deleted, its data is gone and the recreated `MariaDB` is empty: restore the newest dump with the [data rollback runbook](rollback-data.md), Fix 1, choosing as the restore time the moment of the deletion from Checks, step 3. Its step 2 (a backup of the current state) can be left out, since the current state is empty. Then run Fix 1, step 2, here.
+
+First, read-only, the recreated database and its claims:
+
+```bash
+kubectl -n wordpress get mariadb mariadb
+kubectl -n wordpress get pvc storage-mariadb-0 storage-mariadb-1
+```
+
+**Expected:** the `MariaDB` `READY` `True` with an empty `wordpress` database, and both claims `Bound`, created minutes ago. If the `MariaDB` is not ready, wait for it before the restore. After the data rollback runbook's Fix 1, **Expected:** its `Restore` `COMPLETE` `True`, WordPress serving again, and a post written before the matched dump visible on the site; after Fix 1, step 2, here, **Expected:** as there.
 
 ### Checks after a fix
 

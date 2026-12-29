@@ -127,7 +127,7 @@ From none (a tag) to the site down (a DNS record, the tunnel) or access lost (an
 
 ### Fix 1: `envs/github`, through CI
 
-1. **Read the revert's plan** before merging. On GitHub: the pull request's **Checks** tab, the workflow `opentofu-pr`, its **Summary**, the section headed `envs/github plan`. **Expected:** the changes the broken commit made, undone, and nothing else. Look for any resource marked to be destroyed or replaced (`-/+` or `-`): if one holds something that cannot be recreated (a repository, its settings history), stop and escalate.
+1. **Read the revert's plan** before merging. On GitHub, from `https://github.com/russetleaf/russetleaf-infra`: **Pull requests**, the revert's pull request, its **Checks** tab, the workflow `opentofu-pr`, its **Summary**, the section headed `envs/github plan`. **Expected:** the changes the broken commit made, undone, and nothing else. Look for any resource marked to be destroyed or replaced (`-/+` or `-`): if one holds something that cannot be recreated (a repository, its settings history), stop and escalate.
 2. **Merge,** and let `opentofu-apply` apply that plan:
 
     ```bash
@@ -137,8 +137,8 @@ From none (a tag) to the site down (a DNS record, the tunnel) or access lost (an
     gh run list --repo russetleaf/russetleaf-infra --workflow opentofu-apply.yml --limit 1
     ```
 
-    **Expected:** the merge; `main` fast-forwarded (`git pull` asks for a touch of the YubiKey); the newest `opentofu-apply` run, `waiting`. On GitHub: **Actions**, that run, **Review deployments**, select `apply`, then **Approve and deploy**. **Expected:** the run's `apply-github` job ends `success`, applying exactly the saved plan; OpenTofu refuses a plan whose state changed since ("Saved plan is stale"), in which case update the branch and run the revert's checks again.
-3. **Check** with [Checks after a fix](#checks-after-a-fix).
+    **Expected:** the merge; `main` fast-forwarded (`git pull` asks for a touch of the YubiKey); the newest `opentofu-apply` run, `waiting`. On GitHub, from `https://github.com/russetleaf/russetleaf-infra`: **Actions**, the workflow `opentofu-apply` in the left-hand list, its newest run (titled with the revert's commit), **Review deployments**, tick `apply`, then **Approve and deploy**. **Expected:** the dialog closes and the run page shows the `apply-github` job running instead of waiting, with the approval and its reviewer listed on the page (the exact wording is confirmed at the first drill); the job then ends `success`, applying exactly the saved plan; OpenTofu refuses a plan whose state changed since ("Saved plan is stale"), in which case update the branch and run the revert's checks again.
+3. **Check** with [Checks after a fix](#checks-after-a-fix). **Expected:** as there, with the run of `opentofu-apply` for the revert listed `success` by `gh run list --repo russetleaf/russetleaf-infra --workflow opentofu-apply.yml --limit 1`.
 
 ### Fix 2: the other root modules, from the workstation
 
@@ -211,8 +211,8 @@ From none (a tag) to the site down (a DNS record, the tunnel) or access lost (an
     ```bash
     tofu init -no-color >/dev/null && echo "init ok"
     tofu plan -no-color -out=revert.tfplan 2>&1 | grep -E '^Plan:|^No changes|Error'
-    tofu show -no-color revert.tfplan > /dev/shm/rl-tofu-revert.txt
-    tofu show -json revert.tfplan > /dev/shm/rl-tofu-revert.json
+    tofu show -no-color -plan=revert.tfplan > /dev/shm/rl-tofu-revert.txt
+    tofu show -json -plan=revert.tfplan > /dev/shm/rl-tofu-revert.json
     jq -r '.resource_changes[] | select(.change.actions | index("delete")) | "\(.change.actions | join("+")) \(.address)"' /dev/shm/rl-tofu-revert.json
     AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/rl-tofu-revert.json; rm -f /dev/shm/rl-tofu-revert.json
     ```
@@ -237,7 +237,7 @@ From none (a tag) to the site down (a DNS record, the tunnel) or access lost (an
 
     **Expected:** `Your vault is locked.`
 
-7. **Check** with [Checks after a fix](#checks-after-a-fix).
+7. **Check** with [Checks after a fix](#checks-after-a-fix). **Expected:** as there, with the second plan of the root module showing `No changes.`
 
 ### Checks after a fix
 

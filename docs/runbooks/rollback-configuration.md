@@ -53,6 +53,7 @@ kubectl get nodes
     ```bash
     kubectl config view --minify -o jsonpath='{..namespace}'; echo
     kubectl config set-context --current --namespace=argocd
+    argocd login --core
     for app in $(kubectl -n argocd get applications -o jsonpath='{range .items[?(@.status.health.status!="Healthy")]}{.metadata.name}{" "}{end}'); do
       echo "== ${app}"
       argocd app history "${app}" --core | tail -5
@@ -61,7 +62,7 @@ kubectl get nodes
     git -C ~/GitHub/russetleaf-gitops log -10 --format='%h %ad %s' --date=format:'%Y-%m-%d %H:%M' origin/main
     ```
 
-    **Expected:** the current namespace (note it: `set-context` changes the kubeconfig itself, and [Checks after a fix](#checks-after-a-fix) restores it); `Context "admin@rl-onprem" modified.`; for each unhealthy Application, its last syncs with their commits; then the ten newest commits on `main`, with their times. The broken commit is usually the newest one whose time is just before the first symptom, and whose hash an unhealthy Application shows. `git fetch` asks for a touch of the YubiKey plugged in (the SSH key, no PIN).
+    **Expected:** the current namespace (note it: `set-context` changes the kubeconfig itself, and [Checks after a fix](#checks-after-a-fix) restores it); `Context "admin@rl-onprem" modified.`; no error from `argocd login --core`, which sets the `argocd` CLI to reach the cluster through the kubeconfig; for each unhealthy Application, its last syncs with their commits; then the ten newest commits on `main`, with their times. The broken commit is usually the newest one whose time is just before the first symptom, and whose hash an unhealthy Application shows. `git fetch` asks for a touch of the YubiKey plugged in (the SSH key, no PIN).
 
 3. **What the commit changed,** read-only. Enter the commit's short hash at the prompt, in a block of its own, not logged, since `read` waits for the answer; the prompt is `Short hash of the broken commit:`, and the answer is typed from the list above:
 
@@ -202,10 +203,10 @@ kubectl get nodes
     bad="$(git -C ~/GitHub/russetleaf-gitops rev-parse --verify --quiet "${h}^{commit}")"
     git -C ~/GitHub/russetleaf-gitops log -1 --format='%h %s' "${bad}"
     git -C ~/GitHub/russetleaf-gitops worktree add --detach /tmp/rl-config-good "${bad}~1"
-    kubectl diff --server-side --force-conflicts -k "/tmp/rl-config-good/${d}"; echo "diff exit: $?"
+    kubectl diff --server-side --force-conflicts --field-manager=argocd-controller -k "/tmp/rl-config-good/${d}"; echo "diff exit: $?"
     ```
 
-    The block uses the hash entered in Checks, step 3. **Expected:** the broken commit's one-line summary (if it is not, stop and remove the worktree with `git -C ~/GitHub/russetleaf-gitops worktree remove /tmp/rl-config-good`); a `Preparing worktree (detached HEAD` line; the diff showing the broken change reversed and nothing else; `diff exit: 1`, which means differences were found. A folder rendered by Helm through Argo CD (a chart's `values.yaml`, with no `kustomization.yaml`) cannot be applied this way: escalate.
+    The block uses the hash entered in Checks, step 3. The diff and the apply below use server-side apply under Argo CD's field manager, which matches only the Applications that sync with `ServerSideApply=true`: on `main` on 2026-12-29, `argocd`, `cert-manager`, `cilium`, `cloudflared`, `external-secrets`, `gateway-api`, `ingress`, `mariadb-operator`, `mariadb-operator-crds`, `monitoring`, `prometheus-operator-crds` and `trust-manager` (`grep -l 'ServerSideApply=true' bootstrap/onprem/*.yaml` in the clone lists them now). For any other Application, Argo CD applies client-side: leave out `--server-side --force-conflicts --field-manager=argocd-controller` in this step and the next, so `kubectl` keeps the `last-applied-configuration` annotation Argo CD compares against. **Expected:** the broken commit's one-line summary (if it is not, stop and remove the worktree with `git -C ~/GitHub/russetleaf-gitops worktree remove /tmp/rl-config-good`); a `Preparing worktree (detached HEAD` line; the diff showing the broken change reversed and nothing else; `diff exit: 1`, which means differences were found. A folder rendered by Helm through Argo CD (a chart's `values.yaml`, with no `kustomization.yaml`) cannot be applied this way: escalate.
 
 2. **Apply under Argo CD's field manager,** `argocd-controller`, so Argo CD keeps sole ownership of the fields once it syncs again, and remove the worktree:
 
@@ -215,7 +216,7 @@ kubectl get nodes
     git -C ~/GitHub/russetleaf-gitops worktree remove /tmp/rl-config-good
     ```
 
-    **Expected:** each object `serverside-applied`, then no output from the worktree removal. An object the broken commit **added** (a new network policy, for example) is not removed by an apply: delete it by name (`kubectl -n <namespace> delete <kind> <name>`), recorded in the incident thread.
+    **Expected:** each object `serverside-applied` (or `configured` and `unchanged`, applied client-side), then no output from the worktree removal. An object the broken commit **added** (a new network policy, for example) is not removed by an apply: delete it by name (`kubectl -n <namespace> delete <kind> <name>`), recorded in the incident thread.
 
 3. **Revert in Git,** so that Argo CD does not apply the broken change again: run every block of Fix 1 in order, with the same **Expected**. Then `rm -f /dev/shm/rl-config-good-dir`.
 4. **Check** with [Checks after a fix](#checks-after-a-fix).

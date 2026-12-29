@@ -28,7 +28,7 @@ Never restore an etcd snapshot to recover data: it takes the whole cluster back,
 
 ## Impact
 
-Data written since the backup the restore uses is lost: comments, posts and settings. While the restore runs, the site may show database errors for a few minutes. A SEV1 under `incident-response.md` in `russetleaf-gitops`: data is at risk.
+Data written since the backup the restore uses is lost: comments, posts and settings. While the restore runs, WordPress is stopped (Fix 1, step 6), so the site is down while the restore runs. A SEV1 under `incident-response.md` in `russetleaf-gitops`: data is at risk.
 
 ## Checks
 
@@ -62,9 +62,9 @@ kubectl -n wordpress get backups
     aws s3 ls --profile rl-onprem-readonly "s3://rl-onprem-db-backups-9qod2kqx/mariadb/" | sort | tail -12
     ```
 
-    **Expected:** the last dumps, each `backup.<UTC time>.sql.gz`. Choose the time to restore to: the last moment known good, in UTC (for a `schema-change` release, just before the promotion workflow's backup finished). The operator picks the closest dump at or before it: "Only backups strictly before or at `targetRecoveryTime` will be matched."
+    **Expected:** the last dumps, each `backup.<UTC time>.sql.gz`. Choose the time to restore to: the last moment known good, in UTC (for a `schema-change` release, just before the promotion workflow's backup finished). The restore does not stop at that moment: the operator restores the newest whole dump taken at or before it ("Only backups strictly before or at `targetRecoveryTime` will be matched."), so everything written after that dump is lost. Note the dump that matches.
 
-3. **Which fix:** database content, Fix 1; media files, Fix 2.
+3. **Which fix:** database content, Fix 1; media files, Fix 2 (no command). **Expected:** one fix chosen and noted in the incident thread; both, if the database and the media were damaged.
 
 ## Likely causes
 
@@ -78,7 +78,7 @@ kubectl -n wordpress get backups
 
 **Risk:** high: it replaces the database's content with the dump's. **Reversible:** only through the backup taken in step 2. **Command,** recorded in the incident thread.
 
-1. **Declare the incident** in `#rl-critical`, and write down the chosen restore time.
+1. **Declare the incident** in `#rl-critical`, and write down the chosen restore time and the dump it matches (no command). **Expected:** the incident thread open, with both in its first message.
 
 2. **Back up the current state first,** so the restore can be undone and the damaged data examined later:
 
@@ -100,7 +100,13 @@ kubectl -n wordpress get backups
 
     **Expected:** `mariaDbRef`, `s3` and `targetRecoveryTime` among the fields of `spec`, and the seven fields of `s3`. If `targetRecoveryTime` or `s3` is missing, stop: the manifest below does not apply, and the restore is written with the fields the CRD shows (escalate).
 
-4. **Create the restore key's Secret,** from the restore IAM user, which may only list and read the bucket (`platform/mariadb/tests/restore-test.yaml` holds the same `ExternalSecret`):
+4. **Create the restore key's Secret,** from the restore IAM user, which may only list and read the bucket (`platform/mariadb/tests/restore-test.yaml` holds the same `ExternalSecret`). First check, read-only, that its Secrets Manager entry exists (the name only, no value):
+
+    ```bash
+    aws secretsmanager describe-secret --profile rl-onprem-readonly --region us-east-1 --secret-id rl/onprem/wordpress/db-restore-access-key --query Name --output text
+    ```
+
+    **Expected:** `rl/onprem/wordpress/db-restore-access-key`. A `ResourceNotFoundException` means the restore key was never created or was deleted: stop, and create it with `russetleaf-infra/envs/onprem` (`iam.tf`, `secrets.tf`) before going on. Then the `ExternalSecret`:
 
     ```bash
     kubectl apply -f - <<'EOF'
@@ -132,15 +138,29 @@ kubectl -n wordpress get backups
 
     **Expected:** `externalsecret.external-secrets.io/mariadb-restore-s3 created`, then `condition met`.
 
-5. **Enter the restore time** at the prompt, in a block of its own, not logged; the prompt is `Restore to (UTC, such as 2027-01-15T06:30:00Z):`, and the answer is the time from Checks, step 2, typed in that form:
+5. **Enter the restore time** at the prompt, in a block of its own, not logged; the prompt is `Restore the newest dump at or before (UTC, such as 2027-01-15T06:30:00Z):`, and the answer is the time from Checks, step 2, typed in that form:
 
     ```bash
-    read -r -p 'Restore to (UTC, such as 2027-01-15T06:30:00Z): ' t && printf '%s\n' "${t}" >/dev/shm/rl-restore-time
+    read -r -p 'Restore the newest dump at or before (UTC, such as 2027-01-15T06:30:00Z): ' t && printf '%s\n' "${t}" >/dev/shm/rl-restore-time
     ```
 
     **Expected:** no output.
 
-6. **Restore,** with a `Restore` named for the time it runs:
+6. **Stop WordPress,** so nothing writes to the database while it is replaced. The Applications `wordpress` and `root` sync automatically with `selfHeal`, which would put the replicas back at once, so their automated sync is turned off first, `root` before `wordpress` (`root` would otherwise restore `wordpress`'s policy from Git); both are recorded in the incident thread, and step 8 turns them back on:
+
+    ```bash
+    kubectl config set-context --current --namespace=argocd >/dev/null
+    argocd login --core
+    argocd app set root --core --sync-policy none
+    argocd app set wordpress --core --sync-policy none
+    kubectl -n wordpress scale deployment/wordpress --replicas=0
+    kubectl -n wordpress wait pod -l app.kubernetes.io/name=wordpress --for=delete --timeout=300s
+    kubectl -n wordpress get deployment wordpress
+    ```
+
+    **Expected:** no error from `argocd login --core` or from the two `argocd app set` lines; `deployment.apps/wordpress scaled`; the wait returns once the pods are gone (or at once, with `no matching resources found`); the Deployment with `READY` `0/0`. The site answers with Cloudflare's error page until step 8. Whether self-heal holds off exactly this way is confirmed at the first drill.
+
+7. **Restore,** with a `Restore` named for the time it runs:
 
     ```bash
     t="$(cat /dev/shm/rl-restore-time 2>/dev/null)"
@@ -190,9 +210,21 @@ kubectl -n wordpress get backups
     fi
     ```
 
-    **Expected:** `restore.k8s.mariadb.com/wordpress-restore-<time> created`; `condition met` within 30 minutes; the `Restore` with `COMPLETE` `True`. The security contexts are the backup's, which the restore Job inherits. If the wait times out, read the Job's logs (`kubectl -n wordpress logs job/<restore name>`) and escalate.
+    **Expected:** `restore.k8s.mariadb.com/wordpress-restore-<time> created`; `condition met` within 30 minutes; the `Restore` with `COMPLETE` `True`. The security contexts are the backup's, which the restore Job inherits. If the wait times out, read the Job's logs (`kubectl -n wordpress logs job/<restore name>`) and escalate; WordPress stays stopped meanwhile.
 
-7. **Re-apply the current passwords,** by a run of the rotation job by hand:
+8. **Start WordPress again,** by turning automated sync back on for `wordpress`, then `root`, with the policies Git holds for both (automated, prune and self-heal), so Argo CD restores the replicas from Git:
+
+    ```bash
+    argocd app set wordpress --core --sync-policy automated --auto-prune --self-heal
+    argocd app set root --core --sync-policy automated --auto-prune --self-heal
+    argocd app wait wordpress --core --sync --health --timeout 600
+    kubectl -n wordpress get deployment wordpress
+    kubectl config set-context --current --namespace=default >/dev/null
+    ```
+
+    **Expected:** no error from the two `argocd app set` lines; `wordpress` reported `Synced` and `Healthy`; the Deployment back at its replica count from Git (`2/2`). `kubectl -n argocd get application root wordpress -o jsonpath='{range .items[*]}{.metadata.name} {.spec.syncPolicy.automated}{"\n"}{end}'` shows both with `prune` and `selfHeal` `true`.
+
+9. **Re-apply the current passwords,** by a run of the rotation job by hand:
 
     ```bash
     job="secret-rotation-manual-$(date -u +%Y%m%d%H%M)"
@@ -202,7 +234,7 @@ kubectl -n wordpress get backups
 
     **Expected:** `job.batch/secret-rotation-manual-<time> created`, then the log's headings, ending with `Rotated: wordpress users (wordpress_<a or b> now active) root valkey`. If it fails, follow `SecretRotationFailed.md` in `russetleaf-gitops`.
 
-8. **Flush the object cache:**
+10. **Flush the object cache:**
 
     ```bash
     kubectl -n wordpress exec deploy/wordpress -- wp cache flush
@@ -210,7 +242,7 @@ kubectl -n wordpress get backups
 
     **Expected:** `Success: The cache was flushed.` (The rotation run restarts Valkey too, which empties it; the flush makes sure.)
 
-9. **Remove the restore key's Secret,** and the time file:
+11. **Remove the restore key's Secret,** and the time file:
 
     ```bash
     kubectl -n wordpress delete externalsecret mariadb-restore-s3
@@ -219,7 +251,7 @@ kubectl -n wordpress get backups
 
     **Expected:** `externalsecret.external-secrets.io "mariadb-restore-s3" deleted`; its Secret goes with it (`creationPolicy: Owner`).
 
-10. **Check** with [Checks after a fix](#checks-after-a-fix).
+12. **Check** with [Checks after a fix](#checks-after-a-fix).
 
 ### Fix 2: return media files to their previous versions
 
@@ -263,12 +295,13 @@ kubectl -n wordpress get backups
     if aws s3api list-object-versions --profile rl-onprem-readonly --bucket "${b}" --prefix "${k}" --query "DeleteMarkers[?VersionId=='${v}'].VersionId" --output text | grep -q .; then
       aws s3api delete-object --profile rl-onprem-admin --bucket "${b}" --key "${k}" --version-id "${v}"
     else
-      aws s3api copy-object --profile rl-onprem-admin --bucket "${b}" --key "${k}" --copy-source "${b}/${k}?versionId=${v}"
+      src="$(jq -rn --arg k "${k}" '$k | @uri' | sed 's/%2F/\//g')"
+      aws s3api copy-object --profile rl-onprem-admin --bucket "${b}" --key "${k}" --copy-source "${b}/${src}?versionId=${v}"
     fi
     rm -f /dev/shm/rl-media-bucket /dev/shm/rl-media-key /dev/shm/rl-media-version
     ```
 
-    **Expected:** for a delete marker, a reply with `"DeleteMarker": true` and its version ID; for a copy, a reply with a new `VersionId`. Then `curl -sS -o /dev/null -w '%{http_code}\n' https://media.russetleaf.dev/<key>` prints `200` (Cloudflare may serve the old answer until its cache expires).
+    **Expected:** for a delete marker, a reply with `"DeleteMarker": true` and its version ID; for a copy, a reply with a new `VersionId`. The copy source's key is URL-encoded (`jq`'s `@uri`, with the `/` between folders kept), as S3 requires for `--copy-source`, so a key with spaces or other special characters is found. Then `curl -sS -o /dev/null -w '%{http_code}\n' https://media.russetleaf.dev/<key>` prints `200` (Cloudflare may serve the old answer until its cache expires).
 
 ### Checks after a fix
 

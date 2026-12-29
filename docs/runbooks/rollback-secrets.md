@@ -171,14 +171,21 @@ kubectl get nodes
     app="$(kubectl -n "${ns}" get externalsecret "${name}" -o jsonpath='{.metadata.labels.argocd\.argoproj\.io/instance}')"
     echo "Application: ${app:-NONE}"
     kubectl config set-context --current --namespace=argocd >/dev/null
+    argocd login --core
     argocd app get "${app}" --core --refresh >/dev/null && argocd app wait "${app}" --core --sync --timeout 600 >/dev/null && echo "synced"
     kubectl -n "${ns}" get externalsecret "${name}" -o jsonpath='{range .spec.data[*]}{.remoteRef.key} {.remoteRef.version}{"\n"}{end}'
-    kubectl -n "${ns}" annotate externalsecret "${name}" force-sync="$(date +%s)" --overwrite
-    kubectl -n "${ns}" wait externalsecret "${name}" --for=condition=Ready --timeout=120s
+    policy="$(kubectl -n "${ns}" get externalsecret "${name}" -o jsonpath='{.spec.refreshPolicy}')"
+    echo "refreshPolicy: ${policy:-Periodic (the default)}"
+    if [ "${policy}" = CreatedOnce ]; then
+      echo "CreatedOnce: the annotation does not refresh it: stop"
+    else
+      kubectl -n "${ns}" annotate externalsecret "${name}" force-sync="$(date +%s)" --overwrite
+      kubectl -n "${ns}" wait externalsecret "${name}" --for=condition=Ready --timeout=120s
+    fi
     kubectl config set-context --current --namespace=default >/dev/null
     ```
 
-    **Expected:** the Application's name (if it prints `NONE`, Argo CD tracks the object by annotation rather than label: find the Application with `kubectl -n argocd get applications` and refresh it by name); `synced`; each `remoteRef` with `AWSPREVIOUS`; `externalsecret.external-secrets.io/<name> annotated`; `condition met`.
+    **Expected:** the Application's name (if it prints `NONE`, Argo CD tracks the object by annotation rather than label: find the Application with `kubectl -n argocd get applications` and refresh it by name); no error from `argocd login --core`; `synced`; each `remoteRef` with `AWSPREVIOUS`; `refreshPolicy: Periodic (the default)`; `externalsecret.external-secrets.io/<name> annotated`; `condition met`. If it prints `CreatedOnce: ... stop`, External Secrets writes that Secret only once and refreshes it neither on a change nor on the annotation: stop, and escalate (the Secret is recreated by deleting it, which changes the service's credentials at once, a decision for the incident).
 
 6. **Restart what reads the Secret,** if it reads it once at start (an environment variable): `kubectl -n <namespace> rollout restart deployment/<name>`, then `kubectl -n <namespace> rollout status deployment/<name> --timeout=300s`. A Secret mounted as a file is updated in the pod by the kubelet without a restart, within about a minute. A CronJob (the backup) reads it at its next run: start one by hand to check it, as in the [data rollback runbook](rollback-data.md), Fix 1, step 2. **Expected:** `successfully rolled out`, then the service working again.
 
@@ -237,7 +244,15 @@ kubectl get nodes
 
     **Expected:** `pod "mariadb-client-test" deleted`.
 
-4. **Forward again** once the cause is fixed: run the rotation job by hand, as its README describes, which rotates from the user now active.
+4. **Forward again** once the cause is fixed: run the rotation job by hand, which rotates from the user now active:
+
+    ```bash
+    job="secret-rotation-manual-$(date -u +%Y%m%d%H%M)"
+    kubectl -n wordpress create job --from=cronjob/secret-rotation "${job}"
+    kubectl -n wordpress logs -f --pod-running-timeout=2m "job/${job}"
+    ```
+
+    **Expected:** `job.batch/secret-rotation-manual-<time> created`, then the log's headings, ending with `Rotated: wordpress users (wordpress_<a or b> now active) root valkey`, the other user now active. If it fails, follow `SecretRotationFailed.md` in `russetleaf-gitops`.
 
 Root's password and Valkey's users have no way back: MariaDB Operator reverts a failed root change by itself, and a broken Valkey password is fixed forward by running the rotation job again.
 
