@@ -507,6 +507,58 @@ The organization is on the **GitHub Team** plan, one seat at $4 a month, because
 4. Click **Upgrade to Team**, enter the payment details if asked, keep one seat, and confirm the purchase with the final button on the page that follows (its label was not recorded on 2026-12-28; it is the one button that completes the purchase, beside the order's total of $4 a month). Expected: the **Licensing** page names the Team plan as the current plan.
 5. **Check the change:** run the command of step 1 again. Expected: `team`.
 
+## Part 16: The audit roles' ARNs as repository secrets (step 7.5)
+
+> [!IMPORTANT]
+> This part was added on 2026-12-29 for the `prowler` workflow ([step 7.5 spec](../../specs/phase-1/7.5-aws-account-posture.md)) and has not yet been through the verifier. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
+
+The `prowler` workflow in `russetleaf-infra` signs in to each member account with that account's audit role, `rl-<code>-github-audit` (step 2.1), and reads the role's ARN from the repository's Actions secret `AWS_ROLE_AUDIT_<CODE>`, so the public workflow holds no account ID. The six secrets are `AWS_ROLE_AUDIT_BACKUP`, `AWS_ROLE_AUDIT_LOGS`, `AWS_ROLE_AUDIT_ONPREM`, `AWS_ROLE_AUDIT_POLICYTEST`, `AWS_ROLE_AUDIT_SECURITY` and `AWS_ROLE_AUDIT_SHARED`. Each value comes from the `bootstrap/` root module's output `audit_roles` and is piped from OpenTofu to `gh secret set`, so no ARN, and so no account ID, is shown, copied or put on a command line. Run every step in one terminal, from the clone `~/GitHub/russetleaf-infra`, where `direnv allow` has been given for `bootstrap/` ([step 2.1](../plan.md#step-21-bootstrap-state-bucket-and-ci-roles)).
+
+1. **Sign in to AWS,** if `aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text | cut -d/ -f2` does not print a role name beginning with `AWSReservedSSO_admin_`. `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`). The portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then for a YubiKey touch (no PIN), then for approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). The profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set; the `bootstrap/` folder's `.envrc` reads the OpenTofu state passphrase with it.
+
+    ```bash
+    aws sso login --sso-session russetleaf
+    ```
+
+    Expected: the command prints that it signed in successfully, and the check above prints a name beginning with `AWSReservedSSO_admin_`.
+
+2. **Check first** (read-only): the GitHub CLI's sign-in, the state passphrase loaded for `bootstrap/`, the six audit roles in the output, each value of the expected form (only `ok` or `UNEXPECTED` is printed, never the ARN), and the audit secrets the repository already has (names only):
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra
+    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+    direnv exec bootstrap sh -c '[ -n "${TF_VAR_state_passphrase}" ]' && echo "passphrase set" || echo "passphrase NOT set"
+    direnv exec bootstrap tofu -chdir=bootstrap init -input=false -no-color >/dev/null && echo "init done"
+    direnv exec bootstrap tofu -chdir=bootstrap output -no-color -json audit_roles \
+      | jq -r 'to_entries[] | .key as $k
+          | "\($k): \(if (.value | test("^arn:aws:iam::[0-9]{12}:role/rl-\($k)-github-audit$")) then "ok" else "UNEXPECTED" end)"'
+    gh secret list --repo russetleaf/russetleaf-infra --json name --jq '.[].name | select(startswith("AWS_ROLE_AUDIT_"))'
+    ```
+
+    Expected: signed in to GitHub as the operator, with `repo` among the token's scopes (if not, `gh auth refresh -s repo`); `passphrase set`; `init done`; six lines, `backup: ok`, `logs: ok`, `onprem: ok`, `policytest: ok`, `security: ok` and `shared: ok`; then the names of any `AWS_ROLE_AUDIT_` secrets that already exist (none, or some of the six). If the passphrase is not set, `direnv` prints the `.envrc`'s own error: sign in again (step 1). If a line says `UNEXPECTED`, or a code is missing, stop: the output does not hold the six audit roles, and `bootstrap/` needs its apply first (step 2.1). A secret that already exists is replaced by step 3 with the value from the output.
+
+3. **Set the six secrets,** each value piped from the output into `gh secret set`, which reads the value from standard input when no `--body` is given:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra
+    for c in backup logs onprem policytest security shared; do
+      direnv exec bootstrap tofu -chdir=bootstrap output -no-color -json audit_roles \
+        | jq -j --arg c "${c}" '.[$c] // empty' \
+        | gh secret set "AWS_ROLE_AUDIT_${c^^}" --repo russetleaf/russetleaf-infra
+    done
+    ```
+
+    Expected: one confirmation line for each of the six secrets, naming the secret and `russetleaf/russetleaf-infra`, and no error. The GitHub CLI's manual does not document the exact text. If a secret reports an error, it was not set: run the block again. Step 4 checks the result.
+
+4. **Check the secrets** (names and dates only; GitHub never returns a secret's value):
+
+    ```bash
+    gh secret list --repo russetleaf/russetleaf-infra --json name,updatedAt \
+      --jq '.[] | select(.name | startswith("AWS_ROLE_AUDIT_")) | "\(.name) \(.updatedAt)"'
+    ```
+
+    Expected: six lines, `AWS_ROLE_AUDIT_BACKUP`, `AWS_ROLE_AUDIT_LOGS`, `AWS_ROLE_AUDIT_ONPREM`, `AWS_ROLE_AUDIT_POLICYTEST`, `AWS_ROLE_AUDIT_SECURITY` and `AWS_ROLE_AUDIT_SHARED`, each updated within the last few minutes. That each value works is shown by the first manual run of `prowler` on `main` in step 7.5's tests: each of its six jobs prints only its session's role name, `rl-<code>-github-audit`.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -527,6 +579,7 @@ The organization's part of the step 1.1 test:
 - [ ] **Member privileges** shows **Base permissions** set to **Read** (Part 14).
 - [ ] `gh api orgs/russetleaf --jq .plan.name` prints `team` (Part 15, from step 5.5).
 - [ ] Both OpenTofu apps are installed on the organization with exactly their permissions, their keys are in Bitwarden (each item found, and a token minted with it) and in Secrets Manager, and no `.pem` file is left in `~/Downloads` (Part 13).
+- [ ] `gh secret list --repo russetleaf/russetleaf-infra` lists the six `AWS_ROLE_AUDIT_<CODE>` secrets, and a manual run of `prowler` on `main` signs in to each member account with its audit role (Part 16, from step 7.5).
 
 ## If something goes wrong
 
@@ -541,6 +594,8 @@ The organization's part of the step 1.1 test:
 ## References
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
+
+- GitHub CLI: ["gh secret set"](https://cli.github.com/manual/gh_secret_set) (the value read from standard input) and ["gh secret list"](https://cli.github.com/manual/gh_secret_list); GitHub: ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets); OpenTofu: ["Command: output"](https://opentofu.org/docs/cli/commands/output/) ("If `NAME` is specified, only the output specified will be returned"), for Part 16, checked 2026-12-29; the verifier checks Part 16 before it is followed
 
 - GitHub: ["Upgrading your account's plan"](https://docs.github.com/en/billing/how-tos/manage-plan-and-licenses/upgrade-plan) and ["GitHub's plans"](https://docs.github.com/en/get-started/learning-about-github/githubs-plans), checked 2026-12-28; the real path went through **Licensing**, which the documentation did not name
 - GitHub: ["Setting base permissions for an organization"](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization), checked 2026-12-27
