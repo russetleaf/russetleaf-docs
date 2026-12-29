@@ -202,6 +202,8 @@ nav:
       - Design: phase-3-aws-russetleaf-dev/design.md
       - Plan: phase-3-aws-russetleaf-dev/plan.md
       - Roadmap: phase-3-aws-russetleaf-dev/roadmap.md
+      - Setup guides:
+          - Bottlerocket spike: phase-3-aws-russetleaf-dev/setup/bottlerocket-spike.md
       - Decisions:
           - "3001 kube-bench on both sites, on Talos with Sidero Labs' skip list": phase-3-aws-russetleaf-dev/adr/3001-kube-bench-eks-only.md
           - "3002 Fine-tuning on the EKS GPU node pool, with the challenger served on premises (superseded by 2005)": phase-3-aws-russetleaf-dev/adr/3002-fine-tuning-on-eks-gpu.md
