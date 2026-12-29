@@ -510,17 +510,24 @@ The organization is on the **GitHub Team** plan, one seat at $4 a month, because
 ## Part 16: The audit roles' ARNs as repository secrets (step 7.5)
 
 > [!IMPORTANT]
-> This part was added on 2026-12-29 for the `prowler` workflow ([step 7.5 spec](../../specs/phase-1/7.5-aws-account-posture.md)) and has not yet been through the verifier. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
+> This part was added on 2026-12-29 for the `prowler` workflow ([step 7.5 spec](../../specs/phase-1/7.5-aws-account-posture.md)). The verifier checked it the same day, and its corrections are applied: the empty-value guard, the silent `gh secret set` in a logged block, the sign-in check before and after `aws sso login`, the undocumented approval button, and bash for step 3.
 
 The `prowler` workflow in `russetleaf-infra` signs in to each member account with that account's audit role, `rl-<code>-github-audit` (step 2.1), and reads the role's ARN from the repository's Actions secret `AWS_ROLE_AUDIT_<CODE>`, so the public workflow holds no account ID. The six secrets are `AWS_ROLE_AUDIT_BACKUP`, `AWS_ROLE_AUDIT_LOGS`, `AWS_ROLE_AUDIT_ONPREM`, `AWS_ROLE_AUDIT_POLICYTEST`, `AWS_ROLE_AUDIT_SECURITY` and `AWS_ROLE_AUDIT_SHARED`. Each value comes from the `bootstrap/` root module's output `audit_roles` and is piped from OpenTofu to `gh secret set`, so no ARN, and so no account ID, is shown, copied or put on a command line. Run every step in one terminal, from the clone `~/GitHub/russetleaf-infra`, where `direnv allow` has been given for `bootstrap/` ([step 2.1](../plan.md#step-21-bootstrap-state-bucket-and-ci-roles)).
 
-1. **Sign in to AWS,** if `aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text | cut -d/ -f2` does not print a role name beginning with `AWSReservedSSO_admin_`. `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`). The portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then for a YubiKey touch (no PIN), then for approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). The profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set; the `bootstrap/` folder's `.envrc` reads the OpenTofu state passphrase with it.
+1. **Sign in to AWS.** The profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set; the `bootstrap/` folder's `.envrc` reads the OpenTofu state passphrase with it. First check whether a session is already open (read-only):
+
+    ```bash
+    aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text | cut -d/ -f2
+    ```
+
+    Expected: a role name beginning with `AWSReservedSSO_admin_`; if so, go on to step 2. If the command prints an error instead (no session, or an expired one), sign in, then run the same check:
 
     ```bash
     aws sso login --sso-session russetleaf
+    aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text | cut -d/ -f2
     ```
 
-    Expected: the command prints that it signed in successfully, and the check above prints a name beginning with `AWSReservedSSO_admin_`.
+    `aws sso login` opens the AWS access portal in the browser. The portal asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both read in the Bitwarden app from the item `AWS Identity Center russetleaf - operator login` (which also holds the portal's address), then for a YubiKey touch (no PIN), then for approval on a screen for the client whose name begins with `botocore-client-`. The approval button's label is not documented: select the one button on that screen that allows the access, and note its text here when this guide is next corrected. Expected: the browser says the request was approved, the command prints that it signed in successfully, and the check prints a role name beginning with `AWSReservedSSO_admin_`.
 
 2. **Check first** (read-only): the GitHub CLI's sign-in, the state passphrase loaded for `bootstrap/`, the six audit roles in the output, each value of the expected form (only `ok` or `UNEXPECTED` is printed, never the ARN), and the audit secrets the repository already has (names only):
 
@@ -537,18 +544,20 @@ The `prowler` workflow in `russetleaf-infra` signs in to each member account wit
 
     Expected: signed in to GitHub as the operator, with `repo` among the token's scopes (if not, `gh auth refresh -s repo`); `passphrase set`; `init done`; six lines, `backup: ok`, `logs: ok`, `onprem: ok`, `policytest: ok`, `security: ok` and `shared: ok`; then the names of any `AWS_ROLE_AUDIT_` secrets that already exist (none, or some of the six). If the passphrase is not set, `direnv` prints the `.envrc`'s own error: sign in again (step 1). If a line says `UNEXPECTED`, or a code is missing, stop: the output does not hold the six audit roles, and `bootstrap/` needs its apply first (step 2.1). A secret that already exists is replaced by step 3 with the value from the output.
 
-3. **Set the six secrets,** each value piped from the output into `gh secret set`, which reads the value from standard input when no `--body` is given:
+3. **Set the six secrets,** in bash (the block uses bash's `${c^^}` for the upper-case name). Each value is read from the output and piped into `gh secret set`, which reads the value from standard input when no `--body` is given. A missing or empty value is never set: `jq -e` fails on a missing code, and the value is checked as not empty before it is piped:
 
     ```bash
     cd ~/GitHub/russetleaf-infra
     for c in backup logs onprem policytest security shared; do
-      direnv exec bootstrap tofu -chdir=bootstrap output -no-color -json audit_roles \
-        | jq -j --arg c "${c}" '.[$c] // empty' \
-        | gh secret set "AWS_ROLE_AUDIT_${c^^}" --repo russetleaf/russetleaf-infra
+      v="$(direnv exec bootstrap tofu -chdir=bootstrap output -no-color -json audit_roles | jq -er --arg c "${c}" '.[$c]')" \
+        && [ -n "${v}" ] \
+        && printf '%s' "${v}" | gh secret set "AWS_ROLE_AUDIT_${c^^}" --repo russetleaf/russetleaf-infra \
+        || echo "FAILED ${c}"
     done
+    unset v
     ```
 
-    Expected: one confirmation line for each of the six secrets, naming the secret and `russetleaf/russetleaf-infra`, and no error. The GitHub CLI's manual does not document the exact text. If a secret reports an error, it was not set: run the block again. Step 4 checks the result.
+    Expected: no output and no error. `gh secret set` prints its confirmation only when its output is a terminal, so in a logged block it prints nothing. A line `FAILED <code>` means that secret was not set: run step 2 again to find why, then this block. Step 4 checks the result.
 
 4. **Check the secrets** (names and dates only; GitHub never returns a secret's value):
 
@@ -595,7 +604,7 @@ The organization's part of the step 1.1 test:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
-- GitHub CLI: ["gh secret set"](https://cli.github.com/manual/gh_secret_set) (the value read from standard input) and ["gh secret list"](https://cli.github.com/manual/gh_secret_list); GitHub: ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets); OpenTofu: ["Command: output"](https://opentofu.org/docs/cli/commands/output/) ("If `NAME` is specified, only the output specified will be returned"), for Part 16, checked 2026-12-29; the verifier checks Part 16 before it is followed
+- GitHub CLI: ["gh secret set"](https://cli.github.com/manual/gh_secret_set) (the value read from standard input) and ["gh secret list"](https://cli.github.com/manual/gh_secret_list); GitHub: ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets); OpenTofu: ["Command: output"](https://opentofu.org/docs/cli/commands/output/) ("If `NAME` is specified, only the output specified will be returned"); and the GitHub CLI's source, [`pkg/cmd/secret/set/set.go`](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/secret/set/set.go) (the confirmation printed only when the output is a terminal), for Part 16, checked 2026-12-29 by the verifier
 
 - GitHub: ["Upgrading your account's plan"](https://docs.github.com/en/billing/how-tos/manage-plan-and-licenses/upgrade-plan) and ["GitHub's plans"](https://docs.github.com/en/get-started/learning-about-github/githubs-plans), checked 2026-12-28; the real path went through **Licensing**, which the documentation did not name
 - GitHub: ["Setting base permissions for an organization"](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization), checked 2026-12-27
