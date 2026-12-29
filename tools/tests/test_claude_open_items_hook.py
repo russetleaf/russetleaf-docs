@@ -236,7 +236,11 @@ class FenceTest(unittest.TestCase):
                       'Run:\n\n````sh\ngh pr merge 1 --admin\n````',
                       '1. Run:\n\n    ```bash\n    gh pr merge 1 --admin\n    ```',
                       'Run:\n\n```console\ngh pr merge 1 --admin\n```',
-                      'Run:\n\n```zsh\ngh pr merge 1 --admin\n```']:
+                      'Run:\n\n```zsh\ngh pr merge 1 --admin\n```',
+                      'Run:\n\n```shell-session\ngh pr merge 1 --admin\n```',
+                      'Run:\n\n<pre>gh pr merge 1 --admin</pre>',
+                      'Run:\n\n<pre><code>\ngh pr merge 1 --admin\n</code></pre>',
+                      '> Run:\n>\n> <PRE class="x">\n> gh pr merge 1 --admin\n> </PRE>']:
             self.assertEqual(hook.runnable_blocks(reply), [('gh pr merge 1 --admin', ['gh pr merge 1 --admin'])],
                              reply)
             problems = hook.handoff_problems(reply + END, [])
@@ -309,8 +313,21 @@ class ClipboardTest(unittest.TestCase):
 
     def test_relative_path_matches_the_written_file(self):
         calls = [write(STEP_TEXT), bash('cd /tmp/rl-scratch && wl-copy -n < step-2.sh >/dev/null 2>&1 '
-                                        '&& wl-paste -n | cmp -s - step-2.sh')]
+                                        '&& wl-paste -n | cmp -s - step-2.sh && echo copied')]
         self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [])
+
+    def test_check_not_in_the_plain_form_refused(self):
+        for check in [f'wl-paste -n | cmp -s - {SCRATCH} && echo ok || echo ok',
+                      f'wl-paste -n | cmp -s - {SCRATCH} || true',
+                      f'wl-paste -n | cmp -s - {SCRATCH}',
+                      f'! wl-paste -n | cmp -s - {SCRATCH} && echo ok',
+                      f'wl-paste | cmp -s - {SCRATCH} && echo ok',
+                      f'wl-paste -n | cmp - {SCRATCH} && echo ok',
+                      f'wl-paste -n | cmp -s {SCRATCH} - && echo ok',
+                      f'wl-paste -n | cmp -s - {SCRATCH} ; echo ok',
+                      f'if wl-paste -n | cmp -s - {SCRATCH}; then echo ok; fi']:
+            calls = [write(STEP_TEXT), bash(f'wl-copy -n < {SCRATCH} >/dev/null 2>&1'), bash(check)]
+            self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON], check)
 
     def test_wl_copy_in_quotes_a_grep_or_a_file_does_not_count(self):
         for calls in [
@@ -397,8 +414,17 @@ class WrapperTest(unittest.TestCase):
 
     def test_setting_block_accepted(self):
         for body in ['cd ~/GitHub/russetleaf-infra', 'export AWS_PROFILE=rl-org\nunset TF_LOG',
-                     'source .venv/bin/activate']:
+                     'export TF_VAR_x="a b"']:
             self.assertEqual(self.problems(body), [], body)
+
+    def test_setter_running_a_command_refused(self):
+        for body in ['export X="$(gh pr merge 1 --admin)"', 'export X=$(gh pr merge 1)',
+                     'export X=`gh pr merge 1`', 'cd "$(git rev-parse --show-toplevel)"',
+                     'export X=1 | gh pr merge 1', 'source ./merge.sh', '. ./merge.sh',
+                     'cd /tmp\nsource ./merge.sh']:
+            problems = self.problems(body)
+            self.assertEqual(len(problems), 1, body)
+            self.assertIn('not wrapped', problems[0], body)
 
     def test_setting_block_with_a_chain_refused(self):
         for body in ['cd ~/GitHub/russetleaf-docs && gh pr merge 1 --admin',

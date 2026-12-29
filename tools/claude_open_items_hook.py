@@ -38,26 +38,33 @@ AGENTS.md (hand-offs), checked on every reply:
   AGENTS.md.
 - **The SSH connection:** a reply that asks for `ssh -T git@github.com` gives it as the
   last line of a code block, never only in prose (decision log, 2026-12-21).
-- **Copied one step at a time:** a reply with a fenced block for the operator to run (```
-  or ~~~, in a blockquote or not, in bash, sh, shell, zsh or console, or untagged; with or
-  without a **Step N** label), or a block ending in `ssh -T git@github.com`, is sent back
-  unless the turn wrote a file whose content is that block's text (a Write call, or a
-  `cat > <file> <<EOF` or `tee <file> <<EOF` here-document), copied it with
-  `wl-copy [-n] < <file>`, and then compared the clipboard with the same file, unchanged,
-  with `wl-paste [-n] | cmp ... - <file>`. Only commands count, never words inside quotes
+- **Copied one step at a time:** a reply with a block for the operator to run (a ``` or
+  ~~~ fence, in a blockquote or not, in bash, sh, shell, shell-session, zsh or console, or
+  untagged; or an HTML `<pre>` block; with or without a **Step N** label), or a block
+  ending in `ssh -T git@github.com`, is sent back unless the turn wrote a file whose
+  content is that block's text (a Write call, or a `cat > <file> <<EOF` or
+  `tee <file> <<EOF` here-document), copied it with `wl-copy [-n] < <file>`, and then
+  checked the clipboard against the same file, unchanged, in exactly the plain form
+  `wl-paste -n | cmp -s - <file> && echo <word>`, with no `||` on its line, so a failed
+  check cannot be covered by a fallback. Only commands count, never words inside quotes
   or a grep pattern. When a reply lists several steps' blocks for review, the copy must
-  match one of them (AGENTS.md copies the first step and lists the rest). The whole line before a block that is not to be run is "Example:",
-  "Output:" or "Expected:", or ends with "(not to be run)"; a block in another language
-  (text, python) is not checked. A reply that gives a step ends with the next reply
-  written out (`Reply: ...`). (Decision log, 2026-12-29: a one-line `gh pr merge` block
-  with no Step label passed uncopied.)
+  match one of them (AGENTS.md copies the first step and lists the rest). The whole line
+  before a block that is not to be run is "Example:", "Output:" or "Expected:", or ends
+  with "(not to be run)"; a block in another language (text, python) is not checked. A
+  reply that gives a step ends with the next reply written out (`Reply: ...`). (Decision
+  log, 2026-12-29: a one-line `gh pr merge` block with no Step label passed uncopied.)
+  Limits: the hook reads the turn's tool calls, not their results, so it cannot see
+  whether the `cmp` check printed its word or failed; and it does not find indented code
+  blocks (four spaces, no fence), which it cannot tell from the project's four-space
+  nested list items.
 - **Safe to paste:** every block to be run is one `{ <commands>; } 2>&1 | tee
   ~/.local/state/russetleaf/handoff/<name>.log` that encloses every command, optionally
   followed by `ssh -T git@github.com` as its last line. Unlogged, alone in their block:
   one prompting command (sudo, ssh-add, read, passwd, bw unlock or bw login, or
-  `ssh -T git@github.com`) with no chain, or lines that each only set, export, clear
-  variables or change directory (cd, export, unset, source), with no chain and no prompt
-  (decision log, 2026-12-29).
+  `ssh -T git@github.com`) with no chain, or lines that each only set, export or clear a
+  variable or change directory (cd, export, unset), with no chain, no prompt, no command
+  substitution (`$(` or a backtick) and no pipe; `source` and `.` run a file, so they are
+  not setters (decision log, 2026-12-29).
 - **Decision briefs follow a fixed form:** a reply with a decision (a heading or bold line
   starting "Decision", such as "**Decision 2 of 4: ...**") has, after it, a passage quoted
   word for word with its URL, an "Options" part with options A and B, and a
@@ -90,6 +97,7 @@ through when it cannot read the reply.
 
 Configured in .claude/settings.json.
 """
+import html
 import json
 import os
 import re
@@ -130,7 +138,8 @@ POINTER = re.compile(
     re.IGNORECASE)
 
 SSH = 'ssh -T git@github.com'
-SHELL_LANGS = {'bash', 'sh', 'shell', 'zsh', 'console'}
+SHELL_LANGS = {'bash', 'sh', 'shell', 'shell-session', 'zsh', 'console'}
+PRE_OPEN = re.compile(r'^(?:[ \t]*>)*[ \t]*<pre\b[^>]*>', re.IGNORECASE)
 # A fenced block the operator is to run: one in a shell language, or with no language at all
 # (decision log, 2026-12-29: a one-line `gh pr merge` block with no Step label passed
 # uncopied and unlogged). Fences are ``` or ~~~, inside a blockquote or not.
@@ -146,9 +155,12 @@ CHAINS = {';', '&&', '||', '|', '|&', '&'}
 # The log the logging wrapper writes to: `{ <commands>; } 2>&1 | tee <LOG>`.
 LOG = re.compile(r'~/\.local/state/russetleaf/handoff/[\w.-]+\.log')
 # A command that prompts goes alone in its block, unlogged; so does a block whose every line
-# only sets, exports, clears variables or changes directory for later blocks.
+# only sets, exports or clears a variable or changes directory for later blocks (`source` and
+# `.` run a file, so they are not setters).
 PROMPTS = re.compile(r'^(sudo|ssh-add|read|passwd)\b|\bbw (unlock|login)\b|^ssh -T git@github\.com$')
-SETTER = re.compile(r'^(cd|export|unset|source|\.)(\s|$)')
+SETTER = re.compile(r'^(cd|export|unset)(\s|$)')
+# What a setter line may not hold: a command substitution or a pipe runs another command.
+NOT_SETTER = re.compile(r'\$\(|`|\|')
 STEP = re.compile(r'^\s*\*\*Step \d+[a-z]?\b', re.IGNORECASE | re.MULTILINE)
 NEXT_REPLY = re.compile(r'^\s*(\*\*)?Reply:', re.IGNORECASE | re.MULTILINE)
 BACKGROUND = re.compile(r'independent background work:', re.IGNORECASE)
@@ -257,10 +269,11 @@ SSH_REASON = (
     'say so in one line.'
 )
 COPY_REASON = (
-    'The reply gives commands for the operator to run (a bash, sh, shell, zsh, console or '
-    'untagged code block), but this turn did not write that block\'s exact text to a file, copy '
-    'that file with `wl-copy -n < <file>`, and then check the clipboard against the same file '
-    'with `wl-paste -n | cmp -s - <file>`. AGENTS.md '
+    'The reply gives commands for the operator to run (a bash, sh, shell, shell-session, zsh, '
+    'console, untagged or <pre> block), but this turn did not write that block\'s exact text to '
+    'a file, copy that file with `wl-copy -n < <file>`, and then check the clipboard against the '
+    'same file in the plain form `wl-paste -n | cmp -s - <file> && echo copied`, with no `||` '
+    'fallback. AGENTS.md '
     '(hand-offs, "Copied one step at a time"): every step with commands is copied in the reply '
     'that gives it, and "the copy is checked, never assumed: after `wl-copy`, the agent compares '
     'the clipboard with what it copied (`wl-paste -n | cmp -s - <file>`)". Write the block\'s '
@@ -278,8 +291,9 @@ WRAP_REASON = (
     'so the operator replies `next` without pasting; only `ssh -T git@github.com` may follow '
     'the wrapper, as the block\'s last line. One command that prompts (sudo, ssh-add, read, '
     'passwd, bw unlock, bw login), with no `&&`, `;` or pipe, goes alone in its block, '
-    'unlogged, as do lines that each only set, export, clear variables or change directory '
-    '(cd, export, unset, source). Copy the corrected block again and check the copy.'
+    'unlogged, as do lines that each only set, export or clear a variable or change directory '
+    '(cd, export, unset), with no `$(`, backtick or pipe. Copy the corrected block again and '
+    'check the copy.'
 )
 DECISION_REASON = (
     'The reply puts a decision to the operator that is not in the fixed form. AGENTS.md '
@@ -591,10 +605,25 @@ def fenced_blocks(reply):
     """[(language, text, first, last, label)] for each fenced block in the reply: ``` or ~~~,
     in a blockquote or not; the language is '' when untagged; the text has the quote markers
     and the fence's indentation removed; first and last are its fence lines' numbers (last is
-    the line count for a fence never closed); label is the last non-blank line before it."""
+    the line count for a fence never closed); label is the last non-blank line before it.
+    An HTML <pre> block counts as an untagged block, its <code> tags removed and its
+    entities decoded."""
     lines = reply.split('\n')
     blocks, i = [], 0
     while i < len(lines):
+        pre = PRE_OPEN.match(lines[i])
+        if pre:
+            j = i
+            while j < len(lines) and '</pre>' not in lines[j][pre.end() if j == i else 0:].lower():
+                j += 1
+            depth = lines[i][:lines[i].lower().index('<pre')].count('>')
+            raw = '\n'.join(unquote(line, depth, 0) for line in lines[i:j + 1])
+            raw = re.sub(r'^.*?<pre\b[^>]*>|</pre>.*$', '', raw, flags=re.IGNORECASE | re.DOTALL)
+            text = html.unescape(re.sub(r'</?code\b[^>]*>', '', raw, flags=re.IGNORECASE))
+            before = [line for line in lines[:i] if line.strip()]
+            blocks.append(('', text.strip('\n'), i, j, before[-1] if before else ''))
+            i = j + 1
+            continue
         m = FENCE_OPEN.match(lines[i])
         if not m or (m.group('fence')[0] == '`' and '`' in m.group('info')):
             i += 1
@@ -713,7 +742,9 @@ def shell_actions(command):
     """('write', path, content or None), ('copy', path) and ('check', path) for one Bash
     command, in order: a write by `cat > <file> <<EOF` or `tee <file> <<EOF` (content known)
     or any other redirect (content unknown); `wl-copy [-n] < <file>` run as a command; and
-    `wl-paste [-n] | cmp ... - <file>`. Words inside quotes or arguments never count."""
+    the check in exactly the plain form `wl-paste -n | cmp -s - <file> && echo <word>`, on a
+    line with no `||` and no `!`, so no fallback can hide a failed check. Words inside quotes
+    or arguments never count."""
     actions = []
     for toks, heredoc in command_lines(command):
         if not toks:
@@ -733,11 +764,12 @@ def shell_actions(command):
                         break
             if words[0] == 'wl-copy' and '<' in words[:-1]:
                 actions.append(('copy', norm(words[words.index('<') + 1])))
-            if words[0] == 'wl-paste' and sep == '|' and n + 1 < len(commands):
-                nxt = commands[n + 1][0]
-                files = [w for w in nxt[1:] if not w.startswith('-')]
-                if nxt and nxt[0] == 'cmp' and '-' in nxt[1:] and len(files) == 1:
-                    actions.append(('check', norm(files[0])))
+            if words == ['wl-paste', '-n'] and sep == '|' and n + 2 < len(commands) \
+                    and '||' not in toks and '!' not in toks:
+                (cmp, after), (echo, _) = commands[n + 1], commands[n + 2]
+                if len(cmp) == 4 and cmp[:3] == ['cmp', '-s', '-'] and after == '&&' \
+                        and echo[:1] == ['echo']:
+                    actions.append(('check', norm(cmp[3])))
     return actions
 
 
@@ -824,7 +856,8 @@ def block_logged(lines):
         return True
     if len(body) == 1 and PROMPTS.search(body[0]) and single_command(body[0]):
         return True
-    if all(SETTER.match(line) and not PROMPTS.search(line) and single_command(line) for line in body):
+    if all(SETTER.match(line) and not NOT_SETTER.search(line) and not PROMPTS.search(line)
+           and single_command(line) for line in body):
         return True
     if body[-1] == SSH and len(body) > 1:
         body = body[:-1]
