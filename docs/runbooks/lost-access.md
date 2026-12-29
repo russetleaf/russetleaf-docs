@@ -3,14 +3,14 @@
 > [!WARNING]
 > **Drafted on 2026-12-28, as a preparation of step 4.7, and not yet rehearsed or checked by the verifier.** The commands come from Kubernetes', Talos's, Grafana's and Bitwarden's documentation and from the step 4.7 build in `russetleaf-gitops` and `russetleaf-infra`, but none has been run against the cluster for this runbook. Its first rehearsal is step 4.7's acceptance test, with Dex scaled to zero; until then it is not relied on. Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
 
-- **Alert:** none (a runbook for a situation); `KubeBreakGlassAdminUsed` fires when it is used
+- **Alert:** none (a runbook for a situation); `KubeBreakGlassAdminUsed` fires when the admin kubeconfig is used, and `TalosAdminRoleUsed` when the `os:admin` talosconfig is
 - **Severity:** set by the incident it serves (see [Impact](#impact))
 - **Components:** Dex at `login.russetleaf.dev`, Google sign-in, Cloudflare Access, the break-glass kubeconfig and the `os:admin` talosconfig
 - **Related decisions:** [ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md), [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md); the [step 4.7 spec](../specs/phase-1/4.7-cluster-access.md)
 
 ## Summary
 
-People reach the cluster, Argo CD and Grafana only through Google sign-in, by way of Cloudflare Access and Dex ([step 4.7 spec](../specs/phase-1/4.7-cluster-access.md)). When any of the three is down, those sign-ins fail. The cluster keeps running and syncing, and alerts still reach Slack, so most outages are waited out or fixed from Git. **Break-glass**, the Talos-generated admin kubeconfig and the `os:admin` talosconfig kept in Bitwarden and the break-glass kit, is for the few cases that need the cluster before sign-in returns. Every use of the admin kubeconfig fires `KubeBreakGlassAdminUsed` in `#rl-security` and `#rl-critical`, which is expected and acknowledged in the incident thread.
+People reach the cluster, Argo CD and Grafana only through Google sign-in, by way of Cloudflare Access and Dex ([step 4.7 spec](../specs/phase-1/4.7-cluster-access.md)). When any of the three is down, those sign-ins fail. The cluster keeps running and syncing, and alerts still reach Slack, so most outages are waited out or fixed from Git. **Break-glass**, the Talos-generated admin kubeconfig and the `os:admin` talosconfig kept in Bitwarden and the break-glass kit, is for the few cases that need the cluster before sign-in returns. Every use of the admin kubeconfig fires `KubeBreakGlassAdminUsed` in `#rl-security` and `#rl-critical`, and every use of the `os:admin` talosconfig fires `TalosAdminRoleUsed` in `#rl-security` (once per node it reaches; [step 4.7 spec](../specs/phase-1/4.7-cluster-access.md#decisions), decision 12B); both are expected and acknowledged in the incident thread.
 
 ## Symptoms
 
@@ -90,7 +90,7 @@ Commands run from the workstation with the WireGuard tunnel up (`nmcli connectio
     talosctl -n 10.10.0.11 -e 10.10.0.11 version --short
     ```
 
-    **Expected:** `Talosconfig read`, then the client's and the node's Talos versions.
+    **Expected:** `Talosconfig read`, then the client's and the node's Talos versions; `TalosAdminRoleUsed` fires in `#rl-security` within about five minutes, naming `rl-onprem-cp01` and the workstation's address, and is acknowledged in the thread. If it does not fire, check `TalosLogsMissing` and the Talos alert's runbook (`TalosAdminRoleUsed.md` in `russetleaf-gitops`).
 4. **Reach Grafana without Dex** (risk medium, reversible, Git change): a pull request to `russetleaf-gitops` that sets `disable_login_form: false` under `grafana.grafana.ini.auth` in `platform/monitoring/overlays/onprem/values.yaml`; once Argo CD has synced it and Grafana has restarted, open `https://monitoring.russetleaf.dev/login?disableAutoLogin=true` (auto-login would still send the browser to Dex) and sign in as `admin` with the password from the Bitwarden item `rl-onprem - Grafana admin login`. If Grafana refuses it because its database holds another password, reset it from the Secret with the break-glass kubeconfig of Fix 2:
 
     ```bash
@@ -115,12 +115,12 @@ Commands run from the workstation with the WireGuard tunnel up (`nmcli connectio
 3. **Revert Fix 4's pull request,** if it was made, so the login form is off again.
 4. **Return the kit,** if its copies were used: re-seal it as the [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md) describes.
 5. **Rotate the credentials** through the CA rotation runbook (step 7.2, `docs/runbooks/rotate-cluster-ca.md`, planned) **if they left the kit's control**: a copy written anywhere but `/dev/shm` on the workstation, shown on a shared screen, sent anywhere, or a kit found opened. Until that runbook exists, follow the credential leak runbook's row for them ([credential leak runbook](credential-leak.md)).
-6. **Close the thread:** every `KubeBreakGlassAdminUsed` acknowledged, what was done with the credentials and why, and a postmortem if the incident needs one.
+6. **Close the thread:** every `KubeBreakGlassAdminUsed` and `TalosAdminRoleUsed` acknowledged, what was done with the credentials and why, and a postmortem if the incident needs one.
 
 ## Rehearsal
 
-Step 4.7's acceptance test: with Dex scaled to zero (`kubectl -n dex scale deployment/dex --replicas=0`, as platform-admin, after Argo CD's automated sync for the `dex` Application is paused for the test), the operator follows Checks, Fix 2 and After use; `KubeBreakGlassAdminUsed` fires in `#rl-security` and `#rl-critical`; then Dex is scaled back by resuming the sync. Afterwards, every six months with the break-glass kit check ([runbook index](../runbooks.md)).
+Step 4.7's acceptance test: with Dex scaled to zero (`kubectl -n dex scale deployment/dex --replicas=0`, as platform-admin, after Argo CD's automated sync for the `dex` Application is paused for the test), the operator follows Checks, Fix 2, Fix 3's read-only `talosctl version` and After use; `KubeBreakGlassAdminUsed` fires in `#rl-security` and `#rl-critical`, and `TalosAdminRoleUsed` in `#rl-security` (the test of the Talos alert, decision 12B; a Renovate pull request that upgrades Talos repeats this part, since the alert reads a line format from Talos's code, not its documentation); then Dex is scaled back by resuming the sync. Afterwards, every six months with the break-glass kit check ([runbook index](../runbooks.md)).
 
 ## Related
 
-[ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md); `KubeBreakGlassAdminUsed.md` in `russetleaf-gitops`; the [credential leak runbook](credential-leak.md); the [break-glass kit compromise runbook](break-glass-kit-compromise.md).
+[ADR 1033](../phase-1-russetleaf-dev/adr/1033-identity-and-access.md); `KubeBreakGlassAdminUsed.md`, `TalosAdminRoleUsed.md` and `TalosLogsMissing.md` in `russetleaf-gitops`; the [credential leak runbook](credential-leak.md); the [break-glass kit compromise runbook](break-glass-kit-compromise.md).
