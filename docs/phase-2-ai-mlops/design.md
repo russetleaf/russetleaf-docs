@@ -112,8 +112,10 @@ flowchart LR
 - **MLflow** runs on the on-premises cluster (on `rl-onprem-cp03`), with its metadata in MariaDB and its artifacts in an S3 bucket.
 - **Every evaluation run is an MLflow run:** the CI evaluation gate, the online evaluation and every fine-tuning run log their **parameters** (Git commit, prompt version, model and its registry version, dataset version), **metrics** (rule-check pass rate, judge scores, latency, cost per summary) and **artifacts** (reports, sample outputs).
 - **Registered models**, with lineage back to the runs that produced them:
-    - `summarizer-config`: the prompt, model choice and generation settings as one versioned unit
-    - `local-summarizer`: the self-hosted model's file (base or fine-tuned, in llama.cpp's GGUF format)
+    - `rl-summarizer-config`: the prompt, model choice and generation settings as one versioned unit
+    - `rl-local-summarizer`: the self-hosted model's file (base or fine-tuned, in llama.cpp's GGUF format)
+
+    Registered models are named `rl-<purpose>`, as the [naming standard](../standards/naming.md#phase-2) requires.
 - **Aliases** mark the roles: `champion` (production) and `challenger` (in the gateway canary). Promotion is a reviewed change: the pipeline proposes it, a pull request on `russetleaf-gitops` changes the gateway's routing to the registered version, and the MLflow alias is updated when it merges.
 - The model mirror bucket keeps serving files to llama.cpp; it is fed **from the registry**, so every file in use has a registry entry.
 
@@ -139,7 +141,7 @@ Post content is untrusted input, so the summarizer treats it as data:
 - **Goal:** improve the small self-hosted model by **fine-tuning** it (LoRA) on high-quality example summaries, then compare it with the base model ([ADR 2005](adr/2005-fine-tuning-on-a-rented-gpu.md)).
 - **Where it runs:** the on-premises environment has no GPU, so each run uses **one rented spot GPU instance** in the russetleaf-onprem account, started from a OpenTofu-managed launch template by the `train` workflow and terminated when the run ends (a few dollars per run). Its instance profile can only read the training data and write to the MLflow artifact bucket.
 - **Training data:** curated summaries from the feedback loop and the evaluation set, plus summaries from a stronger **teacher** model. **Check the teacher's terms first:** some model providers' terms restrict using their outputs to train other models. An **open-weights teacher** avoids the question.
-- **The pipeline** (`russetleaf-llm-summarizer/training/`, one container): fetch the versioned dataset (DVC) → fine-tune (LoRA) → **evaluate against the base model** on the evaluation set (including the adversarial cases) → convert to GGUF → **register** in MLflow as a `local-summarizer` version with its scores → if it beats the champion, propose it as the **challenger**.
+- **The pipeline** (`russetleaf-llm-summarizer/training/`, one container): fetch the versioned dataset (DVC) → fine-tune (LoRA) → **evaluate against the base model** on the evaluation set (including the adversarial cases) → convert to GGUF → **register** in MLflow as an `rl-local-summarizer` version with its scores → if it beats the champion, propose it as the **challenger**.
 - **Deployment:** the challenger enters the gateway **canary** on premises; online evaluation compares it with the champion; promotion to champion is a reviewed pull request.
 - **Drift-triggered retraining:** sustained drift or quality alerts (drift reports from **Evidently**), or enough new feedback, open a **retraining pull request** with the report and the proposed dataset version; merging it starts a training run. A person always decides.
 
@@ -262,6 +264,7 @@ These parts of Phase 1's shared platform sections exist only once the AI pipelin
 | Summarizer | Prometheus | WordPress REST API (layer 7: `GET`/`POST` on `/wp-json/*` only), the LiteLLM gateway, `sqs.<region>.amazonaws.com` |
 | LiteLLM gateway | Summarizer, staging summarizer, ARC runners (evaluation), kagent (step 5.2b), the knowledge base's embedding job (Argo Workflows, step 5.2c), Prometheus | llama.cpp, `bedrock-runtime.<region>.amazonaws.com` |
 | llama.cpp (the LLM node) | LiteLLM gateway, Prometheus | The model mirror bucket's S3 endpoint only (init container); nothing else |
+| kagent (step 5.2b) | Alertmanager (the webhook receiver that sends alerts for triage) | The Kubernetes API server, Prometheus, Loki, Argo CD, the LiteLLM gateway, and Slack's API (`slack.com`) for the triage notes; nothing else (plan step 5.2b; step 5.2c adds what its agents reach) |
 
 ### Site design
 
@@ -330,7 +333,19 @@ One trace then shows: a post is published → queued → picked up by the summar
 
 **Protecting etcd:** etcd is sensitive to CPU starvation and disk latency. llama.cpp on `rl-onprem-cp02` gets a **CPU limit that leaves about one core free**, every node sets Talos's **system and kubelet reservations**, and every node uses an NVMe or SSD disk.
 
-**The model:** `rl-onprem-cp02` has about **5–5.5 GB** free for the model once its control-plane components are running. A **3B model** (4-bit) is the best fit: about 2.5–3.5 GB of RAM, and roughly a minute per summary on its 4-core i5-6500T (measured in step 3.1). That is fine for a queue handling 10–20 posts a month. A 7–8B model would be tight on `rl-onprem-cp02`; moving the model to `rl-onprem-cp03` (6 cores, more memory) is a possible later experiment.
+**The model:** the design assumed that `rl-onprem-cp02` has about **5–5.5 GB** free for the model once its control-plane components are running; Phase 1 step 4.4's measurement leaves less, and whether the model fits waits for step 1.3's measurement and a pending decision (the [memory budget](#memory-budget) below). A **3B model** (4-bit) is the best fit: about 2.5–3.5 GB of RAM, and roughly a minute per summary on its 4-core i5-6500T (measured in step 3.1). That is fine for a queue handling 10–20 posts a month. A 7–8B model would be tight on `rl-onprem-cp02`; moving the model to `rl-onprem-cp03` (6 cores, more memory) is a possible later experiment.
+
+### Memory budget
+
+Each node's memory, as `kubectl top nodes` reported it after the last Phase 1 step that recorded it, against what Phase 2 places there. `kubectl top nodes` gives memory in use as a share of the node's **allocatable** memory, which Kubernetes defines as "the amount of compute resources that are available for pods" and calculates "by subtracting `kubeReserved`, `systemReserved`, and the eviction thresholds from the node's `Capacity`" ([Reserve Compute Resources for System Daemons](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/), read 2026-12-29). Every node reserves 512 MiB for `systemReserved`, 512 MiB for `kubeReserved` and 300 MiB for the memory eviction threshold (`russetleaf-infra/envs/onprem/talos.tf`), so an 8 GB node has about 6.4 GiB allocatable and a 16 GB node about 14 GiB; step 1.3 replaces these estimates with each node's figure from `kubectl describe node`.
+
+| Node | Memory | Measured (Phase 1 step 4.4, 2026-12-18) | Phase 2 places there | Budget |
+|---|---|---|---|---|
+| `rl-onprem-cp01` | 8 GB | 50% (about 3.2 GiB of 6.4 GiB) | kagent (step 5.2b); the pgvector database, about 0.3 GB, and the knowledge-base search server (step 5.2c); MLflow, if `rl-onprem-cp03` passes its budget (step 4.4) | No figure set; steps 5.2b and 5.2c record the result here |
+| `rl-onprem-cp02` (the LLM node) | 8 GB | 58% (about 3.7 GiB of 6.4 GiB, about 2.7 GiB unused) | llama.cpp with a 4-bit 3B model, about 2.5–3.5 GB (step 3.1); the ARC runners (step 4.2) | llama.cpp's memory limit leaves about 1 GB free ([ADR 2003](adr/2003-self-hosted-model-on-cp02.md)); node total about 6.5–7 GB |
+| `rl-onprem-cp03` | 16 GB | 25% (about 3.5 GiB of 14 GiB) | MLflow (step 4.4), Argo Workflows and the online evaluation (step 4.6) | Under about 85% (Phase 2 step 4.4) |
+
+**`rl-onprem-cp02` against the design:** on step 4.4's figure, about 2.7 GiB of allocatable memory is unused; keeping about 1 GB free, as [ADR 2003](adr/2003-self-hosted-model-on-cp02.md) asks, leaves about 1.7 GiB for llama.cpp and the runners, below the 2.5–3.5 GB a 4-bit 3B model needs (Qwen2.5-3B-Instruct's `q4_K_M` file alone is 2.1 GB; [Qwen2.5-3B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF), read 2026-12-29), and well below the 5–5.5 GB the design assumed. The figure was taken while `rl-onprem-cp02` was an ordinary node, so it includes Phase 1 workloads that step 1.3 moves off, and it predates the agents later Phase 1 steps add to every node (Alloy in step 4.6, Falco in step 7.1). Whether the model still fits is a pending decision for the operator, set out in [step 1.3 of the plan](plan.md#step-13-rl-onprem-cp02-as-the-llm-node); [ADR 2003](adr/2003-self-hosted-model-on-cp02.md) is unchanged until it is answered.
 
 ### SLOs
 
