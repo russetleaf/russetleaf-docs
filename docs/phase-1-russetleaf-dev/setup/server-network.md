@@ -17,7 +17,7 @@ ISP router ── powerline ── ER605 WAN (192.168.1.y) │ ER605 LAN (10.10.
 - The **ER605 (v2)**, the **TL-SG105** switch (`rl-onprem-sw01`), and network cables. WireGuard needs hardware version **V2**: the label underneath gives the region code and hardware version together (for example `UN/2.36`, which is ER605(UN) v2.36), where **2.x** means V2, and Part 1 confirms it on the router's **System Status** page.
 - The **latest V2 firmware** from the ER605's download page ([References](#references)), with its release note, downloaded **on the second computer** (below): the firmware is uploaded from that computer's browser, because the workstation reaches the router only over WireGuard, which Part 4 sets up. One V2 firmware serves every 2.x hardware version: check that the release note's **Applied Model** list includes the one on the label. The release note also gives a **minimum version for the update** (**Minimum FW Version for Update**): a router on an older version installs that version first. For 2.4.10 Build 20260916 the minimum is 2.3.2 Build 20251029. The download is a `.zip` archive; Part 1 extracts the firmware file from it.
 - The **workstation**, with `wireguard-tools` installed (the [workstation setup script](../plan.md#1-run-the-setup-script) installs it), and **Bitwarden** (the project's password manager) open.
-- A **second computer with an Ethernet port** and a web browser, on any operating system (Linux, macOS or Windows), for the first login and firmware update (Part 1) and the checks at the end. It needs none of the project's credentials or keys. The workstation stays on the main network's Wi-Fi throughout.
+- A **second computer with an Ethernet port** and a web browser, on any operating system (Linux, macOS or Windows), for the first login and firmware update (Part 1), the test of the firewall rule (Part 3, step 3) and the checks at the end. The firewall test captures packets with `tcpdump`, so for that step the computer runs Linux or macOS. It needs none of the project's credentials or keys. The workstation stays on the main network's Wi-Fi throughout.
 - The **MAC addresses** of the three nodes' network ports, for the address reservations. They need not be known in advance: once the nodes are on the switch, the ER605 lists each one that asks it for an address (Part 2, step 4). A node with no operating system asks only while it tries to start from the network; otherwise its BIOS setup shows the MAC address.
 - Access to the **ISP router's** settings, to reserve the ER605's WAN address: its web page or its provider's app (for the Spectrum SAX1V1K used here, the **My Spectrum** app).
 
@@ -99,8 +99,53 @@ The ER605's web interface is used in **standalone mode** throughout: no Omada co
     | **Effective Time** | Any |
     | **States** | **New**, **Established**, **Related** and **Invalid**, all selected (the default) |
 
-    Then **OK**. The router allows whatever no rule blocks, so this one rule is enough: the server network can still reach the internet, and nothing from the main network can start a connection into it, because the ER605's NAT drops it.
-3. **Nothing comes in:** check each of these; on firmware 2.4.10 all were already in this state, so nothing needed changing. Change only a setting that differs.
+    Then **OK**. The router allows whatever no rule blocks ("Since Omada Gateway ACLs include an implicit permit rule, only traffic matching the configured deny rules will be blocked", TP-Link's access control examples, [References](#references)), so the server network can still reach the internet. The other direction needs a rule of its own (step 3).
+3. **Block the main network from the server network, and test it:** the ER605's NAT is not a firewall. NIST SP 800-41 says so plainly: "network address translation (NAT) is sometimes thought of as a firewall technology, but it is actually a routing technology", and "Traffic with a private destination address for incoming traffic or source address for outgoing traffic (an “internal” address) should be blocked at the network perimeter" ([References](#references)). A device on the main network with a route to `10.10.0.0/24` through the ER605's WAN address sends its packets to the servers' own addresses, and nothing in the NAT is certain to drop them. So an explicit rule blocks them, and a test sends such packets before and after the rule, watching for them on the server network. The test cannot rely on a reply: step 2's rule already blocks every reply from the server network to the main network, so a ping fails with or without the new rule. It watches for the pings arriving instead, with `tcpdump` on the second computer, which therefore runs **Linux or macOS** for this step (both include `tcpdump`; on Ubuntu, `sudo apt install tcpdump` adds it if it is missing).
+    1. **Read the two addresses the test uses (read-only):** on the router, **Status → System Status → System Status** shows the **WAN** address (`192.168.1.y`, the one Part 2, step 2 reserved). On the second computer, still plugged into the ER605's LAN, find its own address and the name of its Ethernet interface: on Linux, `ip -4 address show` (the interface with `inet 10.10.0.1xx/24`, such as `enp3s0`); on macOS, `ifconfig` (the interface with `inet 10.10.0.1xx`, such as `en5`). Expected: a WAN address in `192.168.1.0/24`, and a second-computer address in `10.10.0.100`–`10.10.0.199`. If the router's **Firewall → Access Control** list already has `rl_onprem_main_to_servers_deny` (a router being checked rather than built), skip sub-steps 2 to 5 and go to sub-step 6.
+    2. **Start the capture on the second computer,** in a terminal of its own, left running, with the interface name from sub-step 1 in place of `<interface>`:
+
+        ```bash
+        sudo tcpdump -n -i <interface> 'icmp and src net 192.168.1.0/24'
+        ```
+
+        `sudo` asks for the password of the second computer's own user account (the second computer holds none of the project's credentials, so this password is its owner's, from memory). Expected: `listening on <interface>`, and nothing more yet: the filter shows only ICMP packets whose source is on the main network.
+    3. **Send pings from the workstation** (on the main network's Wi-Fi), routed through the ER605's WAN address. If Part 4 has been done, take the WireGuard tunnel down first, since its route to `10.10.0.0/24` would carry the pings instead: `nmcli connection down rl-onprem-vpn` (Expected: `Connection 'rl-onprem-vpn' successfully deactivated`, or `Error: 'rl-onprem-vpn' is not an active connection.` when it was already down). Refresh `sudo` first, on its own, since it prompts:
+
+        ```bash
+        sudo -v
+        ```
+
+        It asks for a YubiKey touch (the key blinks; no PIN), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`. Expected: the prompt returns with no message. Then, with the WAN address and the second computer's address from sub-step 1 in place of the placeholders:
+
+        ```bash
+        wan_address='<the ER605 WAN address>'
+        target='<the second computer address>'
+        sudo ip route add 10.10.0.0/24 via "${wan_address}"
+        ip route get "${target}"
+        ping -c 3 "${target}"
+        sudo ip route del 10.10.0.0/24 via "${wan_address}"
+        ip route get "${target}"
+        ```
+
+        Expected: the first `ip route get` prints `<target> via <wan_address> dev <the Wi-Fi interface>`, which shows the pings go to the ER605; `ping` ends with `3 packets transmitted, 0 received, 100% packet loss` (the replies are blocked by step 2's rule, whatever happens to the requests); the second `ip route get` prints `via 192.168.1.1`, the ISP router, which shows the temporary route is gone.
+    4. **Stop the capture** with **Ctrl+C** in the second computer's terminal, and note the count. Expected: `<n> packets captured`. Three `ICMP echo request` lines (`n` is 3) show that the ER605 forwarded the main network's packets into the server network, which is what the rule in sub-step 5 stops; none (`n` is 0) shows that this firmware drops them already, and the rule is added all the same, so that the block is a rule that can be read and backed up rather than a behavior of the NAT.
+    5. **Add the rule:** **Firewall → Access Control**, then **Add**:
+
+        | Field | Value |
+        |---|---|
+        | Name | `rl_onprem_main_to_servers_deny` |
+        | **Policy** | **BLOCK** |
+        | **IP Type** | IPv4 |
+        | **Protocols** | **ALL** (the default) |
+        | **Direction** | **[WAN1] IN** (traffic that comes in through the WAN port, where the main network is; TP-Link's examples write it with the brackets, "[WAN1] IN is selected") |
+        | Source **Type** | **IP Group**: `rl_onprem_main` |
+        | Destination **Type** | **IP Group**: `rl_onprem_servers` |
+        | **Effective Time** | Any |
+        | **States** | **New**, **Established**, **Related** and **Invalid**, all selected (the default) |
+
+        Then **OK**. Expected: **Firewall → Access Control** lists both rules, `rl_onprem_servers_to_main_deny` and `rl_onprem_main_to_servers_deny`, each **BLOCK** and enabled. Both rules block, so their order does not matter. The rule does not touch the WireGuard tunnel (Part 4): the tunnel's packets go to the router's own WAN address, which is not in `rl_onprem_servers`, and the traffic inside it comes from `10.10.99.0/24`, which is not in `rl_onprem_main`. Nor does it stop the router's own address, `10.10.0.1`, from answering a ping routed this way: TP-Link's access control "only inspect[s] traffic that traverses the gateway", and the router's web interface is kept from the WAN side by step 4's **Remote Management** check instead.
+    6. **Test the rule:** repeat sub-steps 2 to 4. Expected: the same results, except that the capture ends with `0 packets captured` and shows no `ICMP echo request` line. A count above 0 means the rule does not match: check its **Direction** and its two IP groups, and do not go on to step 4 until the count is 0. If Part 4 has been done, bring the tunnel back up (`nmcli connection up rl-onprem-vpn`, Expected: a line starting `Connection successfully activated`) and check that `ping -c 3 10.10.0.1` still gets three replies.
+4. **Nothing comes in:** check each of these; on firmware 2.4.10 all were already in this state, so nothing needed changing. Change only a setting that differs.
     - **Transmission → NAT → Virtual Servers** lists **no** entries (no port forwards); check **Port Triggering**, **One-to-One NAT** and **NAT-DMZ** under **Transmission → NAT** too, each an empty list (NAT-DMZ is a list of rules, not a switch). Port Triggering matters too: once triggered, a rule opens its external ports for later connections.
     - **Service → UPnP**: **Enable UPnP** cleared, and **Save**, so no device on the server network can open its own port forward.
     - **System Tools → Admin Setup → Remote Management** lists **no** entries, so the web interface cannot be reached from the WAN side.
@@ -108,7 +153,7 @@ The ER605's web interface is used in **standalone mode** throughout: no Omada co
     - **System Tools → Diagnostics → Remote Assistance**: the box cleared, so TP-Link's technicians cannot reach the router by SSH.
 
     The Cloudflare Tunnel is outbound-only, so nothing needs to come in. These paths, from the 2022 user guide, match firmware 2.4.10.
-4. **HTTPS for the web interface:** **System Tools → Admin Setup → System Settings**: **HTTPS Server Status** and **Redirect HTTP to HTTPS** checked (both already on with firmware 2.4.10; otherwise check them and **Save**). The router's certificate is self-signed, so the browser warns on the first visit; from then on, the admin password is not sent in the clear.
+5. **HTTPS for the web interface:** **System Tools → Admin Setup → System Settings**: **HTTPS Server Status** and **Redirect HTTP to HTTPS** checked (both already on with firmware 2.4.10; otherwise check them and **Save**). The router's certificate is self-signed, so the browser warns on the first visit; from then on, the admin password is not sent in the clear.
 
 ## Part 4: WireGuard for the workstation
 
@@ -403,7 +448,7 @@ The test for step 0.3:
 - [ ] From the **workstation with WireGuard up**: `ping 10.10.0.1` answers, and ordinary internet traffic does not go through the tunnel (`ip route get 1.1.1.1` shows the Wi-Fi interface, not `rl-onprem-vpn`).
 - [ ] `sudo wg show rl-onprem-vpn` shows `preshared key: (hidden)` under the router's peer, with a recent `latest handshake` (Part 4, step 8).
 - [ ] With **WireGuard down**: `10.10.0.1` is **not** reachable.
-- [ ] From **another device on the main network**: the server network is not reachable.
+- [ ] From the **workstation on the main network**, with WireGuard down and a temporary route to `10.10.0.0/24` through the ER605's WAN address, pings to the second computer never reach it: its capture ends with `0 packets captured` ([Part 3, step 3](#part-3-the-firewall-and-remote-access), sub-step 6). **Firewall → Access Control** lists `rl_onprem_servers_to_main_deny` and `rl_onprem_main_to_servers_deny`.
 - [ ] The router has **no port forwards**, **UPnP is off** and **remote management is off**.
 - [ ] **System Tools → Time Settings → Time Settings** shows **Get automatically from the Internet**, the NTP servers `162.159.200.1` and `162.159.200.123`, and a **Current Time** in UTC that matches `date -u` within a few seconds.
 - [ ] Bitwarden has `rl-onprem-rt01 - admin login` (with a note pointing to the configuration backup) and the three `rl-onprem-cp0<n> - firmware administrator` items, and the encrypted configuration backup is in the kit folders on Google Drive and OneDrive and on the USB stick; no copy of the workstation's WireGuard private key exists outside NetworkManager.
@@ -427,7 +472,10 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - TP-Link Community: ["ER605/How to block a device from internet access?"](https://community.tp-link.com/en/business/forum/topic/586812) (a **LAN->WAN** rule with IP groups as source and destination; TP-Link's article does not say which source types each direction offers, and the router offers **Network** only for **LAN->LAN**), checked 2026-11-20
 - Dell: ["OptiPlex 3050 Micro Owner's Manual"](https://www.dell.com/support/manuals/en-us/optiplex-3050-micro/optiplex_3050-mff_om/assigning-a-system-setup-password?guid=guid-84d45a70-0c01-4677-b066-55414b65f122&lang=en-us) (Assigning a system setup password; System Setup options: Password Configuration), checked 2026-12-11, and ["OptiPlex 5060 Micro Setup and specifications guide"](https://downloads.dell.com/topicspdf/optiplex-5060-desktop_Specifications3_en-us.pdf) (System setup: Security, **Admin Password**, password length), checked 2026-11-20
 - Lenovo: ["ThinkCentre M700 and M900 User Guide"](https://download.lenovo.com/pccbbs/thinkcentre_pdf/m700_m900_tiny_ug_en.pdf) (the Setup Utility: starting it, BIOS passwords, exiting), checked 2026-11-20
-- TP-Link (Omada): ["Omada Gateway Access Control Configuration Examples"](https://support.omadanetworks.com/en/document/13189/) (standalone mode: IP groups and access-control rules), checked 2026-11-20
+- TP-Link (Omada): ["Omada Gateway Access Control Configuration Examples"](https://support.omadanetworks.com/en/document/13189/) (standalone mode: IP groups and access-control rules; the directions **ALL**, **LAN->WAN**, **LAN->LAN** and **[WAN] IN**, "Match the traffic coming in via [WAN]", with "[WAN1] IN is selected" in Scenario III; "Since Omada Gateway ACLs include an implicit permit rule, only traffic matching the configured deny rules will be blocked"; "Gateway ACLs only inspect traffic that traverses the gateway"), checked 2026-12-28
+- TP-Link: ["ER605 User Guide"](https://static.tp-link.com/upload/manual/2024/202407/20240724/1910013755_ER605(UN)_UG.pdf) (revision 2.20.0, 2024: "Configuring Access Control", **Firewall > Access Control > Access Control**, "Access Control can filter the packets passing through the gateway based on the Access Control rules"), checked 2026-12-28
+- NIST: ["SP 800-41 Rev. 1, Guidelines on Firewalls and Firewall Policy"](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-41r1.pdf) (section 2: "network address translation (NAT) is sometimes thought of as a firewall technology, but it is actually a routing technology"; section 3.2: "Despite the popular misconception, NAT is not part of the security functionality of a firewall"; section 4.1: "Traffic with a private destination address for incoming traffic or source address for outgoing traffic (an “internal” address) should be blocked at the network perimeter"), checked 2026-12-28
+- tcpdump: ["tcpdump(1)"](https://www.tcpdump.org/manpages/tcpdump.1.html) (`-n`, `-i`) and ["pcap-filter(7)"](https://www.tcpdump.org/manpages/pcap-filter.7.html) (`src net`, `icmp`, `and`), and Ubuntu: ["ip-route"](https://manpages.ubuntu.com/manpages/noble/man8/ip-route.8.html) (`ip route add` and `del` with `via`, `ip route get`) (the test of the firewall rule), checked 2026-12-28
 - TP-Link (Omada): ["How to Configure DHCP Server on Omada Gateway"](https://support.omadanetworks.com/us/document/13196/) (standalone mode: the LAN network's fields) and ["How to Configure DHCP Address Reservation on Omada Gateway in Standalone Mode"](https://support.omadanetworks.com/us/document/13294/) (address reservations, the DHCP client list), checked 2026-11-20
 - TP-Link (Omada): ["How to Configure WireGuard VPN on Omada Gateway"](https://support.omadanetworks.com/us/document/13314/) (standalone mode: **VPN → VPN Server** for clients, with **Authorization** **Auto** or **Manual**, and **VPN → Site-to-Site VPN**, whose peer takes the other side's public key), checked 2026-11-22
 - TP-Link (Omada): ["How to Configure WireGuard VPN on Omada Router in Standalone Mode"](https://support.omadanetworks.com/us/document/13120/) (the ER605 v2), checked 2026-11-19
