@@ -71,6 +71,7 @@ Katib
 KEDA
 Kopia
 KServe
+ksk
 kubeadm
 kubeconform
 Kubecost
