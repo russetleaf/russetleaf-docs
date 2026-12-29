@@ -15,8 +15,9 @@ Two modes:
               the five-hour use, its reset time in New York time, the seven-day use and the
               threshold at which the agent stops its background agents.
   prompt      (UserPromptSubmit hook) Adds one line to Claude's context with the saved figures,
-              how old they are, and the threshold, so the agent stops its agents at the
-              threshold and schedules their restart for one minute after the reset (AGENTS.md,
+              how old they are, and the threshold, which applies to each window reported (a
+              plan with only a weekly limit reports only the seven-day window), so the agent
+              stops its agents at the threshold and schedules their restart for one minute after the reset (AGENTS.md,
               "Work resumes by itself after a usage limit").
 
 The threshold is 90 (per cent) unless ~/.local/state/russetleaf/usage-threshold holds another
@@ -105,9 +106,9 @@ def status_line(record, limit):
     pct, reset = record.get('five_hour_used_percentage'), record.get('five_hour_resets_at')
     if pct is not None:
         parts.append(f'5h {pct:.0f}%' + (f' (resets {ny_time(reset)})' if reset else ''))
-    pct = record.get('seven_day_used_percentage')
+    pct, reset = record.get('seven_day_used_percentage'), record.get('seven_day_resets_at')
     if pct is not None:
-        parts.append(f'7d {pct:.0f}%')
+        parts.append(f'7d {pct:.0f}%' + (f' (resets {ny_time(reset, with_date=True)})' if reset else ''))
     parts.append(f'stop agents at {limit}%')
     return ' · '.join(parts)
 
@@ -118,17 +119,25 @@ def prompt_context(record, limit, now):
         return ('Usage: no figures saved yet (the status line saves them after the session\'s first '
                 f'response). Threshold {limit}%.')
     age = int((now - record.get('saved_at', now)) // 60)
-    pct, reset = record.get('five_hour_used_percentage'), record.get('five_hour_resets_at')
-    line = f'Usage: five-hour {pct:.0f}%' if pct is not None else 'Usage: five-hour not reported'
-    if reset:
-        line += f', resets {ny_time(reset, with_date=True)} New York (restart one minute later)'
-    seven = record.get('seven_day_used_percentage')
-    if seven is not None:
-        line += f'; seven-day {seven:.0f}%'
-    line += f'; saved {age} min ago; threshold {limit}%.'
-    if pct is not None and pct >= limit:
-        line += (' AT OR ABOVE THE THRESHOLD: stop every background agent now (each commits and pushes), '
-                 'push the resume point, and schedule the restart for one minute after the reset.')
+    parts, over = [], []
+    for key, name in (('five_hour', 'five-hour'), ('seven_day', 'seven-day')):
+        pct, reset = record.get(f'{key}_used_percentage'), record.get(f'{key}_resets_at')
+        if pct is None:
+            parts.append(f'{name} not reported')
+            continue
+        text = f'{name} {pct:.0f}%'
+        if reset:
+            text += f', resets {ny_time(reset, with_date=True)} New York'
+        parts.append(text)
+        if pct >= limit:
+            over.append((name, reset))
+    line = 'Usage: ' + '; '.join(parts) + f'; saved {age} min ago; threshold {limit}% (applies to each window).'
+    if over:
+        resets = [reset for _, reset in over if reset]
+        restart = (f' one minute after {ny_time(max(resets), with_date=True)} New York, the later reset of the '
+                   'windows at or above it' if resets else ' once the window resets')
+        line += (f' AT OR ABOVE THE THRESHOLD ({", ".join(name for name, _ in over)}): stop every background '
+                 f'agent now (each commits and pushes), push the resume point, and schedule the restart{restart}.')
     return line
 
 
