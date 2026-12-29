@@ -5,20 +5,25 @@
 The token-minting core of the agent push credential (docs/specs/phase-1/agent-push-credential.md,
 option C; the operator's answers of 2026-12-29: decision 1 A, a GitHub App; decision 2 A, Contents
 write and Metadata on five repositories; decision 4 A, the App's private key in the GNOME keyring
-through libsecret, a token minted per push). How the token reaches Git (decision 5) is pending, so
-this module only mints and revokes; the push route builds on it.
+through libsecret, a token minted per push; decision 5 A, one installed command, rl-agent-push,
+which is tools/agent_push.py and imports this module from beside it).
 
-The private key is read from the GNOME keyring with `secret-tool lookup` and the fixed attributes
-in KEYRING_ATTRIBUTES. The item is stored (by the setup guide, not by this module) as:
+The keyring item is stored (by the setup guide, not by this module) as the spec's item 3 says:
 
-    label       GitHub russetleaf-agent-push - app private key
-    service     russetleaf-agent-push      (the App or tool the item belongs to)
-    kind        private-key                (what the item holds)
+    label            GitHub russetleaf-agent-push - app private key
+    service          russetleaf-agent-push      (the App or tool the item belongs to)
+    kind             private-key                (what the item holds)
+    app-id           <the App's ID>             (not secret)
+    installation-id  <the installation's ID>    (not secret)
 
 The label is the name the Bitwarden item would have under the naming standard
-(`<provider> <account> - <purpose>`); the two attributes are the keyring naming rule the spec
-proposes for the naming standard. The App's client ID and installation ID are not secret and are
-passed in by the caller.
+(`<provider> <account> - <purpose>`); `service` and `kind` are the keyring naming rule the spec
+proposes for the naming standard. The key is read with `secret-tool lookup service
+russetleaf-agent-push kind private-key`; the two IDs with `secret-tool search --all` on the same
+two attributes, whose output is read in this process and never printed: only its
+`attribute.app-id` and `attribute.installation-id` lines are used, and exactly one item must
+match (the output's format is not documented on secret-tool's page; the setup guide's check of
+the item confirms it).
 
 GitHub's documentation, read 2026-12-29:
   - The JWT, "Generating a JSON Web Token (JWT) for a GitHub App"
@@ -40,24 +45,30 @@ GitHub's documentation, read 2026-12-29:
     this endpoint."; status 204.
   - Headers: Accept "Setting to `application/vnd.github+json` is recommended."; the API version
     in the examples, `X-GitHub-Api-Version: 2026-03-10`.
-  - `secret-tool lookup {attribute} {value} ...` (secret-tool(1), Ubuntu 24.04).
+  - secret-tool(1), Ubuntu 24.04: `secret-tool lookup {attribute} {value} ...` and
+    `secret-tool search [--all] {attribute} {value} ...`.
 
 The token is never printed, logged, written to a file or put on a command line: it is held in an
 InstallationToken, whose repr and str show only the repository and the expiry, and the only
-subprocess this module runs is `secret-tool lookup`, before any token exists. Error messages name
-the HTTP status and GitHub's `message` field only. Redirects are refused, so a credential is never
-sent to another host. Signing uses the `cryptography` package (Ubuntu's python3-cryptography);
-nothing else outside the standard library.
+subprocesses this module runs are the two secret-tool calls, before any token exists. Error
+messages name the HTTP status and GitHub's `message` field only. Requests go to GitHub's API only,
+redirects are refused, no proxy from the environment is used (HTTPS_PROXY and the like), and the
+TLS certificates are the system's own, never a file named by SSL_CERT_FILE, SSL_CERT_DIR or the
+like, so the environment cannot send a credential elsewhere or trust another certificate.
+Signing uses the `cryptography` package (Ubuntu's python3-cryptography); nothing else outside the
+standard library.
 
-Usage, as a check that mints a token and revokes it at once (prints no secret):
+Usage, as the check of the keyring item that mints a token and revokes it at once (prints no
+secret):
 
-  python3 -I tools/agent_push_token.py check --client-id <client ID> \
-      --installation-id <installation ID> --repository russetleaf-docs
+  python3 -I ~/.local/bin/agent_push_token.py check --repository russetleaf-docs
 """
 import argparse
 import base64
-import contextlib
 import json
+import os
+import re
+import ssl
 import subprocess
 import sys
 import time
@@ -72,6 +83,7 @@ API = "https://api.github.com"
 API_VERSION = "2026-03-10"
 APP_NAME = "russetleaf-agent-push"
 KEYRING_ATTRIBUTES = (("service", APP_NAME), ("kind", "private-key"))
+ID_ATTRIBUTES = ("app-id", "installation-id")
 # The five repositories of decision 2 A; a token is minted for one of them at a time.
 REPOSITORIES = frozenset({
     "russetleaf-agent-state", "russetleaf-docs", "russetleaf-gitops", "russetleaf-infra",
@@ -88,6 +100,10 @@ LOOKUP_TIMEOUT = 30    # seconds: an unlock prompt from the keyring may wait thi
 
 class TokenError(Exception):
     """A token could not be minted or revoked. The message never holds a secret."""
+
+
+class NotRevoked(TokenError):
+    """A token was minted but could not be revoked: it stays valid until it expires."""
 
 
 class InstallationToken:
@@ -114,29 +130,55 @@ class InstallationToken:
         raise TypeError("an InstallationToken is not serialized")
 
 
-def read_private_key(run=None):
-    """Return the App's private key, read from the GNOME keyring with `secret-tool lookup`."""
-    run = subprocess.run if run is None else run
-    command = ["secret-tool", "lookup"]
+def keyring_command(action):
+    """Return the secret-tool command for an action on the App's item."""
+    command = ["secret-tool", *action]
     for attribute, value in KEYRING_ATTRIBUTES:
         command += [attribute, value]
+    return command
+
+
+def run_secret_tool(action, run=None):
+    """Run secret-tool on the App's item; return its standard output (bytes)."""
+    run = subprocess.run if run is None else run
     try:
-        result = run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=LOOKUP_TIMEOUT,
-                     check=False)
+        result = run(keyring_command(action), stdin=subprocess.DEVNULL, capture_output=True,
+                     timeout=LOOKUP_TIMEOUT, check=False)
     except FileNotFoundError as error:
         raise TokenError("secret-tool is not installed (package libsecret-tools)") from error
     except subprocess.TimeoutExpired as error:
         raise TokenError("secret-tool did not answer: is the login keyring locked?") from error
     if result.returncode != 0 or not result.stdout.strip():
         raise TokenError(f"no keyring item with the attributes {format_attributes()} "
-                         f"(secret-tool exit {result.returncode})")
+                         f"(secret-tool {action[0]} exit {result.returncode})")
+    return result.stdout
+
+
+def read_private_key(run=None):
+    """Return the App's private key, read from the GNOME keyring with `secret-tool lookup`."""
+    pem = run_secret_tool(["lookup"], run)
     try:
-        key = serialization.load_pem_private_key(result.stdout.strip() + b"\n", password=None)
+        key = serialization.load_pem_private_key(pem.strip() + b"\n", password=None)
     except (ValueError, TypeError, UnsupportedAlgorithm):
         raise TokenError("the keyring item is not an unencrypted PEM private key") from None
     if not isinstance(key, rsa.RSAPrivateKey):
         raise TokenError("the keyring item is not an RSA private key")
     return key
+
+
+def read_app_ids(run=None):
+    """Return (App ID, installation ID), the item's two attributes that are not secret."""
+    text = run_secret_tool(["search", "--all"], run).decode("utf-8", "replace")
+    items = len(re.findall(r"^\[/", text, re.M))
+    if items != 1:
+        raise TokenError(f"{items} keyring items with the attributes {format_attributes()}, expected 1")
+    ids = []
+    for name in ID_ATTRIBUTES:
+        found = re.findall(rf"^attribute\.{re.escape(name)} = (\d+)$", text, re.M)
+        if len(found) != 1:
+            raise TokenError(f"the keyring item has no numeric attribute {name}")
+        ids.append(found[0])
+    return ids[0], ids[1]
 
 
 def format_attributes():
@@ -149,13 +191,13 @@ def b64url(data):
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def build_jwt(private_key, client_id, now=None):
-    """Return the App's JWT: RS256, iat 60 seconds back, exp 9 minutes ahead, iss the client ID."""
-    if not str(client_id).strip():
-        raise TokenError("no client ID")
+def build_jwt(private_key, app_id, now=None):
+    """Return the App's JWT: RS256, iat 60 seconds back, exp 9 minutes ahead, iss the App ID."""
+    if not str(app_id).strip():
+        raise TokenError("no App ID")
     now = int(time.time() if now is None else now)
     header = {"alg": "RS256", "typ": "JWT"}
-    payload = {"iat": now - JWT_BACKDATE, "exp": now + JWT_LIFETIME, "iss": str(client_id)}
+    payload = {"iat": now - JWT_BACKDATE, "exp": now + JWT_LIFETIME, "iss": str(app_id)}
     signing_input = ".".join(b64url(json.dumps(part, separators=(",", ":")).encode())
                              for part in (header, payload))
     signature = private_key.sign(signing_input.encode("ascii"), padding.PKCS1v15(), hashes.SHA256())
@@ -169,7 +211,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-OPENER = urllib.request.build_opener(NoRedirect)
+def tls_context():
+    """Return a TLS context that verifies certificates and host names against the system's own
+    certificates (OpenSSL's built-in paths), whatever SSL_CERT_FILE or SSL_CERT_DIR say."""
+    paths = ssl.get_default_verify_paths()
+    cafile = paths.openssl_cafile if os.path.isfile(paths.openssl_cafile or "") else None
+    capath = paths.openssl_capath if os.path.isdir(paths.openssl_capath or "") else None
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    if cafile or capath:
+        context.load_verify_locations(cafile=cafile, capath=capath)
+    return context
+
+
+# No proxy from the environment (an empty ProxyHandler), no redirect, and the system's certificates.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect,
+                                     urllib.request.HTTPSHandler(context=tls_context()))
 
 
 def http(method, url, bearer, body=None):
@@ -204,64 +260,57 @@ def github_message(parsed):
     return ""
 
 
-def mint(client_id, installation_id, repository, private_key=None, request=http, now=None):
+def mint(app_id, installation_id, repository, private_key=None, request=http, now=None):
     """Return an InstallationToken for one repository with Contents write only."""
     if repository not in REPOSITORIES:
         raise TokenError(f"{repository!r} is not one of the App's repositories")
     if not str(installation_id).isdigit():
         raise TokenError("the installation ID is not a number")
     key = private_key if private_key is not None else read_private_key()
-    app_jwt = build_jwt(key, client_id, now=now)
+    app_jwt = build_jwt(key, app_id, now=now)
     status, parsed = request("POST", f"{API}/app/installations/{installation_id}/access_tokens",
                              app_jwt, {"repositories": [repository], "permissions": PERMISSIONS})
     if status != 201 or not isinstance(parsed, dict) or not isinstance(parsed.get("token"), str):
         raise TokenError(f"GitHub refused the token: HTTP {status}{github_message(parsed)}")
+    token = InstallationToken(parsed["token"], repository, parsed.get("expires_at"))
     granted = parsed.get("permissions")
     names = [item.get("name") for item in parsed.get("repositories") or [] if isinstance(item, dict)]
     wider = (not isinstance(granted, dict) or granted.get("contents") != "write"
              or any(ALLOWED_GRANT.get(name) != level for name, level in granted.items()))
     if wider or names != [repository]:
-        token = InstallationToken(parsed["token"], repository, parsed.get("expires_at"))
-        with contextlib.suppress(TokenError):
+        problem = "GitHub granted a token wider than asked, or not for that repository"
+        try:
             revoke(token, request=request)
-        raise TokenError("GitHub granted a token wider than asked, or not for that repository: revoked at once")
-    return InstallationToken(parsed["token"], repository, parsed.get("expires_at"))
+        except TokenError as error:
+            raise NotRevoked(f"{problem}, and revoking it failed ({error}): it stays valid until "
+                             f"{token.expires_at}") from None
+        raise TokenError(f"{problem}: it was revoked")
+    return token
 
 
 def revoke(token, request=http):
     """Revoke the token with DELETE /installation/token; GitHub answers 204."""
     status, parsed = request("DELETE", f"{API}/installation/token", token.value)
     if status != 204:
-        raise TokenError(f"GitHub did not revoke the token: HTTP {status}{github_message(parsed)}")
+        raise NotRevoked(f"GitHub did not revoke the token: HTTP {status}{github_message(parsed)}")
 
 
-@contextlib.contextmanager
-def installation_token(client_id, installation_id, repository, private_key=None, request=http):
-    """Yield a token for one repository and revoke it on leaving, whatever happened inside."""
-    token = mint(client_id, installation_id, repository, private_key=private_key, request=request)
-    try:
-        yield token
-    finally:
-        revoke(token, request=request)
-
-
-def main(argv=None, request=http):
+def main(argv=None, request=http, read_ids=read_app_ids):
     """`check`: mint a token and revoke it at once; print only the repository and the expiry."""
     parser = argparse.ArgumentParser(description="Mint and revoke a russetleaf-agent-push token.")
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check", help="mint a token for one repository and revoke it at once")
-    check.add_argument("--client-id", required=True)
-    check.add_argument("--installation-id", required=True)
     check.add_argument("--repository", required=True, choices=sorted(REPOSITORIES))
     args = parser.parse_args(argv)
     try:
-        with installation_token(args.client_id, args.installation_id, args.repository,
-                                request=request) as token:
-            print(f"Minted a token for {token.repository}, expiring {token.expires_at}")
+        app_id, installation_id = read_ids()
+        token = mint(app_id, installation_id, args.repository, request=request)
+        print(f"Minted a token for {token.repository}, expiring {token.expires_at}")
+        revoke(token, request=request)
         print("Revoked it")
     except TokenError as error:
         print(f"agent_push_token: {error}", file=sys.stderr)
-        return 1
+        return 3 if isinstance(error, NotRevoked) else 1
     return 0
 
 

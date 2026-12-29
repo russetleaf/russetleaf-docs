@@ -18,11 +18,17 @@ import agent_push_token as apt
 SCRIPT = Path(__file__).resolve().parents[1] / "agent_push.py"
 ORIGIN = "git@github.com:russetleaf/russetleaf-docs.git"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+OTHER = "fedcba9876543210fedcba9876543210fedcba98"
 # The keys the operator's clones have (checked 2026-12-29), and the signing keys a clone may set.
 ALLOWED = ["core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates",
            "remote.origin.url", "remote.origin.fetch", "branch.main.remote", "branch.main.merge",
            "branch.Agent/Prep-6.1.remote", "user.name", "user.email", "user.signingkey",
            "commit.gpgsign", "gpg.format", "extensions.worktreeconfig"]
+NETWORK = {"HTTPS_PROXY": "http://proxy.example:3128", "https_proxy": "http://proxy.example:3128",
+           "HTTP_PROXY": "http://proxy.example:3128", "http_proxy": "http://proxy.example:3128",
+           "ALL_PROXY": "socks5://proxy.example:1080", "all_proxy": "socks5://proxy.example:1080",
+           "NO_PROXY": "*", "no_proxy": "*", "SSL_CERT_FILE": "/tmp/evil.pem", "SSL_CERT_DIR": "/tmp/evil",
+           "CURL_CA_BUNDLE": "/tmp/evil.pem", "REQUESTS_CA_BUNDLE": "/tmp/evil.pem"}
 
 
 def fake_token():
@@ -32,10 +38,11 @@ def fake_token():
 class FakeGit:
     """Stands in for subprocess.run: answers the Git commands rl-agent-push runs."""
 
-    def __init__(self, origin=ORIGIN, dirty="", names=None, push_code=0, push_stderr=""):
-        self.origin, self.dirty = origin, dirty
+    def __init__(self, origin=ORIGIN, dirty="", names=None, tip=COMMIT, push_code=0, push_stderr="",
+                 push_timeout=False):
+        self.origin, self.dirty, self.tip = origin, dirty, tip
         self.names = "".join(name + "\0" for name in (ALLOWED if names is None else names))
-        self.push_code, self.push_stderr = push_code, push_stderr
+        self.push_code, self.push_stderr, self.push_timeout = push_code, push_stderr, push_timeout
         self.calls = []
 
     def __call__(self, args, env=None, **kwargs):
@@ -47,9 +54,13 @@ class FakeGit:
             out = self.dirty
         elif args[1:3] == ["config", "--list"]:
             out = self.names
-        elif args[1] == "rev-parse":
+        elif args[1] == "rev-parse" and args[3].startswith("HEAD"):
             out = COMMIT + "\n"
+        elif args[1] == "rev-parse":
+            out, code = (self.tip + "\n", 0) if self.tip else ("", 128)
         elif args[1] == "push":
+            if self.push_timeout:
+                raise subprocess.TimeoutExpired(args, 600)
             code = self.push_code
             err = self.push_stderr.replace("TOKEN", env.get(ap.TOKEN_VARIABLE, ""))
         return subprocess.CompletedProcess(args, code, out, err)
@@ -59,61 +70,65 @@ class FakeGit:
 
 
 class FakeTokens:
-    """Stands in for agent_push_token.installation_token: records mints and revocations."""
+    """Stands in for agent_push_token: records the ID lookup, mints and revocations."""
 
     def __init__(self, mint_error=None, revoke_error=None):
         self.value, self.events = fake_token(), []
         self.mint_error, self.revoke_error = mint_error, revoke_error
 
-    @contextlib.contextmanager
-    def __call__(self, client_id, installation_id, repository):
+    def read_app_ids(self):
+        self.events.append(("ids",))
+        return "987654", "42"
+
+    def mint(self, app_id, installation_id, repository):
         if self.mint_error:
-            raise apt.TokenError(self.mint_error)
-        self.events.append(("mint", client_id, installation_id, repository))
-        try:
-            yield apt.InstallationToken(self.value, repository, "2027-01-15T09:00:00Z")
-        finally:
-            self.events.append(("revoke",))
-            if self.revoke_error:
-                raise apt.TokenError(self.revoke_error)
+            raise self.mint_error
+        self.events.append(("mint", app_id, installation_id, repository))
+        return apt.InstallationToken(self.value, repository, "2027-01-15T09:00:00Z")
+
+    def revoke(self, token):
+        self.events.append(("revoke", token.value == self.value))
+        if self.revoke_error:
+            raise apt.NotRevoked(self.revoke_error)
 
 
 class Base(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.home)], check=False))
-        config = self.home / ".config" / "russetleaf"
-        config.mkdir(parents=True)
-        (config / "agent-push.json").write_text('{"client_id": "Iv23liTEST", "installation_id": "42"}')
         self.log = self.home / ".local" / "state" / "russetleaf" / "agent-push.log"
         self.environ = {"HOME": str(self.home), "PATH": "/usr/bin:/bin",
-                        "GIT_DIR": "/elsewhere", "XDG_CONFIG_HOME": "/elsewhere"}
+                        "GIT_DIR": "/elsewhere", "XDG_CONFIG_HOME": "/elsewhere", **NETWORK}
 
     def run_main(self, argv, git=None, tokens=None):
         self.git, self.tokens = git or FakeGit(), tokens or FakeTokens()
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = ap.main(["rl-agent-push", *argv], run=self.git, token_context=self.tokens,
+            code = ap.main(["rl-agent-push", *argv], run=self.git, token_api=self.tokens,
                            environ=self.environ)
         self.out, self.err = out.getvalue(), err.getvalue()
         return code
 
+    def log_result(self):
+        line, = self.log.read_text().splitlines()
+        return line.split("\t")[4]
+
 
 class Pushes(Base):
-    def test_pushes_head_to_the_agent_branch_over_https_and_revokes(self):
+    def test_pushes_the_checked_commit_to_the_agent_branch_over_https_and_revokes(self):
         self.assertEqual(self.run_main(["agent/prep-6.1-kyverno"]), ap.EXIT_PUSHED)
-        (args, env, kwargs), = self.git.pushes()
+        (args, _, kwargs), = self.git.pushes()
         self.assertEqual(args[:4], ["git", "push", "--no-verify", "--no-recurse-submodules"])
         self.assertEqual(args[4], ap.push_address("russetleaf-docs"))
         self.assertTrue(args[4].endswith("@github.com/russetleaf/russetleaf-docs.git"))
-        self.assertEqual(args[5], "HEAD:refs/heads/agent/prep-6.1-kyverno")
+        self.assertEqual(args[5], f"{COMMIT}:refs/heads/agent/prep-6.1-kyverno")
         self.assertEqual(len(args), 6)
         self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
         self.assertEqual(self.tokens.events,
-                         [("mint", "Iv23liTEST", "42", "russetleaf-docs"), ("revoke",)])
+                         [("ids",), ("mint", "987654", "42", "russetleaf-docs"), ("revoke", True)])
         self.assertIn("pushed", self.out)
 
-    def test_git_runs_with_an_empty_home_no_system_file_and_no_outside_git_variables(self):
+    def test_git_runs_without_outside_git_proxy_or_certificate_variables(self):
         self.run_main(["agent/x"])
         for _, env, _ in self.git.calls:
             self.assertNotEqual(env["HOME"], str(self.home))
@@ -122,6 +137,8 @@ class Pushes(Base):
             self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
             self.assertNotIn("GIT_DIR", env)
             self.assertNotIn("XDG_CONFIG_HOME", env)
+            for name in NETWORK:
+                self.assertNotIn(name, env)
         self.assertFalse(os.path.exists(self.git.calls[0][1]["HOME"]))  # removed afterwards
 
     def test_the_log_has_time_repository_branch_commit_and_result(self):
@@ -137,23 +154,55 @@ class Pushes(Base):
     def test_a_failed_push_is_revoked_logged_and_exits_1(self):
         code = self.run_main(["agent/x"], git=FakeGit(push_code=1, push_stderr="rejected\n"))
         self.assertEqual(code, ap.EXIT_FAILED)
-        self.assertEqual(self.tokens.events[-1], ("revoke",))
-        self.assertTrue(self.log.read_text().rstrip().endswith("failed: git push exit 1"))
+        self.assertEqual(self.tokens.events[-1], ("revoke", True))
+        self.assertEqual(self.log_result(), "failed: git push exit 1")
         self.assertIn("rejected", self.err)
 
+    def test_a_push_that_times_out_is_revoked_logged_and_exits_1(self):
+        code = self.run_main(["agent/x"], git=FakeGit(push_timeout=True))
+        self.assertEqual(code, ap.EXIT_FAILED)
+        self.assertEqual(self.tokens.events[-1], ("revoke", True))
+        self.assertEqual(self.log_result(), "failed: git push timed out")
+
     def test_a_token_that_cannot_be_minted_sends_no_push_and_is_logged(self):
-        code = self.run_main(["agent/x"], tokens=FakeTokens(mint_error="GitHub refused the token: HTTP 401"))
+        code = self.run_main(["agent/x"], tokens=FakeTokens(
+            mint_error=apt.TokenError("GitHub refused the token: HTTP 401")))
         self.assertEqual(code, ap.EXIT_FAILED)
         self.assertEqual(self.git.pushes(), [])
-        self.assertIn("failed: GitHub refused the token: HTTP 401", self.log.read_text())
+        self.assertEqual(self.log_result(), "failed: GitHub refused the token: HTTP 401")
 
-    def test_a_revocation_that_fails_after_a_push_exits_3_and_is_logged(self):
-        code = self.run_main(["agent/x"], tokens=FakeTokens(revoke_error="GitHub did not revoke"))
+
+class RevokeFailures(Base):
+    """A token that could not be revoked always exits 3 and logs "revoke failed"."""
+
+    def assert_not_revoked(self, code, result):
         self.assertEqual(code, ap.EXIT_NOT_REVOKED)
         self.assertEqual(code, 3)
-        self.assertTrue(self.log.read_text().rstrip().endswith("pushed; revoke failed"))
-        self.assertIn("did not revoke", self.err)
+        self.assertEqual(self.log_result(), result)
         self.assertIn("NOT revoked", self.err)
+        self.assertNotIn(self.tokens.value, self.err + self.out + self.log.read_text())
+
+    def test_after_a_push(self):
+        code = self.run_main(["agent/x"], tokens=FakeTokens(revoke_error="GitHub did not revoke"))
+        self.assert_not_revoked(code, "pushed; revoke failed")
+        self.assertIn("did not revoke", self.err)
+
+    def test_after_a_failed_push(self):
+        code = self.run_main(["agent/x"], git=FakeGit(push_code=1),
+                             tokens=FakeTokens(revoke_error="GitHub did not revoke"))
+        self.assert_not_revoked(code, "failed: git push exit 1; revoke failed")
+
+    def test_after_a_push_that_timed_out(self):
+        code = self.run_main(["agent/x"], git=FakeGit(push_timeout=True),
+                             tokens=FakeTokens(revoke_error="GitHub did not revoke"))
+        self.assert_not_revoked(code, "failed: git push timed out; revoke failed")
+
+    def test_after_a_wider_grant_whose_revocation_failed(self):
+        code = self.run_main(["agent/x"], tokens=FakeTokens(mint_error=apt.NotRevoked(
+            "GitHub granted a token wider than asked, and revoking it failed")))
+        self.assertEqual(self.git.pushes(), [])
+        self.assert_not_revoked(
+            code, "failed: GitHub granted a token wider than asked, and revoking it failed; revoke failed")
 
 
 class Refusals(Base):
@@ -182,6 +231,10 @@ class Refusals(Base):
     def test_a_dirty_tree_is_refused(self):
         self.assert_refused(["agent/x"], FakeGit(dirty=" M README.md\n"), "uncommitted")
 
+    def test_a_checked_out_commit_that_is_not_the_branchs_or_a_missing_branch_is_refused(self):
+        self.assert_refused(["agent/x"], FakeGit(tip=OTHER), "not the tip of agent/x")
+        self.assert_refused(["agent/x"], FakeGit(tip=""), "no local branch agent/x")
+
     def test_every_allowlisted_setting_passes(self):
         self.assertEqual(self.run_main(["agent/x"], git=FakeGit(names=ALLOWED)), ap.EXIT_PUSHED)
 
@@ -190,10 +243,6 @@ class Refusals(Base):
                      "branch.main.rltest", "user.rltest", "commit.rltest"):
             with self.subTest(name=name):
                 self.assert_refused(["agent/x"], FakeGit(names=ALLOWED + [name]), name)
-
-    def test_a_missing_configuration_file_is_refused(self):
-        (self.home / ".config" / "russetleaf" / "agent-push.json").unlink()
-        self.assert_refused(["agent/x"], reason="client ID")
 
     def test_usage(self):
         for argv in ([], ["agent/x", "extra"], ["--force"]):
@@ -255,6 +304,11 @@ class Askpass(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (0, token + "\n"))
 
 
+class TokenModuleByPath(unittest.TestCase):
+    def test_the_token_module_is_loaded_from_the_commands_own_folder(self):
+        self.assertEqual(Path(ap.apt.__file__).resolve(), SCRIPT.parent / "agent_push_token.py")
+
+
 class RealGitPreflight(unittest.TestCase):
     """The checks against a real clone in a temporary folder (Git only, no network)."""
 
@@ -266,7 +320,8 @@ class RealGitPreflight(unittest.TestCase):
                     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
         self.repo = os.path.join(self.folder, "russetleaf-docs")
         for args in (["init", "-q", self.repo], ["-C", self.repo, "remote", "add", "origin", ORIGIN],
-                     ["-C", self.repo, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "t"]):
+                     ["-C", self.repo, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "t"],
+                     ["-C", self.repo, "switch", "-q", "-c", "agent/x"]):
             self.git(*args)
         cwd = os.getcwd()
         os.chdir(self.repo)
@@ -276,11 +331,19 @@ class RealGitPreflight(unittest.TestCase):
         subprocess.run(["git", *args], env=self.env, check=True, stdin=subprocess.DEVNULL,
                        capture_output=True, timeout=30)
 
-    def test_a_clean_clone_passes_and_gives_the_repository_and_commit(self):
+    def test_a_clean_clone_on_the_branch_passes_and_gives_the_repository_and_commit(self):
         with tempfile.TemporaryDirectory() as home:
             repository, commit = ap.preflight("agent/x", home)
         self.assertEqual(repository, "russetleaf-docs")
         self.assertRegex(commit, r"^[0-9a-f]{40}$")
+
+    def test_another_checked_out_branch_or_a_missing_branch_is_refused(self):
+        self.git("switch", "-q", "-c", "agent/y")
+        self.git("commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "y")
+        with tempfile.TemporaryDirectory() as home, self.assertRaisesRegex(ap.Refused, "not the tip"):
+            ap.preflight("agent/x", home)
+        with tempfile.TemporaryDirectory() as home, self.assertRaisesRegex(ap.Refused, "no local branch"):
+            ap.preflight("agent/z", home)
 
     def test_a_local_setting_outside_the_allowlist_is_refused(self):
         self.git("config", "rltest.example", "1")
