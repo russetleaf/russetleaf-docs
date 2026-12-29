@@ -5,7 +5,7 @@
 AGENTS.md (hand-offs), checked on every reply:
 
 - **Open items:** the reply ends with an **Open items** section (decision log, 2026-12-18,
-  2026-12-29): the next one to three action items for the operator, as numbered or bulleted
+  2026-12-28): the next one to three action items for the operator, as numbered or bulleted
   lines (decisions first, then hand-offs; "1. None" when there are none), and a line naming
   the full list's file, `open-items.md` (`~/.local/state/russetleaf/open-items.md`, or its
   page in `russetleaf-agent-state` once that repository exists), which holds every item the
@@ -26,7 +26,7 @@ AGENTS.md (hand-offs), checked on every reply:
 - **The full list in its file:** the section is found by its last heading anywhere in the
   reply; only list lines may follow it; the only pointer allowed is to `open-items.md`: a
   line that points to another reply ("the rest", "as in my earlier reply") instead of
-  naming the file is sent back (decision log, 2026-12-28, 2026-12-29). Whether the items
+  naming the file is sent back (decision log, 2026-12-28). Whether the items
   are ranked (decisions first, by what they unblock) is not checked; the rule is in
   AGENTS.md.
 - **The SSH connection:** a reply that asks for `ssh -T git@github.com` gives it as the
@@ -71,15 +71,15 @@ TAIL = 4000
 LIST_LINE = re.compile(r'^(\s+\S|\s*([-*+]|\d+[.)])\s|\s*#{1,6}\s|\s*(\*\*|__)|\s*(none|reply:)|'
                        r'\s*independent background work:|\s*no background work available:|'
                        r'\s*next batch:|.*open-items\.md)', re.IGNORECASE)
-# The full list's file, which the section must name (decision log, 2026-12-29).
+# The full list's file, which the section must name (decision log, 2026-12-28).
 FULL_LIST = re.compile(r'open-items\.md', re.IGNORECASE)
 # An action item: a top-level numbered or bulleted line, other than the background, batch and
-# no-work lines and the line naming the full list's file. At most three (2026-12-29).
+# no-work lines and the line naming the full list's file. At most three (2026-12-28).
 ACTION_ITEM = re.compile(r'^([-*+]|\d+[.)])\s+(?!(\*\*|__)?\s*(independent background work:|'
                          r'next batch:|no background work available:))', re.IGNORECASE)
 MAX_ITEMS = 3
 # Pointers to another reply that stand in for items; a line naming open-items.md, the full
-# list's file, may point to it (decision log, 2026-12-28, 2026-12-29).
+# list's file, may point to it (decision log, 2026-12-28).
 POINTER = re.compile(
     r'\bthe rest\b|\bas in my (earlier|last|previous|other)\b|\bsee the full list\b|'
     r'\bin the order of the full list\b|\bas listed in (the|my)\b|\bfull list in (the|my)\b|'
