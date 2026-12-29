@@ -2,7 +2,7 @@
 
 The procedure that tests the AWS Organization's policies in the policy test account, `russetleaf-policy-test`, in the Policy Staging OU (Phase 1 [step 2.0](../plan.md#step-20-aws-organization-and-accounts-security-reference-architecture)). Every policy is attached to Policy Staging first and tested here before it is attached to the other OUs, and the tests are run again whenever a policy changes. The policies, their reasons and the OU structure are in [ADR 1019](../adr/1019-aws-multi-account-sra.md); the policy documents are in `russetleaf-infra/envs/org/policies/`.
 
-Part 1 is a read-only script. Parts 2 to 5 change the account: each creates what it tests (a volume, a bucket, a CloudFront distribution, a move to the Suspended OU) and removes it in the same part; Part 6's calls are refused, or are dry runs, so they create nothing. Each part is run from start to end, so that whatever it creates is removed. A hand-off logs each block in a child shell of its own, so no block relies on a variable set by an earlier one: each block finds the resources it needs again by their names. Every resource is named by the [naming standard](../../standards/naming.md#aws)'s rule for test resources.
+Part 1 is a read-only script. Parts 2 to 5 change the account: each creates what it tests (a volume, a bucket, a CloudFront distribution, a move to the Suspended OU) and removes it in the same part; Part 6's calls are refused, or are dry runs, so they create nothing. Part 7's model calls create no resource, but cost a few cents and subscribe the account to the model they call. Each part is run from start to end, so that whatever it creates is removed. A hand-off logs each block in a child shell of its own, so no block relies on a variable set by an earlier one: each block finds the resources it needs again by their names. Every resource is named by the [naming standard](../../standards/naming.md#aws)'s rule for test resources.
 
 > [!NOTE]
 > The commands in this guide are those the AWS CLI accepted when the procedure was last carried out, on 2026-12-20. AWS changes its services and their messages without notice, and its documentation can lag behind them. Before following a step, check AWS's current documentation, linked in [References](#references); where the output still differs, follow what AWS shows and fix this guide to match.
@@ -555,6 +555,162 @@ Part 1 simulates every deny. These two live calls add evidence that AWS refuses 
 
     Expected: `AccessDeniedException` and `with an explicit deny in a service control policy`. `DryRunOperationException` means the call would have been allowed: stop, the deny failed. `AccessDeniedException` without the SCP line means something else refused it, so the SCP was not shown to work: stop and check the message.
 
+## Part 7: Test the inference profile exception
+
+> [!IMPORTANT]
+> This part tests `RestrictRegionsBedrockProfile`, the Region SCP with one exception for the United States inference profile of Claude Haiku 5.5 (Phase 2 [step 1.2 spec](../../specs/phase-2/1.2-aws-ai-resources.md), decision 1 A; russetleaf-infra #119). It is run once #119 is merged and `envs/org` is applied, which attaches the policy to Policy Staging in place of `RestrictRegions`; the apply has a hand-off of its own, with `tools/check_plan.py`. The verifier checked the policy's condition and every command below against AWS's documentation on 2026-12-29. How the policy then reaches the real OUs is pending the operator (the spec's decisions 10 and 11).
+
+The policy adds `ArnNotLikeIfExists` on `bedrock:InferenceProfileArn` to `DenyOutsideAllowedRegions`, so that a call through `us.anthropic.claude-haiku-5-5` made in `us-east-1` may be routed to `us-east-2`. The part shows that, in `russetleaf-policy-test`:
+
+- a Claude Haiku 5.5 call through the United States profile from `us-east-1` works, including the requests routed to `us-east-2`;
+- other requests in `us-east-2` are still refused by an SCP: one with no profile, one through another United States profile (that of Amazon Nova Lite), and an SQS call.
+
+Only calls made in `us-east-1` are exempt. AWS's note on the exemption reads "This exemption can't bypass the Region restriction on the originating call": the same profile called from `us-west-2` carries a `us-west-2` profile ARN, which the condition does not match, so it is still denied when routed to `us-east-2`.
+
+Cost: 20 Claude Haiku 5.5 calls with at most 1,024 output tokens each, and 20 Amazon Nova Lite calls with at most 10, a few cents in all, billed to `russetleaf-policy-test`. The Haiku calls have the larger limit because Claude Haiku 5.5 thinks by default and its thinking counts toward the limit: "Adaptive thinking is on unless you turn thinking off with `thinking: {"type": "disabled"}`", and "**Thinking counts toward `max_tokens`.** A request with a small limit can stop with `stop_reason: "max_tokens"` before any text. Raise the limit to leave room for thinking, or choose a lower effort level" ([Claude Haiku 5.5 migration guide](https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide), read 2026-12-29). The account IDs are masked in the output.
+
+The first Haiku call subscribes that account to the model through AWS Marketplace and accepts the model's license ([request access to models](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html), read 2026-12-29). The subscription has three prerequisites, which the same page lists:
+
+- **AWS Marketplace permissions:** "Your IAM role must have `aws-marketplace:Subscribe`, `aws-marketplace:Unsubscribe`, and `aws-marketplace:ViewSubscriptions` permissions." The `admin` permission set (`AdministratorAccess`) grants them, and step 2's case 5 checks that Policy Staging's SCPs do not deny `aws-marketplace:Subscribe`.
+- **A payment method:** "Your AWS account must have a valid payment method configured for AWS Marketplace purchases."
+- **Time:** "During this setup period (up to 15 minutes), your API calls may succeed temporarily while the subscription is being finalized. If any prerequisites are missing, the subscription attempt fails and subsequent API calls will return `AccessDeniedException`. After granting the necessary permissions, it may take up to 2 minutes for the subscription to complete."
+
+1. **Check the sign-in and the SCPs on Policy Staging (read-only):** the profiles are `rl-policytest-admin` and `rl-mgmt-admin`, from [Before starting](#before-starting).
+
+    ```bash
+    for p in rl-policytest-admin rl-mgmt-admin; do
+      printf '%s: ' "$p"
+      aws sts get-caller-identity --profile "$p" --query Arn --output text 2>&1 |
+        sed 's/[0-9]\{12\}/<account>/g'
+    done
+    acct="$(aws sts get-caller-identity --profile rl-policytest-admin \
+      --query Account --output text)"
+    ou="$(aws organizations list-parents --child-id "$acct" \
+      --profile rl-mgmt-admin --query 'Parents[0].Id' --output text)"
+    aws organizations describe-organizational-unit --organizational-unit-id "$ou" \
+      --profile rl-mgmt-admin --query 'OrganizationalUnit.Name' --output text
+    aws organizations list-policies-for-target --target-id "$ou" \
+      --filter SERVICE_CONTROL_POLICY --profile rl-mgmt-admin \
+      --query 'sort(Policies[].Name)' --output text | tr '\t' '\n'
+    ```
+
+    Expected:
+
+    - `rl-policytest-admin: arn:aws:sts::<account>:assumed-role/AWSReservedSSO_admin_.../...`, and the same form for `rl-mgmt-admin`;
+    - then `Policy Staging`;
+    - then the SCP names, one per line, including `RestrictRegionsBedrockProfile` and **not** `RestrictRegions`.
+
+    If a line shows `Token has expired` or `Error loading SSO Token`, sign in again as [Before starting](#before-starting) gives it (`aws sso login --sso-session russetleaf`), then run this step again. If `RestrictRegions` is listed or `RestrictRegionsBedrockProfile` is missing, the apply has not happened or failed: stop.
+
+2. **Simulate the SCPs for five cases (read-only):** the IAM policy simulator evaluates the account's SCPs for the `admin` role, with the request context set by hand, so the outcome does not depend on which Region Bedrock routes a call to.
+
+    ```bash
+    acct="$(aws sts get-caller-identity --profile rl-policytest-admin \
+      --query Account --output text)"
+    role="$(aws iam list-roles --profile rl-policytest-admin \
+      --path-prefix /aws-reserved/sso.amazonaws.com/ \
+      --query "Roles[?starts_with(RoleName, 'AWSReservedSSO_admin_')].Arn" \
+      --output text)"
+    # The third argument holds the context entries, split on spaces on purpose
+    sim() {
+      aws iam simulate-principal-policy --profile rl-policytest-admin \
+        --region us-east-1 --policy-source-arn "$role" \
+        --action-names "$1" --resource-arns "$2" --context-entries $3 \
+        --query 'EvaluationResults[0].[EvalDecision,OrganizationsDecisionDetail.AllowedByOrganizations]' \
+        --output text 2>&1 | tr '\t' ' ' | sed 's/[0-9]\{12\}/<account>/g'
+    }
+    r='ContextKeyName=aws:RequestedRegion,ContextKeyValues=us-east-2,ContextKeyType=string'
+    k='ContextKeyName=bedrock:InferenceProfileArn,ContextKeyType=string,ContextKeyValues='
+    haiku="arn:aws:bedrock:us-east-1:${acct}:inference-profile/us.anthropic.claude-haiku-5-5"
+    nova="arn:aws:bedrock:us-east-1:${acct}:inference-profile/us.amazon.nova-lite-v1:0"
+    echo "1 haiku profile, us-east-2: $(sim bedrock:InvokeModel \
+      arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-5-5 \
+      "$r ${k}${haiku}")"
+    echo "2 no profile, us-east-2: $(sim bedrock:InvokeModel \
+      arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-5-5 "$r")"
+    echo "3 nova profile, us-east-2: $(sim bedrock:InvokeModel \
+      arn:aws:bedrock:us-east-2::foundation-model/amazon.nova-lite-v1:0 \
+      "$r ${k}${nova}")"
+    echo "4 sqs, us-east-2: $(sim sqs:ListQueues '*' "$r")"
+    m='ContextKeyName=aws:RequestedRegion,ContextKeyValues=us-east-1,ContextKeyType=string'
+    echo "5 marketplace subscribe, us-east-1: $(sim aws-marketplace:Subscribe '*' "$m")"
+    ```
+
+    Expected: five lines, each starting with the case and then this decision:
+
+    - `1 haiku profile, us-east-2: allowed`
+    - `2 no profile, us-east-2: explicitDeny`
+    - `3 nova profile, us-east-2: explicitDeny`
+    - `4 sqs, us-east-2: explicitDeny`
+    - `5 marketplace subscribe, us-east-1: allowed`
+
+    The decision, the first word after the colon, is `EvalDecision`, which the simulator always returns ("Required: Yes"), with one of the valid values `allowed`, `explicitDeny` and `implicitDeny`, and it alone decides each case. The second word is `AllowedByOrganizations`, shown for information: `True` or `False`, or `None` when the simulator leaves out `OrganizationsDecisionDetail`, which is optional ("Required: No") and "omitted from the top-level result" for "resources that don't support organization-level evaluation" ([EvaluationResult](https://docs.aws.amazon.com/IAM/latest/APIReference/API_EvaluationResult.html), read 2026-12-29); `None` means no detail, not a failure. A different decision, or an error, means the step failed: stop. Case 5 shows that Policy Staging's SCPs let the `admin` role subscribe to the model through AWS Marketplace, which step 3's first call needs. The simulator gives evidence, not proof: the IAM documentation says SCP evaluation "does not return missing context values", and that simulator results "can differ" from the live environment ([testing IAM policies with the IAM policy simulator](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html)). So steps 3 and 4 decide the outcome, and a simulator result that disagrees with them is reported, not trusted.
+
+3. **Call Claude Haiku 5.5 through the profile 20 times (the exempted call works):** each call goes to `us-east-1` with the United States profile, and Bedrock may route any of them to `us-east-1`, `us-east-2` or `us-west-2`. Under plain `RestrictRegions`, a call routed to `us-east-2` would fail.
+
+    ```bash
+    err="$(mktemp)"
+    ok=0
+    fail=0
+    for i in $(seq 1 20); do
+      if aws bedrock-runtime converse --profile rl-policytest-admin \
+        --region us-east-1 --model-id us.anthropic.claude-haiku-5-5 \
+        --messages '[{"role":"user","content":[{"text":"Reply with the word OK."}]}]' \
+        --inference-config maxTokens=1024 \
+        --query 'stopReason' --output text \
+        >/dev/null 2>"$err"; then
+        ok=$((ok + 1))
+      else
+        fail=$((fail + 1))
+        head -c 300 "$err" | sed 's/[0-9]\{12\}/<account>/g'
+        echo
+      fi
+    done
+    rm -f "$err"
+    echo "haiku ok=${ok} failed=${fail}"
+    ```
+
+    Expected: the last line is `haiku ok=20 failed=0`, with no error lines before it. A line with `explicit deny in a service control policy` means the exception does not match the routed request: stop. A line with `AccessDeniedException` about model access or AWS Marketplace means the account's subscription is not ready, which is not an SCP failure: the setup takes up to 15 minutes, and "subsequent API calls will return `AccessDeniedException`" when a prerequisite is missing, so check the three prerequisites above, wait 15 minutes and run the step again. An `AccessDeniedException` with neither wording is read in full before going on: "Some AWS services do not support this access denied error message format. The content of access denied error messages can vary depending on the service making the authorization request" ([troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html), read 2026-12-29), so an SCP deny may be worded differently.
+
+4. **Check that other requests in `us-east-2` are still refused:** an SQS call there, then 20 calls through the United States profile of Amazon Nova Lite, which the exception does not name.
+
+    ```bash
+    aws sqs list-queues --profile rl-policytest-admin --region us-east-2 2>&1 |
+      head -c 300 | sed 's/[0-9]\{12\}/<account>/g'
+    echo
+    err="$(mktemp)"
+    ok=0
+    denied=0
+    other=0
+    for i in $(seq 1 20); do
+      if aws bedrock-runtime converse --profile rl-policytest-admin \
+        --region us-east-1 --model-id us.amazon.nova-lite-v1:0 \
+        --messages '[{"role":"user","content":[{"text":"Reply with the word OK."}]}]' \
+        --inference-config maxTokens=10 \
+        --query 'output.message.content[0].text' --output text \
+        >/dev/null 2>"$err"; then
+        ok=$((ok + 1))
+      elif grep -q 'explicit deny in a service control policy' "$err"; then
+        denied=$((denied + 1))
+      else
+        other=$((other + 1))
+        head -c 300 "$err" | sed 's/[0-9]\{12\}/<account>/g'
+        echo
+      fi
+    done
+    rm -f "$err"
+    echo "nova ok=${ok} scp-denied=${denied} other-errors=${other}"
+    ```
+
+    Expected:
+
+    - The first line is an error that contains `explicit deny in a service control policy`; the rest of its wording does not matter. Some services word the access-denied message differently ("The content of access denied error messages can vary depending on the service making the authorization request", [troubleshoot access denied error messages](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html)): an access-denied error without that phrase is not counted as an SCP deny until step 2's matching case shows `explicitDeny`, and a Nova call refused in other words is counted under `other-errors`, its line read before going on.
+    - The last line is `nova ok=<n> scp-denied=<m> other-errors=0`, with `ok` and `scp-denied` adding up to 20.
+    - Any call Bedrock routed to `us-east-2` is refused, so `scp-denied` is usually at least 1. If it is 0, Bedrock routed none of the 20 calls there, and this part is inconclusive rather than failed; step 2's case 3 is the deterministic check of the same thing, and the step may be run again.
+    - `other-errors` above 0 means something else failed: stop and read the error lines.
+
+5. **Record the result:** in the pull request's **Verified** comment (russetleaf-infra #119) and in the step 1.2 spec's Outcome.
+
 ## Checks
 
 These match the step's test in the [plan](../plan.md#step-20-aws-organization-and-accounts-security-reference-architecture):
@@ -565,6 +721,7 @@ These match the step's test in the [plan](../plan.md#step-20-aws-organization-an
 - [ ] An anonymous request and a request over plain HTTP are refused by the RCPs, and CloudFront with origin access control reads the bucket (Part 4); nothing from the test is left.
 - [ ] An account in the Suspended OU is denied everything, and back in Policy Staging has its policies again (Part 5).
 - [ ] Once the change built on 2026-12-27 is applied: a new SAML provider is refused by an SCP, and none is created; at the rollout's first change, a dry-run grant on Config's key is refused by an SCP (Part 6).
+- [ ] Once `RestrictRegionsBedrockProfile` is on Policy Staging: 20 Claude Haiku 5.5 calls through `us.anthropic.claude-haiku-5-5` from `us-east-1` all succeed, while an SQS call in `us-east-2`, and the United States profile of Nova Lite routed to `us-east-2`, are refused by an SCP (Part 7).
 
 ## If something goes wrong
 
@@ -589,3 +746,11 @@ These match the step's test in the [plan](../plan.md#step-20-aws-organization-an
 - AWS: ["AWS global condition context keys"](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html), checked 2026-12-20
 - AWS: ["Setting the output format in the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-output-format.html), checked 2026-12-28
 - AWS: ["Using the pagination options in the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-pagination.html), checked 2026-12-28
+- AWS: ["Geographic cross-Region inference"](https://docs.aws.amazon.com/bedrock/latest/userguide/geographic-cross-region-inference.html), Amazon Bedrock User Guide, checked 2026-12-29
+- AWS: ["Request access to models"](https://docs.aws.amazon.com/bedrock/latest/userguide/model-access.html), Amazon Bedrock User Guide, checked 2026-12-29
+- AWS: ["Condition operators"](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_condition_operators.html), IAM User Guide, checked 2026-12-29
+- AWS: ["IAM policy testing with the IAM policy simulator"](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_testing-policies.html), checked 2026-12-29
+- AWS: ["simulate-principal-policy"](https://docs.aws.amazon.com/cli/latest/reference/iam/simulate-principal-policy.html) and ["converse"](https://docs.aws.amazon.com/cli/latest/reference/bedrock-runtime/converse.html), AWS CLI Command Reference, checked 2026-12-29
+- AWS: ["EvaluationResult"](https://docs.aws.amazon.com/IAM/latest/APIReference/API_EvaluationResult.html), IAM API Reference, checked 2026-12-29
+- AWS: ["Troubleshoot access denied error messages"](https://docs.aws.amazon.com/IAM/latest/UserGuide/troubleshoot_access-denied.html), IAM User Guide, checked 2026-12-29
+- Anthropic: ["Claude Haiku 5.5 migration guide"](https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide), checked 2026-12-29
