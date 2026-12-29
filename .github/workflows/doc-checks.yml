@@ -11,7 +11,8 @@ name: doc-checks
 #
 # It runs markdownlint, the reference and writing-style checks and Vale on the calling
 # repo's tracked Markdown files, and fails if the repo's copies of the shared files (the
-# doc tools, the Vale and markdownlint settings, the Vale vocabulary) differ from the ones here.
+# doc tools, the Vale and markdownlint settings, the Vale vocabulary, the project's Vale rules)
+# differ from the ones here.
 on:
   workflow_call:
     inputs:
@@ -42,7 +43,8 @@ jobs:
         if: github.repository != 'russetleaf/russetleaf-docs'
         run: |
           for file in tools/check_doc_style.py tools/check_doc_links.py tools/claude_doc_hook.py \
-            .vale.ini .markdownlint-cli2.yaml .vale/styles/config/vocabularies/RussetLeaf/accept.txt; do
+            .vale.ini .markdownlint-cli2.yaml .vale/styles/config/vocabularies/RussetLeaf/accept.txt \
+            .vale/styles/RussetLeaf/AmericanSpelling.yml; do
             if ! diff -u ".standard/${file}" "${file}"; then
               echo "::error file=${file}::${file} is missing or differs from russetleaf-docs; copy it from there instead of editing it here"
               exit 1
