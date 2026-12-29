@@ -210,7 +210,7 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | EKS control plane | 1 cluster ($0.10/hr) | ~$73 |
 | EKS worker nodes (EC2) | Karpenter general pool, ~3 × t3.medium equivalent across AZs (spot can lower this), plus a small managed node group for Karpenter | ~$91–$120 |
 | EBS for worker nodes | 3 × 20 GB gp3 | ~$5 |
-| RDS for MariaDB | db.t4g.medium, Multi-AZ (same price as RDS for MySQL) | ~$95 |
+| RDS for MariaDB | db.t4g.medium, Multi-AZ (same price as RDS for MySQL); GuardDuty RDS Protection's login monitoring on it, about $1 per vCPU a month (~$2, Phase 3 step 1.6 decision 3) | ~$95–$97 |
 | RDS storage | 50 GB gp3, Multi-AZ | ~$12 |
 | RDS Proxy | 2 vCPUs (db.t4g.medium) × ~$0.015/vCPU-hour | ~$22 |
 | ElastiCache Valkey | 2 × cache.t4g.small (primary + replica) | ~$37 |
@@ -237,7 +237,7 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | Alerting (SNS, Amazon Q Developer in chat applications, Slack free plan) | CloudWatch alarms and budget alerts to Slack | $0 |
 | **Total** | | **~$515–$575 / month** |
 
-The last two rows (CloudTrail and GuardDuty; Security Hub, Config and KMS) are organization-wide services, already counted in the on-premises environment's always-on cost; without them, the demo stack alone is about **$510–$555 / month** if left running.
+The last two rows (CloudTrail and GuardDuty; Security Hub, Config and KMS) are organization-wide services, already counted in the on-premises environment's always-on cost; without them, the demo stack alone is about **$510–$555 / month** if left running. GuardDuty RDS Protection's ~$2 a month in the RDS row is billed only while the instance exists, so it counts toward the demo stack, not the organization-wide rows, and falls within the totals' rounding.
 
 GuardDuty EKS Runtime Monitoring, if used instead of Falco, is billed per vCPU monitored and would add roughly $10–$20/month at this size.
 
@@ -306,7 +306,7 @@ Each demo creates a new RDS instance, so content needs a plan:
 
 ### Short AWS demos
 
-The full AWS design costs roughly **$0.80 an hour** while running (about $0.10 of it the second and third NAT gateways and their addresses, added on 2026-12-29). Run `tofu apply` in `envs/aws`, run the end-to-end verification (Phase 3 step 5.2), then tear it down. The `demo-up` and `demo-down` GitHub Actions workflows in `russetleaf-infra` do this in the right order, and a scheduled safety-net workflow alerts (or tears down) if the stack is left running too long; see [Building it from scratch](../overview.md#building-it-from-scratch). The always-on edge (`envs/aws-edge`) is never destroyed, so aws.russetleaf.dev switches to its offline page automatically.
+The full AWS design costs roughly **$0.80 an hour** while running (about $0.10 of it the second and third NAT gateways and their addresses, added on 2026-12-29, and about $0.003 GuardDuty RDS Protection on the database, decided on 2026-12-29 and to be checked on the first bill). Run `tofu apply` in `envs/aws`, run the end-to-end verification (Phase 3 step 5.2), then tear it down. The `demo-up` and `demo-down` GitHub Actions workflows in `russetleaf-infra` do this in the right order, and a scheduled safety-net workflow alerts (or tears down) if the stack is left running too long; see [Building it from scratch](../overview.md#building-it-from-scratch). The always-on edge (`envs/aws-edge`) is never destroyed, so aws.russetleaf.dev switches to its offline page automatically.
 
 | Demo time per month | Est. cost |
 |---|---|
