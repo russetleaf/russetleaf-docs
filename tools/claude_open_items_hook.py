@@ -38,19 +38,26 @@ AGENTS.md (hand-offs), checked on every reply:
   AGENTS.md.
 - **The SSH connection:** a reply that asks for `ssh -T git@github.com` gives it as the
   last line of a code block, never only in prose (decision log, 2026-12-21).
-- **Copied one step at a time:** a reply with a shell code block for the operator to run
-  (bash, sh, shell, zsh or console; with or without a **Step N** label), or a block ending
-  in `ssh -T git@github.com`, has run `wl-copy` in the same turn, followed by a check of
-  the clipboard with `wl-paste ... | cmp`; a block labelled on the line before it as an
-  example or output ("Example:", "Output:", "Expected:", "(not to be run)"), or written as
-  a text block, is not to be run and is exempt. A reply that gives a step ends with the
-  next reply written out (`Reply: ...`). (Decision log, 2026-12-29: a one-line
-  `gh pr merge` block with no Step label passed uncopied.)
-- **Safe to paste:** every shell block to be run is wrapped as `{ <commands>; } 2>&1 | tee
-  ~/.local/state/russetleaf/handoff/<name>.log`, optionally followed by
-  `ssh -T git@github.com` as its last line; a command that prompts (sudo, ssh-add,
-  bw unlock or bw login, read) in a block of its own, and a block that only sets, exports,
-  unsets or changes directory, go unlogged (decision log, 2026-12-29).
+- **Copied one step at a time:** a reply with a fenced block for the operator to run (```
+  or ~~~, in a blockquote or not, in bash, sh, shell, zsh or console, or untagged; with or
+  without a **Step N** label), or a block ending in `ssh -T git@github.com`, is sent back
+  unless the turn wrote a file whose content is that block's text (a Write call, or a
+  `cat > <file> <<EOF` or `tee <file> <<EOF` here-document), copied it with
+  `wl-copy [-n] < <file>`, and then compared the clipboard with the same file, unchanged,
+  with `wl-paste [-n] | cmp ... - <file>`. Only commands count, never words inside quotes
+  or a grep pattern. When a reply lists several steps' blocks for review, the copy must
+  match one of them (AGENTS.md copies the first step and lists the rest). The whole line before a block that is not to be run is "Example:",
+  "Output:" or "Expected:", or ends with "(not to be run)"; a block in another language
+  (text, python) is not checked. A reply that gives a step ends with the next reply
+  written out (`Reply: ...`). (Decision log, 2026-12-29: a one-line `gh pr merge` block
+  with no Step label passed uncopied.)
+- **Safe to paste:** every block to be run is one `{ <commands>; } 2>&1 | tee
+  ~/.local/state/russetleaf/handoff/<name>.log` that encloses every command, optionally
+  followed by `ssh -T git@github.com` as its last line. Unlogged, alone in their block:
+  one prompting command (sudo, ssh-add, read, passwd, bw unlock or bw login, or
+  `ssh -T git@github.com`) with no chain, or lines that each only set, export, clear
+  variables or change directory (cd, export, unset, source), with no chain and no prompt
+  (decision log, 2026-12-29).
 - **Decision briefs follow a fixed form:** a reply with a decision (a heading or bold line
   starting "Decision", such as "**Decision 2 of 4: ...**") has, after it, a passage quoted
   word for word with its URL, an "Options" part with options A and B, and a
@@ -84,7 +91,9 @@ through when it cannot read the reply.
 Configured in .claude/settings.json.
 """
 import json
+import os
 import re
+import shlex
 import sys
 import time
 from datetime import datetime
@@ -121,28 +130,23 @@ POINTER = re.compile(
     re.IGNORECASE)
 
 SSH = 'ssh -T git@github.com'
-FENCE = re.compile(r'^\s*```([^\n]*)\n(.*?)^\s*```', re.MULTILINE | re.DOTALL)
 SHELL_LANGS = {'bash', 'sh', 'shell', 'zsh', 'console'}
-# A shell block that is not for the operator to run: the line before it labels it as an
-# example or as output ("Example:", "Output:", "Expected:", "... (not to be run):"), or its
-# first line is such a comment ("# example", "# output"). Anything else is to be run
+# A fenced block the operator is to run: one in a shell language, or with no language at all
 # (decision log, 2026-12-29: a one-line `gh pr merge` block with no Step label passed
-# uncopied and unlogged).
-EXAMPLE_LABEL = re.compile(
-    r'^[\s>*_#-]*(\d+[.)]\s*)?(\*\*|__)?\s*(for example|example|sample|output|expected|illustration)\b|'
-    r'\((example|sample|output|example output|expected output|not to be run|do not run|not run)\)|'
-    r'\bnot to be run\b|\bdo not run\b', re.IGNORECASE)
-EXAMPLE_COMMENT = re.compile(r'^#\s*(example|sample|output|not to be run|do not run)\b', re.IGNORECASE)
-# The copy and its check, in the turn's Bash calls: wl-copy run as a command (not a word in a
-# grep pattern), then, after the last copy, the clipboard compared with `wl-paste ... | cmp`.
-WL_COPY = re.compile(r'(^|[|;&(]\s*|\btimeout\s+\S+\s+|\bthen\s+)wl-copy\b', re.MULTILINE)
-WL_CHECK = re.compile(r'\bwl-paste\b[^\n]*\|\s*cmp\b')
-# The logging wrapper AGENTS.md ("Safe to paste") asks for on every copied block that does
-# not prompt: `{ <commands>; } 2>&1 | tee ~/.local/state/russetleaf/handoff/<name>.log`.
-WRAPPED = re.compile(r'^\{\s.*(;|\n)\s*\}\s*2>&1\s*\|\s*tee\s+(-a\s+)?'
-                     r'~/\.local/state/russetleaf/handoff/[\w.-]+\.log$', re.DOTALL)
-# A command that prompts goes in a block of its own, unlogged; so does a block that only
-# sets, exports, unsets or changes directory for later blocks.
+# uncopied and unlogged). Fences are ``` or ~~~, inside a blockquote or not.
+RUN_LANGS = SHELL_LANGS | {''}
+FENCE_OPEN = re.compile(r'^(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})(?P<info>.*)$')
+# A block that is not for the operator to run: the whole line before it is one of the labels
+# AGENTS.md names, "Example:", "Output:" or "Expected:" (bold or as a list item allowed), or
+# ends with "(not to be run)". Anything else in a shell language, or untagged, is to be run.
+EXAMPLE_LABEL = re.compile(r'(example|output|expected):|.*\(not to be run\):?', re.IGNORECASE)
+# The tokens that end one simple shell command and start the next, and those that chain two.
+SEPS = {';', '&&', '||', '|', '|&', '&', '(', ')', '{', ';;', 'then', 'do', 'else', '!'}
+CHAINS = {';', '&&', '||', '|', '|&', '&'}
+# The log the logging wrapper writes to: `{ <commands>; } 2>&1 | tee <LOG>`.
+LOG = re.compile(r'~/\.local/state/russetleaf/handoff/[\w.-]+\.log')
+# A command that prompts goes alone in its block, unlogged; so does a block whose every line
+# only sets, exports, clears variables or changes directory for later blocks.
 PROMPTS = re.compile(r'^(sudo|ssh-add|read|passwd)\b|\bbw (unlock|login)\b|^ssh -T git@github\.com$')
 SETTER = re.compile(r'^(cd|export|unset|source|\.)(\s|$)')
 STEP = re.compile(r'^\s*\*\*Step \d+[a-z]?\b', re.IGNORECASE | re.MULTILINE)
@@ -253,25 +257,29 @@ SSH_REASON = (
     'say so in one line.'
 )
 COPY_REASON = (
-    'The reply gives shell commands for the operator to run (a bash or sh code block), but no '
-    'wl-copy followed by a `wl-paste -n | cmp -s - <file>` check ran in this turn. AGENTS.md '
+    'The reply gives commands for the operator to run (a bash, sh, shell, zsh, console or '
+    'untagged code block), but this turn did not write that block\'s exact text to a file, copy '
+    'that file with `wl-copy -n < <file>`, and then check the clipboard against the same file '
+    'with `wl-paste -n | cmp -s - <file>`. AGENTS.md '
     '(hand-offs, "Copied one step at a time"): every step with commands is copied in the reply '
     'that gives it, and "the copy is checked, never assumed: after `wl-copy`, the agent compares '
-    'the clipboard with what it copied (`wl-paste -n | cmp -s - <file>`)". Write the block to a '
-    'file, copy it (`wl-copy -n < <file> >/dev/null 2>&1`), check it with `wl-paste -n | cmp -s - '
-    '<file> && echo copied`, and say it is on the clipboard. A block that is not to be run is '
-    'written as a text block, or labelled on the line before it ("Example:", "Output:", '
-    '"Expected:", or "(not to be run)").'
+    'the clipboard with what it copied (`wl-paste -n | cmp -s - <file>`)". Write the block\'s '
+    'exact text to a file with the Write tool (or a `cat > <file> <<\'EOF\'` here-document), '
+    'copy it (`wl-copy -n < <file> >/dev/null 2>&1`, a literal path), check it with '
+    '`wl-paste -n | cmp -s - <file> && echo copied`, and say it is on the clipboard. A block '
+    'that is not to be run is written as a text block, or the whole line before it is '
+    '"Example:", "Output:" or "Expected:", or ends with "(not to be run)".'
 )
 WRAP_REASON = (
-    'A shell block for the operator to run is not wrapped in the logging wrapper: {first}. '
+    'A block for the operator to run is not wrapped as a whole in the logging wrapper: {first}. '
     'AGENTS.md (hand-offs, "Safe to paste"): "Every copied block that does not prompt is '
-    'wrapped so that its output also goes to a log the agent reads". Wrap it as '
-    '`{{ <commands>; }} 2>&1 | tee ~/.local/state/russetleaf/handoff/<name>.log`, so the '
-    'operator replies `next` without pasting; `ssh -T git@github.com` may follow the wrapper as '
-    'the block\'s last line. A command that prompts (sudo, ssh-add, bw unlock, read) goes in a '
-    'block of its own, unlogged, as does a block that only sets, exports, unsets or changes '
-    'directory for later blocks. Copy the corrected block again and check the copy.'
+    'wrapped so that its output also goes to a log the agent reads". Wrap every command of the '
+    'block in one `{{ <commands>; }} 2>&1 | tee ~/.local/state/russetleaf/handoff/<name>.log`, '
+    'so the operator replies `next` without pasting; only `ssh -T git@github.com` may follow '
+    'the wrapper, as the block\'s last line. One command that prompts (sudo, ssh-add, read, '
+    'passwd, bw unlock, bw login), with no `&&`, `;` or pipe, goes alone in its block, '
+    'unlogged, as do lines that each only set, export, clear variables or change directory '
+    '(cd, export, unset, source). Copy the corrected block again and check the copy.'
 )
 DECISION_REASON = (
     'The reply puts a decision to the operator that is not in the fixed form. AGENTS.md '
@@ -572,58 +580,255 @@ def floor_problems(reply, real=None):
     return [TARGET_REASON.format(queues=queues, missing=note)]
 
 
-def code_blocks(reply):
-    """[(language, lines)] for each fenced code block in the reply."""
-    return [(m.group(1).strip().lower(), m.group(2).strip().splitlines())
-            for m in FENCE.finditer(reply)]
+def unquote(line, depth, indent):
+    """The line with depth blockquote markers and up to indent spaces of indentation removed."""
+    for _ in range(depth):
+        line = re.sub(r'^[ \t]*> ?', '', line, count=1)
+    return re.sub(r'^ {0,%d}' % indent, '', line) if indent else line
 
 
-def runnable_blocks(reply):
-    """The lines of each shell block the operator is to run: a bash, sh, shell, zsh or console
-    block not labelled as an example or as output."""
-    blocks = []
-    for m in FENCE.finditer(reply):
-        if m.group(1).strip().lower() not in SHELL_LANGS:
+def fenced_blocks(reply):
+    """[(language, text, first, last, label)] for each fenced block in the reply: ``` or ~~~,
+    in a blockquote or not; the language is '' when untagged; the text has the quote markers
+    and the fence's indentation removed; first and last are its fence lines' numbers (last is
+    the line count for a fence never closed); label is the last non-blank line before it."""
+    lines = reply.split('\n')
+    blocks, i = [], 0
+    while i < len(lines):
+        m = FENCE_OPEN.match(lines[i])
+        if not m or (m.group('fence')[0] == '`' and '`' in m.group('info')):
+            i += 1
             continue
-        lines = [line.strip() for line in m.group(2).strip().splitlines() if line.strip()]
-        if not lines or EXAMPLE_COMMENT.match(lines[0]):
-            continue
-        before = [line for line in reply[:m.start()].splitlines() if line.strip()]
-        if before and EXAMPLE_LABEL.search(before[-1]):
-            continue
-        blocks.append(lines)
+        depth, fence = m.group('quote').count('>'), m.group('fence')
+        indent = len(m.group('indent').expandtabs())
+        close = re.compile(r'^(?:[ \t]*>){%d}[ \t]*%s+[ \t]*$' % (depth, re.escape(fence[0] * len(fence))))
+        j = i + 1
+        while j < len(lines) and not close.match(lines[j]):
+            j += 1
+        text = '\n'.join(unquote(line, depth, indent) for line in lines[i + 1:j])
+        info = m.group('info').strip().split()
+        before = [unquote(line, depth, 0) for line in lines[:i] if unquote(line, depth, 0).strip()]
+        blocks.append((info[0].lower() if info else '', text, i, j, before[-1] if before else ''))
+        i = j + 1
     return blocks
 
 
-def copied_and_checked(calls):
-    """True when a Bash call in the turn ran wl-copy and a later `wl-paste ... | cmp` checked it."""
-    commands = []
+def code_blocks(reply):
+    """[(language, lines)] for each fenced code block in the reply."""
+    return [(lang, text.strip().splitlines()) for lang, text, _, _, _ in fenced_blocks(reply)]
+
+
+def prose(reply):
+    """The reply without its fenced blocks."""
+    lines = reply.split('\n')
+    for _, _, first, last, _ in reversed(fenced_blocks(reply)):
+        del lines[first:last + 1]
+    return '\n'.join(lines)
+
+
+def example_label(line):
+    """True when the line before a block labels it as not to be run (EXAMPLE_LABEL)."""
+    text = re.sub(r'^\s*([-*+]|\d+[.)])\s+', '', line.strip())
+    text = re.sub(r'(\*\*|__)', '', text).strip()
+    return bool(EXAMPLE_LABEL.fullmatch(text))
+
+
+def runnable_blocks(reply):
+    """(text, lines) for each block the operator is to run: in a shell language or untagged,
+    and not labelled as an example or as output. lines are the stripped non-blank lines."""
+    blocks = []
+    for lang, text, _, _, label in fenced_blocks(reply):
+        if lang not in RUN_LANGS or example_label(label):
+            continue
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        if lines:
+            blocks.append((text, lines))
+    return blocks
+
+
+def tokens(line):
+    """The shell tokens of one line (quotes removed, so a quoted string is one token), or None
+    when it cannot be split."""
+    try:
+        lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        return list(lex)
+    except ValueError:
+        return None
+
+
+def command_lines(text):
+    """(tokens, heredoc) for each line of a shell text, joining lines that end in a backslash;
+    a here-document's body is given with the line that starts it, never as lines of its own.
+    tokens is None for a line that cannot be split."""
+    lines = re.sub(r'\\\n', ' ', text).split('\n')
+    i = 0
+    while i < len(lines):
+        toks = tokens(lines[i])
+        i += 1
+        heredoc = None
+        if toks:
+            marks = [k for k, t in enumerate(toks) if t in ('<<', '<<-') and k + 1 < len(toks)]
+            if marks:
+                delim, body = toks[marks[0] + 1], []
+                while i < len(lines) and lines[i].strip() != delim:
+                    body.append(lines[i])
+                    i += 1
+                i += 1
+                heredoc = '\n'.join(body)
+        yield toks, heredoc
+
+
+def simple_commands(toks):
+    """[(words, separator after)] for the simple commands in a token list, with a leading
+    `timeout <n>` dropped, so words[0] is the command run."""
+    commands, words = [], []
+    for t in toks + [None]:
+        if t is None or t in SEPS:
+            while len(words) >= 2 and words[0] == 'timeout':
+                words = words[2:]
+            commands.append((words, t))
+            words = []
+        else:
+            words.append(t)
+    return commands
+
+
+def norm(path):
+    return os.path.normpath(os.path.expanduser(path))
+
+
+def file_text(files, path):
+    """The content the turn last wrote to path (matching a relative path by its end), or None."""
+    if path in files:
+        return files[path]
+    if not os.path.isabs(path):
+        found = [p for p in files if p.endswith('/' + path)]
+        if len(found) == 1:
+            return files[found[0]]
+    return None
+
+
+def shell_actions(command):
+    """('write', path, content or None), ('copy', path) and ('check', path) for one Bash
+    command, in order: a write by `cat > <file> <<EOF` or `tee <file> <<EOF` (content known)
+    or any other redirect (content unknown); `wl-copy [-n] < <file>` run as a command; and
+    `wl-paste [-n] | cmp ... - <file>`. Words inside quotes or arguments never count."""
+    actions = []
+    for toks, heredoc in command_lines(command):
+        if not toks:
+            continue
+        commands = simple_commands(toks)
+        for n, (words, sep) in enumerate(commands):
+            if not words:
+                continue
+            for k, word in enumerate(words[:-1]):
+                if word in ('>', '>>', '>|') and words[k + 1] != '/dev/null':
+                    known = heredoc is not None and word != '>>' and words[0] == 'cat'
+                    actions.append(('write', norm(words[k + 1]), heredoc if known else None))
+            if words[0] == 'tee' and heredoc is not None:
+                for target in words[1:]:
+                    if not target.startswith('-') and target not in ('<<', '<<-'):
+                        actions.append(('write', norm(target), heredoc))
+                        break
+            if words[0] == 'wl-copy' and '<' in words[:-1]:
+                actions.append(('copy', norm(words[words.index('<') + 1])))
+            if words[0] == 'wl-paste' and sep == '|' and n + 1 < len(commands):
+                nxt = commands[n + 1][0]
+                files = [w for w in nxt[1:] if not w.startswith('-')]
+                if nxt and nxt[0] == 'cmp' and '-' in nxt[1:] and len(files) == 1:
+                    actions.append(('check', norm(files[0])))
+    return actions
+
+
+def clipboard_text(calls):
+    """The text the turn's last copy put on the clipboard, when a later `wl-paste | cmp`
+    compared the clipboard with the same file, still holding that text; otherwise None.
+
+    The text comes from the turn's own writes of that file: a Write call, or a here-document
+    in a Bash call. A file whose content the turn did not write (an Edit, a redirect, a file
+    written before the turn) gives None."""
+    files, copied, checked = {}, None, None
     for call in calls:
         try:
-            command = json.loads(call).get('command')
-        except (ValueError, AttributeError):
+            data = json.loads(call)
+        except ValueError:
             continue
-        if isinstance(command, str):
-            commands.append(command)
-    text = '\n'.join(commands)
-    copies = list(WL_COPY.finditer(text))
-    return bool(copies) and bool(WL_CHECK.search(text, copies[-1].end()))
+        if not isinstance(data, dict):
+            continue
+        if isinstance(data.get('command'), str):
+            for action in shell_actions(data['command']):
+                if action[0] == 'write':
+                    files[action[1]] = action[2]
+                elif action[0] == 'copy':
+                    copied, checked = (action[1], file_text(files, action[1])), None
+                elif copied and action[1] == copied[0] and copied[1] is not None \
+                        and file_text(files, action[1]) == copied[1]:
+                    checked = copied[1]
+        elif isinstance(data.get('file_path'), str) and ('content' in data or 'old_string' in data):
+            content = data.get('content')
+            files[norm(data['file_path'])] = content if isinstance(content, str) else None
+    return checked
+
+
+def same_text(a, b):
+    """True when two texts match, ignoring trailing spaces and blank lines at either end."""
+    def clean(s):
+        return '\n'.join(line.rstrip() for line in s.strip('\n').splitlines()).strip()
+    return clean(a) == clean(b)
+
+
+def copied_and_checked(calls, blocks):
+    """True when the turn copied one of the blocks' text with wl-copy from a file it wrote,
+    and checked the clipboard against that same file with `wl-paste | cmp`."""
+    text = clipboard_text(calls)
+    return text is not None and any(same_text(text, block) for block in blocks)
+
+
+def wraps_whole(body):
+    """True when one `{ ...; } 2>&1 | tee <LOG>` encloses every command of the body."""
+    lines = list(command_lines('\n'.join(body)))
+    if not lines or not lines[0][0] or lines[0][0][0] != '{':
+        return False
+    depth = 0
+    for n, (toks, _) in enumerate(lines):
+        toks = toks or []
+        for k, t in enumerate(toks):
+            start = k == 0 or toks[k - 1] in SEPS
+            if t == '{' and start:
+                depth += 1
+            elif t == '}' and start:
+                depth -= 1
+                if depth == 0:
+                    rest = toks[k + 1:]
+                    if rest[5:6] == ['-a']:
+                        del rest[5]
+                    return (n == len(lines) - 1 and len(rest) == 6
+                            and rest[:5] == ['2', '>&', '1', '|', 'tee'] and bool(LOG.fullmatch(rest[5])))
+    return False
+
+
+def single_command(line):
+    """True when the line is one simple command, with no ;, &&, || or pipe."""
+    toks = tokens(line)
+    return toks is not None and not any(t in CHAINS for t in toks)
 
 
 def block_logged(lines):
-    """True when a block to be run is wrapped in the logging wrapper (optionally followed by
-    `ssh -T git@github.com` as its last line), or is a block of its own that prompts or only
-    sets, unsets or changes directory for later blocks."""
+    """True when a block to be run is wrapped as a whole in the logging wrapper (optionally
+    followed by `ssh -T git@github.com` as its last line); or is one prompting command alone
+    in its block; or has only lines that each set, export, clear or change directory, with
+    no chain and no prompt."""
     body = [line for line in lines if not line.startswith('#')]
     if not body:
         return True
-    if len(body) == 1 and PROMPTS.search(body[0]):
+    if len(body) == 1 and PROMPTS.search(body[0]) and single_command(body[0]):
         return True
-    if all(SETTER.match(line) or PROMPTS.search(line) for line in body):
+    if all(SETTER.match(line) and not PROMPTS.search(line) and single_command(line) for line in body):
         return True
     if body[-1] == SSH and len(body) > 1:
         body = body[:-1]
-    return bool(WRAPPED.match('\n'.join(body)))
+    return wraps_whole(body)
 
 
 def handoff_problems(reply, calls):
@@ -631,15 +836,15 @@ def handoff_problems(reply, calls):
     check, which needs the turn's tool calls."""
     problems = []
     blocks = code_blocks(reply)
-    ssh_block = any(lines and lines[-1].strip() == SSH for _, lines in blocks)
-    if SSH.lower() in FENCE.sub('', reply).lower() and not ssh_block:
+    ssh_blocks = ['\n'.join(lines) for _, lines in blocks if lines and lines[-1].strip() == SSH]
+    if SSH.lower() in prose(reply).lower() and not ssh_blocks:
         problems.append(SSH_REASON)
     is_step = bool(STEP.search(reply))
     runnable = runnable_blocks(reply)
-    gives_commands = ssh_block or bool(runnable)
-    if gives_commands and calls is not None and not copied_and_checked(calls):
+    candidates = [text for text, _ in runnable] + ssh_blocks
+    if candidates and calls is not None and not copied_and_checked(calls, candidates):
         problems.append(COPY_REASON)
-    unlogged = [lines[0] for lines in runnable if not block_logged(lines)]
+    unlogged = [lines[0] for _, lines in runnable if not block_logged(lines)]
     if unlogged:
         problems.append(WRAP_REASON.format(first='; '.join(f'`{line[:80]}`' for line in unlogged)))
     if is_step and not NEXT_REPLY.search(reply[-TAIL:]):
