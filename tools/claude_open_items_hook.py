@@ -26,7 +26,7 @@ AGENTS.md (hand-offs), checked on every reply:
   starting "Pace:", giving both windows' usage and elapsed share and what was started. From
   ~/.local/state/russetleaf/usage.json (tools/claude_usage.py), each window's elapsed share
   is 1 - (reset - now) / length (five hours, seven days), and its pacing target is that share
-  x 0.85 x 100. The binding window is the one with the least room, the smallest target minus
+  x 0.95 x 100. The binding window is the one with the least room, the smallest target minus
   usage; when it is more than 5 points behind its target, the reply is sent back unless the
   turn launched or resumed an agent since the operator's message, or the section has a line
   starting "No background work available:" that names the scanner and its run's time. This
@@ -78,9 +78,11 @@ AGENTS.md (hand-offs), checked on every reply:
   that names the same step, followed by a full brief (a quoted passage with its URL,
   Options A and B, and a Recommendation). Reply lines that answer nothing (`next`, `ssh
   open`, `reply-line rule: yes`) pass (decision log, 2026-12-28).
-- **The stop at the usage threshold:** when ~/.local/state/russetleaf/usage.json, which the
-  status line writes (tools/claude_usage.py), shows a window at or above the threshold
-  (claude_usage.threshold(), 90 per cent unless usage-threshold says otherwise), the reply is
+- **The projected stop:** when ~/.local/state/russetleaf/usage.json, which the status line
+  writes (tools/claude_usage.py), shows a window that calls for the stop
+  (claude_usage.should_stop(): the used share plus ten minutes at the last fifteen minutes'
+  burn rate, from usage-history.json, would reach 98 per cent before the reset; 90 per cent
+  with no burn-rate history; the fixed threshold in usage-threshold when set), the reply is
   sent back, on every turn, agent-only turns included, with the order to stop every
   background agent, push the resume point and schedule the restart one minute after the
   later reset ("Work resumes by itself after a usage limit"). It is not sent back once a
@@ -173,7 +175,7 @@ NO_WORK = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?No background work available:', r
 # What that line must name: the scanner, and the time of its latest run (2026-12-29).
 SCANNER = re.compile(r'\bscanner', re.IGNORECASE)
 CLOCK = re.compile(r'\b([01]?\d|2[0-3]):[0-5]\d\b')
-# The Pace line. The pacing (about 85% of each window by its reset; a batch due when the binding
+# The Pace line. The pacing (about 95% of each window by its reset; a batch due when the binding
 # window is more than 5 points behind) comes from claude_usage (decision log, 2026-12-29).
 PACE = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?Pace:', re.IGNORECASE | re.MULTILINE)
 # A decision put to the operator: "**Decision ...", "## Decision ...", "Decision 2 of 4" (never
@@ -236,7 +238,7 @@ RULE = (
     'AGENTS.md (hand-offs, "Background work is paced to the usage windows"): "while work that '
     'needs neither the operator nor the cluster exists, the coding agent keeps usage of each '
     'window the status line reports (the five-hour and the seven-day) close to the share of '
-    'that window elapsed, aiming at about 85% by the reset; when usage of the more binding '
+    'that window elapsed, aiming at about 95% by the reset; when usage of the more binding '
     'window is more than 5 points behind its elapsed share, it starts a batch from the '
     'scanner\'s list sized to close the gap, and when ahead, starts none."'
 )
@@ -255,7 +257,7 @@ PACE_LINE_REASON = (
 )
 BEHIND_REASON = (
     'Usage is behind the pace: {figures}; the binding window, {binding}, is {gap:.0f} points '
-    'below its target (elapsed share x 85%). ' + RULE + ' Start a batch from the scanner\'s '
+    'below its target (elapsed share x 95%). ' + RULE + ' Start a batch from the scanner\'s '
     'list (~/.local/state/russetleaf/independent-work.md) sized to close the gap, in this '
     'turn, and update the count and the Pace line; or, only if the scanner\'s latest run found '
     'nothing, add a line starting "No background work available:" that names the scanner and '
@@ -321,7 +323,7 @@ NEXT_REASON = (
     'written out (for example "Reply: **next**"), after the Open items section.'
 )
 USAGE_REASON = (
-    'Claude usage is at or above the threshold of {limit}% in the {windows} window ({figures}). '
+    'Claude usage calls for the stop in the {windows} window ({basis}; {figures}). '
     'AGENTS.md (hand-offs, "Work resumes by itself after a usage limit"): stop every background '
     'agent now (each commits and pushes its work, to a wip/ branch when its own cannot take a '
     'fast-forward, and reports its next steps), rewrite and push the resume point '
@@ -1035,17 +1037,17 @@ def stop_recorded(path, since):
 
 
 def usage_problems(path, reply, now):
-    """The reason to stop the background agents at the usage threshold, if any."""
+    """The reason to stop the background agents, if any: claude_usage.should_stop(), the
+    projected stop or the operator's fixed threshold."""
     if usage is None:
         return []
     try:
-        limit = usage.threshold()
-        due = usage.due_stop(usage.load(), limit, now)
-    except (OSError, ValueError, TypeError, AttributeError):
+        due = usage.should_stop(usage.load(), usage.load_history(), now, usage.threshold_override())
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
         return []
     if not due or STOPPED.search(reply or ''):
         return []
-    if path and stop_recorded(path, min(start for _, _, start in due)):
+    if path and stop_recorded(path, min(start for _, _, start, _ in due)):
         return []
     record = usage.load() or {}
     figures = []
@@ -1054,11 +1056,12 @@ def usage_problems(path, reply, now):
         if isinstance(pct, (int, float)):
             figures.append(f'{name} {pct:.0f}%' + (f', resets {usage.ny_time(reset, with_date=True)} New York'
                                                    if isinstance(reset, (int, float)) else ''))
-    resets = [reset for _, reset, _ in due if reset is not None]
+    resets = [reset for _, reset, _, _ in due if reset is not None]
     restart = (f'for {usage.ny_time(max(resets) + 60, with_date=True)} New York, one minute after '
-               f'{usage.ny_time(max(resets), with_date=True)}, the later reset of the windows at or above it'
+               f'{usage.ny_time(max(resets), with_date=True)}, the later reset of the windows that call for it'
                if resets else 'for one minute after the window resets')
-    return [USAGE_REASON.format(limit=limit, windows=' and '.join(name for name, _, _ in due),
+    return [USAGE_REASON.format(windows=' and '.join(name for name, _, _, _ in due),
+                                basis='; '.join(basis for _, _, _, basis in due),
                                 figures='; '.join(figures), restart=restart)]
 
 

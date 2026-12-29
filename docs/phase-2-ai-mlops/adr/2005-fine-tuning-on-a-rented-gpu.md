@@ -41,7 +41,8 @@
 ## Open items
 
 - Phase 2 step 1.2: the GPU quota request, sized by decision 3 of the [step 1.2 spec](../../specs/phase-2/1.2-aws-ai-resources.md#decisions) (answered A on 2026-12-29: 4 vCPUs of "All G and VT Spot Instance Requests", `L-3819A6DF`, in `us-east-1` for russetleaf-onprem, enough for one g6.xlarge) and made by the operator through the [GPU Spot quota setup guide](../setup/gpu-spot-quota.md); step 4.6: Evidently drift reports; steps 4.8–4.10: the training pipeline, the challenger and drift-triggered retraining.
-- Phase 2 step 4.8: confirm the teacher model's terms before generating training data.
+- Phase 2 step 4.8: confirm the teacher model's terms before generating training data; the [step 4.8 spec](../../specs/phase-2/4.8-fine-tuning-on-a-rented-gpu.md#decisions) puts it as its decision 4, beside the GPU spend limits (decision 1), GuardDuty Runtime Monitoring on the instance, which this ADR's alternatives rejected and the spec's decision 2 reopens, Malware Protection for EC2 (decision 3) and the NVIDIA software against [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md) (decision 5), all pending the operator.
+- Phase 2 steps 4.9 and 4.10: where the challenger runs, since the [memory budget](../design.md#memory-budget) leaves `rl-onprem-cp02` no room for a second model, and the promotion rule ([step 4.9 spec](../../specs/phase-2/4.9-fine-tuned-challenger.md#decisions)); the retraining pull request's credential and what it publishes ([step 4.10 spec](../../specs/phase-2/4.10-drift-triggered-retraining.md#decisions)); all pending the operator.
 
 ## References
 
