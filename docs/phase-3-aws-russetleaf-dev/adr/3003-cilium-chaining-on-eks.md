@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** the VPC CNI's network policies now go beyond standard NetworkPolicies. From VPC CNI 1.21.0 it also enforces the cluster-wide `ClusterNetworkPolicy`, in admin and baseline tiers, at layers 3 and 4 ([AWS: "Limit Pod traffic with Kubernetes network policies"](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html)); DNS-based egress rules (`ApplicationNetworkPolicy` with `domainNames`) also exist, but "are only applicable to workloads running in EC2 instances launched by EKS Auto Mode" ([AWS: "Using network policies with EKS Auto Mode"](https://docs.aws.amazon.com/eks/latest/userguide/auto-net-pol.html)), and "Amazon EKS Auto Mode does not support alternate CNI plugins or network policy plugins" ([AWS: "Alternate CNI plugins for Amazon EKS clusters"](https://docs.aws.amazon.com/eks/latest/userguide/alternate-cni-plugins.html)). The **When to revisit** trigger "AWS adds DNS-based policies to the VPC CNI" is therefore met for EKS Auto Mode only. This design uses a managed node group and Karpenter, not Auto Mode, and the VPC CNI still has no HTTP rules or Hubble, so the decision stands until it is reviewed. The same AWS page states that Cilium is "not validated for isolated and confidential pods that run in Nitro Sandboxes at launch".
 
+> **Update ([Phase 3 decision log](../plan.md#decision-log), 2026-12-29):** the revisit was held as decision 1 of the [step 1.4 spec](../../specs/phase-3/1.4-eks-cluster.md#decisions), which compared EKS Auto Mode with the VPC CNI's network policies (option A) against this decision (option B). The operator chose **B**, and this decision stands: the trigger "AWS adds DNS-based policies to the VPC CNI" is met only for nodes launched by EKS Auto Mode, which "does not support alternate CNI plugins or network policy plugins"; Auto Mode's policies give DNS-based rules but no HTTP rules and no Hubble flow visibility, which NIST SP 800-190 §4.4.2's detection of traffic flows asks for; and Auto Mode's nodes allow no SSH or SSM access, which the EKS forensics of Phase 3 step 5.1c needs. The trigger is reviewed again if AWS brings DNS-based policies to the VPC CNI on nodes outside Auto Mode, or if chaining proves fragile.
+
 ## Context
 
 [ADR 1027](../../phase-1-russetleaf-dev/adr/1027-cilium-cni.md) chose Cilium on both clusters so they share one policy model (CiliumNetworkPolicies with DNS-name and layer-7 rules), Hubble and WireGuard. On EKS, the **Amazon VPC CNI** is the default and gives pods VPC IP addresses, which security groups, the ALB's `ip` targets and VPC endpoints rely on.
@@ -32,7 +34,7 @@
 ## When to revisit
 
 - Chaining proves fragile: fall back to the VPC CNI's policies on EKS only.
-- AWS adds DNS-based policies to the VPC CNI.
+- AWS adds DNS-based policies to the VPC CNI on nodes outside EKS Auto Mode (met for Auto Mode nodes only; reviewed 2026-12-29, decision kept).
 
 ## Open items
 

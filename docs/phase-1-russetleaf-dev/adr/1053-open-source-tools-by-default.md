@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** WPScan's exception now covers queries **weekly and on pull requests that change the plugin lock file**, one call for WordPress and one per plugin from WordPress's directory, about six a scan, within the free daily limit of 25 ([step 5.1 spec](../../specs/phase-1/5.1-wordpress-image.md#decisions), decision 4; [decision log](../plan.md#decision-log)).
 
+> **Update ([Phase 2 decision log](../../phase-2-ai-mlops/plan.md#decision-log), 2026-12-29):** the rule covers **model weights the project downloads and runs**, such as Phase 2's self-hosted model, which therefore runs under an OSI-approved license (SmolLM3-3B, Apache-2.0, with Qwen3-4B-Instruct-2507 and Granite 3.3 2B Instruct as the alternatives). Hosted models reached through an API (Claude, Amazon Bedrock) stay in the exceptions below ([Phase 2 step 1.1 spec](../../specs/phase-2/1.1-summarizer-repo.md#decisions), decision 2, answered A by the operator).
+
 ## Context
 
 The project's own code and documentation are GPL v3.0 ([ADR 1049](1049-licensing.md)), and it is published so others can read and reuse how the platform is built. Most of its tools are open source, but a review on 2026-11-06 found some that are not, or that have moved away from open source:
@@ -24,7 +26,7 @@ There was no rule for choosing between an open-source tool and one that is not, 
 
 **Switches made now** (nothing that uses them has been built yet):
 
-| Was | Now | Licence | Notes |
+| Was | Now | License | Notes |
 |---|---|---|---|
 | Terraform | **OpenTofu** | MPL 2.0 | [ADR 1052](1052-opentofu-instead-of-terraform.md) |
 | Semgrep Community Edition | **Opengrep** | LGPL 2.1 | The same engine and rule syntax, installed by the setup script with `mise`. Rules: the project's own, plus outside rule sets only where their license allows it (Semgrep's maintained rules are not open source). |
@@ -54,7 +56,7 @@ There was no rule for choosing between an open-source tool and one that is not, 
 ## Consequences
 
 - The tools the project runs are open source, except the exceptions above, each with its reason in one place.
-- **Zensical is young** (version 0.0.x, pinned): a release may change behaviour, so updates go through Renovate's pull requests and the docs CI, and Material for MkDocs remains a fallback until its end of life.
+- **Zensical is young** (version 0.0.x, pinned): a release may change behavior, so updates go through Renovate's pull requests and the docs CI, and Material for MkDocs remains a fallback until its end of life.
 - **Opengrep does not get Semgrep's maintained rules,** so the SAST rules are the project's own plus open rule sets; coverage depends on keeping them current.
 - **Moto covers fewer AWS details than LocalStack** in some services; the ci tests use only S3, SQS and Secrets Manager, which it supports well.
 - Every new tool, in any phase, is checked against the rule, and a license change in an existing tool is handled the same way (switch, or add an exception).

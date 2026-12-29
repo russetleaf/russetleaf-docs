@@ -6,7 +6,7 @@ A rule for a kind of thing names every provider it applies to; a new provider's 
 
 ## General rules
 
-- **Lower case, words joined by hyphens,** ASCII letters, digits and hyphens only, unless the system requires otherwise (then its own convention, said in its section below).
+- **Lower case, words joined by hyphens,** ASCII letters, digits and hyphens only, unless the system requires otherwise (then its own convention, said in its section below; a system that refuses hyphens follows [systems that refuse hyphens](#systems-that-refuse-hyphens)).
 - **A name says what the thing is for,** not what runs it, who made it or what hardware it is on, so it stays true when the implementation changes ([ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s rule for machines, for everything).
 - **No secrets, account IDs, personal names or personal email addresses** in a name: the repos are public, and account IDs are Internal ([why account IDs are not published](../security/policy.md#why-account-ids-are-not-published)). A personal account's own sign-in name is the one exception, and stays out of the repos.
 - **Numbers are never reused:** a replacement gets the next number, so old logs and records keep pointing at the old thing.
@@ -21,6 +21,16 @@ Rules for a kind of thing that more than one provider has. A provider's section 
 
 - **Organizational units,** in AWS Organizations and in the Google Admin console, are named in plain words for what they hold, each word capitalized, as the vendor's own guidance names them, without the project code: AWS's keep the Security Reference Architecture's names (`Security`, `Infrastructure`, `Workloads`, `Policy Staging`, `Suspended`) word for word; Google's follow its examples (`Finance`, `Human Resources`), such as `Service Users` (step 4.7 decision 20).
 - **A person's user account** is their Workspace address, `<name>@russetleaf.dev` ([Google Workspace](#google-workspace), below), in Google Workspace and in AWS IAM Identity Center, where it is the **Username** ([AWS management account setup guide](../phase-1-russetleaf-dev/setup/aws-management-account.md)).
+
+## Systems that refuse hyphens
+
+A system that takes only letters, digits and underscores in a name gets the general form with underscores in place of the hyphens, `rl_<scope>_<purpose>[_<detail>]`, so the name still reads as the project code, the scope and the purpose. Every row of this standard, and every place in the documents that gives such a name, says why it uses underscores: that the system refuses hyphens, quoting or citing the vendor's rule (at its first use on a page, "(underscores, because the <system> refuses hyphens; [naming standard](#systems-that-refuse-hyphens))"). The systems:
+
+- **The ER605 router:** every name takes only letters, digits and underscores ([the router](#the-router), below; [server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)).
+- **Route 53 key-signing keys:** AWS's CreateKeySigningKey reads "`Name` can include numbers, letters, and underscores (_)." ([CreateKeySigningKey](https://docs.aws.amazon.com/Route53/latest/APIReference/API_CreateKeySigningKey.html)); the row is in the [AWS](#aws) table (Phase 3 step 1.2, decision 2).
+- **Cloudflare lists:** "The name uses only lowercase letters, numbers, and the underscore ( `_`) character in the name", at most 50 characters ([Cloudflare, list names](https://developers.cloudflare.com/waf/tools/lists/#list-names)); a list is `rl_<scope>_<purpose>`, such as `rl_onprem_crowdsec_bans`, proposed in the [step 7.9 spec](../specs/phase-1/7.9-crowdsec.md) (decision 1, option B).
+
+Identifiers inside a programming or configuration language are not names in this sense and follow that language's own rules rather than this section: OpenTofu's labels, variables and outputs ([OpenTofu](#opentofu), below), Python's identifiers, shell variables, and environment variables (upper case with underscores, as for [Actions secrets and variables](#git-and-github)). They need no note.
 
 ## Machines, nodes and clusters
 
@@ -61,6 +71,9 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 | Cost Anomaly Detection monitor and subscription | `rl-org-anomaly-<what it watches, or how often it alerts>` | `rl-org-anomaly-services`, `rl-org-anomaly-daily` |
 | CloudFront distribution (its comment) and origin access control | `rl-<scope>-<purpose>` | `rl-policytest-rcp-test` |
 | Well-Architected Tool workload | `rl-<scope>-<purpose>` | `rl-org-platform-review` |
+| RDS DB instance, RDS Proxy, DB subnet group and DB parameter group; ElastiCache replication group | `rl-<site>-<purpose>`: the site code, since the database holds the site's data ([Phase 3 decision log](../phase-3-aws-russetleaf-dev/plan.md#decision-log), 2026-12-29) | `rl-aws-wordpress`, `rl-aws-valkey` |
+| RDS final DB snapshot | `<instance>-final-<yyyymmddthhmmssz>`, all in lower case, since RDS stores identifiers in lower case; the time, in UTC, is when the instance was created (the demo's start), because OpenTofu sets the final snapshot's name at creation with `plantimestamp()`, so later demos still sort later and the restore logic matches `<instance>-final-*` and takes the last by name | `rl-aws-wordpress-final-20261227t150000z` |
+| Route 53 key-signing key (DNSSEC) | `rl_<scope>_ksk`, and `rl_<scope>_ksk_<YYYYMMDD>` (the date it is created) for the second key during a rotation: underscores, because Route 53 refuses hyphens ("`Name` can include numbers, letters, and underscores (_)", [CreateKeySigningKey](https://docs.aws.amazon.com/Route53/latest/APIReference/API_CreateKeySigningKey.html); [systems that refuse hyphens](#systems-that-refuse-hyphens)) | `rl_aws_ksk`, `rl_aws_ksk_20271229` |
 | A resource created by hand for a test and deleted in the same procedure | `rl-<account code>-<purpose>-test`; a bucket adds 8 random lowercase letters and digits generated in the procedure (`tr -dc 'a-z0-9' </dev/urandom \| head -c 8`), and a resource with no name of its own takes it as its `Name` tag with the Region site code (`rl-<Region site code>-<purpose>-test`); a cluster's test secret in Secrets Manager is `rl/<site>/<namespace>/<purpose>`, its namespace ending `-test`, since the cluster's key may read only `rl/<site>/*`, except `rl/onprem/external-secrets/*`, its own entries; a test namespace is therefore never named `external-secrets` | `rl-policytest-rcp-test-k3x9q2ab`, `rl-policytest-rcp-test` (OAC), `rl-use1-tag-policy-test`, `rl/onprem/external-secrets-test/refresh` |
 | A resource with no name of its own (VPC, subnet, security group, EC2 instance) | Its `Name` tag: [ADR 1041](../phase-1-russetleaf-dev/adr/1041-naming-convention.md) for a machine, otherwise `rl-<Region site code>-<purpose>` | `rl-use1-wk`, `rl-use1-private-a` |
 
@@ -87,7 +100,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 ## Git and GitHub
 
 - **Repos:** `russetleaf-<what it holds>` (`russetleaf-infra`), with a site scope for what belongs to one site (`russetleaf-onprem-jobs`, the private repository of the jobs that need the on-premises network, the only repository the self-hosted runners serve); the GitLab mirrors keep the same names.
-- **Branches:** `<step>-<short description>` for plan-step work and `pm-<short description>` for work that belongs to no step, the same tags as Timewarrior's (`2.1b-specs`, `pm-naming-standard`), at most 50 characters. The prep agent's branches add `prep-` in front (`prep-6.1-kyverno-policies`); Renovate's are its own (`renovate/…`), and the promotion bot's are `promote/<image>-<version>` (`promote/wordpress-v1.4.0`).
+- **Branches:** `<step>-<short description>` for plan-step work and `pm-<short description>` for work that belongs to no step, the same tags as Timewarrior's (`2.1b-specs`, `pm-naming-standard`), at most 50 characters. The prep agent's branches add `prep-` in front (`prep-6.1-kyverno-policies`). Every background agent's branch, the prep agent's included, adds `agent/` in front of that name, `agent/<task>` (`agent/prep-6.1-kyverno-policies`, `agent/pm-guard-hook-v3`), and work that cannot take a fast-forward goes to `agent/wip/<task>`; the prefix is not counted in the 50 characters, and it is what the rulesets of the agents' GitHub App match, as `agent/**/*` ([agent push credential spec](../specs/phase-1/agent-push-credential.md), decision 3, 2026-12-29). Renovate's are its own (`renovate/…`), and the promotion bot's are `promote/<image>-<version>` (`promote/wordpress-v1.4.0`).
 - **Pull request titles:** `Step <n>: <what changed>`, or the change alone for work outside a step.
 - **Releases and tags:** `v<major>.<minor>.<patch>` ([Semantic Versioning](https://semver.org/)) for the repos that release something (the WordPress chart and image, the summarizer); the other repos are not tagged.
 - **Issue labels** come from `tools/plan_to_issues.py`: `phase-<n>`, `tier:<tier>`, `stage:<n>`. Release labels on a code repo's pull requests are `release:<part>` (`release:minor`, `release:major`), raising that part of the next version. Change-management labels are single lowercase words ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)): `change` (a change made by hand that changes no document), `problem` (a recurring cause) and, from Phase 1 step 8.2, `emergency` (on the pull request of an emergency change, counted in the deployment rework rate).
@@ -171,7 +184,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 ## The router
 
-The ER605 refuses hyphens in every name, taking only letters, digits and underscores ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)), and limits an access-control rule's name to 50 characters; so its names are the general form with underscores, `rl_<site>_<purpose>`:
+The ER605 refuses hyphens in every name, taking only letters, digits and underscores ([server network setup guide](../phase-1-russetleaf-dev/setup/server-network.md)), and limits an access-control rule's name to 50 characters; so its names are the general form with underscores, `rl_<site>_<purpose>`, as for every [system that refuses hyphens](#systems-that-refuse-hyphens):
 
 - **IP address entries:** `rl_<site>_<network>_net` (`rl_onprem_main_net`, `rl_onprem_server_net`).
 - **IP groups:** `rl_<site>_<network>` (`rl_onprem_main`, `rl_onprem_servers`).

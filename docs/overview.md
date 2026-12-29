@@ -39,11 +39,11 @@ flowchart LR
 
 - **Where to read it:** in the `russetleaf-docs` repo, or as the docs site built from it ([ADR 1038](phase-1-russetleaf-dev/adr/1038-documentation-repo-and-site.md)).
 - **This overview:** what is shared by all phases: how the two sites compare, defense in depth, the threat model, platform security, compliance, project highlights, the operations budget, effort and timelines, the repositories, and the index of all decisions.
-- **Each phase folder:** `design.md` (what is built and why), `plan.md` (the steps to build it, with a progress checklist), `roadmap.md` (milestones with target and actual dates; Phase 1's [roadmap](phase-1-russetleaf-dev/roadmap.md)) and `adr/` (the decisions first made in that phase).
+- **Each phase folder:** `design.md` (what is built and why), `plan.md` (the steps to build it, with a progress checklist), `roadmap.md` (milestones with target and actual dates; Phase 1's [roadmap](phase-1-russetleaf-dev/roadmap.md), Phase 2's [roadmap](phase-2-ai-mlops/roadmap.md) and Phase 3's [roadmap](phase-3-aws-russetleaf-dev/roadmap.md)) and `adr/` (the decisions first made in that phase).
 - **Tracking and step specs:** each step becomes a GitHub issue in its roadmap milestone (created by `tools/plan_to_issues.py`), and each step starts with a short spec written from [`specs/TEMPLATE.md`](specs/TEMPLATE.md) and kept in `docs/specs/`, linked from the issue and its pull request. Together with the plans' estimate-vs-actual columns and milestone retros, they show the work was planned, measured and adjusted.
 - **ADR numbers start with their phase:** 1001 upwards for Phase 1, 2001 upwards for Phase 2, 3001 upwards for Phase 3. They are unique across the project and do not change once used; the [index](#architecture-decision-records) lists them all. The template is [`adr/0000-template.md`](adr/0000-template.md).
 - **Writing style:** every document follows the [documentation style guide](standards/documentation.md) ([ADR 1057](phase-1-russetleaf-dev/adr/1057-documentation-style-guide.md)), based on Google's: third person ("the operator" is the person who builds and runs the platform), instructions in the imperative, no contractions, and references to ADRs and documents written as links, such as [ADR 1032](phase-1-russetleaf-dev/adr/1032-defense-in-depth.md). Vale, markdownlint and the repo's own checks enforce it in pre-commit and CI.
-- **Phase 1** also has the [disaster recovery plan](phase-1-russetleaf-dev/disaster-recovery.md), the [improvements list](phase-1-russetleaf-dev/improvements.md) (work deliberately put off, reviewed after go-live and quarterly), and **setup guides** for every procedure done by hand (accounts, consoles, hardware), such as the [AWS management account](phase-1-russetleaf-dev/setup/aws-management-account.md), [Slack](phase-1-russetleaf-dev/setup/slack-and-monitoring.md) and the [server network](phase-1-russetleaf-dev/setup/server-network.md); each ends with checks matching its plan step.
+- **Phase 1** also has the [disaster recovery plan](phase-1-russetleaf-dev/disaster-recovery.md), the [improvements list](phase-1-russetleaf-dev/improvements.md) (work deliberately put off, reviewed after go-live and quarterly), and **setup guides** for every procedure done by hand (accounts, consoles, hardware), such as the [AWS management account](phase-1-russetleaf-dev/setup/aws-management-account.md), [Slack](phase-1-russetleaf-dev/setup/slack-and-monitoring.md) and the [server network](phase-1-russetleaf-dev/setup/server-network.md); each ends with checks matching its plan step. **Phase 2** keeps its own [improvements list](phase-2-ai-mlops/improvements.md) and a [roadmap](phase-2-ai-mlops/roadmap.md), dated from Thu, Mar 4, 2027.
 - **Runbooks:** every runbook in every repo is listed in the [runbook index](runbooks.md), with the step that writes it and how it is rehearsed ([ADR 1046](phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)).
 - **Standards:** the [bash script standard](standards/bash.md) for every script in every repo, enforced by pre-commit, a Claude Code hook and CI ([ADR 1048](phase-1-russetleaf-dev/adr/1048-bash-script-standard.md)).
 - **Instructions for people and agents:** each repo's `AGENTS.md` (imported by its `CLAUDE.md`, so every Claude Code session starts with it) states the repo's conventions and checks.
@@ -87,10 +87,10 @@ The two sites are **fully independent**: each has its own URL, database, cache, 
 | GitOps overlay (`russetleaf-gitops`) | `overlays/aws` | `overlays/onprem` |
 | Alerts (Slack) | `#rl-aws-alerts` (+ `#rl-critical` for critical alerts) | `#rl-onprem-alerts` (+ `#rl-critical` for critical alerts) |
 | Environments | prod only (demo); versions arrive after passing on-premises staging and russetleaf.dev | local → ci → staging (on demand) → prod |
-| Availability | **Highly available design within one region while running** (EKS control plane, nodes across zones, RDS Multi-AZ, ElastiCache replica, multi-zone ALB, CloudFront), with one demo cut (one NAT Gateway); runs **only during demos** | **Highly available for a single node failure**: three control-plane nodes, replicated MariaDB with automatic failover, WordPress and cloudflared spread across nodes, the gateway on every node; still **one site power supply and internet connection** |
+| Availability | **Highly available design within one region while running** (EKS control plane, nodes across zones, RDS Multi-AZ, ElastiCache replica, multi-zone ALB, CloudFront, a NAT Gateway in each zone), with no demo cut; runs **only during demos** | **Highly available for a single node failure**: three control-plane nodes, replicated MariaDB with automatic failover, WordPress and cloudflared spread across nodes, the gateway on every node; still **one site power supply and internet connection** |
 | Recovery targets | While running: seconds to minutes for a node, zone or database failure; between demos: content kept in the final snapshot | Node failure: seconds of data at most (replication lag), about a minute to recover (failover); disaster (on-premises lost): ≤ 6 hours of data (backup interval), 1–2 days with new hardware; damage found late: up to a month, from the monthly copies kept 12 months |
 | AWS account | **russetleaf-aws** (Workloads OU) | **russetleaf-onprem** (Workloads OU), used for S3, SQS, Bedrock, Secrets Manager and SES |
-| Monthly cost | ~$1 always on, plus ~$0.70 an hour during demos | ~$38–59 (including the organization-wide security services, the GitHub Team plan, the three Google Workspace licences, the domain's renewal and `rl-onprem-cp03`'s electricity), under the project's $85 monthly ceiling across all suppliers with 20 demo hours |
+| Monthly cost | ~$2–4 always on (the edge, and $1–$3 for the secrets key `alias/rl-aws-secrets`, by Phase 3 [step 1.6](specs/phase-3/1.6-database-and-cache.md#decisions)'s decision 7), plus ~$0.80 an hour during demos (~$16 for 20 demo hours) | ~$38–59 (including the organization-wide security services, the GitHub Team plan, the three Google Workspace licenses, the domain's renewal and `rl-onprem-cp03`'s electricity), under the project's $85 monthly ceiling across all suppliers with 20 demo hours; pending and not yet counted: about $1.04 for CloudWatch reads if Phase 2 [step 2.5](specs/phase-2/2.5-llm-monitoring.md#decisions)'s decision 2 is answered A |
 
 Running MariaDB and Valkey inside the on-premises cluster, instead of RDS and ElastiCache, is the biggest saving in the on-premises environment: those two managed services alone would cost about $130/month at the AWS design's sizes. Both sites use the **MariaDB** engine (in-cluster on premises, RDS for MariaDB on AWS), so database backups move between them without conversion.
 
@@ -242,7 +242,7 @@ What each phase builds. Phase 1 on its own is a complete project; Phases 2 and 3
 - **A defined update strategy:** every update is a Renovate pull request, risk-tiered (patches of GitHub Actions and CLI tools auto-merge; minors and majors rehearsed; applications through staging and canaries), with WPScan for WordPress plugin vulnerabilities, 48-hour security releases, and a monthly end-of-life report.
 - **Environments and promotion:** local, ci (kind + Moto per pull request; Phase 2 adds a mock LLM), on-demand scale-to-zero staging with scrubbed production data, and automated promotion to production after staging passes.
 - **Full observability on both sites:** metrics (Prometheus), logs (Loki + Alloy, with log-based alerts), network flows (Hubble), security events (Falco) and traces (Tempo; Phase 2 follows each AI summary end to end through the SQS queue and model gateway), correlated in Grafana.
-- **Application-level monitoring:** exporters around WordPress (Apache, database, cache, synthetic probes) plus a custom metrics plugin (cron backlog, cache hit ratio, versions; Phase 2 adds the business-level `posts_without_summary` signal) tied to alerts and runbooks.
+- **Application-level monitoring:** exporters around WordPress (Apache, database, cache, synthetic probes) plus a custom metrics plugin (cron backlog, cache hit ratio, versions; Phase 2 adds the business-level `wordpress_posts_without_summary` signal) tied to alerts and runbooks.
 - **Operational alerting:** alerts as code with tests and runbooks, routed to Slack by site and severity, with inhibition rules, a dead man's switch, external uptime checks and silences during demo teardown.
 - **Documentation:** architecture diagrams for both environments, the cost breakdown, Grafana dashboard screenshots, Slack alert screenshots, the runbook index and its runbooks, the bash script standard, sample evaluation reports comparing models, and the end-to-end verification records of the AWS stack.
 
@@ -281,8 +281,8 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 |---|---|---|---|---|
 | [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~463–725 | ~231–384 | ~147–233 | **~841–1,342** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
-| [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~74–123 | ~14–22 | ~16–25 | **~104–170** |
-| **Whole project** | ~587–934 | ~278–460 | ~227–362 | **~1,092–1,756** |
+| [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~76–126 | ~14–22 | ~16–25 | **~106–173** |
+| **Whole project** | ~589–937 | ~278–460 | ~227–362 | **~1,094–1,759** |
 
 **Calendar time at about 58 hours a week** (the operator's pace since 2026-12-28; raw estimates):
 
@@ -291,9 +291,11 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 | Phase 1, Core tier | ~463–725 | 7–12 weeks (2–3 months) |
 | Phase 1, everything | ~841–1,342 | 14–23 weeks (3–5 months) |
 | Phases 1 and 2 | ~988–1,586 | 17–27 weeks (4–6 months) |
-| All three phases | ~1,092–1,756 | 18–30 weeks (4–7 months; 25–41 months at 10 hours a week) |
+| All three phases | ~1,094–1,759 | 18–30 weeks (4–7 months; 25–41 months at 10 hours a week) |
 
 Phase 1's [roadmap](phase-1-russetleaf-dev/roadmap.md) applies the performance factor measured since its 2026-12-01 baseline (0.64 on 2026-12-28) to the remaining steps: the Core tier is forecast for late January 2027 and all of Phase 1 for March 2027 ([decision log](phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-28).
+
+The phases are built in order, one after another, as the table adds them (the operator's decision, 2026-12-29: the [Phase 2 decision log](phase-2-ai-mlops/plan.md#decision-log) and the [Phase 3 decision log](phase-3-aws-russetleaf-dev/plan.md#decision-log)): Phase 2 starts after the whole of Phase 1, on Thu, Mar 4, 2027, and is forecast to finish on Mon, Mar 29, 2027 ([Phase 2 roadmap](phase-2-ai-mlops/roadmap.md)); Phase 3 starts after Phase 2, on Tue, Mar 30, 2027, and is forecast to finish on Fri, Apr 16, 2027 ([Phase 3 roadmap](phase-3-aws-russetleaf-dev/roadmap.md), provisional until its performance factor is decided). Both roadmaps use the raw estimates at 58 hours a week, with a factor of 1.0.
 
 Phase 1's estimates were re-estimated step by step on 2026-12-01, after its first steps took several times their estimates ([decision log](phase-1-russetleaf-dev/plan.md#decision-log)); Phases 2 and 3 are re-estimated the same way before they start, so their figures here are likely low.
 
@@ -474,11 +476,11 @@ russetleaf-infra/
                             #   replication roles, the write-only repo-mirror role and the read-only freshness-
                             #   check role; plus replication rules on the source buckets in russetleaf-onprem,
                             #   russetleaf-aws and russetleaf-infra
-    aws-edge/               # aws.russetleaf.dev, ALWAYS ON (~$1/month): Route 53 hosted zone (DNSSEC signing with a KMS key), ACM certificates
+    aws-edge/               # aws.russetleaf.dev, ALWAYS ON (~$2–4/month): Route 53 hosted zone (DNSSEC signing with a KMS key), ACM certificates
                             #   (us-east-1 for CloudFront; the ALB's region for origin.aws.russetleaf.dev), CloudFront
                             #   distribution with the offline-page fallback, offline-page bucket, media bucket,
                             #   SES domain identity,
-                            #   CloudFront-to-ALB secret header
+                            #   CloudFront-to-ALB secret header, the demo stack's secrets key
     aws/                    # aws.russetleaf.dev DEMO STACK: VPC, EKS (small managed node group for Karpenter),
                             #   Karpenter IAM + interruption queue, RDS (restored from the latest snapshot;
                             #   master password managed by RDS), RDS Proxy (IAM auth + TLS required),
@@ -642,8 +644,8 @@ russetleaf-docs/
     standards/              # bash.md, the bash script standard
     adr/0000-template.md    # ADR template (numbers: 1001+ Phase 1, 2001+ Phase 2, 3001+ Phase 3)
     phase-1-russetleaf-dev/ # design.md, plan.md, roadmap.md, disaster-recovery.md, improvements.md, adr/
-    phase-2-ai-mlops/       # design.md, plan.md, adr/
-    phase-3-aws-russetleaf-dev/ # design.md, plan.md, adr/
+    phase-2-ai-mlops/       # design.md, plan.md, roadmap.md, improvements.md, adr/
+    phase-3-aws-russetleaf-dev/ # design.md, plan.md, roadmap.md, adr/
     specs/                  # one short spec per step (TEMPLATE.md; phase-1/, phase-2/, phase-3/)
     security/               # compliance scope, threat model, control matrix, ATT&CK detection map
     privacy/                # record of processing and processors list

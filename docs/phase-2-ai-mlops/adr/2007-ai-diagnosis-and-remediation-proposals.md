@@ -45,7 +45,7 @@
 
 ## Open items
 
-- Phase 1 step 4.4: runbooks written to the structure in `docs/runbooks/TEMPLATE.md`.
+- Resolved: Phase 1 step 4.4 (done 2026-12-18) wrote the runbook template, `docs/runbooks/TEMPLATE.md` in `russetleaf-gitops`, and one runbook per alert to its structure ([step 4.4 spec](../../specs/phase-1/4.4-monitoring.md)); later steps write theirs from the same template.
 - Phase 2 step 5.2c: the knowledge base, the agents, the protected-path check and the evaluation.
 
 ## References

@@ -16,6 +16,7 @@ import claude_open_items_hook as hook  # noqa: E402
 
 HOOK = Path(__file__).resolve().parents[1] / 'claude_open_items_hook.py'
 FULL = '- Full list: `~/.local/state/russetleaf/open-items.md`'
+PACE = '- Pace: five-hour 50% at 60% elapsed, seven-day 40% at 50% elapsed; none started.\n'
 
 
 def entry(kind, content):
@@ -46,7 +47,7 @@ class ActionItemsTest(unittest.TestCase):
 
     def section(self, items, full=FULL):
         return ('Done.\n\n## Open items\n\n' + items +
-                '\n- Independent background work: 10 running\n' + full + '\n\nReply: **next**')
+                '\n- Independent background work: 10 running\n' + PACE + '' + full + '\n\nReply: **next**')
 
     def test_one_to_three_items_accepted(self):
         for items in ['1. None', '1. Decision 5.6 decision 6 (unblocks 4 h).',
@@ -64,7 +65,7 @@ class ActionItemsTest(unittest.TestCase):
         self.assertIn('has 4 action items', result['reason'])
 
     def test_no_item_refused(self):
-        reply = ('Done.\n\n## Open items\n\n- Independent background work: 10 running\n'
+        reply = ('Done.\n\n## Open items\n\n- Independent background work: 10 running\n' + PACE + ''
                  + FULL + '\n')
         result = hook.decide({'last_assistant_message': reply})
         self.assertIn('has 0 action items', result['reason'])
@@ -97,7 +98,7 @@ class ActionItemsTest(unittest.TestCase):
 
     def test_status_file_pointer_on_the_background_line_allowed(self):
         reply = ('Done.\n\n## Open items\n\n1. None\n- Independent background work: '
-                 '10 running (see `~/.local/state/russetleaf/agents-status.md`)\n' + FULL + '\n')
+                 '10 running (see `~/.local/state/russetleaf/agents-status.md`)\n' + PACE + FULL + '\n')
         self.assertIsNone(hook.decide({'last_assistant_message': reply}))
 
     def test_no_decisions_section_needed(self):
@@ -110,7 +111,7 @@ class BackgroundLineTest(unittest.TestCase):
         self.assertEqual(hook.decide({'last_assistant_message': reply})['reason'],
                          hook.BACKGROUND_REASON)
         self.assertIsNone(hook.decide(
-            {'last_assistant_message': reply + '\n- Independent background work: 10 running\n' + FULL}))
+            {'last_assistant_message': reply + '\n- Independent background work: 10 running\n' + PACE + '' + FULL}))
 
     def test_line_before_open_items_does_not_count(self):
         reply = 'Independent background work: 10 running\n\n## Open items\n\nNone'
@@ -129,7 +130,7 @@ class DecisionsHeadingTest(unittest.TestCase):
 class DecideTest(unittest.TestCase):
     def test_last_assistant_message_used(self):
         self.assertEqual(hook.decide({'last_assistant_message': 'Reply: next'})['decision'], 'block')
-        self.assertIsNone(hook.decide({'last_assistant_message': 'x\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + FULL}))
+        self.assertIsNone(hook.decide({'last_assistant_message': 'x\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + PACE + '' + FULL}))
 
     def test_never_blocks_twice(self):
         self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': 'x'}))
@@ -147,7 +148,7 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(hook.decide({'transcript_path': path})['decision'], 'block')
         path = transcript(TEN + [
             entry('user', 'prompt'),
-            entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Independent background work: 10 running\n' + FULL}]),
+            entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Independent background work: 10 running\n' + PACE + '' + FULL}]),
         ])
         self.assertIsNone(hook.decide({'transcript_path': path}))
 
@@ -156,41 +157,297 @@ class DecideTest(unittest.TestCase):
         self.assertIsNone(hook.decide({}))
 
 
-END = '\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + FULL + '\n\nReply: **next**'
-SSH_BLOCK = '```bash\ngit log --oneline -1\nssh -T git@github.com\n```'
-STEP_BLOCK = '**Step 2. Plan.**\n\n```bash\ntofu plan\n```\n\nExpected: no changes.'
-COPY = json.dumps({'command': 'printf x | timeout 10 wl-copy'})
+END = '\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + PACE + '' + FULL + '\n\nReply: **next**'
+LOG = '2>&1 | tee ~/.local/state/russetleaf/handoff/step-2.log'
+SSH_TEXT = '{ git log --oneline -1; } ' + LOG + '\nssh -T git@github.com'
+SSH_BLOCK = '```bash\n' + SSH_TEXT + '\n```'
+STEP_TEXT = '{ tofu plan; } ' + LOG
+STEP_BLOCK = '**Step 2. Plan.**\n\n```bash\n' + STEP_TEXT + '\n```\n\nExpected: no changes.'
 OTHER = json.dumps({'command': 'git status'})
+# The reply that passed on 2026-12-29: one command, no Step label, not copied, not logged.
+MERGE = 'Merge it now:\n\n```bash\ngh pr merge 497 --squash --admin\n```'
+SCRATCH = '/tmp/rl-scratch/step-2.sh'
+
+
+def write(text, path=SCRATCH):
+    return json.dumps({'file_path': path, 'content': text + '\n'})
+
+
+def bash(command):
+    return json.dumps({'command': command})
+
+
+def copy(text, path=SCRATCH):
+    """The turn's calls that write text to a file, copy it and check the clipboard."""
+    return [write(text, path), bash(f'timeout 10 wl-copy -n < {path} >/dev/null 2>&1; '
+                                    f'wl-paste -n | cmp -s - {path} && echo copied')]
 
 
 class HandoffTest(unittest.TestCase):
     def test_ssh_in_prose_refused(self):
-        problems = hook.handoff_problems('Run `ssh -T git@github.com` first.' + END, [COPY])
+        problems = hook.handoff_problems('Run `ssh -T git@github.com` first.' + END, [])
         self.assertEqual(problems, [hook.SSH_REASON])
 
     def test_ssh_as_last_line_of_copied_block_accepted(self):
         reply = 'Push needs the connection.\n\n' + SSH_BLOCK + '\n\nIt prints `ssh -T git@github.com`.' + END
-        self.assertEqual(hook.handoff_problems(reply, [COPY]), [])
+        self.assertEqual(hook.handoff_problems(reply, copy(SSH_TEXT)), [])
 
     def test_ssh_not_last_line_refused(self):
         reply = '```bash\nssh -T git@github.com\ngit push\n```\n\nThen `ssh -T git@github.com`.' + END
-        self.assertIn(hook.SSH_REASON, hook.handoff_problems(reply, [COPY]))
+        self.assertIn(hook.SSH_REASON, hook.handoff_problems(reply, []))
 
     def test_step_or_ssh_block_without_wl_copy_refused(self):
         self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, [OTHER]), [hook.COPY_REASON])
         self.assertEqual(hook.handoff_problems(SSH_BLOCK + END, []), [hook.COPY_REASON])
-        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, [COPY]), [])
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, copy(STEP_TEXT)), [])
 
     def test_copy_check_skipped_without_transcript(self):
         self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, None), [])
 
-    def test_code_without_a_step_is_not_a_handoff(self):
-        reply = 'The hook runs:\n\n```bash\npython3 tools/x.py\n```' + '\n\n## Open items\n\nNone'
-        self.assertEqual(hook.handoff_problems(reply, []), [])
+    def test_blocks_labelled_as_agents_md_names_are_not_to_be_run(self):
+        for block in ['Example:\n\n```bash\npython3 tools/x.py\n```',
+                      'Output:\n\n```sh\nok\n```',
+                      '**Expected:**\n\n```bash\nNo changes.\n```',
+                      '- Example:\n\n```bash\nls\n```',
+                      'The old command (not to be run):\n\n```bash\ngh pr merge 1 --admin\n```',
+                      'The hook runs:\n\n```text\npython3 tools/x.py\n```',
+                      'The hook:\n\n```python\nprint(1)\n```']:
+            reply = block + '\n\n## Open items\n\nNone'
+            self.assertEqual(hook.handoff_problems(reply, []), [], block)
 
+    def test_other_labels_do_not_exempt(self):
+        for block in ['For example, the hook runs:\n\n```bash\ngh pr merge 1\n```',
+                      'Expected: no changes, then run:\n\n```bash\ngh pr merge 1\n```',
+                      'The output of this goes to the log:\n\n```bash\ngh pr merge 1\n```',
+                      'Sample:\n\n```bash\ngh pr merge 1\n```',
+                      '```bash\n# example\ngh pr merge 1 --admin\n```',
+                      'Do not run the old one; run:\n\n```bash\ngh pr merge 1\n```']:
+            problems = hook.handoff_problems(block + END, [])
+            self.assertEqual(len(problems), 2, block)
+            self.assertEqual(problems[0], hook.COPY_REASON)
+
+
+class FenceTest(unittest.TestCase):
+    """Blockquoted, ~~~ and untagged fenced blocks are blocks to be run (2026-12-29)."""
+
+    def test_hidden_blocks_found(self):
+        for reply in ['> Run:\n>\n> ```bash\n> gh pr merge 1 --admin\n> ```',
+                      'Run:\n\n~~~bash\ngh pr merge 1 --admin\n~~~',
+                      'Run:\n\n```\ngh pr merge 1 --admin\n```',
+                      'Run:\n\n````sh\ngh pr merge 1 --admin\n````',
+                      '1. Run:\n\n    ```bash\n    gh pr merge 1 --admin\n    ```',
+                      'Run:\n\n```console\ngh pr merge 1 --admin\n```',
+                      'Run:\n\n```zsh\ngh pr merge 1 --admin\n```',
+                      'Run:\n\n```shell-session\ngh pr merge 1 --admin\n```',
+                      'Run:\n\n<pre>gh pr merge 1 --admin</pre>',
+                      'Run:\n\n<pre><code>\ngh pr merge 1 --admin\n</code></pre>',
+                      '> Run:\n>\n> <PRE class="x">\n> gh pr merge 1 --admin\n> </PRE>']:
+            self.assertEqual(hook.runnable_blocks(reply), [('gh pr merge 1 --admin', ['gh pr merge 1 --admin'])],
+                             reply)
+            problems = hook.handoff_problems(reply + END, [])
+            self.assertEqual(problems[0], hook.COPY_REASON, reply)
+            self.assertIn('`gh pr merge 1 --admin`', problems[1], reply)
+
+    def test_blockquoted_block_copied_and_wrapped_accepted(self):
+        reply = '> Run:\n>\n> ```bash\n> ' + STEP_TEXT + '\n> ```' + END
+        self.assertEqual(hook.handoff_problems(reply, copy(STEP_TEXT)), [])
+
+    def test_ssh_inside_a_tilde_block_is_not_prose(self):
+        reply = '~~~bash\n' + SSH_TEXT + '\n~~~' + END
+        self.assertEqual(hook.handoff_problems(reply, copy(SSH_TEXT)), [])
+
+
+class ClipboardTest(unittest.TestCase):
+    """(a) Any shell block to be run, Step label or not, needs wl-copy then a wl-paste | cmp
+    check in the turn (decision log, 2026-12-29)."""
+
+    def test_one_command_block_without_a_step_needs_the_copy(self):
+        text = '{ gh pr merge 497 --squash; } ' + LOG
+        reply = MERGE.replace('gh pr merge 497 --squash --admin', text)
+        self.assertEqual(hook.handoff_problems(reply + END, [OTHER]), [hook.COPY_REASON])
+        self.assertEqual(hook.handoff_problems(reply + END, copy(text)), [])
+
+    def test_wl_copy_without_the_cmp_check_refused(self):
+        for calls in [[write(STEP_TEXT), bash('printf x | timeout 10 wl-copy')],
+                      [write(STEP_TEXT), bash(f'wl-copy -n < {SCRATCH} >/dev/null 2>&1')]]:
+            self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_copy_of_another_text_refused(self):
+        calls = copy('{ git status; } ' + LOG)
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_copy_of_a_file_the_turn_did_not_write_refused(self):
+        calls = [bash(f'wl-copy -n < {SCRATCH} >/dev/null 2>&1; wl-paste -n | cmp -s - {SCRATCH}')]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_check_against_another_file_refused(self):
+        calls = [write(STEP_TEXT), write(STEP_TEXT, '/tmp/rl-scratch/other.sh'),
+                 bash(f'wl-copy -n < {SCRATCH} >/dev/null 2>&1; '
+                      'wl-paste -n | cmp -s - /tmp/rl-scratch/other.sh')]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_file_changed_between_copy_and_check_refused(self):
+        calls = [write(STEP_TEXT), bash(f'wl-copy -n < {SCRATCH} >/dev/null 2>&1'),
+                 write('other'), bash(f'wl-paste -n | cmp -s - {SCRATCH}')]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_file_overwritten_by_a_redirect_or_edit_refused(self):
+        for change in [bash(f'echo other > {SCRATCH}'),
+                       json.dumps({'file_path': SCRATCH, 'old_string': 'plan', 'new_string': 'apply'})]:
+            calls = [write(STEP_TEXT), change] + copy(STEP_TEXT)[1:]
+            self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_check_before_the_last_copy_refused(self):
+        calls = copy(STEP_TEXT) + [write('other', '/tmp/rl-scratch/b.sh'),
+                                   bash('wl-copy -n < /tmp/rl-scratch/b.sh >/dev/null 2>&1')]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON])
+
+    def test_check_in_a_later_call_accepted(self):
+        calls = [write(STEP_TEXT), bash(f'timeout 10 wl-copy -n < {SCRATCH} >/dev/null 2>&1'), OTHER,
+                 bash(f'wl-paste -n | cmp -s - {SCRATCH} && echo copied')]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [])
+
+    def test_heredoc_write_accepted(self):
+        calls = [bash(f"mkdir -p /tmp/rl-scratch\ncat > {SCRATCH} <<'EOF'\n{STEP_TEXT}\nEOF\n"
+                      f'wl-copy -n < {SCRATCH} >/dev/null 2>&1\nwl-paste -n | cmp -s - {SCRATCH} && echo ok')]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [])
+
+    def test_relative_path_matches_the_written_file(self):
+        calls = [write(STEP_TEXT), bash('cd /tmp/rl-scratch && wl-copy -n < step-2.sh >/dev/null 2>&1 '
+                                        '&& wl-paste -n | cmp -s - step-2.sh && echo copied')]
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [])
+
+    def test_check_not_in_the_plain_form_refused(self):
+        for check in [f'wl-paste -n | cmp -s - {SCRATCH} && echo ok || echo ok',
+                      f'wl-paste -n | cmp -s - {SCRATCH} || true',
+                      f'wl-paste -n | cmp -s - {SCRATCH}',
+                      f'! wl-paste -n | cmp -s - {SCRATCH} && echo ok',
+                      f'wl-paste | cmp -s - {SCRATCH} && echo ok',
+                      f'wl-paste -n | cmp - {SCRATCH} && echo ok',
+                      f'wl-paste -n | cmp -s {SCRATCH} - && echo ok',
+                      f'wl-paste -n | cmp -s - {SCRATCH} ; echo ok',
+                      f'if wl-paste -n | cmp -s - {SCRATCH}; then echo ok; fi']:
+            calls = [write(STEP_TEXT), bash(f'wl-copy -n < {SCRATCH} >/dev/null 2>&1'), bash(check)]
+            self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON], check)
+
+    def test_wl_copy_in_quotes_a_grep_or_a_file_does_not_count(self):
+        for calls in [
+                [write(STEP_TEXT), bash(f'grep -n wl-copy tools/x.py; wl-paste -n | cmp -s - {SCRATCH}')],
+                [write(STEP_TEXT), bash(f'echo "x; wl-copy -n < {SCRATCH}"; wl-paste -n | cmp -s - {SCRATCH}')],
+                [write(STEP_TEXT), bash(f"grep 'wl-copy -n < {SCRATCH}' f; wl-paste -n | cmp -s - {SCRATCH}")],
+                [write(STEP_TEXT), json.dumps({'file_path': '/tmp/x.md', 'content':
+                                               f'wl-copy -n < {SCRATCH}; wl-paste -n | cmp -s - {SCRATCH}'})],
+                [write(STEP_TEXT), bash(f'wl-copy -n < {SCRATCH}; echo "wl-paste -n | cmp -s - {SCRATCH}"')]]:
+            self.assertEqual(hook.handoff_problems(STEP_BLOCK + END, calls), [hook.COPY_REASON], calls)
+
+    def test_one_of_several_listed_blocks_copied_accepted(self):
+        second = '**Step 3. Apply.**\n\n```bash\n{ tofu apply; } ' + LOG + '\n```'
+        self.assertEqual(hook.handoff_problems(STEP_BLOCK + '\n\n' + second + END, copy(STEP_TEXT)), [])
+
+    def test_decide_refuses_the_reply_of_2026_12_29(self):
+        path = transcript(TEN + [
+            entry('user', 'merge it'),
+            entry('assistant', [{'type': 'tool_use', 'id': 't', 'name': 'Bash',
+                                 'input': {'command': 'gh pr checks 497'}}]),
+            entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'pass'}]),
+            entry('assistant', [{'type': 'text', 'text': MERGE + END}]),
+        ])
+        reason = hook.decide({'transcript_path': path})['reason']
+        self.assertIn(hook.COPY_REASON, reason)
+        self.assertIn('not wrapped as a whole in the logging wrapper: `gh pr merge 497 --squash --admin`', reason)
+
+
+class WrapperTest(unittest.TestCase):
+    """(b) A copied block that does not prompt is wrapped in the logging wrapper; a prompting
+    command goes on its own, unlogged (decision log, 2026-12-29)."""
+
+    def problems(self, body):
+        return hook.handoff_problems('Run:\n\n```bash\n' + body + '\n```' + END, copy(body))
+
+    def test_wrapped_blocks_accepted(self):
+        for body in ['{ gh pr merge 497 --squash; } ' + LOG,
+                     '{\n  git switch main\n  git pull --ff-only\n} ' + LOG,
+                     '{ git fetch; git status; } 2>&1 | tee -a ~/.local/state/russetleaf/handoff/merge.log',
+                     '{ git log -1; } ' + LOG + '\nssh -T git@github.com',
+                     '# Check the branch first.\n{ git branch --show-current; } ' + LOG,
+                     '{ if true; then { echo a; }; fi; } ' + LOG,
+                     '{\n  cat > /tmp/x <<\'EOF\'\n}\nEOF\n  git status\n} ' + LOG,
+                     '{ git push \\\n    origin main; } ' + LOG]:
+            self.assertEqual(self.problems(body), [], body)
+
+    def test_unwrapped_blocks_refused(self):
+        for body in ['gh pr merge 497 --squash --admin',
+                     'git switch main\ngit pull',
+                     '{ git status; } | tee ~/.local/state/russetleaf/handoff/x.log',
+                     '{ git status; } 2>&1 | tee /tmp/x.log',
+                     '{ git status; } ' + LOG + '\ngit push',
+                     'git status\nssh -T git@github.com',
+                     # A stray command outside the wrapper, before, between or after.
+                     'gh pr merge 1 --admin\n{ git status; } ' + LOG,
+                     '{ git status; } 2>&1 | tee /tmp/x.log\ngh pr merge 1\n{ git log; } ' + LOG,
+                     '{ git status; } ' + LOG + '\n{ git log; } ' + LOG,
+                     '{ git status; } ' + LOG + '; gh pr merge 1',
+                     '{ git status; } ' + LOG + ' && gh pr merge 1',
+                     '{ git status; } ' + LOG + '\nssh -T git@github.com\ngit push',
+                     'echo "{ x; } ' + LOG + '"',
+                     '{ git status; }']:
+            problems = self.problems(body)
+            self.assertEqual(len(problems), 1, body)
+            self.assertIn('not wrapped as a whole in the logging wrapper', problems[0])
+
+    def test_prompting_command_alone_accepted(self):
+        for body in ['sudo apt-get install -y wl-clipboard', 'ssh-add -K',
+                     'export BW_SESSION="$(bw unlock --raw)"', 'bw unlock', 'bw login',
+                     'passwd', 'read -r -s -p "Passphrase: " TF_VAR_x', 'ssh -T git@github.com']:
+            self.assertEqual(self.problems(body), [], body)
+
+    def test_prompting_command_not_alone_refused(self):
+        for body in ['sudo apt-get update\ngit status',
+                     'sudo apt-get update\nsudo apt-get upgrade -y',
+                     'sudo apt-get update && gh pr merge 1 --admin',
+                     'sudo true; gh pr merge 1 --admin',
+                     'bw unlock | tee /tmp/x',
+                     'export BW_SESSION="$(bw unlock --raw)"\nexport X=1',
+                     'cd /tmp\nsudo rm -rf x']:
+            problems = self.problems(body)
+            self.assertEqual(len(problems), 1, body)
+            self.assertIn('not wrapped', problems[0])
+
+    def test_setting_block_accepted(self):
+        for body in ['cd ~/GitHub/russetleaf-infra', 'export AWS_PROFILE=rl-org\nunset TF_LOG',
+                     'export TF_VAR_x="a b"']:
+            self.assertEqual(self.problems(body), [], body)
+
+    def test_setter_running_a_command_refused(self):
+        for body in ['export X="$(gh pr merge 1 --admin)"', 'export X=$(gh pr merge 1)',
+                     'export X=`gh pr merge 1`', 'cd "$(git rev-parse --show-toplevel)"',
+                     'export X=1 | gh pr merge 1', 'source ./merge.sh', '. ./merge.sh',
+                     'cd /tmp\nsource ./merge.sh']:
+            problems = self.problems(body)
+            self.assertEqual(len(problems), 1, body)
+            self.assertIn('not wrapped', problems[0], body)
+
+    def test_setting_block_with_a_chain_refused(self):
+        for body in ['cd ~/GitHub/russetleaf-docs && gh pr merge 1 --admin',
+                     'cd /tmp; gh pr merge 1', 'export X=1 || gh pr merge 1',
+                     'cd /tmp\ngh pr merge 1']:
+            self.assertIn('not wrapped', self.problems(body)[0], body)
+
+    def test_wrapper_checked_without_a_transcript(self):
+        self.assertIn('not wrapped', hook.handoff_problems(MERGE + END, None)[0])
+
+    def test_each_unwrapped_block_named(self):
+        reply = ('```bash\n{ git status; } ' + LOG + '\n```\n\n```bash\ngit push\n```\n\n'
+                 '```sh\ngh pr merge 1\n```' + END)
+        problems = hook.handoff_problems(reply, copy('{ git status; } ' + LOG))
+        self.assertEqual(len(problems), 1)
+        self.assertIn('`git push`; `gh pr merge 1`', problems[0])
+
+
+class StepTest(unittest.TestCase):
     def test_step_without_next_reply_refused(self):
         reply = STEP_BLOCK + '\n\n## Open items\n\nNone'
-        self.assertEqual(hook.handoff_problems(reply, [COPY]), [hook.NEXT_REASON])
+        self.assertEqual(hook.handoff_problems(reply, copy(STEP_TEXT)), [hook.NEXT_REASON])
 
     def test_step_with_only_clicks_needs_no_copy(self):
         reply = '**Step 1. Sign in.** Open the portal and sign in.' + END
@@ -205,11 +462,13 @@ class HandoffTest(unittest.TestCase):
             entry('assistant', [{'type': 'text', 'text': STEP_BLOCK + END}]),
         ])
         self.assertEqual(hook.decide({'transcript_path': path})['reason'], hook.COPY_REASON)
+        written, copied = (json.loads(c) for c in copy(STEP_TEXT))
         path = transcript(TEN + [
             entry('user', 'next'),
-            entry('assistant', [{'type': 'tool_use', 'id': 't', 'name': 'Bash',
-                                 'input': {'command': 'timeout 10 wl-copy < s.sh'}}]),
-            entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'rc=0'}]),
+            entry('assistant', [{'type': 'tool_use', 'id': 'w', 'name': 'Write', 'input': written}]),
+            entry('user', [{'type': 'tool_result', 'tool_use_id': 'w', 'content': 'ok'}]),
+            entry('assistant', [{'type': 'tool_use', 'id': 't', 'name': 'Bash', 'input': copied}]),
+            entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'copied'}]),
             entry('assistant', [{'type': 'text', 'text': STEP_BLOCK + END}]),
         ])
         self.assertIsNone(hook.decide({'transcript_path': path}))
@@ -233,6 +492,7 @@ GOOD_BRIEF = """**Decision 1 of 2: CoreDNS sync mode**
 
 - Decisions: None
 - Independent background work: 10 running
+- Pace: five-hour 50% at 60% elapsed, seven-day 40% at 50% elapsed; none started.
 - Full list: `~/.local/state/russetleaf/open-items.md`
 """
 
@@ -297,7 +557,7 @@ class ReplyAnswerTest(unittest.TestCase):
 
     def test_answer_without_any_brief_refused(self):
         reply = ('Done.\n\n## Open items\n\n- Decisions:\n    1. 5.6 decision 6: A recommended.\n'
-                 '- Independent background work: 10 running\n\nReply: **5.6: A**\n')
+                 '- Independent background work: 10 running\n' + PACE + '\nReply: **5.6: A**\n')
         problems = hook.answer_problems(reply)
         self.assertEqual(len(problems), 1)
         self.assertIn('No heading containing "Decision" names step 5.6', problems[0])
@@ -346,67 +606,47 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)['decision'], 'block')
 
     def test_silent_when_listed_or_bad_input(self):
-        for stdin in [json.dumps({'last_assistant_message': 'a\n\n**Open items:**\n1. None\n- Independent background work: 10 running\n' + FULL}), 'not json']:
+        for stdin in [json.dumps({'last_assistant_message': 'a\n\n**Open items:**\n1. None\n- Independent background work: 10 running\n' + PACE + '' + FULL}), 'not json']:
             result = self.run_hook(stdin)
             self.assertEqual((result.returncode, result.stdout), (0, ''))
 
 
-def floor_reply(count, extra=''):
+def floor_reply(count, extra='', pace=PACE):
     return ('Done.\n\n## Open items\n\n1. None\n'
-            f'- Independent background work: {count} running\n' + FULL + '\n' + extra)
+            f'- Independent background work: {count} running\n' + pace + FULL + '\n' + extra)
 
 
-NO_WORK_ALL = ('- No background work available: the decision queue\'s agent-settleable rows are all '
-               'settled; the improvements list has no open row an agent can do; the project review\'s '
-               'findings are all closed; the buildable-steps scan found nothing buildable; no draft PR '
-               'awaits review.\n')
+class CountLineTest(unittest.TestCase):
+    """The count line stays; the fixed agent counts are gone (decision log, 2026-12-29)."""
 
-
-class FloorTest(unittest.TestCase):
-    def test_zero_running_without_the_line_refused(self):
-        result = hook.decide({'last_assistant_message': floor_reply(0)})
-        self.assertEqual(result['decision'], 'block')
-        self.assertIn('Fewer than 3', result['reason'])
-        self.assertIn('Background capacity is kept full', result['reason'])
-
-    def test_zero_running_with_every_queue_named_accepted(self):
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(0, NO_WORK_ALL)}))
-
-    def test_zero_running_with_a_queue_left_out_refused(self):
-        partial = '- No background work available: the improvements list and the project review are empty.\n'
-        result = hook.decide({'last_assistant_message': floor_reply(0, partial)})
-        self.assertIn('leaves out', result['reason'])
-        self.assertIn('buildable-steps scan', result['reason'])
-
-    def test_zero_running_with_only_next_batch_refused(self):
-        result = hook.decide({'last_assistant_message': floor_reply(1, '- Next batch: 4.7 prep.\n')})
-        self.assertIn('Fewer than 3', result['reason'])
-
-    def test_five_running_without_next_batch_refused(self):
-        result = hook.decide({'last_assistant_message': floor_reply(5)})
-        self.assertIn('Fewer than 10', result['reason'])
-
-    def test_five_running_with_next_batch_accepted(self):
-        reply = floor_reply(5, '- **Next batch:** the 6.3 prep build and two reviews, as agents finish.\n')
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
-
-    def test_five_running_with_every_queue_named_accepted(self):
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(5, NO_WORK_ALL)}))
-
-    def test_ten_running_accepted(self):
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(10)}))
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(12)}))
+    def test_any_count_accepted_without_usage_figures(self):
+        for count in (0, 1, 5, 10, 12):
+            self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(count)}), count)
 
     def test_count_without_a_number_refused(self):
         reply = ('Done.\n\n## Open items\n\n1. None\n'
-                 '- Independent background work: several running\n' + FULL + '\n')
+                 '- Independent background work: several running\n' + PACE + FULL + '\n')
         result = hook.decide({'last_assistant_message': reply})
         self.assertIn('has no number', result['reason'])
 
     def test_bold_count_parsed(self):
         reply = ('Done.\n\n## Open items\n\n1. None\n'
-                 '- Independent background work: **10** running\n' + FULL + '\n')
+                 '- Independent background work: **10** running\n' + PACE + FULL + '\n')
         self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+
+    def test_pace_line_required(self):
+        result = hook.decide({'last_assistant_message': floor_reply(4, pace='')})
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('no "Pace:" line', result['reason'])
+
+    def test_bold_pace_line_accepted_and_not_an_item(self):
+        reply = floor_reply(4, pace='- **Pace:** five-hour 50% at 60% elapsed; none started.\n')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+        self.assertEqual(len(hook.action_items(reply)), 1)
+
+    def test_pace_line_outside_the_section_does_not_count(self):
+        reply = 'Pace: five-hour 50%.\n\n' + floor_reply(4, pace='')
+        self.assertIn('no "Pace:" line', hook.decide({'last_assistant_message': reply})['reason'])
 
 
 def launch(agent):
@@ -455,10 +695,10 @@ class RealCountTest(unittest.TestCase):
                           [entry('assistant', [{'type': 'text', 'text': floor_reply(10)}])])
         self.assertIsNone(hook.decide({'transcript_path': path}))
 
-    def test_understated_count_judged_as_written(self):
+    def test_understated_count_accepted(self):
         path = transcript([entry('user', 'prompt')] + [launch(a) for a in AGENTS[:12]] +
                           [entry('assistant', [{'type': 'text', 'text': floor_reply(5)}])])
-        self.assertIn('Fewer than 10', hook.decide({'transcript_path': path})['reason'])
+        self.assertIsNone(hook.decide({'transcript_path': path}))
 
 
 def tagged(content, origin=None, turn_origin=None, meta=None):
@@ -652,3 +892,104 @@ class UsageStopTest(unittest.TestCase):
     def test_never_blocks_twice_in_a_row(self):
         self.save()
         self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': ''}, now=NOW))
+
+
+# At NOW, the five-hour window (reset in 1 hour) is 80% elapsed, a target of 68%; the seven-day
+# window (reset in 3.5 days) is 50% elapsed, a target of 42.5%.
+SEVEN_RESET = NOW + 84 * 3600
+SCANNER_LINE = '- No background work available: the scanner\'s run at 14:05 New York found nothing.\n'
+
+
+class PaceTest(unittest.TestCase):
+    """Background work paced to the usage windows (decision log, 2026-12-29)."""
+
+    def setUp(self):
+        self.dir = Path(STATE_HOME) / 'russetleaf'
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        (self.dir / 'usage.json').unlink(missing_ok=True)
+
+    def save(self, five=30.0, seven=20.0, saved=NOW - 60, five_reset=RESET, seven_reset=SEVEN_RESET):
+        (self.dir / 'usage.json').write_text(json.dumps({
+            'five_hour_used_percentage': five, 'five_hour_resets_at': five_reset,
+            'seven_day_used_percentage': seven, 'seven_day_resets_at': seven_reset,
+            'saved_at': saved}), encoding='utf-8')
+
+    def decide(self, reply, lines):
+        return hook.decide({'last_assistant_message': reply, 'transcript_path': transcript(lines)}, now=NOW)
+
+    def test_elapsed_share_and_target(self):
+        record = {'five_hour_used_percentage': 30.0, 'five_hour_resets_at': RESET,
+                  'seven_day_used_percentage': 20.0, 'seven_day_resets_at': SEVEN_RESET, 'saved_at': NOW}
+        paces = {p[0]: p[1:] for p in hook.pace_windows(record, NOW)}
+        self.assertAlmostEqual(paces['five-hour'][1], 80.0)
+        self.assertAlmostEqual(paces['five-hour'][2], 68.0)
+        self.assertAlmostEqual(paces['seven-day'][1], 50.0)
+        self.assertAlmostEqual(paces['seven-day'][2], 42.5)
+
+    def test_passed_reset_or_missing_window_left_out(self):
+        record = {'five_hour_used_percentage': 30.0, 'five_hour_resets_at': NOW - 1,
+                  'seven_day_used_percentage': None, 'seven_day_resets_at': None, 'saved_at': NOW}
+        self.assertEqual(hook.pace_windows(record, NOW), [])
+
+    def test_behind_without_a_launch_refused(self):
+        self.save()
+        result = self.decide(floor_reply(0), [OPERATOR])
+        self.assertIn('behind the pace', result['reason'])
+        self.assertIn('seven-day 20% used at 50% elapsed (target 42%)', result['reason'])
+
+    def test_behind_with_a_launch_this_turn_accepted(self):
+        self.save()
+        self.assertIsNone(self.decide(floor_reply(1), [OPERATOR, launch(AGENTS[0])]))
+
+    def test_behind_with_a_resume_this_turn_accepted(self):
+        self.save()
+        resumed = entry('user', [{'type': 'tool_result', 'tool_use_id': 'r',
+                                  'content': '{"success":true,"resumedAgentId":"' + AGENTS[0] + '"}'}])
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR, resumed]))
+
+    def test_launch_before_the_operator_message_does_not_count(self):
+        self.save()
+        lines = [launch(AGENTS[0]), reply_entry('x' + END), OPERATOR]
+        self.assertIn('behind the pace', self.decide(floor_reply(1), lines)['reason'])
+
+    def test_hook_feedback_keeps_the_turn_launch(self):
+        self.save()
+        lines = [OPERATOR, launch(AGENTS[0]), reply_entry('Done.'), HOOK_FEEDBACK]
+        self.assertIsNone(self.decide(floor_reply(1), lines))
+
+    def test_behind_with_the_scanner_line_accepted(self):
+        self.save()
+        self.assertIsNone(self.decide(floor_reply(0, SCANNER_LINE), [OPERATOR]))
+
+    def test_no_work_line_without_the_scanner_time_refused(self):
+        self.save()
+        for line in ('- No background work available: every queue is empty.\n',
+                     '- No background work available: the scanner found nothing.\n'):
+            result = self.decide(floor_reply(0, line), [OPERATOR])
+            self.assertIn('behind the pace', result['reason'], line)
+
+    def test_binding_window_ahead_accepted(self):
+        self.save(five=30.0, seven=40.0)  # the seven-day window is 2.5 points behind: binding
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+
+    def test_exactly_five_points_behind_accepted(self):
+        self.save(five=30.0, seven=37.5)
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+
+    def test_one_window_reported_alone(self):
+        self.save(seven=None, seven_reset=None)
+        result = self.decide(floor_reply(0), [OPERATOR])
+        self.assertIn('five-hour 30% used at 80% elapsed (target 68%)', result['reason'])
+
+    def test_missing_or_stale_figures_never_block(self):
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+        self.save(saved=NOW - 6 * 3600 - 1)
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+        (self.dir / 'usage.json').write_text('not json', encoding='utf-8')
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+
+    def test_agent_turn_not_paced(self):
+        self.save()
+        self.assertIsNone(self.decide('Merged.', [OPERATOR, reply_entry('x' + END), DONE_NOTE]))

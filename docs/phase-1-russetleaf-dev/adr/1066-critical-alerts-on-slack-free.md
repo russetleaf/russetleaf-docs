@@ -25,7 +25,7 @@ The heartbeat service and the uptime checker each send one alert when a check ch
 
 - **Slack Pro now, with the bot and the integrations as VIPs:** closes the gap with the documented mechanism, but adds a recurring per-member cost for one minute a day before the platform runs any workload; considered again after go-live.
 - **A second alert path outside Slack** (for example ntfy, open source, which healthchecks.io supports, and Alertmanager through a webhook): closes the gap and removes Slack as the only path to the phone, but adds a service, an app on the phone, a topic whose name must stay secret on a public server, and a new trust boundary, for the same minute.
-- **The uptime checker's own critical phone alerts,** which sound through do-not-disturb: Better Stack's free plan lists only Slack and email alerts; phone and SMS alerts need a paid responder licence.
+- **The uptime checker's own critical phone alerts,** which sound through do-not-disturb: Better Stack's free plan lists only Slack and email alerts; phone and SMS alerts need a paid responder license.
 - **Pushover's emergency priority through healthchecks.io:** repeats until acknowledged, but is a paid app and not open source ([ADR 1053](1053-open-source-tools-by-default.md)), and covers only the heartbeat service.
 
 ## Consequences
