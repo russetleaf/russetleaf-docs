@@ -16,6 +16,7 @@ Bitwarden
 blackbox
 Bottlerocket
 Buildx
+burndown
 [Cc]anarying
 CAs
 Ceph
@@ -62,6 +63,7 @@ hadolint
 HCL
 HPAs?
 HTTPRoutes?
+[Hh]ugepages
 IEEE(?:'s)?
 Infracost
 Inkscape
