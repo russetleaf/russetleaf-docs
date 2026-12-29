@@ -1,6 +1,6 @@
 # Setup guide: the GitHub organization
 
-The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, and the public Projects board that tracks the plan. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The workflow token, allowed Actions and rulesets are code in `russetleaf-infra/envs/github/` from step 2.4; the organization's own settings, base permissions among them, are set by hand (Part 14) until improvement I1-32 puts them in OpenTofu.
+The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, and the public Projects board that tracks the plan. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The workflow token, allowed Actions and rulesets are code in `russetleaf-infra/envs/github/` from step 2.4; the organization's own settings, base permissions among them, are set by hand (Part 14), and the organization's plan is GitHub Team (Part 15) until improvement I1-32 puts them in OpenTofu.
 
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
@@ -490,6 +490,23 @@ The organization's members get **Read** on every repo by default ([ADR 1060](../
 4. Under **Base permissions**, open the menu and click **Read**. GitHub asks to review the change: click **Change default permission to Read** (the button names the level chosen, as in "Change default permission to PERMISSION"). Expected: the **Base permissions** menu shows **Read**.
 5. **Check the change:** reload the page, and run the command of step 1 again. Expected: **Base permissions** still shows **Read** after the reload, and the command's first line is `read` (or `null`, for the reason in step 1, in which case the page is the check).
 
+## Part 15: The paid plan (step 5.5)
+
+The organization is on the **GitHub Team** plan, one seat at $4 a month, because rulesets and environments on a private repository need it: `russetleaf-onprem-jobs`, which the self-hosted runners serve ([step 5.5 spec](../../specs/phase-1/5.5-self-hosted-runners.md#decisions)), and `russetleaf-agent-state` ([step 1.2 spec](../../specs/phase-1/1.2-security-governance.md#pending-decisions-2026-12-28-the-agent-state-repository)). The upgrade was carried out on 2026-12-28 by this path, which differed from GitHub's documentation of the same date. A payment method on the organization is needed; GitHub asks for one during the upgrade when none is on file.
+
+1. **Check first** (read-only):
+
+    ```bash
+    gh api orgs/russetleaf --jq .plan.name
+    ```
+
+    Expected: `free` before this part, `team` once it is done. The field is part of the organization's full details, which GitHub returns only to an owner with the `admin:org` scope (Part 14, step 1); if the command prints nothing or `null`, the plan is read on the page in step 3 instead. If it prints `team`, the part is done: skip steps 2 to 4.
+
+2. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Organizations**, and click **russetleaf**.
+3. Under the organization name, click **Settings** (if the **Settings** tab is not shown, open the **More** menu, then click **Settings**). In the sidebar, click **Billing and licensing**, then **Licensing**. Expected: the **Licensing** page, with "Current GitHub Base plan" and an **Upgrade to Team** button next to it.
+4. Click **Upgrade to Team**, enter the payment details if asked, keep one seat, and confirm the purchase with the final button on the page that follows (its label was not recorded on 2026-12-28; it is the one button that completes the purchase, beside the order's total of $4 a month). Expected: the **Licensing** page names the Team plan as the current plan.
+5. **Check the change:** run the command of step 1 again. Expected: `team`.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -508,6 +525,7 @@ The organization's part of the step 1.1 test:
 - [ ] `gh api repos/russetleaf/russetleaf-infra/environments/apply` shows the operator as the only required reviewer, **Prevent self-review** off, and deployment limited to the branch `main`; `gh api repos/russetleaf/russetleaf-infra/environments/plan` shows the operator as the only required reviewer, **Prevent self-review** off, and `deployment_branch_policy` `null` (Part 12).
 - [ ] **Custom routing** sends the `russetleaf` organization's notifications to `<name>@russetleaf.dev`, which the personal account lists as verified.
 - [ ] **Member privileges** shows **Base permissions** set to **Read** (Part 14).
+- [ ] `gh api orgs/russetleaf --jq .plan.name` prints `team` (Part 15, from step 5.5).
 - [ ] Both OpenTofu apps are installed on the organization with exactly their permissions, their keys are in Bitwarden (each item found, and a token minted with it) and in Secrets Manager, and no `.pem` file is left in `~/Downloads` (Part 13).
 
 ## If something goes wrong
@@ -524,6 +542,7 @@ The organization's part of the step 1.1 test:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub: ["Upgrading your account's plan"](https://docs.github.com/en/billing/how-tos/manage-plan-and-licenses/upgrade-plan) and ["GitHub's plans"](https://docs.github.com/en/get-started/learning-about-github/githubs-plans), checked 2026-12-28; the real path went through **Licensing**, which the documentation did not name
 - GitHub: ["Setting base permissions for an organization"](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization), checked 2026-12-27
 - GitHub: ["Get an organization"](https://docs.github.com/en/rest/orgs/orgs#get-an-organization) ("To see the full details about an organization, the authenticated user must be an organization owner"), checked 2026-12-27
 - GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), ["Deployments and environments"](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), ["REST API endpoints for deployment environments"](https://docs.github.com/en/rest/deployments/environments) and ["REST API endpoints for deployment branch policies"](https://docs.github.com/en/rest/deployments/branch-policies), checked 2026-12-20
