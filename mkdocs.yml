@@ -276,6 +276,10 @@ nav:
       - "Phase 1: Naming rules across providers": specs/phase-1/naming-cross-provider.md
       - "Phase 1 project work: Agent push credential": specs/phase-1/agent-push-credential.md
       - "Phase 2 step 1.3: `rl-onprem-cp02` as the LLM node (memory fit)": specs/phase-2/1.3-memory-fit.md
+      - "Phase 3 step 1.6: Database and cache": specs/phase-3/1.6-database-and-cache.md
+      - "Phase 3 step 1.7: App resources and permissions": specs/phase-3/1.7-app-resources-and-permissions.md
+      - "Phase 3 step 1.8: Argo CD on EKS": specs/phase-3/1.8-argo-cd-on-eks.md
+      - "Phase 3 step 1.9: russetleaf-infra CI for AWS": specs/phase-3/1.9-russetleaf-infra-ci-for-aws.md
   - Templates:
       - ADR template: adr/0000-template.md
       - Step spec template: specs/TEMPLATE.md

@@ -5,7 +5,7 @@
 - **Applies to:** the EKS cluster, its nodes and the russetleaf-aws account
 - **Phase:** 3
 
-> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** the **customer-managed KMS key** for Secrets envelope encryption is kept (the operator's decision, 3004: C). This ADR gave the reason for it as "the SRA prefers customer-managed keys for control and audit", but no passage of the AWS Security Reference Architecture says that, and the SRA does not mention EKS. The alternative below now quotes what the AWS KMS Developer Guide and the SRA do say, and records the risk the key brings. Phase 3 step 1.4 also checks the CIS Amazon EKS Benchmark's current recommendation on Secrets encryption and cites it here.
+> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-27):** the **customer-managed KMS key** for Secrets envelope encryption is kept (the operator's decision, 3004: C). This ADR gave the reason for it as "the SRA prefers customer-managed keys for control and audit", but no passage of the AWS Security Reference Architecture says that, and the SRA does not mention EKS. The alternative below now quotes what the AWS KMS Developer Guide and the SRA do say, and records the risk the key brings. Phase 3 step 1.4 also checks the CIS Amazon EKS Benchmark's current recommendation on Secrets encryption and cites it here. (2026-12-29: kube-bench's text of the recommendation is cited under **Decision**, pending a quote by the verifier from the CIS document itself.)
 
 ## Context
 
@@ -13,7 +13,7 @@
 
 ## Decision
 
-- **Secrets envelope encryption** with a **customer-managed KMS key** (not the AWS-owned default).
+- **Secrets envelope encryption** with a **customer-managed KMS key** (not the AWS-owned default). The CIS Amazon EKS Benchmark's recommendation on Secrets encryption, as kube-bench encodes it (`cfg/eks-1.8.0/managedservices.yaml`, the newest EKS version kube-bench carries; the same text in `cfg/eks-1.7.0`), is 5.3.1, "Ensure Kubernetes Secrets are encrypted using Customer Master Keys (CMKs) managed in AWS KMS (Manual)", marked `scored: false`, with the remediation "This process can only be performed during Cluster Creation." and "Enable 'Secrets Encryption' during Amazon EKS cluster creation as described in the links within the 'References' section." This is kube-bench's text, pending a quote by the verifier from the CIS document itself. "Customer Master Key" is an older AWS KMS term, which the current KMS Developer Guide's page on KMS keys does not use (it speaks of KMS keys of three types: customer managed, AWS managed and AWS owned; [AWS KMS keys](https://docs.aws.amazon.com/kms/latest/developerguide/concepts.html), read 2026-12-29), so this text is not read as recommending a customer managed key in particular; the verifier settles its meaning from the CIS document, and the choice of a customer managed key rests on the reasons under **Alternatives considered**. The project's key is created with the cluster in `envs/aws`, so the remediation's "during Cluster Creation" holds for every demo.
 - **API endpoint:** public but **restricted to the main network's address**, with private access on for the nodes; the demo workflows run on the on-premises ARC runners so they come from that address.
 - **Nodes:** AL2023 with a pinned AMI version; **IMDSv2 required with a hop limit of 1**; kubelet `seccompDefault`, system and kubelet reservations, hard eviction thresholds and a per-pod PID limit ([ADR 1034](../../phase-1-russetleaf-dev/adr/1034-kubernetes-threat-model-coverage.md)) through the managed node group's launch template and Karpenter's node configuration; encrypted gp3 root volumes.
 - **Pod Security Admission labels** on every namespace, as on premises, with the version pinned.
@@ -38,7 +38,7 @@
 
 ## Open items
 
-- Phase 3 step 1.4: envelope encryption, endpoint access, node settings, and the CIS Amazon EKS Benchmark's current recommendation on Secrets encryption, cited in this ADR; step 2.5: kube-bench; step 4.1: the review.
+- Phase 3 step 1.4: envelope encryption, endpoint access and node settings. kube-bench's text of the CIS Amazon EKS Benchmark's recommendation on Secrets encryption is cited under **Decision** (2026-12-29, from `cfg/eks-1.8.0`), pending a quote by the verifier from the CIS document; step 1.4 checks the benchmark's current recommendation and cites it here, and brings any departure to the operator as a decision. Step 2.5: kube-bench; step 4.1: the review.
 
 ## References
 
@@ -54,3 +54,4 @@
 - AWS: ["AWS Key Management Service Pricing"](https://aws.amazon.com/kms/pricing/) ($1 a month per customer managed key in US East (N. Virginia), read from AWS's Price List API offer file for the Region), checked 2026-12-27
 - Karpenter: ["NodeClasses"](https://karpenter.sh/docs/concepts/nodeclasses/) (kubelet `systemReserved`, `kubeReserved` and `evictionHard`; metadata defaults `httpTokens: required` and `httpPutResponseHopLimit: 1`), checked 2026-12-27
 - Aqua Security: ["aquasecurity/kube-bench: Checks whether Kubernetes is deployed according to security best practices"](https://github.com/aquasecurity/kube-bench) (the `job-eks.yaml` job for EKS), checked 2026-12-27
+- Aqua Security: [kube-bench `cfg/eks-1.8.0/managedservices.yaml`](https://github.com/aquasecurity/kube-bench/blob/main/cfg/eks-1.8.0/managedservices.yaml) (CIS Amazon EKS Benchmark group 5.3, "AWS EKS Key Management Service", check 5.3.1, quoted under **Decision**; the `cfg` folder's EKS versions are 1.0.1, 1.1.0, 1.2.0, 1.5.0, 1.7.0 and 1.8.0), checked 2026-12-29
