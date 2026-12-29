@@ -67,6 +67,15 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_usage.py\" prompt",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -109,5 +118,9 @@
         ]
       }
     ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_usage.py\" statusline"
   }
 }

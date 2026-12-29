@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+# This program is licensed under the terms of the GNU General Public License v3.0.
+"""Claude Code status line and hook: record the subscription's usage so the coding agent can act on it.
+
+Claude Code gives the status line command the session's rate limits on standard input
+(`rate_limits.five_hour.used_percentage` and `.resets_at`, in Unix seconds, and the same for
+`seven_day`; https://code.claude.com/docs/en/statusline.md), for claude.ai subscribers and only
+after the session's first response. Nothing else that a script can read gives them without a
+credential, and asking Claude for them would itself spend usage.
+
+Two modes:
+
+  statusline  Reads the status line's JSON, saves the rate limits to
+              ~/.local/state/russetleaf/usage.json, and prints one line for the status bar:
+              the five-hour use, its reset time in New York time, the seven-day use and the
+              threshold at which the agent stops its background agents.
+  prompt      (UserPromptSubmit hook) Adds one line to Claude's context with the saved figures,
+              how old they are, and the threshold, so the agent stops its agents at the
+              threshold and schedules their restart for one minute after the reset (AGENTS.md,
+              "Work resumes by itself after a usage limit").
+
+The threshold is 90 (per cent) unless ~/.local/state/russetleaf/usage-threshold holds another
+whole number from 1 to 100; the operator changes it in the session ("agents threshold 70"), and
+the agent writes the file. Both modes always exit 0: a problem here never blocks the status line
+or a message.
+
+Usage (from .claude/settings.json):
+  python3 "$CLAUDE_PROJECT_DIR/tools/claude_usage.py" statusline
+  python3 "$CLAUDE_PROJECT_DIR/tools/claude_usage.py" prompt
+"""
+import json
+import os
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+STATE_DIR = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state') / 'russetleaf'
+USAGE_FILE = STATE_DIR / 'usage.json'
+THRESHOLD_FILE = STATE_DIR / 'usage-threshold'
+DEFAULT_THRESHOLD = 90
+NEW_YORK = ZoneInfo('America/New_York')
+
+
+def threshold():
+    """Return the stop threshold in per cent: the file's whole number from 1 to 100, else 90."""
+    try:
+        value = int(THRESHOLD_FILE.read_text(encoding='utf-8').strip())
+    except (OSError, ValueError):
+        return DEFAULT_THRESHOLD
+    return value if 1 <= value <= 100 else DEFAULT_THRESHOLD
+
+
+def window(limits, name):
+    """Return (used per cent, resets_at seconds) for one window, or (None, None) when absent."""
+    data = limits.get(name) if isinstance(limits, dict) else None
+    if not isinstance(data, dict):
+        return None, None
+    pct, reset = data.get('used_percentage'), data.get('resets_at')
+    pct = float(pct) if isinstance(pct, (int, float)) else None
+    reset = int(reset) if isinstance(reset, (int, float)) else None
+    return pct, reset
+
+
+def ny_time(seconds, with_date=False):
+    """Format Unix seconds as New York time (HH:MM, or YYYY-MM-DD HH:MM)."""
+    fmt = '%Y-%m-%d %H:%M' if with_date else '%H:%M'
+    return datetime.fromtimestamp(seconds, NEW_YORK).strftime(fmt)
+
+
+def save(payload, now):
+    """Save the rate limits from the status line's JSON; return the saved record, or None."""
+    five_pct, five_reset = window(payload.get('rate_limits'), 'five_hour')
+    seven_pct, seven_reset = window(payload.get('rate_limits'), 'seven_day')
+    if five_pct is None and seven_pct is None:
+        return None
+    record = {
+        'five_hour_used_percentage': five_pct,
+        'five_hour_resets_at': five_reset,
+        'seven_day_used_percentage': seven_pct,
+        'seven_day_resets_at': seven_reset,
+        'saved_at': int(now),
+    }
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = USAGE_FILE.with_suffix('.tmp')
+    tmp.write_text(json.dumps(record) + '\n', encoding='utf-8')
+    tmp.replace(USAGE_FILE)
+    return record
+
+
+def load():
+    """Return the saved record, or None."""
+    try:
+        return json.loads(USAGE_FILE.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def status_line(record, limit):
+    """Return the status bar's line."""
+    if not record:
+        return f'usage: not yet reported · stop agents at {limit}%'
+    parts = []
+    pct, reset = record.get('five_hour_used_percentage'), record.get('five_hour_resets_at')
+    if pct is not None:
+        parts.append(f'5h {pct:.0f}%' + (f' (resets {ny_time(reset)})' if reset else ''))
+    pct = record.get('seven_day_used_percentage')
+    if pct is not None:
+        parts.append(f'7d {pct:.0f}%')
+    parts.append(f'stop agents at {limit}%')
+    return ' · '.join(parts)
+
+
+def prompt_context(record, limit, now):
+    """Return the line added to Claude's context before each message."""
+    if not record:
+        return ('Usage: no figures saved yet (the status line saves them after the session\'s first '
+                f'response). Threshold {limit}%.')
+    age = int((now - record.get('saved_at', now)) // 60)
+    pct, reset = record.get('five_hour_used_percentage'), record.get('five_hour_resets_at')
+    line = f'Usage: five-hour {pct:.0f}%' if pct is not None else 'Usage: five-hour not reported'
+    if reset:
+        line += f', resets {ny_time(reset, with_date=True)} New York (restart one minute later)'
+    seven = record.get('seven_day_used_percentage')
+    if seven is not None:
+        line += f'; seven-day {seven:.0f}%'
+    line += f'; saved {age} min ago; threshold {limit}%.'
+    if pct is not None and pct >= limit:
+        line += (' AT OR ABOVE THE THRESHOLD: stop every background agent now (each commits and pushes), '
+                 'push the resume point, and schedule the restart for one minute after the reset.')
+    return line
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else ''
+    now = time.time()
+    try:
+        if mode == 'statusline':
+            try:
+                payload = json.load(sys.stdin)
+            except ValueError:
+                payload = {}
+            record = save(payload if isinstance(payload, dict) else {}, now) or load()
+            print(status_line(record, threshold()))
+        elif mode == 'prompt':
+            print(json.dumps({'hookSpecificOutput': {
+                'hookEventName': 'UserPromptSubmit',
+                'additionalContext': prompt_context(load(), threshold(), now)}}))
+    except OSError:
+        pass
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
