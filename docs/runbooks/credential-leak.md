@@ -631,7 +631,7 @@ The key file is `~/.ssh/id_ed25519_russetleaf_git_signing`, its passphrase in th
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "password: \(if (.login.password // "") == "" then "empty" else "set" end); password history: \((.passwordHistory // []) | length)")'
     ```
 
-    **Expected:** `Syncing complete.`, `1 item(s) named rl-onprem-ws01 - RussetLeaf Git signing key`, then `password: set; password history: ` and a number of at least `1`. Then delete the old key and create the new one; `ssh-keygen` asks `Enter passphrase (empty for no passphrase):` and `Enter same passphrase again:`: the new passphrase, copied from the item's **Password**:
+    **Expected:** `Syncing complete.`, `1 item(s) named rl-onprem-ws01 - RussetLeaf Git signing key`, then `password: set; password history: <n>`, where `<n>` is at least `1`. Then delete the old key and create the new one; `ssh-keygen` asks `Enter passphrase (empty for no passphrase):` and `Enter same passphrase again:`: the new passphrase, copied from the item's **Password**:
 
     ```bash
     rm ~/.ssh/id_ed25519_russetleaf_git_signing ~/.ssh/id_ed25519_russetleaf_git_signing.pub
