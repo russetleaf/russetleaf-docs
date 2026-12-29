@@ -32,7 +32,7 @@ The design used OpenCost on both clusters (with Kubecost as an optional alternat
     - OpenCost-based Prometheus alerts, routed by Alertmanager like all other alerts: `NamespaceDailyCostSpike` (both sites)
 - **Reports:**
     - a **weekly OpenCost allocation summary** for the on-premises cluster, from a scheduled workflow on the in-cluster runners
-    - a **per-demo actual-cost report** from **Cost Explorer** (grouped by `Site` and `Stack`), run daily because of Cost Explorer's ~24-hour lag, comparing actual cost per demo hour with the ~$0.80/hour estimate (~$0.70 until the demo's three NAT gateways, [Phase 3 decision log](../../phase-3-aws-russetleaf-dev/plan.md#decision-log), 2026-12-29)
+    - a **per-demo actual-cost report** from **Cost Explorer** (grouped by `Site` and `Stack`), run daily because of Cost Explorer's ~24-hour lag, comparing actual cost per demo hour with the ~$0.90/hour estimate (~$0.80 until WordPress's dedicated node pool, decided the same day; ~$0.70 until the demo's three NAT gateways, [Phase 3 decision log](../../phase-3-aws-russetleaf-dev/plan.md#decision-log), 2026-12-29)
 - **Activate the cost allocation tags** with OpenTofu (`aws_ce_cost_allocation_tag`) in `russetleaf-infra/envs/org/`, in the management account (where they apply organization-wide).
 
 ## Alternatives considered
