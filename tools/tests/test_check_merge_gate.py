@@ -15,8 +15,8 @@ import check_merge_gate as gate
 
 HEAD = 'a' * 40
 OLDER = 'b' * 40
-APPROVER = 'operator-login'
-APPROVER_ID = 1001
+APPROVER_LOGIN = 'operator-login'
+APPROVER = '1001'
 
 NOT_PRODUCTION = """## Summary
 
@@ -41,8 +41,14 @@ A workflow change.
 ## Checklist
 """
 
+PATTERNS = gate.read_patterns("""# production paths
+.github/workflows/
+renovate/**
+scripts/lib/*.sh
+""")
 
-def review(state, commit=HEAD, login=APPROVER, user_id=APPROVER_ID):
+
+def review(state, commit=HEAD, login=APPROVER_LOGIN, user_id=int(APPROVER)):
     return {'user': {'login': login, 'id': user_id}, 'state': state, 'commit_id': commit}
 
 
@@ -67,13 +73,18 @@ class GateTest(unittest.TestCase):
     def test_production_approved_at_the_head_passes(self):
         self.assertEqual(gate.gate(PRODUCTION, HEAD, [review('APPROVED')], APPROVER)[0], 0)
 
-    def test_approval_by_numeric_id_passes(self):
-        self.assertEqual(gate.gate(PRODUCTION, HEAD, [review('APPROVED')], str(APPROVER_ID))[0], 0)
+    def test_approver_given_as_a_login_is_refused(self):
+        with self.assertRaises(gate.Unreadable):
+            gate.gate(PRODUCTION, HEAD, [review('APPROVED')], APPROVER_LOGIN)
+
+    def test_review_with_the_login_but_another_id_does_not_count(self):
+        renamed = review('APPROVED', user_id=3003)
+        self.assertEqual(gate.gate(PRODUCTION, HEAD, [renamed], APPROVER)[0], 1)
 
     def test_approval_on_an_older_commit_fails(self):
         code, message = gate.gate(PRODUCTION, HEAD, [review('APPROVED', commit=OLDER)], APPROVER)
         self.assertEqual(code, 1)
-        self.assertIn('a push came after it', message)
+        self.assertIn('not the head commit', message)
 
     def test_approval_by_someone_else_fails(self):
         other = review('APPROVED', login='someone-else', user_id=2002)
@@ -103,9 +114,62 @@ class GateTest(unittest.TestCase):
         template = '## Change\n\n- **Type:** <!-- standard -->\n'
         self.assertEqual(gate.gate(template, HEAD, [], APPROVER)[0], 1)
 
+    def test_head_read_later_differs_from_the_event_fails(self):
+        # The event's head is approved, but the pull request read has a newer push.
+        code, message = gate.gate(PRODUCTION, HEAD, [review('APPROVED')], APPROVER,
+                                  read_head=OLDER)
+        self.assertEqual(code, 1)
+        self.assertIn("not the event's", message)
+
+    def test_approval_of_the_live_head_but_not_the_event_head_fails(self):
+        reviews = [review('APPROVED', commit=OLDER)]
+        self.assertEqual(gate.gate(PRODUCTION, HEAD, reviews, APPROVER, read_head=HEAD)[0], 1)
+
+
+class ProductionPathsTest(unittest.TestCase):
+    """PENDING agent-merge-gate brief: production classification."""
+
+    def test_a_matching_path_is_production_whatever_the_body_says(self):
+        code, message = gate.gate(NOT_PRODUCTION, HEAD, [], APPROVER,
+                                  files=['.github/workflows/ci.yml'], patterns=PATTERNS)
+        self.assertEqual(code, 1)
+        self.assertIn('.github/workflows/ci.yml matches', message)
+
+    def test_a_deleted_change_heading_does_not_escape_the_paths(self):
+        self.assertEqual(gate.gate('## Summary\n\nTidy.\n', HEAD, [], APPROVER,
+                                   files=['renovate/default.json'], patterns=PATTERNS)[0], 1)
+
+    def test_a_matching_path_approved_at_the_head_passes(self):
+        self.assertEqual(gate.gate(NOT_PRODUCTION, HEAD, [review('APPROVED')], APPROVER,
+                                   files=['scripts/lib/common.sh'], patterns=PATTERNS)[0], 0)
+
+    def test_no_matching_path_and_a_not_production_body_passes(self):
+        self.assertEqual(gate.gate(NOT_PRODUCTION, HEAD, [], APPROVER,
+                                   files=['docs/overview.md'], patterns=PATTERNS)[0], 0)
+
+    def test_the_body_still_adds_production_when_no_path_matches(self):
+        self.assertEqual(gate.gate(PRODUCTION, HEAD, [], APPROVER,
+                                   files=['docs/overview.md'], patterns=PATTERNS)[0], 1)
+
+    def test_star_stays_within_one_segment(self):
+        self.assertEqual(gate.production_paths(['scripts/lib/sub/x.sh'], PATTERNS), [])
+
+    def test_patterns_without_files_are_unreadable(self):
+        with self.assertRaises(gate.Unreadable):
+            gate.gate(NOT_PRODUCTION, HEAD, [], APPROVER, patterns=PATTERNS)
+
+    def test_a_file_with_no_patterns_is_unreadable(self):
+        with self.assertRaises(gate.Unreadable):
+            gate.read_patterns('# only a comment\n\n')
+
+    def test_a_rename_out_of_a_production_path_counts(self):
+        files = gate.read_files([[{'filename': 'old/ci.yml',
+                                   'previous_filename': '.github/workflows/ci.yml'}]])
+        self.assertTrue(gate.production_paths(files, PATTERNS))
+
 
 class MainTest(unittest.TestCase):
-    def run_main(self, pull_text, reviews_text=None, approver=APPROVER, env=None):
+    def run_main(self, pull_text, reviews_text=None, approver=APPROVER, env=None, extra=None):
         with tempfile.TemporaryDirectory() as folder:
             pull_path = Path(folder) / 'pull.json'
             pull_path.write_text(pull_text, encoding='utf-8')
@@ -116,6 +180,10 @@ class MainTest(unittest.TestCase):
                 argv += ['--reviews', str(reviews_path)]
             if approver is not None:
                 argv += ['--approver', approver]
+            for name, text in (extra or {}).items():
+                path = Path(folder) / name
+                path.write_text(text, encoding='utf-8')
+                argv += [f'--{name}', str(path)]
             out, err = io.StringIO(), io.StringIO()
             with mock.patch.dict('os.environ', env or {}, clear=True), \
                     redirect_stdout(out), redirect_stderr(err):
@@ -141,6 +209,24 @@ class MainTest(unittest.TestCase):
                                 approver=None, env={'MERGE_GATE_APPROVER': APPROVER})
         self.assertEqual(code, 0)
 
+    def test_event_head_sha_differing_from_the_read_head_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pull_path = Path(folder) / 'pull.json'
+            pull_path.write_text(json.dumps(pull(PRODUCTION, head=HEAD)), encoding='utf-8')
+            reviews_path = Path(folder) / 'reviews.json'
+            reviews_path.write_text(json.dumps([review('APPROVED', commit=HEAD)]), encoding='utf-8')
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                code = gate.main(['--pull', str(pull_path), '--reviews', str(reviews_path),
+                                  '--approver', APPROVER, '--head-sha', OLDER])
+        self.assertEqual(code, 1)
+
+    def test_production_paths_from_files(self):
+        files = json.dumps([{'filename': '.github/workflows/ci.yml'}])
+        code, output = self.run_main(json.dumps(pull(NOT_PRODUCTION)), json.dumps([]),
+                                     extra={'production-paths': '.github/workflows/\n',
+                                            'files': files})
+        self.assertEqual(code, 1, output)
+
     def test_null_body_is_not_production(self):
         self.assertEqual(self.run_main(json.dumps(pull(None)), approver=None)[0], 0)
 
@@ -158,11 +244,20 @@ class MainTest(unittest.TestCase):
     def test_missing_head_commit_fails_closed(self):
         self.assertEqual(self.run_main(json.dumps({'body': PRODUCTION}), json.dumps([]))[0], 2)
 
+    def test_bad_head_sha_argument_fails_closed(self):
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(gate.main(['--head-sha', 'nope', '--pull', '/nonexistent']), 2)
+
     def test_reviews_that_are_not_a_list_fail_closed(self):
         self.assertEqual(self.run_main(json.dumps(pull(PRODUCTION)), '{"state": "APPROVED"}')[0], 2)
 
     def test_unreadable_reviews_fail_closed(self):
         self.assertEqual(self.run_main(json.dumps(pull(PRODUCTION)), '[{')[0], 2)
+
+    def test_unreadable_files_fail_closed(self):
+        code, _ = self.run_main(json.dumps(pull(NOT_PRODUCTION)), json.dumps([]),
+                                extra={'production-paths': 'renovate/\n', 'files': '[{"x": 1}]'})
+        self.assertEqual(code, 2)
 
     def test_production_without_reviews_fails_closed(self):
         self.assertEqual(self.run_main(json.dumps(pull(PRODUCTION)))[0], 2)
