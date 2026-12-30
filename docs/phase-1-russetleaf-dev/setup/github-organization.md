@@ -96,7 +96,7 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
 - **The required check `merge-gate`,** from a workflow of that name in each repo, is added to the `main` ruleset's required checks with `integration_id` `15368` (GitHub Actions), so no other App or token can satisfy it; the `main` ruleset keeps no bypass actors.
 - **The agents' App on `main-updates`:** `exempt`, beside the operator and `russetleaf-renovate`, so it merges a pull request once every required check passes, `merge-gate` included (decision 5, recommended A).
 - **The operator's own production pull requests:** recommended, they pass `merge-gate` through the check itself, as pull requests the operator opened from a branch outside `agent/`, with no bypass (decision 8, option A); under option B or C, `merge-gate` moves to a ruleset of its own, also named `merge-gate`, with the operator (`OrganizationAdmin`) as its only bypass actor, **For pull requests only** (B) or `exempt` (C), and the `main` ruleset's other required checks keep no bypass list.
-- **The approver:** the operator's numeric user ID in the organization Actions variable `OPERATOR_GITHUB_USER_ID` (decision 7, recommended A).
+- **The approver:** the operator's numeric user ID in the organization Actions variable `MERGE_GATE_APPROVER` (decision 7, recommended A).
 - **`russetleaf-llm-summarizer`:** the ruleset `main` and `merge-gate` both (decision 9, recommended A).
 
 A pull request still needs no approval in the `main` ruleset itself (`required_approving_review_count: 0`), since GitHub does not let an author approve their own pull request; the approval the gate needs is read by `merge-gate`.
