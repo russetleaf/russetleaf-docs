@@ -30,7 +30,7 @@ before anything is sent, unless it and its folder are owned by the user or root,
 links and have no write bit set (check_module()). The guard hook (tools/claude_guard_hook.py)
 refuses the Edit, Write, MultiEdit and NotebookEdit tools and shell writes on this folder,
 ~/.local/bin/rl-agent-gh, ~/.local/bin/rl-agent-push and /usr/bin/gh; both are defense in depth
-in the operator's own account, not a boundary. Usage, inside a clone of one of the App's five
+in the operator's own account, not a boundary. Usage, inside a clone of one of the App's six
 repositories:
 
   rl-agent-gh pr create --title <title> --body-file <file> [--draft] [--base <b>] [--head <h>]
@@ -52,7 +52,7 @@ command is refused. The organization-level read for tools/plan_to_issues.py's dr
 run or issue, and an organization token is outside this wrapper's per-repository tokens.
 
 It refuses, minting nothing, unless the command is one of those ten; the clone's `origin` is
-the SSH address of one of the five repositories and its own Git configuration holds only
+the SSH address of one of the six repositories and its own Git configuration holds only
 rl-agent-push's allowlisted settings (gh runs Git, and the token is in Git's environment, so no
 setting may run a program); for `pr view`, `pr edit`, `pr comment`, `pr checks`, `pr merge` and
 `run view`, the first word after the command is a bare number (NUMBER), never a URL or a branch,

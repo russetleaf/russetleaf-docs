@@ -341,7 +341,7 @@ class AgentGhTest(unittest.TestCase):
             with self.assertRaises(ag.Refused):
                 ag.load_module("rl_missing_module", folder)
 
-    def test_a_clone_outside_the_five_or_with_other_settings_is_refused(self):
+    def test_a_clone_outside_the_six_or_with_other_settings_is_refused(self):
         for run in (FakeRun(origin="git@github.com:someone/russetleaf-docs.git"),
                     FakeRun(origin="https://github.com/russetleaf/russetleaf-docs.git"),
                     FakeRun(names=ALLOWED + ["core.fsmonitor"]),
