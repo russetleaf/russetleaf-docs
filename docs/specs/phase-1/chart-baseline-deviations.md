@@ -152,7 +152,7 @@ This decision covers 4 rows (J2, J4, J6 and J9): 10 Checkov findings, and J9's t
 
 The values fixes listed as improvements I1-151 to I1-156 (Argo CD, Cilium, the two webhooks, `kube-prometheus-stack`, the render tool with Valkey's exporter, and metrics-server) carry the Kind "Pending the operator: Improvement or Deferred" in the [improvements list](../../phase-1-russetleaf-dev/improvements.md). `AGENTS.md` ("Record deferred work") makes a row **Improvement** when go-live does not need it, and **Deferred** when it is required work, with the step it is due by; whether these fixes are required before go-live adds work to the plan's path to go-live, which is the operator's decision (scope and schedule).
 
-1. **Decision 1 of 1: whether the chart values fixes are required before go-live.**
+1. **Improvements decision (I1-151 to I1-156), apart from decisions 1 to 6 above: whether the chart values fixes are required before go-live.**
 
     **The problem.** Each fix removes Checkov findings that the statement of applicability's [third-party charts' deviations](../../security/controls-matrix.md#accepted-configuration-deviations-third-party-charts) record as "Fixable by a values change" or "Fixable by another change", on Argo CD (52 findings), Cilium (31), the charts rendered without their namespace and Valkey (25), External Secrets, MariaDB Operator, the monitoring stack and metrics-server, among them Dex's RoleBinding that can read Secrets (A4) and the admission webhook's ClusterRole and patch jobs (K1). Each is a values change to a running component, tested on the cluster in its own pull request, 11.5–17 hours in all. Until it is made, each row stays in the table as a deviation without a requirement.
 
