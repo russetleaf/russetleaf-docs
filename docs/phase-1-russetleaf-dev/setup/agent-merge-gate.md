@@ -415,14 +415,14 @@ Deleting the marker turns the refusals off again. The marker is created by the o
 
     **Expected:** `gh: Not Found (HTTP 404)`, so the name is free (if a login is printed, stop: a new name needs the naming standard first); `plan: team`, with the seats and the seats filled; and `Bitwarden unlocked`. If it prints `Bitwarden LOCKED`, unlock it in a block of its own, `export BW_SESSION="$(bw unlock --raw)"`, which asks for the Bitwarden master password, from memory.
 
-2. **Create the Bitwarden item,** in the Bitwarden desktop app: click **New**, then **Login** (the labels may differ by version; check on the screen). Fill in **Name** `GitHub russetleaf-approver - login`, **Username** `russetleaf-approver`, **Password** an account password (24 characters: `A-Z`, `a-z`, `0-9` and `!@#$%^&*`) from the password generator, and **URI** `https://github.com/login`; click **Save**. **Expected:** the item is listed under its name.
+2. **Create the Bitwarden item,** in the Bitwarden desktop app: click **New**, then **Login** (the labels may differ by version; check on the screen). Fill in **Name** `GitHub russetleaf-approver - login`, **Username** `russetleaf-approver`, **Password** an account password (24 characters: `A-Z`, `a-z`, `0-9` and `!@#$%^&*`) from the password generator, **URI** `https://github.com/login`, and **Notes** `Email: <name>+rl-github-approver@<domain>`, with the real address the account signs up with in step 4; click **Save**. **Expected:** the item is listed under its name.
 3. **Check the item: found:**
 
     ```bash
-    bw sync >/dev/null && bw list items --search 'GitHub russetleaf-approver - login' | jq -r '.[] | "\(.name) | \(.login.username) | password length \(.login.password | length)"'
+    bw sync >/dev/null && bw list items --search 'GitHub russetleaf-approver - login' | jq -r '.[] | "\(.name) | \(.login.username) | password length \(.login.password | length) | notes hold the address: \((.notes // "") | test("^Email: .+\\+rl-github-approver@"))"'
     ```
 
-    **Expected:** exactly one line, `GitHub russetleaf-approver - login | russetleaf-approver | password length 24`.
+    **Expected:** exactly one line, `GitHub russetleaf-approver - login | russetleaf-approver | password length 24 | notes hold the address: true`. If it ends `false`, edit the item's **Notes** as step 2 sets out, then run this check again.
 
 4. **Create the account:** in a private browser window, open `https://github.com/signup`; enter the email address `<name>+rl-github-approver@<domain>` (the real address is kept in the Bitwarden item's notes), the password from the item, and the username `russetleaf-approver`; complete GitHub's verification puzzle and enter the code GitHub emails to the address. **Expected:** the new account's dashboard, at `https://github.com/`, signed in as `russetleaf-approver`.
 5. **Check the item: works:** in the same window, click the profile picture, then **Sign out**; open `https://github.com/login`, and sign in with the username and password from the item. **Expected:** the dashboard, signed in as `russetleaf-approver`.
