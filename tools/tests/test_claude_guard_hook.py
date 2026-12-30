@@ -810,6 +810,93 @@ class MergeCheckTest(unittest.TestCase):
         self.assertIn('fails closed', claude_guard_hook.__doc__)
         self.assertIn('Fail closed', claude_guard_hook.merge_refusal.__doc__)
 
+    def test_global_flags_before_pr_are_read(self):
+        cases = {
+            'gh -R o/r pr merge 1': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+            'gh --repo o/r pr merge 1 --squash': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+            'gh --repo=o/r pr merge --squash': ['gh', 'pr', 'view', '--repo', 'o/r', '--json', 'body'],
+            'gh -Ro/r pr merge 1': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+            'gh pr -R o/r merge 1': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+            '/usr/bin/gh pr merge 1 --squash': ['gh', 'pr', 'view', '1', '--json', 'body'],
+            '/usr/bin/gh -R o/r pr merge 1': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+        }
+        for command, args in cases.items():
+            with self.subTest(command=command):
+                gh = FakeGh(FILLED)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.PRODUCTION_REASON)
+                self.assertEqual(gh.calls[0][0], args)
+
+    def test_a_gh_form_that_cannot_be_read_is_refused(self):
+        for command in ('gh --foo pr merge 1', 'gh -R pr merge 1', 'gh -R "o/r" pr merge 1', 'gh $X pr merge 1',
+                        'gh pr --foo merge 1', 'gh pr "merge" 1', 'gh -R a/b pr merge 1 -R c/d',
+                        "bash -c 'gh -R o/r pr merge 1'", 'echo pr merge 1 | xargs gh', 'echo merge 1 | xargs gh pr',
+                        'gh pr merge 1; gh -R o/r pr merge 2', 'gh pr view 1 && /usr/bin/gh pr merge 1 $X'):
+            with self.subTest(command=command):
+                gh = FakeGh(TEMPLATE)
+                self.assertIsNotNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_other_merge_routes_are_refused(self):
+        for command in ('gh api -X PUT repos/o/r/pulls/12/merge', 'gh api repos/o/r/pulls/12/merge',
+                        'gh api --method PUT /repos/o/r/pulls/12/merge -f merge_method=squash',
+                        'gh -R o/r api repos/{owner}/{repo}/pulls/3/merge', 'gh api repos/o/r/merges -f base=main',
+                        'gh api graphql -f query=@q.graphql', 'gh api graphql -F query=@q.graphql',
+                        'gh api graphql --raw-field query=@q', 'gh api graphql --field=query=@q',
+                        "gh api graphql -F 'query=@q.graphql'", 'gh api graphql --input body.json',
+                        'gh api graphql --input - < body.json',
+                        "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+                        'curl -X PUT https://api.github.com/repos/o/r/pulls/1/merge',
+                        'curl -sS -X PUT -H "Accept: application/json" "https://api.github.com/repos/o/r/pulls/1/merge"',
+                        'wget --method=PUT https://api.github.com/repos/o/r/pulls/1/merge',
+                        'http PUT https://api.github.com/repos/o/r/pulls/1/merge',
+                        '/usr/bin/curl -X PUT https://api.github.com/repos/o/r/pulls/1/merge?x=1',
+                        'gh alias import aliases.yml', 'gh alias import -', 'gh alias set m "pr merge"',
+                        'gh co 12', 'gh m 12', 'gh -R o/r m 12', 'gh my-extension merge', 'gh extension exec x',
+                        'gh copilot', 'GH_REPO=o/r gh m 1', 'sudo gh m 1'):
+            with self.subTest(command=command):
+                gh = FakeGh(TEMPLATE)
+                self.assertIsNotNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_common_gh_commands_still_pass(self):
+        for command in ('gh pr view 905 --json headRefOid,headRefName -q .headRefOid', 'gh pr checks 905',
+                        'gh pr create --title t --body-file /tmp/b.md', 'gh pr edit 905 --body-file /tmp/b.md',
+                        'gh -R o/r pr view 1', 'gh pr -R o/r checks 1', 'gh api repos/o/r/pulls/12',
+                        'gh api repos/o/r/pulls/12 --jq .mergeable', 'gh api repos/o/r/pulls?state=closed',
+                        "gh api graphql -f query='query { viewer { login } }'", 'gh run list --limit 5',
+                        'gh run view 123 --log-failed', 'gh run watch 123 --exit-status', 'gh --version', 'gh',
+                        'gh pr list --state open', 'gh issue list', 'gh alias list', 'gh extension list',
+                        'curl -s https://api.github.com/repos/o/r/pulls/1', '/usr/bin/gh pr view 1',
+                        "grep -rn 'gh pr merge' docs/", 'git merge main', 'ls ~/.config/gh'):
+            with self.subTest(command=command):
+                gh = FakeGh(FILLED)
+                self.assertIsNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_change_headings_with_more_words_and_setext_headings(self):
+        filled = 'Router setting changed.\n'
+        for body in ('## Change (production)\n\n' + filled, '## Change request\n\n' + filled,
+                     '## Change ##\n\n' + filled, 'Change\n======\n\n' + filled, 'Change\n---\n\n' + filled,
+                     'Change for the router\n--------\n\n' + filled,
+                     '## Change\n\nNot a production change.\n\nRouter\n---\n\n## Checklist\n'):
+            with self.subTest(body=body):
+                self.assertTrue(claude_guard_hook.change_section_filled(body))
+                self.assertEqual(self.refusal('gh pr merge 1', FakeGh(body)), claude_guard_hook.PRODUCTION_REASON)
+        for body in ('Change\n---\n\nNot a production change.\n\n## Checklist\n\n- [x] done\n',
+                     '## Change (none)\n\nNot a production change\n'):
+            with self.subTest(body=body):
+                self.assertFalse(claude_guard_hook.change_section_filled(body))
+
+    def test_not_a_production_change_counts_only_as_the_whole_line(self):
+        for line in ('Not a production change', 'Not a production change.', 'not a production change.  ',
+                     'Not a production change \t'):
+            with self.subTest(line=line):
+                self.assertFalse(claude_guard_hook.change_section_filled(f'## Change\n\n{line}\n\n## Checklist\n'))
+        for line in ('Not a production change, but the router is changed.', 'Not a production change; deploys X',
+                     'Not a production change.. really', '**Not a production change**, deploys X'):
+            with self.subTest(line=line):
+                self.assertTrue(claude_guard_hook.change_section_filled(f'## Change\n\n{line}\n\n## Checklist\n'))
+
 
 if __name__ == '__main__':
     unittest.main()

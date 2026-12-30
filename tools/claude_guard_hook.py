@@ -66,20 +66,31 @@ these things are written to Markdown files with the Write or Edit tools and pass
 (`git commit -F <file>`, `gh pr create --body-file <file>`), never put on a command line.
 
 After those checks, a Bash command that runs `gh pr merge` (with a number, a URL, a branch or
-none) is refused when the pull request is a production change: its body, read with `gh pr
-view <ref> --json body` (a subprocess with a timeout of GH_VIEW_TIMEOUT seconds, in the
-session's folder), has a Change section with any content beyond the pull-request template's
-own instruction, empty labels and <!-- --> placeholders, the single line "Not a production
-change" excepted (`merge_refusal()`, `change_section_filled()`). Production changes are
-merged by the operator (ADR 1063; the AGENTS.md restructure's decision 5, answer A). The
+none; gh named by any path, such as /usr/bin/gh) is refused when the pull request is a
+production change: its body, read with `gh pr view <ref> --json body` (a subprocess with a
+timeout of GH_VIEW_TIMEOUT seconds, in the session's folder), has a Change section (a
+`Change` heading, ATX or setext, with or without more words) with any content beyond the
+pull-request template's own instruction, empty labels and <!-- --> placeholders, a line that
+is "Not a production change" whole (a trailing period aside) excepted (`merge_refusal()`,
+`change_section_filled()`). Production changes are merged by the operator (ADR 1063; the
+AGENTS.md restructure's decision 5, answer A). Every gh at a command's place is read as gh
+reads its words (`gh_command()`): the flags gh takes before a command (-R/--repo and its
+value, --help, --version) are skipped, and the repository they name is the one checked. The
 check fails closed: when the body cannot be read (gh missing or failing, no such pull
 request, a timeout, output that is not JSON), or the command's form cannot be read for
-certain (quoted words, an assignment or other prefix, a substitution, variable, redirection,
-more than one merge, a folder change with no pull-request URL, text naming it in a command
-that runs code), the merge is refused. A merge through `gh api` or a `gh` alias is refused
-outright. A body with no Change section is allowed. A command that does not run `gh pr
-merge` is untouched, and gh is not called. This is a check on the agent's own command, not a
-boundary: the downstream control is the `main` ruleset, and the operator's review.
+certain (quoted words, any other flag before the command, an assignment or other prefix, a
+substitution, variable, redirection, more than one merge, a folder change with no
+pull-request URL, text naming it in a command that runs code, `xargs gh`), the merge is
+refused. Refused outright: a gh command that is not one of gh's built-ins (an alias or an
+extension could run `pr merge` under another name), `gh alias import`, `gh extension exec`
+and `gh copilot`; `gh api` to a merge endpoint (`/pulls/<n>/merge`, `/merges`, with any
+method) or a merge mutation; `gh api graphql` with its query from a file or standard input
+(`-f`/`-F query=@<file>`, `--input`), which cannot be seen; and curl, wget or HTTPie calls to
+api.github.com paths ending /merge. A body with no Change section is allowed. Other gh
+commands are untouched, and gh is not called. This is a check on the agent's own command,
+not a boundary: anything it cannot parse (a URL or API path held in a variable or a file, a
+script that calls the API itself, a merge from another program) is left to the downstream
+control, the `main` ruleset, and the operator's review.
 
 Claude Code's own `permissions.deny` rules in the same settings file cover the file tools
 too; the hook is the second layer, and the only one for Bash command text ("To inspect the
@@ -555,24 +566,53 @@ def check_file_tool(tool_input, home=None):
 # Production changes are merged by the operator (AGENTS.md restructure, decision 5, answer A;
 # ADR 1063): `gh pr merge` is refused when the pull request's body has a filled Change section.
 GH_PR_MERGE = re.compile(r'(?:\S*/)?gh\s+pr\s+merge(?![\w-])')
-MERGE_AT_COMMAND = re.compile(COMMAND_START + r'(?P<gh>(?:\S*/)?gh)\s+pr\s+merge(?![\w-])')
+# gh at a command's place (the start of a segment, a substitution, after a program that runs the
+# next word, a path such as /usr/bin/gh), and the words that follow it up to a separator.
+GH_AT_COMMAND = re.compile(COMMAND_START + r'(?P<gh>(?:[^\s;&|()`]*/)?gh)(?=[\s;&|)`]|$)')
+GH_WORD = re.compile(r'[ \t]*(?P<word>[^\s;&|()<>`]+)')
+UNREADABLE_WORD = re.compile(r'[\'"$`\\*?{}\[\]]')
+# gh's built-in commands (`gh help`, gh 2.106): anything else is an alias or an extension, which
+# can run `pr merge` under another name. `copilot` is left out: it runs another agent, which can
+# merge, and no planned step uses it.
+GH_BUILTINS = frozenset({
+    'agent-task', 'alias', 'api', 'attestation', 'auth', 'browse', 'cache', 'codespace',
+    'completion', 'config', 'discussion', 'event', 'extension', 'gist', 'gpg-key', 'help',
+    'issue', 'label', 'licenses', 'org', 'pr', 'preview', 'project', 'release', 'repo',
+    'ruleset', 'run', 'search', 'secret', 'skill', 'ssh-key', 'status', 'variable', 'version',
+    'workflow'})
+# Subcommands refused outright: `gh alias import` (a file of aliases, unseen) and `gh extension
+# exec` (runs an extension by name).
+GH_REFUSED_SUBCOMMANDS = {'alias': {'import'}, 'extension': {'exec'}}
+# The same command named in text (a quoted script for a shell, a pipe into one), with any words
+# between gh and `merge`, such as global flags.
+MERGE_TEXT = re.compile(r'(?:^|[^\w./-])(?:\S*/)?gh\s[^;&|\n]*?\bmerge(?![\w-])')
 MERGE_PLAIN_PREFIX = re.compile(r'[;&|(\n]?\s*')
+# Other ways to merge a pull request: the REST merge endpoints and GraphQL mutations through
+# `gh api`, a GraphQL query read from a file or standard input (unseen), and a direct call to
+# the API's merge endpoints with curl, wget or HTTPie.
 MERGE_ELSEWHERE = re.compile(
-    r'\bgh\s+api\b[^;&|\n]*(?:/merge\b|mergePullRequest|enablePullRequestAutoMerge)'
+    r'\bgh\s[^;&|\n]*\bapi\b[^;&|\n]*(?:/merges?(?![\w-])|mergePullRequest|enablePullRequestAutoMerge)'
+    r'|\bgh\s[^;&|\n]*\bapi\b(?=[^;&|\n]*\bgraphql\b)'
+    r'(?=[^;&|\n]*(?:--input\b|(?:-[fF]|--(?:raw-)?field)[\s=]*query=@))'
+    r'|(?:^|[\s;&|(`])(?:\S*/)?(?:curl|wget|https?|xh)\s[^;&|\n]*api\.github\.com/[^\s;&|]*/merges?(?![\w-])'
     r'|\bgh\s+alias\s+set\b[^;&|\n]*\bmerge\b', re.IGNORECASE)
 CHANGES_DIRECTORY = re.compile(r'(?:^|[;&|(\n])\s*(?:cd|pushd|popd)(?![\w-])')
 MERGE_VALUE_OPTIONS = {'-A', '--author-email', '-b', '--body', '-F', '--body-file',
                        '--match-head-commit', '-t', '--subject', '-R', '--repo'}
 PR_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/\d+/?')
 GH_VIEW_TIMEOUT = 6  # seconds; the hook's own timeout in .claude/settings.json is 10
-CHANGE_HEADING = re.compile(r'\s{0,3}(?P<level>#{1,6})\s+change\s*#*\s*', re.IGNORECASE)
+# The Change heading, with or without more words after it, as an ATX heading (`## Change ...`)
+# or a setext heading (its text over a line of = or -).
+CHANGE_HEADING = re.compile(r'\s{0,3}(?P<level>#{1,6})\s+[*_]*change\b.*', re.IGNORECASE)
+CHANGE_TEXT = re.compile(r'\s{0,3}[*_]*change\b.*', re.IGNORECASE)
+SETEXT_UNDERLINE = re.compile(r'\s{0,3}(?:=+|-+)\s*')
 ANY_HEADING = re.compile(r'\s{0,3}(?P<level>#{1,6})(?:\s|$)')
 # The template's own lines (.github/pull_request_template.md in each repo): its instruction,
 # ending `write "Not a production change" and delete the list.`, and the list's labels left
 # empty once their <!-- --> placeholders are taken out.
 TEMPLATE_INSTRUCTION = re.compile(r'write\s+["“]Not a production change["”]\s+and delete the list\.$')
 EMPTY_LABEL = re.compile(r'[-*+]\s+\*\*[\w ]+:\*\*')
-NOT_PRODUCTION = re.compile(r'not a production change\b', re.IGNORECASE)
+NOT_PRODUCTION = re.compile(r'not a production change\.?', re.IGNORECASE)
 
 PRODUCTION_REASON = ("The pull request's Change section is filled, so it is a production change "
                      "(ADR 1063), and production changes are merged by the operator; report it to "
@@ -585,36 +625,116 @@ MERGE_FORM_REASON = ("`gh pr merge` is checked only as one plain command: one me
                      "request's URL when the command changes folder. Production changes are merged "
                      "by the operator.")
 MERGE_ELSEWHERE_REASON = ("Pull requests are merged only with `gh pr merge`, which checks for a "
-                          "production change, never through `gh api` or a `gh` alias: production "
+                          "production change, never through `gh api`, a GraphQL query from a file, "
+                          "a direct call to the API's merge endpoint or a `gh` alias: production "
                           "changes are merged by the operator.")
+GH_FORM_REASON = ("gh is run only with one of its built-in commands, named in plain words, with no "
+                  "flag before the command but -R/--repo, --help and --version (an alias, an "
+                  "extension, `gh alias import` or `gh extension exec` could hide a merge, and "
+                  "production changes are merged by the operator).")
 
 
 def change_section_filled(body):
     """Return True if a pull request's body has a Change section with any content beyond the
-    template's own instruction, empty labels and <!-- --> placeholders. The single line "Not a
-    production change" (the template's answer for any other change) is not a filling. Unsure
-    text counts as filled: an unclosed comment, or anything else left in the section."""
+    template's own instruction, empty labels and <!-- --> placeholders. The Change heading may
+    have more words after it, and be an ATX or a setext heading. The section ends at the next
+    ATX heading of the same or a higher level; a setext heading inside it is counted as content
+    (fail closed). A line that is "Not a production change" whole (a trailing period and spaces
+    aside), the template's answer for any other change, is not a filling. Unsure text counts as
+    filled: an unclosed comment, or anything else left in the section."""
     text = re.sub(r'<!--.*?-->', '', body, flags=re.S)
     if '<!--' in text:
         return True
     lines = text.splitlines()
     for start, line in enumerate(lines):
         heading = CHANGE_HEADING.fullmatch(line)
-        if not heading:
+        if heading:
+            level, first = len(heading['level']), start + 1
+        elif (CHANGE_TEXT.fullmatch(line) and start + 1 < len(lines)
+              and SETEXT_UNDERLINE.fullmatch(lines[start + 1])):
+            level, first = (1 if '=' in lines[start + 1] else 2), start + 2
+        else:
             continue
         content = []
-        for rest in lines[start + 1:]:
+        for rest in lines[first:]:
             other = ANY_HEADING.match(rest)
-            if other and len(other['level']) <= len(heading['level']):
+            if other and len(other['level']) <= level:
                 break
             rest = rest.strip()
             if rest and not TEMPLATE_INSTRUCTION.search(rest) and not EMPTY_LABEL.fullmatch(rest):
                 content.append(rest)
-        if len(content) == 1 and NOT_PRODUCTION.match(content[0].strip('*_ ')):
+        if len(content) == 1 and NOT_PRODUCTION.fullmatch(content[0]):
             continue
         if content:
             return True
     return False
+
+
+def gh_command(command, position):
+    """Read the gh command whose words start at `position` (just after the word gh), as gh
+    reads them: global flags (-R/--repo and its value, --help, --version), the command, and for
+    `gh pr` its flags and subcommand. Return (kind, repo, end): kind is 'unreadable' (a word
+    that is quoted, holds a variable, glob or escape, or a flag gh would not take there),
+    'refused' (not a built-in command, `gh alias import`, `gh extension exec`), 'bare' (no
+    command, or `gh pr` with no subcommand), 'merge' (`gh pr merge`, end where its own words
+    start) or 'other'; repo is the -R/--repo value given before the subcommand."""
+    words = []
+    while True:
+        word = GH_WORD.match(command, position)
+        if not word:
+            break
+        words.append((word['word'], word.end()))
+        position = word.end()
+    repo = None
+
+    def skip_flags(index):
+        nonlocal repo
+        while index < len(words) and words[index][0].startswith('-'):
+            flag = words[index][0]
+            if UNREADABLE_WORD.search(flag):
+                return None
+            if flag in ('-R', '--repo'):
+                if index + 1 >= len(words) or UNREADABLE_WORD.search(words[index + 1][0]):
+                    return None
+                repo, index = words[index + 1][0], index + 2
+            elif flag.startswith('--repo='):
+                repo, index = flag.split('=', 1)[1], index + 1
+            elif flag.startswith('-R') and not flag.startswith('-R-'):
+                repo, index = flag[2:], index + 1
+            elif flag in ('-h', '--help', '--version') or flag.startswith(('--help=', '--version=')):
+                index += 1
+            else:
+                return None
+        return index
+
+    index = skip_flags(0)
+    if index is None:
+        return 'unreadable', None, None
+    if index >= len(words):
+        return 'bare', repo, None
+    name = words[index][0]
+    if UNREADABLE_WORD.search(name):
+        return 'unreadable', None, None
+    if name not in GH_BUILTINS:
+        return 'refused', None, None
+    if name in GH_REFUSED_SUBCOMMANDS:
+        following = words[index + 1][0] if index + 1 < len(words) else ''
+        if UNREADABLE_WORD.search(following):
+            return 'unreadable', None, None
+        if following in GH_REFUSED_SUBCOMMANDS[name]:
+            return 'refused', None, None
+    if name != 'pr':
+        return 'other', repo, None
+    index = skip_flags(index + 1)
+    if index is None:
+        return 'unreadable', None, None
+    if index >= len(words):
+        return 'bare', repo, None
+    if UNREADABLE_WORD.search(words[index][0]):
+        return 'unreadable', None, None
+    if words[index][0] == 'merge':
+        return 'merge', repo, words[index][1]
+    return 'other', repo, None
 
 
 def merge_target(tail):
@@ -650,6 +770,12 @@ def merge_target(tail):
 def merge_refusal(command, cwd=None, run=subprocess.run):
     """Return the reason a `gh pr merge` in a command is refused, or None.
 
+    Every gh at a command's place is read as gh reads its words (gh_command()): global flags
+    and their values are skipped, and a form that cannot be read, a command that is not one of
+    gh's built-ins (an alias or an extension), `gh alias import` and `gh extension exec` are
+    refused. A merge through `gh api`, a GraphQL query from a file or standard input, or a
+    direct call to the API's merge endpoint is refused outright (MERGE_ELSEWHERE).
+
     The pull request is the one `gh pr merge` would merge: the number, URL or branch given,
     or, with none, the current branch's, read in the session's folder (the hook input's
     `cwd`). Its body is read with `gh pr view <ref> --json body`, and the merge is refused
@@ -657,26 +783,38 @@ def merge_refusal(command, cwd=None, run=subprocess.run):
     cannot be read (gh missing, an error, no pull request, a timeout after GH_VIEW_TIMEOUT
     seconds, output that is not JSON) or the command's form cannot be read for certain, the
     merge is refused, since an unread body could be a production change. A command that
-    does not run `gh pr merge` is untouched, and gh is not called."""
-    if MERGE_ELSEWHERE.search(command):
-        return MERGE_ELSEWHERE_REASON
+    does not run `gh pr merge` is otherwise untouched, and gh is not called."""
     unquoted = re.sub(r'[\'"\\]', '', command)
-    if not GH_PR_MERGE.search(unquoted):
-        return None
-    at_command = list(MERGE_AT_COMMAND.finditer(command))
-    if not MERGE_AT_COMMAND.search(unquoted):
+    if MERGE_ELSEWHERE.search(command) or MERGE_ELSEWHERE.search(unquoted):
+        return MERGE_ELSEWHERE_REASON
+    merges = []
+    for match in GH_AT_COMMAND.finditer(command):
+        kind, repo, end = gh_command(command, match.end())
+        if kind in ('unreadable', 'refused'):
+            return GH_FORM_REASON
+        if kind == 'bare' and RUNS_CODE.search(command):
+            # `xargs gh` or `xargs gh pr` takes its command from standard input, unseen.
+            return GH_FORM_REASON
+        if kind == 'merge':
+            merges.append((match, repo, end))
+    if not merges:
         # Only text naming it, such as a grep pattern: refused if the command can run text.
-        return MERGE_FORM_REASON if RUNS_CODE.search(command) else None
-    if len(at_command) != 1 or len(GH_PR_MERGE.findall(unquoted)) != 1:
+        if MERGE_TEXT.search(unquoted) and RUNS_CODE.search(command):
+            return MERGE_FORM_REASON
+        return None
+    if len(merges) != 1 or len(MERGE_TEXT.findall(unquoted)) > 1:
         return MERGE_FORM_REASON
-    match = at_command[0]
+    match, global_repo, end = merges[0]
     if not MERGE_PLAIN_PREFIX.fullmatch(command[match.start():match.start('gh')]):
         return MERGE_FORM_REASON
-    parts = split_segments(command[match.end():])
+    parts = split_segments(command[end:])
     target = merge_target(parts[0]) if parts is not None else None
     if target is None:
         return MERGE_FORM_REASON
     ref, repo = target
+    if global_repo and repo and global_repo != repo:
+        return MERGE_FORM_REASON
+    repo = repo or global_repo
     if not (ref and PR_URL.fullmatch(ref)) and CHANGES_DIRECTORY.search(command[:match.start('gh')]):
         return MERGE_FORM_REASON
     args = ['gh', 'pr', 'view'] + ([ref] if ref else []) + (['--repo', repo] if repo else []) \
