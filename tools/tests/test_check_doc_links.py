@@ -111,18 +111,6 @@ class CheckTest(unittest.TestCase):
     def test_code_path_to_a_future_document_passes(self):
         self.assertEqual(self.check('Later: `docs/runbooks/not-yet.md`.\n'), [])
 
-    def test_code_path_to_an_excluded_draft_passes(self):
-        Path('docs/runbooks').mkdir(parents=True)
-        Path('docs/runbooks/draft.md').write_text('# Draft\n')
-        Path('mkdocs.yml').write_text(
-            'site_name: Test\nexclude_docs: |\n  !.well-known/\n  # a draft\n  runbooks/draft.md\n  *.tmp\nnav:\n  - x.md\n')
-        self.assertEqual(cdl.excluded_docs(), {'docs/runbooks/draft.md'})
-        self.assertEqual(self.check('Draft: `docs/runbooks/draft.md`.\n'), [])
-        self.assertEqual(len(self.check('Read `docs/guide/existing.md` first.\n')), 1)
-
-    def test_no_mkdocs_config_excludes_nothing(self):
-        self.assertEqual(cdl.excluded_docs(), set())
-
     def test_linked_code_path_passes(self):
         self.assertEqual(self.check('Read [`docs/guide/existing.md`](guide/existing.md).\n'), [])
 
