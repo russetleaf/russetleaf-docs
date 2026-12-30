@@ -3,12 +3,12 @@
 The experiment card for filling a node's ephemeral storage until the kubelet reports `DiskPressure`, one of the four experiments of [ADR 1023](../phase-1-russetleaf-dev/adr/1023-reliability-practice.md), built in Phase 1 step 8.6. It states the hypothesis, the measures, the expected outcome, the blast radius and the abort condition before any run, and holds one row per run in its results table; each run also adds a results file `docs/chaos/<YYYY-MM-DD>-node-disk-fill.md`.
 
 > [!IMPORTANT]
-> Drafted on 2026-12-29 from the [step 8.6 spec](../specs/phase-1/8.6-chaos-and-postmortems.md), whose decision 3 is decided (A: an unprivileged Job writing to an `emptyDir`, settled by the agent on 2026-12-28). Four points wait on the spec's pending decisions and are marked **PENDING** below: the experiment's name (decision 5), whether it runs in staging first (decision 1), whether its first run may be in production at all (decision 7) and whether it runs attended (decision 2). Nothing has been run.
+> Drafted on 2026-12-29 from the [step 8.6 spec](../specs/phase-1/8.6-chaos-and-postmortems.md), on its decision 3's recommended option (A: an unprivileged Job writing to an `emptyDir`). Decision 3 is **PENDING** the operator, since filling a production node's disk is a production change; the agent's settling of it on 2026-12-28 was withdrawn on 2026-12-29. Five points wait on the spec's pending decisions and are marked **PENDING** below: the method (decision 3), the experiment's name (decision 5), whether it runs in staging first (decision 1), whether its first run may be in production at all (decision 7) and whether it runs attended (decision 2). Nothing has been run.
 
 - **Name:** `node-disk-fill`, and the Job `node-disk-fill-test`, by the spec's proposed `<target>-<fault>` rule and the [naming standard](../standards/naming.md)'s temporary test pod rule, **PENDING** the spec's decision 5.
 - **Fault:** a node's ephemeral storage filled from inside one pod.
 - **Node:** `rl-onprem-cp01`, which holds no Prometheus. It is chosen as the node expected to hold no MariaDB primary, but the primary can move to any node that runs a replica (a failover, a drain or a restart of the node that held it), so it may be on `rl-onprem-cp01` on the day of a run; the check before every run (below) confirms that it is not.
-- **Method:** the spec's decision 3, A: a Job with no privilege, at the `restricted` Pod Security level, writing to an `emptyDir` (below).
+- **Method:** the spec's decision 3, recommended option A: a Job with no privilege, at the `restricted` Pod Security level, writing to an `emptyDir` (below), **PENDING** the spec's decision 3.
 
 ## Why this method
 
