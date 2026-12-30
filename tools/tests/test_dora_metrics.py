@@ -20,10 +20,13 @@ import dora_metrics as dm
 GITOPS = "russetleaf/russetleaf-gitops"
 CODE = "russetleaf/russetleaf-wordpress"
 NY = dm.NEW_YORK
+CRITICAL = "C0CRIT0001"  # stands for #rl-critical's channel ID
+OTHER = "C0DEPL0001"  # stands for another channel, such as #rl-deploys
 
 
 def opts(**overrides):
-    base = dict(dm.DEFAULTS, time_source="record", labels_since=None)
+    base = dict(dm.DEFAULTS, time_source="record", labels_since=None,
+                incident_channel_id=CRITICAL)
     base.update(overrides)
     return base
 
@@ -143,7 +146,7 @@ class ClassifyTest(unittest.TestCase):
         self.assertFalse(second["rework"])
 
     def test_emergency_fix_is_rework_and_marks_failure(self):
-        body = ("- **Type:** emergency, https://rl.slack.com/archives/C0123/p1700000000\n"
+        body = ("- **Type:** emergency, https://rl.slack.com/archives/C0CRIT0001/p1700000000\n"
                 "Fixes the outage from russetleaf-gitops#30.")
         records = [deployment(30, "2027-04-02T12:00:00Z"),
                    deployment(31, "2027-04-02T14:00:00Z", labels=["emergency"], body=body)]
@@ -154,10 +157,21 @@ class ClassifyTest(unittest.TestCase):
 
     def test_incident_link_alone_is_rework(self):
         records = [deployment(32, "2027-04-03T12:00:00Z",
-                              body="See https://rl.slack.com/archives/C0123/p1700000001")]
+                              body="See https://rl.slack.com/archives/C0CRIT0001/p1700000001")]
         (only,) = dm.classify(records, opts())
         self.assertTrue(only["rework"])
         self.assertFalse(only["failed"])
+
+    def test_link_to_another_channel_is_not_rework(self):
+        records = [deployment(33, "2027-04-03T12:00:00Z",
+                              body=f"See https://rl.slack.com/archives/{OTHER}/p1700000002")]
+        (only,) = dm.classify(records, opts())
+        self.assertFalse(only["rework"])
+
+    def test_channel_id_is_checked(self):
+        for bad in ("rl-critical", "C0123", "C0CRIT0001|.*", ""):
+            with self.assertRaises(Exception, msg=bad):
+                dm.incident_link(bad)
 
     def test_normal_deployment_ends_the_search(self):
         records = [deployment(40, "2027-04-04T12:00:00Z"),
@@ -260,7 +274,8 @@ class MainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source, output = Path(tmp, "records.json"), Path(tmp, "dora.prom")
             source.write_text(json.dumps(records), encoding="utf-8")
-            code = dm.main(["--go-live", "2027-03-01", "--records-in", str(source),
+            code = dm.main(["--go-live", "2027-03-01", "--incident-channel-id", CRITICAL,
+                            "--records-in", str(source),
                             "--output", str(output), "--now", "2027-03-20T00:00:00Z"])
             text = output.read_text(encoding="utf-8")
         self.assertEqual(code, 0)

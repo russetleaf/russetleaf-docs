@@ -18,7 +18,8 @@ DORA's (https://dora.dev/guides/dora-metrics/), as the spec's "Approach" sets th
   - failed deployment recovery time: from a failed deployment to the one that rolled it back or
     fixed it; the month's median
   - deployment rework rate: the share of deployments labeled `emergency` or linking an incident
-    thread (a Slack permalink)
+    thread (a Slack permalink to `#rl-critical`, where ADR 1046 opens every SEV1 and SEV2;
+    Slack's permalinks carry the channel's ID, not its name, so --incident-channel-id is required)
 Each run recomputes the whole history from go-live, per calendar month in New York time
 (ADR 1062), plus the last 30 days (`window="last_30_days"`); nothing is accumulated.
 
@@ -40,8 +41,9 @@ at 60 requests an hour). --records-out saves the collected records as JSON, and 
 computes from such a file without calling GitHub.
 
 Usage:
-  tools/dora_metrics.py --go-live 2027-03-01 --output dora.prom
-  tools/dora_metrics.py --go-live 2027-03-01 --records-in records.json --output dora.prom
+  tools/dora_metrics.py --go-live 2027-03-01 --incident-channel-id <channel-id> --output dora.prom
+  tools/dora_metrics.py --go-live 2027-03-01 --incident-channel-id <channel-id> \
+      --records-in records.json --output dora.prom
 """
 import argparse
 import base64
@@ -66,7 +68,6 @@ DEFAULTS = {
     "overlay_path": "apps/wordpress/overlays/onprem",
     "tag_file": "apps/wordpress/overlays/onprem/kustomization.yaml",
     "tag_pattern": r"newTag:\s*[\"']?(v\d+\.\d+\.\d+)",
-    "incident_link_pattern": r"https://[a-z0-9-]+\.slack\.com/archives/[A-Z0-9]+/p\d+",
     "metric_prefix": "rl_dora",
 }
 
@@ -214,6 +215,20 @@ def effective_labels(deployment, labels_since):
     return labels
 
 
+def channel_id(value):
+    """A Slack channel ID (`C0123ABCD`), checked so it can go into a pattern as it is."""
+    if not re.fullmatch(r"[CG][A-Z0-9]{6,}", value):
+        raise argparse.ArgumentTypeError(f"not a Slack channel ID: {value!r}")
+    return value
+
+
+def incident_link(incident_channel_id):
+    """A pattern matching permalinks to messages in #rl-critical only (ADR 1046's incident
+    threads); a link to any other channel is not an incident thread."""
+    return re.compile(rf"https://[a-z0-9-]+\.slack\.com/archives/"
+                      rf"{re.escape(channel_id(incident_channel_id))}/p\d+")
+
+
 def references(deployment, number, gitops_repo):
     """Whether a deployment's pull request names the GitOps pull request `number`."""
     body = deployment.get("body", "") + "\n" + deployment.get("title", "")
@@ -229,7 +244,7 @@ def references(deployment, number, gitops_repo):
 def classify(deployments, opts):
     """Each deployment with its time, time source, labels, and failure and rework facts."""
     labels_since = opts.get("labels_since")
-    incident = re.compile(opts["incident_link_pattern"])
+    incident = incident_link(opts["incident_channel_id"])
     out = []
     for d in sorted(deployments, key=lambda x: x["merged_at"]):
         use_record = opts["time_source"] == "record" and d.get("record_at")
@@ -422,7 +437,9 @@ def main(argv=None):
     parser.add_argument("--overlay-path", default=DEFAULTS["overlay_path"])
     parser.add_argument("--tag-file", default=DEFAULTS["tag_file"])
     parser.add_argument("--tag-pattern", default=DEFAULTS["tag_pattern"])
-    parser.add_argument("--incident-link-pattern", default=DEFAULTS["incident_link_pattern"])
+    parser.add_argument("--incident-channel-id", required=True, type=channel_id,
+                        help="the Slack channel ID of #rl-critical; only permalinks to it count "
+                             "as incident threads")
     parser.add_argument("--now", type=parse_time, help="for tests: the time of the run (ISO 8601)")
     parser.add_argument("--records-in", help="compute from this JSON file instead of GitHub")
     parser.add_argument("--records-out", help="also save the collected records as JSON")
@@ -433,7 +450,7 @@ def main(argv=None):
 
     opts = {k: getattr(args, k) for k in (
         "gitops_repo", "code_repo", "service", "overlay_path", "tag_file", "tag_pattern",
-        "incident_link_pattern", "metric_prefix", "time_source", "labels_since")}
+        "incident_channel_id", "metric_prefix", "time_source", "labels_since")}
     now = args.now or dt.datetime.now(dt.timezone.utc)
 
     if args.records_in:
