@@ -6,7 +6,7 @@
 - **Issue:** none (work outside a plan step)
 - **Plan:** [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) ("Instructions live in `AGENTS.md`, a format most coding agents read"); improvement [I1-56](../../phase-1-russetleaf-dev/improvements.md#the-list)
 - **Tier / estimate:** not a plan step / 20.5 to 30.5 hours, plus decision 2's trial: 2 to 3 for decision 1, 4.5 to 6.5 for decision 2, 5 to 7 for decision 3 (2 to 3 for the move, 3 to 4 for the reorder), 3 to 4 for decision 4, about 2 for decision 5 and 4 to 6 for decision 6 (the agent's estimates in each brief)
-- **Status:** Draft
+- **Status:** In progress: built and merged on 2026-12-30 except the items listed under [Outcome](#outcome), with one pending decision ([`omitClaudeMd` for the read-only agents](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents))
 - **Dates:** started 2026-12-29; finished YYYY-MM-DD
 
 ## Goal
@@ -29,7 +29,7 @@ The answers are recorded here and in the decision log as they come. With decisio
 
 ## Decisions
 
-All six decisions are answered.
+All six decisions are answered. One decision raised by the build, on `omitClaudeMd`, is pending the operator ([below](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)).
 
 ### Decision 1 of 6: replace the prose descriptions of hooks with one sentence and a pointer
 
@@ -206,18 +206,67 @@ Source: the operator's question on 2026-12-29 ("isn't this redundant?"; "is ther
 
 **Trims decision 2 (answered A, 2026-12-30).** `russetleaf-llm-summarizer` follows decision 5, so its stricter "agents never merge" line is removed in [#13](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/13). Option B (a recorded exception to decision 5) and option C (an exception until Phase 2 step 1.1b) were not chosen. The reason: OWASP LLM06's human approval of high-impact actions is met by decision 5's production-change line, which the guard hook and the `main` rulesets enforce, and a second rule in one repository would create a contradiction (decision log, 2026-12-30).
 
+### Pending decision (2026-12-30): `omitClaudeMd` for the read-only agents
+
+**Decision 1 of 1: whether the scanner, the verifier and the reviewer start without `CLAUDE.md`.** Pending the operator. Category 1: it changes which instructions, including the security rules under **Never**, those agents load, a control the operator decides. Quotes read on 2026-12-30.
+
+**The problem:** decision 3 asked that the read-only agents get `omitClaudeMd` "only where their own prompt already reads the files they need", checked in the same change. Each subagent now loads `CLAUDE.md` and, through its `@AGENTS.md` import, `AGENTS.md`: 9,804 and 23,130 bytes on `main` at 17bf33ed, about 33 KB per run, most of it session mechanics (pacing, state files, the **Open items** section) a read-only agent never acts on. The three agents differ in what they need: the **verifier** (tools `Read`, `Grep`, `Glob`, `WebFetch`, `WebSearch`) takes everything from its task and its own prompt; the **reviewer** reviews against `AGENTS.md`, `CLAUDE.md` and the agent setup README, and its prompt already names them; the **scanner** applies `AGENTS.md`'s "Ask the operator first" categories and `CLAUDE.md`'s "Briefs are kept ready", which its prompt names but does not tell it to read. The installed Claude Code is 2.1.352.
+
+**The standard:**
+
+- Anthropic, [Subagents](https://code.claude.com/docs/en/sub-agents), the frontmatter table: "`omitClaudeMd` | No | Set to `true` to start this subagent without the user, project, and local CLAUDE.md files in its initial context; managed policy files still load, except for managed subagents. Use it for subagents that take everything they need from the delegation prompt. Ignored when the agent runs as the main session agent via `--agent` or the `agent` setting. Requires Claude Code v2.1.271 or later".
+- The same page, "What loads at startup": "every level of the CLAUDE.md hierarchy the main conversation loads, including [...] any `AGENTS.md` files loaded as project instructions. The built-in Explore, Plan, and `web-fetch` agents skip this." and "The main conversation still has your CLAUDE.md when it reads these subagents' results, so most rules don't need to reach the subagent itself. If a rule must, such as "ignore the `vendor/` directory," restate it in the prompt you give Claude when delegating."
+- OWASP, [LLM06:2025 Excessive Agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/): "Limit the functions that are implemented in LLM extensions to the minimum necessary.", "Limit the permissions that LLM extensions are granted to other systems to the minimum necessary" and "Implement authorization in downstream systems rather than relying on an LLM to decide if an action is allowed or not."
+- No industry standard found on which instruction files an agent's context loads; OWASP LLM06 bears on it only in that the limits that hold are the tool lists and the deny rules, not the instructions.
+
+**Options:**
+
+- **A: the verifier only.** Add `omitClaudeMd: true` to `.claude/agents/verifier.md`; the scanner and the reviewer keep loading both files, since they apply rules from them. What gets built: one frontmatter line, the [agent setup README](../../agents/README.md)'s agents section, and a trial run of the verifier that checks its report still quotes word for word with URLs. Cost: about 1 hour; $0. Risk: low; the verifier has no `Bash`, `Edit` or `Write`, so the rules it stops loading (staging, pushing, credential text on a command line) do not apply to its tools, and `permissions.deny` still governs its `Read` calls; whether the guard hook fires on the tool calls of a subagent was not checked in this session. Work later: none. Departure: none.
+- **B: all three, each prompt told to read what it needs.** As A, and the scanner's and the reviewer's prompts open by reading `AGENTS.md`, `CLAUDE.md` and the README with `Read`. Cost: about 2 hours; $0. Risk: medium; the files are then read in most runs anyway, so the saving is small, and a rule reaches those agents only when the prompt remembers to point at it. Work later: each prompt kept in step with the layers. Departure: none.
+- **C: none; close the check.** All three keep loading both files. Cost: none. Risk: low; each run carries about 33 KB of rules it mostly does not use, against Anthropic's advice that "most rules don't need to reach the subagent itself". Work later: none. Departure: none.
+
+**Recommendation: A.** Anthropic's page describes `omitClaudeMd` for "subagents that take everything they need from the delegation prompt", which fits the verifier and not the scanner or the reviewer; and, as OWASP LLM06 puts it, the limits of the verifier rest on its tool list and the deny rules ("authorization in downstream systems"), not on the instructions it would stop loading.
+
 ## Tasks
 
 - [x] Decision 3 answered and recorded in the decision log, with I1-56 and the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) note rewritten
 - [x] Decision 2 answered and recorded in the decision log, with the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) Update note
 - [x] Decisions 1, 4, 5 and 6 answered and recorded here and in the decision log, with the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) Update note for decision 5 and [I1-216](../../phase-1-russetleaf-dev/improvements.md#the-list) for the build
-- [ ] Decision 1: the hook prose replaced by one sentence and a pointer per rule, each hook's docstring checked against the removed prose, and the four contradictions resolved in favor of the code
-- [ ] Decision 4: rule 3 reworded, and `tools/check_agents_size.py` with its test, in pre-commit and the shared `doc-checks` workflow (warning until the file is under 24 KiB)
-- [ ] Decision 5: the merge rule's **Always** and **Never** lines in `AGENTS.md`, the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) Scope sentence and option A's wording, and the guard hook's refusal of `gh pr merge` on a filled **Change** section, with its test
-- [ ] Decision 6: [`docs/agents/README.md`](../../agents/README.md) with its new ADR and the `nav` and plan-table entries, the shared-rule check in `doc-checks`, and the other four repositories' `AGENTS.md` cut to their own rules and the pointer
-- [ ] The `handoff` skill and the style guide's merged "Setup guides" section, built with the same change, and the trial that Claude Code lists the linked skill (falling back to option A if it does not)
-- [ ] The reorder of `AGENTS.md` and the move of the Claude-only rules into `CLAUDE.md`, built in one change
-- [ ] The read-only agents' `omitClaudeMd` checked, as decision 3 sets out
+- [x] Decision 1: the hook prose replaced by one sentence and a pointer per rule, each hook's docstring checked against the removed prose, and the four contradictions resolved in favor of the code (docstrings completed in [pull request #903](https://github.com/russetleaf/russetleaf-docs/pull/903), the prose replaced in [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902), both 2026-12-30; the audit's record is under [Outcome](#outcome))
+- [ ] Decision 4: rule 3 reworded, and `tools/check_agents_size.py` with its test, in pre-commit and the shared `doc-checks` workflow (warning until the file is under 24 KiB): rule 3, the check, its test, its pre-commit hook and [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) merged in [pull request #904](https://github.com/russetleaf/russetleaf-docs/pull/904) and [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902); left: the `doc-checks` workflow step, and the switch to `--fail` (see [Outcome](#outcome))
+- [x] Decision 5: the merge rule's **Always** and **Never** lines in `AGENTS.md`, the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) Scope sentence and option A's wording, and the guard hook's refusal of `gh pr merge` on a filled **Change** section, with its test (the hook check merged in [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905), 2026-12-30)
+- [ ] Decision 6: [`docs/agents/README.md`](../../agents/README.md) with its new ADR and the `nav` and plan-table entries, the shared-rule check in `doc-checks`, and the other four repositories' `AGENTS.md` cut to their own rules and the pointer: the README, [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) and the entries merged in [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902) and [pull request #904](https://github.com/russetleaf/russetleaf-docs/pull/904); the four trims merged in [`russetleaf-gitops` #145](https://github.com/russetleaf/russetleaf-gitops/pull/145), [`russetleaf-infra` #201](https://github.com/russetleaf/russetleaf-infra/pull/201), [`russetleaf-wordpress` #47](https://github.com/russetleaf/russetleaf-wordpress/pull/47) and [`russetleaf-llm-summarizer` #13](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/13), with the trims decisions recorded in [pull request #920](https://github.com/russetleaf/russetleaf-docs/pull/920); left: the shared-rule check, and the README's generated part (see [Outcome](#outcome))
+- [x] The `handoff` skill and the style guide's merged "Setup guides" section, built with the same change, and the trial that Claude Code lists the linked skill (falling back to option A if it does not): merged in [pull request #900](https://github.com/russetleaf/russetleaf-docs/pull/900); the trial passed, Claude Code listing `handoff` from the link `.claude/skills/handoff` (observed 2026-12-30), so option B stands
+- [x] The reorder of `AGENTS.md` and the move of the Claude-only rules into `CLAUDE.md`, built in one change: [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902), 2026-12-30, which took `AGENTS.md` from 68,662 bytes to under the 24 KiB budget
+- [x] The read-only agents' `omitClaudeMd` checked, as decision 3 sets out: the field exists, and whether to set it is [pending the operator](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)
+
+## Outcome
+
+**Merged on 2026-12-30:**
+
+| Pull request | What it built |
+|---|---|
+| [`russetleaf-docs` #899](https://github.com/russetleaf/russetleaf-docs/pull/899) | Decisions 1, 4, 5 and 6 recorded here and in the decision log |
+| [`russetleaf-docs` #900](https://github.com/russetleaf/russetleaf-docs/pull/900) | Decision 2: the `handoff` skill in `.agents/skills/handoff/`, the link `.claude/skills/handoff`, and the style guide's merged "Setup guides" section |
+| [`russetleaf-docs` #902](https://github.com/russetleaf/russetleaf-docs/pull/902) | Decisions 1, 3, 4, 5 and 6 in the files: `AGENTS.md` reordered and cut to under 24 KiB, the Claude-only rules in `CLAUDE.md` under `## Claude Code`, hook prose replaced by pointers, rule 3 reworded, the merge rule's two lines, and [`docs/agents/README.md`](../../agents/README.md) |
+| [`russetleaf-docs` #903](https://github.com/russetleaf/russetleaf-docs/pull/903) | Decision 1: the hooks' docstrings made complete before the prose was removed |
+| [`russetleaf-docs` #904](https://github.com/russetleaf/russetleaf-docs/pull/904) | Decision 4: `tools/check_agents_size.py`, its test, the `agents-size` pre-commit hook and [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) |
+| [`russetleaf-docs` #905](https://github.com/russetleaf/russetleaf-docs/pull/905) | Decision 5: the guard hook's refusal of `gh pr merge` on a production change, with its tests |
+| [`russetleaf-docs` #920](https://github.com/russetleaf/russetleaf-docs/pull/920) | Trims decisions 1 and 2 recorded |
+| [`russetleaf-docs` #925](https://github.com/russetleaf/russetleaf-docs/pull/925) | `CLAUDE.md` and the records updated once #905 merged: the refusal is in force |
+| [`russetleaf-gitops` #145](https://github.com/russetleaf/russetleaf-gitops/pull/145), [`russetleaf-infra` #201](https://github.com/russetleaf/russetleaf-infra/pull/201), [`russetleaf-wordpress` #47](https://github.com/russetleaf/russetleaf-wordpress/pull/47), [`russetleaf-llm-summarizer` #13](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/13) | Decision 6: each repository's `AGENTS.md` cut to its own rules and the pointer to the shared file |
+
+**Decision 2's trial passed:** Claude Code lists the `handoff` skill through the link `.claude/skills/handoff` (observed 2026-12-30), so the files stay in `.agents/skills/handoff/` and option B stands.
+
+**Decision 1's audit, as the record shows:** [pull request #903](https://github.com/russetleaf/russetleaf-docs/pull/903) states that it completed the docstrings of `tools/claude_guard_hook.py`, `tools/claude_open_items_hook.py` and `tools/claude_usage.py` against the prose then in `AGENTS.md`, "so that the `AGENTS.md` edit [...] removes no information", describing the code where the two differed, and that the four contradictions were gone. It merged before [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902) removed the prose. The reviewer's read of #902 compared the old and new rule text, not the docstrings, and restored the rules it found dropped (listed in #902's body); #902 also left one docstring line naming `AGENTS.md`, since corrected to name `CLAUDE.md` and the skill. No separate report of a docstring audit after #902 is in `russetleaf-agent-state`. A spot check on 2026-12-30 of the figures and terms the removed prose gave (the 0.95 aim, the floor's `ceil` and its cap of 16, the 98% and 90% stops, the 6-hour staleness, the 30- and 60-minute scanner limits, the wait and watch words, the fence languages, the `Example:` and `(not to be run)` exemptions, the `wl-paste -n | cmp -s` form, the `Agents stopped at threshold:` and `No background work available:` lines, the brief's parts, the burn rate and the seven-day window) found each one in the hooks' docstrings or code; `direnv exec`, which no hook checks, is in the `handoff` skill.
+
+**Left:**
+
+- **The `doc-checks` workflow step for the size check** (decision 4): a signed commit on the local branch `agent/wip/d4-workflow`, not pushed, since agents cannot push workflow files; it waits on the operator's push.
+- **The size check's switch to a failure** (decision 4; [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)): `AGENTS.md` is now under the 24 KiB budget, but the `agents-size` pre-commit hook and the workflow step above still run `tools/check_agents_size.py` without `--fail`, so it only warns.
+- **The shared-rule check** in `doc-checks` (decision 6): being built.
+- **The README's generated part** (decision 6, "generated in part from the files so it cannot drift"): being built.
+- **`omitClaudeMd` for the read-only agents:** [pending the operator](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents).
 
 ## Test
 
