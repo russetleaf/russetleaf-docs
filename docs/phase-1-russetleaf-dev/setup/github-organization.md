@@ -379,12 +379,15 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     - **Redirect URL** (GitHub's pages call it **Callback URL**) and **Setup URL:** empty; **Expire user authorization tokens:** left selected; **Request user authorization (OAuth) during installation**, **Enable Device Flow** and **Redirect on update:** cleared; **Webhook:** **Active** cleared
     - **Permissions,** every other one left at **No access** (GitHub lists reading environments under **Actions**, and changing them and the rulesets under **Administration**; its permissions page also lists a **Rulesets** permission for reading rulesets, which the form did not offer on 2026-12-24):
 
-        | Permission | `russetleaf-opentofu-read` | `russetleaf-opentofu` |
-        |---|---|---|
-        | Repository permissions → **Actions** | Read-only | Read-only |
-        | Repository permissions → **Administration** | Read-only | Read and write |
-        | Repository permissions → **Metadata** | Read-only (set by GitHub) | Read-only (set by GitHub) |
-        | Organization permissions → **Administration** | Read-only | Read and write |
+        | Permission | `russetleaf-opentofu-read` | `russetleaf-opentofu` | The step that uses it |
+        |---|---|---|---|
+        | Repository permissions → **Actions** | Read-only | Read-only | Step 2.4: the environments |
+        | Repository permissions → **Administration** | Read-only | Read and write | Step 2.4: the rulesets and the environments |
+        | Repository permissions → **Metadata** | Read-only (set by GitHub) | Read-only (set by GitHub) | Step 2.4 (set by GitHub for every App) |
+        | Organization permissions → **Administration** | Read-only | Read and write | Step 2.4: the Actions policy, the allow-list and the default workflow token |
+        | Organization permissions → **Variables** | Read-only | Read and write | The agent merge gate: the organization Actions variable `MERGE_GATE_APPROVER` ([agent merge gate setup guide](agent-merge-gate.md), Part 4; its spec's decision 13, answered A on 2026-12-30) |
+
+        An App created before the merge gate lacks **Variables**; Part 4 of the [agent merge gate setup guide](agent-merge-gate.md) adds it to an existing App and approves it on the installation.
 
     - **Where can this GitHub App be installed?:** **Only on this account**
 
@@ -440,7 +443,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     unset -f b64url; unset app n item cid iid now hp sig resp
     ```
 
-    Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`); then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
+    Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`), and one entry for the organization's **Variables**, `"read"` (`"write"` for `russetleaf-opentofu`), whose key GitHub's reference for the token's `permissions` does not list (checked 2026-12-30), so it is read from the output; then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
 8. **Delete the downloaded files** once both items check out: `shred -u ~/Downloads/russetleaf-opentofu*.private-key.pem`.
 9. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button); the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
 
