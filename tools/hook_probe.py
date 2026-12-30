@@ -4,8 +4,10 @@
 
 The tool reads sample tool calls from a file and reports what the guard hook
 (tools/claude_guard_hook.py) would decide for each, without the live hook judging them,
-since they never appear on a live command line. It is proposed as the sanctioned way to
-probe the hook (pending the operator, brief 286). Run it on a samples file:
+since they never appear on a live command line. With the hook's unit tests in tools/tests/,
+it is the sanctioned way to test the hook's decisions; AGENTS.md ("Never route around a
+refusal") forbids testing them by typing or disguising a command on a live command line
+(brief 286, answered E, decision log 2026-12-30). Run it on a samples file:
 
     python3 tools/hook_probe.py <samples-file>
 

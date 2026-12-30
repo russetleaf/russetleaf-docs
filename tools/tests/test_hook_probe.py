@@ -103,10 +103,11 @@ class HookProbeTest(unittest.TestCase):
         self.assertEqual(seen['event'], {'tool_name': 'Read', 'tool_input': {'file_path': 'x'}, 'cwd': '/w'})
         self.assertEqual(os.environ.get('HOME'), before)
 
-    def test_the_docstring_marks_the_rule_as_pending(self):
+    def test_the_docstring_states_the_settled_rule(self):
         doc = ' '.join(hook_probe.__doc__.split())
-        self.assertIn('proposed as the sanctioned way to probe the hook (pending the operator, brief 286)', doc)
-        self.assertNotIn('only sanctioned way', doc)
+        self.assertIn("it is the sanctioned way to test the hook's decisions", doc)
+        self.assertIn('brief 286, answered E', doc)
+        self.assertNotIn('pending the operator', doc)
 
     def test_stub_reports_an_unreadable_body(self):
         result = hook_probe.StubGh(None)(['gh'])
