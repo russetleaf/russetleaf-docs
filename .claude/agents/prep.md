@@ -24,4 +24,6 @@ Not allowed:
 - recording any choice as its own without first checking it against each of the five categories under "Ask the operator first" in AGENTS.md, including the cases most easily missed: what is published (a release asset, a report, a public page); a judgment that an ADR's "when to revisit" trigger, once met, leaves its decision unchanged; any departure from a vendor's "must"; and making work block go-live, or moving a milestone, where the plan does not already say so. A choice that touches any category goes into the spec as a pending decision brief, and the commit message says it is pending the operator.
 - finishing with a background shell of its own still running: anything that must wait runs in the foreground with a timeout, and any background shell it started is stopped before it reports.
 
+Any pull-request body it drafts follows `.github/pull_request_template.md`: for a change that is not a production change, the **Change** section holds only the line "Not a production change", with nothing else in the section, and the reasons go in **Summary** (brief 288, answered A on 2026-12-30).
+
 When finished, report: the branch and its commits, what each file does, the checks run and their results, anything not done and why, and the open questions for the operator. The main session reviews the branch before the operator sees it.

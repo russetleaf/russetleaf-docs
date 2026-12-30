@@ -42,6 +42,14 @@ repos:
         pass_filenames: false
         verbose: true
         files: ^(AGENTS\.md|tools/check_agents_size\.py)$
+      # The shared AGENTS.md holds every rule the agent setup README lists (decision 6, option A);
+      # the other repos' AGENTS.md are checked in repo mode by the doc-checks workflow
+      - id: agents-shared
+        name: AGENTS.md holds every shared rule docs/agents/README.md lists
+        entry: python3 tools/check_agents_shared.py --source AGENTS.md
+        language: unsupported
+        pass_filenames: false
+        files: ^(AGENTS\.md|docs/agents/README\.md|tools/check_agents_shared\.py)$
       - id: agents-readme
         name: agent setup README's generated sections are current (docs/agents/README.md)
         entry: python3 tools/gen_agents_readme.py --check
