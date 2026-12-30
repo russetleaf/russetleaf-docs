@@ -79,7 +79,7 @@ Doing a theme's rows in one change reduces the overhead each change carries (a p
 ## When to revisit
 
 - The weekly progress review is off track and a phase's roadmap is re-baselined.
-- The operator answers the Phase 2 roadmap's decision 2 or 3, or the step 8.7 spec's decision 1 or 2.
+- The operator answers the Phase 2 roadmap's decision 2 or 3, or the step 8.7 spec's decision 1, 2 or 3.
 - Step 7.6's version-age report is first produced (recommendation 3), and then at each quarterly review of the improvements list.
 - [ADR 1037](../phase-1-russetleaf-dev/adr/1037-project-phases.md)'s "When to revisit" is met: the EKS site's requirements become more pressing than the AI pipeline's, or a phase turns out too large to finish.
 - Phase 1 step 9.3 closes, since its review reorders the improvements list.
