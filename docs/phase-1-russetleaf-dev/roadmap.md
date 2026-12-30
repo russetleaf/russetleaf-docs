@@ -13,7 +13,7 @@ This schedule replaces the one set at the baseline of 2026-12-01 at 20 hours a w
 - **Remaining work:** every unfinished step at its estimate midpoint (the **target**) or its high end (the **latest**), times the performance factor, less the hours already tracked for a step under way.
 - **Performance factor: 0.64** on 2026-12-28: every hour tracked under a step or `pm` since the baseline of 2026-12-01 (146.4), over the estimate midpoints of the 12 steps started and finished since then (230.5). It counts `pm`, rework, hand-off preparation, specs written ahead for later steps and the hours on unfinished steps, so it does not depend on each hour carrying the right step's tag. Counting only the hours tagged to the finished steps would give 0.45, leaving out the 17% of the hours spent on `pm`. The GAO calls a factor measured this way "a best-case EAC" ([Project Future Performance](https://gaoinnovations.gov/cost-guide/project-future-performance.html)), which is why the latest dates use the high ends; the weekly review recomputes it.
 - **Order:** the Core tier first (in plan order), then step 9.3 (the post go-live review of the [improvements list](improvements.md)), then the other Extended steps, then the Advanced steps, as the plan recommends.
-- **Estimates:** the plan's focused-hour ranges, as re-estimated on 2026-12-01 (step 2.0 raised by 4 hours on 2026-12-07, step 6.1 by 2–3 hours on 2026-12-27 for containerd's default AppArmor profile, step 7.2 by 3–4 hours the same day for kube-bench on Talos, step 8.2 by 1–2 hours the same day for DORA's five metrics, and step 4.5 by 8–12 hours on 2026-12-28 for the scope its failover test added). Each step's estimate is checked against its spec when the spec is written. **Start** is the first working day after the previous milestone's target date (M3: its first session); the Projects board's Roadmap view draws each milestone's issues from its start to its latest date.
+- **Estimates:** the plan's focused-hour ranges, as re-estimated on 2026-12-01 (step 2.0 raised by 4 hours on 2026-12-07, step 6.1 by 2–3 hours on 2026-12-27 for containerd's default AppArmor profile, step 7.2 by 3–4 hours the same day for kube-bench on Talos, step 8.2 by 1–2 hours the same day for DORA's five metrics, step 4.5 by 8–12 hours on 2026-12-28 for the scope its failover test added, and step 4.7 by 4 hours on 2026-12-29 for the Talos alerts of its decision 12B, which adds about 2.6 forecast hours to milestone M3 and moves only M3's latest date, by one day). Each step's estimate is checked against its spec when the spec is written. **Start** is the first working day after the previous milestone's target date (M3: its first session); the Projects board's Roadmap view draws each milestone's issues from its start to its latest date.
 - **Waiting:** work that waits on someone else (an AWS review, a delivery, data that has to build up) is started early enough to be ready when the step that needs it begins; the [lead times](#lead-times) table lists each one. The estimates count no waiting, so a lead time started late costs calendar days the dates above do not show; at this pace, two rows no longer fit (the table says which).
 
 ## Milestones
@@ -22,14 +22,14 @@ This schedule replaces the one set at the baseline of 2026-12-01 at 20 hours a w
 |---|---|---|---|---|---|---|---|
 | **M1 Foundations** | 0.1–0.3, 1.1, 1.2, 2.0, 2.1 | 56–88 (0.1–0.3 done) | Wed, Dec 2, 2026 | Tue, Dec 29, 2026 | Wed, Jan 6, 2027 | Mon, Dec 21, 2026 | 143.5 (61.5 for the steps estimated) |
 | **M2 Cluster up** | 2.2 | 30–45 | Wed, Dec 30, 2026 | Wed, Jan 13, 2027 | Thu, Jan 21, 2027 | Tue, Dec 15, 2026 | 13.9 |
-| **M3 AWS, GitOps and platform services** | 2.1b, 2.3, 2.4, 3.1, 4.1–4.7 | 152–242 (36–46 left, forecast) | Mon, Dec 21, 2026 | Sun, Jan 3, 2027 | Mon, Jan 4, 2027 | | |
+| **M3 AWS, GitOps and platform services** | 2.1b, 2.3, 2.4, 3.1, 4.1–4.7 | 156–246 (39–49 left, forecast) | Mon, Dec 21, 2026 | Sun, Jan 3, 2027 | Tue, Jan 5, 2027 | | |
 | **M4 WordPress live with staging and promotion** | 5.1–5.7, 5.10, 5.12 | 122–198 (100–124 forecast) | Mon, Jan 4, 2027 | Fri, Jan 15, 2027 | Tue, Jan 19, 2027 | | |
 | **M5 Core tier complete and published** | 6.1, 6.3, 9.2 | 68–108 (56–68 forecast) | Sun, Jan 17, 2027 | Fri, Jan 22, 2027 | Thu, Jan 28, 2027 | | |
 | **M6 Production hardening and operations** | 6.5, 7.1, 9.3, 2.5, 5.8, 5.9, 5.11, 6.2, 6.4, 7.2–7.6, 7.8–7.16, 9.1 | 231–384 (195–244 forecast) | Sun, Jan 24, 2027 | Tue, Feb 16, 2027 | Sun, Feb 28, 2027 | | |
 | **M7 Advanced practices; Phase 1 complete** | 7.7, 8.1–8.9 | 147–233 (121–148 forecast) | Wed, Feb 17, 2027 | Wed, Mar 3, 2027 | Thu, Mar 18, 2027 | | |
-| **Total remaining** | | **622–1,009 (508–631 forecast)** | | | | | |
+| **Total remaining** | | **626–1,013 (511–634 forecast)** | | | | | |
 
-The whole of Phase 1 is ~841–1,342 hours ([plan](plan.md#priorities-and-time-estimates)). **Est. hours** are the plan's raw ranges for the milestone's steps; the forecast hours are what is left of them, times the performance factor, at the midpoints and the high ends.
+The whole of Phase 1 is ~845–1,346 hours ([plan](plan.md#priorities-and-time-estimates)). **Est. hours** are the plan's raw ranges for the milestone's steps; the forecast hours are what is left of them, times the performance factor, at the midpoints and the high ends.
 
 **The next weeks** (at the targets):
 
@@ -58,7 +58,7 @@ Each re-baseline is kept as a frozen file in `baselines/`, with its assumptions,
 |---|---|---|---|---|
 | **M1 Foundations** | Dec 29, 2026 / Jan 6, 2027 | Dec 21, 2026 (actual) | Dec 21, 2026 (actual) | 0 days |
 | **M2 Cluster up** | Jan 13 / Jan 21, 2027 | Dec 15, 2026 (actual) | Dec 15, 2026 (actual) | 0 days |
-| **M3 AWS, GitOps and platform services** | Mar 19 / Apr 12, 2027 | Jan 3 / Jan 4, 2027 | Jan 3 / Jan 4, 2027 | 0 days |
+| **M3 AWS, GitOps and platform services** | Mar 19 / Apr 12, 2027 | Jan 3 / Jan 4, 2027 | Jan 3 / Jan 5, 2027 | 0 days |
 | **M4 WordPress live with staging and promotion** | May 14 / Jun 21, 2027 | Jan 15 / Jan 19, 2027 | Jan 15 / Jan 19, 2027 | 0 days |
 | **M5 Core tier complete and published** | Jun 15 / Jul 28, 2027 | Jan 22 / Jan 28, 2027 | Jan 22 / Jan 28, 2027 | 0 days |
 | **M6 Production hardening and operations** | Sep 30 / Dec 10, 2027 | Feb 16 / Feb 28, 2027 | Feb 16 / Feb 28, 2027 | 0 days |
