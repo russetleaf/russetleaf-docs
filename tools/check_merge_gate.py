@@ -50,11 +50,13 @@ Input, as JSON:
                   a pattern ending in `/` matches everything under that folder.
   --files FILE    the changed files: `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files`
                   (each file's "filename" and, for a rename, "previous_filename"); required with
-                  --production-paths.
+                  --production-paths. GitHub's endpoint lists at most 3000 files, so the number
+                  read must equal the pull request's "changed_files", or the gate fails closed.
 
 Exit 0: the gate passes. Exit 1: a production change without the approval, or a head commit that
 differs from the event's. Exit 2: input or configuration that cannot be read (fail closed):
-unreadable JSON, a missing body or head commit, reviews or files that are not a list, a pattern
+unreadable JSON, a missing body or head commit, reviews or files that are not a list, a number of
+changed files read that differs from (or has no) the pull request's "changed_files", a pattern
 file with no patterns, an approver that is not a numeric ID, or no approver set for a production
 change.
 
@@ -145,10 +147,31 @@ def read_reviews(values):
     return reviews
 
 
-def read_files(values):
-    """Return every path a pull request changes, renames' old paths included."""
+def changed_files_count(value):
+    """Return the pull request's "changed_files" from a pull request, an event or a combined
+    object, or None when it has none."""
+    pull = value.get('pull_request', value) if isinstance(value, dict) else None
+    count = pull.get('changed_files') if isinstance(pull, dict) else None
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        return None
+    return count
+
+
+def read_files(values, expected=None):
+    """Return every path a pull request changes, renames' old paths included.
+
+    GitHub's list of a pull request's files stops at 3000, so the number of files read must equal
+    `expected`, the pull request's "changed_files"; a missing count or a different number is
+    unreadable (fail closed), since an unlisted file could be a production path."""
+    items = read_pages(values, 'changed files')
+    if expected is None:
+        raise Unreadable('the pull request has no changed_files count to check the file list '
+                         'against')
+    if len(items) != expected:
+        raise Unreadable(f'{len(items)} changed files were read but the pull request has '
+                         f'{expected} (GitHub lists at most 3000)')
     paths = []
-    for item in read_pages(values, 'changed files'):
+    for item in items:
         name = item.get('filename')
         if not isinstance(name, str) or not name:
             raise Unreadable('a changed file has no filename')
@@ -298,7 +321,8 @@ def main(argv=None):
         if args.production_paths:
             patterns = read_patterns(read_file(args.production_paths))
         if args.files:
-            files = read_files(load_json_values(read_file(args.files)))
+            files = read_files(load_json_values(read_file(args.files)),
+                               changed_files_count(values[0]))
         code, message = gate(body, head, reviews, args.approver.strip(), files, patterns,
                              read_head)
     except Unreadable as error:

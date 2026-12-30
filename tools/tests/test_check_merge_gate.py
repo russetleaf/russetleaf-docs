@@ -52,8 +52,11 @@ def review(state, commit=HEAD, login=APPROVER_LOGIN, user_id=int(APPROVER)):
     return {'user': {'login': login, 'id': user_id}, 'state': state, 'commit_id': commit}
 
 
-def pull(body, head=HEAD):
-    return {'number': 7, 'body': body, 'head': {'sha': head}}
+def pull(body, head=HEAD, changed_files=1):
+    value = {'number': 7, 'body': body, 'head': {'sha': head}}
+    if changed_files is not None:
+        value['changed_files'] = changed_files
+    return value
 
 
 class GateTest(unittest.TestCase):
@@ -164,8 +167,22 @@ class ProductionPathsTest(unittest.TestCase):
 
     def test_a_rename_out_of_a_production_path_counts(self):
         files = gate.read_files([[{'filename': 'old/ci.yml',
-                                   'previous_filename': '.github/workflows/ci.yml'}]])
+                                   'previous_filename': '.github/workflows/ci.yml'}]], 1)
         self.assertTrue(gate.production_paths(files, PATTERNS))
+
+    def test_fewer_files_read_than_changed_files_is_unreadable(self):
+        # GitHub's file list stops at 3000; a longer pull request lists only part of it.
+        page = [{'filename': f'docs/file-{n}.md'} for n in range(3000)]
+        with self.assertRaises(gate.Unreadable):
+            gate.read_files([page], 3001)
+
+    def test_no_changed_files_count_is_unreadable(self):
+        with self.assertRaises(gate.Unreadable):
+            gate.read_files([[{'filename': 'docs/overview.md'}]], None)
+
+    def test_changed_files_count_from_an_event(self):
+        self.assertEqual(gate.changed_files_count({'pull_request': pull('', changed_files=4)}), 4)
+        self.assertIsNone(gate.changed_files_count(pull('', changed_files=None)))
 
 
 class MainTest(unittest.TestCase):
@@ -226,6 +243,23 @@ class MainTest(unittest.TestCase):
                                      extra={'production-paths': '.github/workflows/\n',
                                             'files': files})
         self.assertEqual(code, 1, output)
+
+    def test_file_count_differing_from_changed_files_fails_closed(self):
+        files = json.dumps([{'filename': 'docs/overview.md'}])
+        code, output = self.run_main(json.dumps(pull(NOT_PRODUCTION, changed_files=3001)),
+                                     json.dumps([]),
+                                     extra={'production-paths': '.github/workflows/\n',
+                                            'files': files})
+        self.assertEqual(code, 2)
+        self.assertIn('3000', output)
+
+    def test_files_without_a_changed_files_count_fail_closed(self):
+        files = json.dumps([{'filename': 'docs/overview.md'}])
+        code, _ = self.run_main(json.dumps(pull(NOT_PRODUCTION, changed_files=None)),
+                                json.dumps([]),
+                                extra={'production-paths': '.github/workflows/\n',
+                                       'files': files})
+        self.assertEqual(code, 2)
 
     def test_null_body_is_not_production(self):
         self.assertEqual(self.run_main(json.dumps(pull(None)), approver=None)[0], 0)
