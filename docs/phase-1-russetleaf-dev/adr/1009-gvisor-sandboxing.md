@@ -53,7 +53,7 @@ Constraints: on-premises nodes have 8 GB of RAM; Talos offers official system ex
 
 - WordPress under gVisor proves too slow: run it with seccomp only, and record the load-test results.
 - More memory on the on-premises nodes, or a need for VM-level isolation: reconsider Kata.
-- AWS validating an alternate CNI plugin, such as Cilium, for pods in Nitro Sandboxes, or Bottlerocket gaining Nitro Sandbox support (from AWS or Bottlerocket): reconsider isolated pods for WordPress on EKS, in place of its dedicated node pool (Update of 2026-12-29). Running untrusted code on EKS: reconsider a sandboxed runtime there.
+- AWS validating an alternate CNI plugin, such as Cilium, for pods in Nitro Sandboxes, or Bottlerocket gaining Nitro Sandbox support (from AWS or Bottlerocket): reconsider isolated pods for WordPress on EKS, in place of its dedicated node pool (Update of 2026-12-29). This trigger's wording is pending the operator's confirmation (the agent's wording). Running untrusted code on EKS: reconsider a sandboxed runtime there.
 
 ## Pending revisit (2026-12-29)
 
