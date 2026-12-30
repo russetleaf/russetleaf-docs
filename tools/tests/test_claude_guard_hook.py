@@ -416,7 +416,7 @@ MARKDOWN_READ_ALLOWED = [
     "sed -n '3,9p' docs/bash.md", 'head -n 5 docs/bash.md', 'tail -n 3 docs/source.md', 'cat docs/bash.md',
 ]
 
-# PENDING brief 286 (option E): pipes of readers and filters, grep -c, and sed -n with
+# Brief 286 (answered E): pipes of readers and filters, grep -c, and sed -n with
 # regular-expression addresses and p only. Each was refused by v3.1 (a pipe, or a sed address
 # that is not a line number) and runs nothing.
 MARKDOWN_READ_WIDER_ALLOWED = [
@@ -430,7 +430,7 @@ MARKDOWN_READ_WIDER_ALLOWED = [
     "grep -c 'python3 x' docs/x.md | sort >> ~/.local/state/russetleaf/open-items.md",
 ]
 
-# PENDING brief 286 (option E): still refused after the widening. A pipe into anything off the
+# Brief 286 (answered E): still refused after the widening. A pipe into anything off the
 # allowlist, a write by a filter, sed commands other than p, addresses that could end at a
 # different slash for sed than for the pattern, and an append before the last stage.
 MARKDOWN_READ_WIDER_REFUSED = [
@@ -477,13 +477,13 @@ class CheckTest(unittest.TestCase):
                 self.assertIsNone(claude_guard_hook.check(command))
 
     def test_wider_markdown_reads_are_allowed(self):
-        """PENDING brief 286 (option E)."""
+        """Brief 286 (answered E)."""
         for command in MARKDOWN_READ_WIDER_ALLOWED:
             with self.subTest(command=command):
                 self.assertIsNone(claude_guard_hook.check(command))
 
     def test_wider_markdown_reads_exempt_no_run_or_write(self):
-        """PENDING brief 286 (option E): none of these is exempt, so each is checked as by v3,
+        """Brief 286 (answered E): none of these is exempt, so each is checked as by v3,
         and each that runs a Markdown file is refused."""
         for command in MARKDOWN_READ_WIDER_REFUSED:
             with self.subTest(command=command):

@@ -58,8 +58,9 @@ the append, if any, on the last, each from a fixed allowlist with fixed options
 (`-c` among them); `sed -n` with addresses (line numbers, `$`, or regular expressions between
 slashes with no slash, backslash or bracket inside) and `p` only; `git show <rev>:<path>.md`;
 and the filters wc, sort and uniq with listed short flags (no `sort -o`, no second operand to
-uniq). The pipe, the filters and the regular-expression addresses are PENDING brief 286
-(option E): they widen reads only, of files the Read and Grep tools already reach. awk and
+uniq). The pipe, the filters and the regular-expression addresses come from brief 286
+(answered E, 2026-12-30): they widen reads only, of files the Read and Grep tools already
+reach. awk and
 every interpreter are not on the list: their programs cannot be checked safely. Any other
 command is checked as before, so a form not listed fails closed.
 
@@ -273,7 +274,7 @@ READ_FLAGS = {
     'rg': ('nicHlvwxoFsq', 'mABCe'),
 }
 NUMERIC_OPTIONS = set('mABC')
-# PENDING brief 286 (option E, the wider read allowlist): filters that may stand at any stage
+# Brief 286 (answered E, the wider read allowlist): filters that may stand at any stage
 # of a pipe of readers, with only these flags (no option that takes a value, no long option:
 # sort -o, sort -T and uniq's second operand write files, so they are off the list).
 FILTER_FLAGS = {
@@ -281,7 +282,7 @@ FILTER_FLAGS = {
     'sort': 'nrufb',
     'uniq': 'cdui',
 }
-# A sed address: a line number, `$`, or (PENDING brief 286) a regular expression between
+# A sed address: a line number, `$`, or (brief 286) a regular expression between
 # slashes holding no slash, backslash, bracket or new line, so that sed and this pattern end
 # it at the same slash (an escaped `\/` or a `[/]` could hide a w or e command from the
 # pattern). Each address or range is followed by p alone; no w, e, s, r or ! is ever matched.
@@ -428,7 +429,7 @@ def options_allowed(words, flags, takes_value):
 
 def pipe_stages(command):
     """Return the command split at each `|` outside quotes, or None when a stage is empty
-    (`||`, a leading or trailing `|`) or a quote is not closed. PENDING brief 286."""
+    (`||`, a leading or trailing `|`) or a quote is not closed. Brief 286."""
     stages, current, quote = [], [], None
     for c in command:
         if quote:
@@ -449,7 +450,7 @@ def pipe_stages(command):
 
 
 def markdown_read(command):
-    """Return True if the command is one simple command, or (PENDING brief 286) a pipe of
+    """Return True if the command is one simple command, or (brief 286) a pipe of
     simple commands, each of which only reads or filters from the allowlist (READ_FLAGS,
     SED_PRINT, GIT_BLOB, FILTER_FLAGS), the last optionally appending its output to a
     Markdown document outside code folders; such a command does not run a Markdown file."""
