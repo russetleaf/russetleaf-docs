@@ -59,7 +59,7 @@ GitHub's page: [registering a GitHub App](https://docs.github.com/en/apps/creati
     - **Description:** `Backstage's access to the RussetLeaf repositories (catalog, TechDocs and software templates)`
     - **Homepage URL:** `https://portal.russetleaf.dev`
     - **Callback URL** (the screen showed **Redirect URL** on 2026-12-24; check on the screen): empty. People do not sign in to Backstage through GitHub (the spec's decision 1 signs them in through Dex or Cloudflare Access), so the App needs no callback. **Expire user authorization tokens:** leave selected: "GitHub strongly recommends that you leave this option selected" ([registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)). **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared. **Setup URL:** empty. **Redirect on update:** cleared.
-    - **Webhook:** clear **Active**. The App receives no events, so the **Webhook URL**, **Webhook secret** and **SSL verification** fields do not apply.
+    - **Webhook** (**PENDING decision 5**, the App's scope; every option of the spec's decision 5 builds it this way): clear **Active**, and make no webhook secret. Backstage: "There's also currently no part of Backstage that makes use of the webhook" ([GitHub Apps, Backstage](https://backstage.io/docs/integrations/github/github-apps)). The App receives no events, so the **Webhook URL**, **Webhook secret** and **SSL verification** fields do not apply.
     - **Permissions:** set each permission in the table below, and leave every other repository, organization and account permission at **No access**. GitHub's page writes the write level as **Read & write**; the screen showed **Read and write** on 2026-12-24. Each permission is from Backstage's list ([GitHub Apps, Backstage](https://backstage.io/docs/integrations/github/github-apps)), with its access under each option of the spec's decision 5 and the part of step 8.3 that uses it. **Every row is PENDING decision 5:** set the access of the option the operator chose, and replace this table with that option's column once it is answered:
 
         | Permission | Access (**PENDING decision 5**) | Used by (step 8.3) |
@@ -75,7 +75,7 @@ GitHub's page: [registering a GitHub App](https://docs.github.com/en/apps/creati
 
         **Variables**, **Secrets** and **Environments** stay at **No access** under every option: Backstage needs them only "if templates include" them, and the spec's template includes none.
 
-    - **Where can this GitHub App be installed?:** **Only on this account**.
+    - **Where can this GitHub App be installed?** (**PENDING decision 5**, the App's scope; every option of the spec's decision 5 builds it this way): **Only on this account**. Backstage: "The created GitHub App is private by default, this is most likely what you want for github.com" ([GitHub Apps, Backstage](https://backstage.io/docs/integrations/github/github-apps)).
 
 4. Click **Create GitHub App**. **Expected:** the App's settings page, showing **App ID** and **Client ID** (the section's name is not in GitHub's page; check on the screen). Nothing needs copying, since Part 5 reads both from GitHub's API. If GitHub reports that the name is already in use, stop: a new name needs the naming standard and the spec changed first.
 5. **Check the App exists** (read-only):
@@ -99,7 +99,7 @@ GitHub's pages: [managing private keys for GitHub Apps](https://docs.github.com/
 GitHub's page: [installing your own GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app). <!-- style: allow -->
 
 1. On the App's settings (as in Part 3, step 1), in the left sidebar, click **Install App**, then **Install** next to `russetleaf`.
-2. Select **All repositories**. Backstage reads every repository's `catalog-info.yaml` and docs, and the template works in repositories created after the installation (the new service's repository, under either option of decision 2); and Backstage states "We only respect global Organization installs right now" ([GitHub Apps, Backstage](https://backstage.io/docs/integrations/github/github-apps)), which is why the spec's option C was not offered.
+2. **PENDING decision 5** (the App's scope; every option of the spec's decision 5 builds it this way): select **All repositories**. Backstage reads every repository's `catalog-info.yaml` and docs, and the template works in repositories created after the installation (the new service's repository, under either option of decision 2); and Backstage states "We only respect global Organization installs right now" ([GitHub Apps, Backstage](https://backstage.io/docs/integrations/github/github-apps)).
 3. Click **Install**. **Expected:** the installation's settings page in the organization, showing **All repositories**.
 4. **Check the installation:**
 
@@ -321,7 +321,7 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
 - [ ] No `russetleaf-portal.*.private-key.pem` is left in `~/Downloads` (Part 6).
 - [ ] `rl/onprem/backstage/github-app` holds `appId`, `clientId`, `clientSecret` (**PENDING decision 5**) and `privateKey`, matching the items (Part 7).
 - [ ] The catalog reads the four repositories' `catalog-info.yaml` through the App: the step 8.3 spec's acceptance script prints `0 missing`, and Backstage's log shows no GitHub authentication error.
-- [ ] The template's test service is published through the App: its repository holds the skeleton, its pull requests to `russetleaf-gitops` (and, under option B, `russetleaf-infra`) are opened by `russetleaf-portal[bot]`, and its first CI run passes, as the spec's acceptance criteria set.
+- [ ] The template's test service is published through the App: its repository holds the skeleton, its pull requests to `russetleaf-gitops` (and, under the spec's decision 2's option B, `russetleaf-infra`) are opened by `russetleaf-portal[bot]`, and its first CI run passes, as the spec's acceptance criteria set.
 
 ## If something goes wrong
 
