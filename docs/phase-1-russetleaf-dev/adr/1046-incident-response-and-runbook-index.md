@@ -5,6 +5,8 @@
 - **Applies to:** both sites
 - **Phase:** 1 (the process, the index and most runbooks). Later: Phase 2 adds its credentials to the leak runbook; Phase 3 adds the AWS WAF steps and the stuck-teardown runbook.
 
+> **Update (2026-12-29):** Talos v1.15.0 was released on 2026-12-23 ([Talos: Release v1.15.0](https://github.com/siderolabs/talos/releases/tag/v1.15.0)); the "Disaster Recovery" reference below cites the v1.14 documentation, and is read again against the v1.15 documentation by the steps that write `etcd-recovery.md` and `replace-node.md` (7.10 and 7.11). The release notes have an etcd section (configuration documents, lifecycle and CA rotation), which those steps read with the documentation.
+
 ## Context
 
 The project plans runbooks for **changes and losses**: one per alert, a rollback runbook per layer ([ADR 1016](1016-rollback-strategy.md)), the [disaster recovery plan](../disaster-recovery.md), CA rotation ([ADR 1035](1035-platform-security.md)), the privacy runbooks ([ADR 1036](1036-compliance-frameworks-and-privacy.md)) and the compromised-container runbook ([ADR 1045](1045-container-forensics.md)). A review of the plans found gaps on the **incident** side, where something is actively wrong and the normal path (Git, then Argo CD) is unavailable or not enough:
