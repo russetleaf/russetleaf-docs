@@ -9,6 +9,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** the shared Renovate preset, `renovate/default.json`, auto-merges only patch updates of GitHub Actions and the `.mise.toml` tools; patch updates to platform charts are not auto-merged and are normal changes the operator merges, since a platform chart's patch can touch Cilium, Argo CD or storage, which [ADR 1063](1063-change-management.md) rates high risk. The risk tiers below are corrected to match.
 
+> **Update (2026-12-29, ADR review):** WPScan's free plan is not only a daily limit but a license condition: "For non‑commercial use, the API can be used up to 25 API calls per day." and "The WPScan API requires a paid license for commercial use." ([WPScan: "Pricing"](https://wpscan.com/pricing/), read 2026-12-29). Whether the project's use needs a paid license, stays on the free plan as non-commercial use, or moves to another source is pending the operator as decision 15 of the [step 5.1 spec](../../specs/phase-1/5.1-wordpress-image.md#decisions). The Consequences line on WPScan's free tier is corrected to match.
+
 ## Context
 
 The project has many layers that need regular updates: WordPress core, plugins and themes; base images; the summarizer's Python dependencies; platform components (Cilium, Argo CD, Kyverno, Falco, Loki and others); Talos and Kubernetes on premises; EKS, AMIs, RDS and ElastiCache on AWS; OpenTofu providers; CLI tools and GitHub Actions; and the models. The design already pins versions (images by digest, charts, OpenTofu), disables WordPress's in-place updates (`DISALLOW_FILE_MODS`), and has ci kind tests, on-demand staging, promotion pull requests and Argo Rollouts canaries. What was missing was one consistent strategy, plus coverage of WordPress plugin vulnerabilities (which Trivy does not detect) and of end-of-life versions.
@@ -41,7 +43,7 @@ The project has many layers that need regular updates: WordPress core, plugins a
 - Updates are small, frequent, reviewed and reversible; nothing drifts from Git.
 - Weekly review effort (mostly reading Renovate pull requests), and a monthly maintenance session.
 - Plugins must be installable through Composer (WPackagist covers the WordPress.org directory; premium plugins would need another source).
-- WPScan's free tier limits daily requests; the weekly and per-build scans fit within it for a small plugin list.
+- WPScan's free plan allows 25 API calls a day for non-commercial use only, and commercial use needs a paid license (the Update note of 2026-12-29); the weekly and per-build scans fit within the daily limit for a small plugin list.
 - Platform updates are not covered by staging; local rehearsal and canary-free rollback (Git revert) are the safeguards.
 
 ## When to revisit
@@ -70,4 +72,4 @@ The project has many layers that need regular updates: WordPress core, plugins a
 - Snyk: ["Troubleshoot fixing vulnerabilities with Snyk Open Source"](https://docs.snyk.io/scan-fix-and-prevent/scan-with-snyk/snyk-open-source/manage-vulnerabilities/troubleshoot-fixing-vulnerabilities-with-snyk-open-source), checked 2026-12-27
 - WordPress: ["Editing wp-config.php"](https://developer.wordpress.org/advanced-administration/wordpress/wp-config/), checked 2026-12-27
 - WPackagist: ["WPackagist: Manage your WordPress® plugins and themes with Composer"](https://wpackagist.org/), checked 2026-12-27
-- WPScan: ["Pricing"](https://wpscan.com/pricing/), checked 2026-12-27
+- WPScan: ["Pricing"](https://wpscan.com/pricing/), checked 2026-12-29

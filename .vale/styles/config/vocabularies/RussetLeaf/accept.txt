@@ -56,6 +56,7 @@ Fulcio
 Galera
 GDPR
 gitleaks
+Gloo
 GRUB
 Grype
 gVisor
@@ -153,6 +154,7 @@ Suricata
 Syft
 Talos
 talosconfigs?
+tc
 tcpdump
 teardowns?
 Tekton
@@ -234,6 +236,7 @@ Longhorn
 Microsoft
 Phase (?:\d|N)
 Predis
+Prisma
 Prometheus
 Prowler
 RDS Proxy

@@ -78,13 +78,19 @@ nav:
       - Runbook index: runbooks.md
       - A credential may have leaked: runbooks/credential-leak.md
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
+      - Forensics drill on EKS: runbooks/forensics-drill-eks.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
+      - Rollback drill on EKS: runbooks/rollback-drill-eks.md
   - Exercise program: exercises.md
+  - Chaos experiments:
+      - "Node disk fill": chaos/node-disk-fill.md
   - Security:
       - Security policy: security/policy.md
       - Risk register: security/risk-register.md
       - Statement of applicability: security/controls-matrix.md
+      - "Appendix: NIST SP 800-190 checklist": security/controls-matrix-sp800-190.md
+      - "Appendix: NIST SP 800-218 (SSDF) checklist": security/controls-matrix-ssdf.md
       - Threat model: security/threat-model.md
       - Supplier register: security/suppliers.md
       - Cryptography inventory: security/cryptography.md
@@ -347,4 +353,5 @@ nav:
       - "Phase 3 step 5.5: Register EKS with the Argo CD hub": specs/phase-3/5.5-register-eks-with-the-argo-cd-hub.md
   - Templates:
       - ADR template: adr/0000-template.md
+      - Postmortem template: postmortems/TEMPLATE.md
       - Step spec template: specs/TEMPLATE.md
