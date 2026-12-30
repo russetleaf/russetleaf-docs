@@ -208,7 +208,7 @@ Source: the operator's question on 2026-12-29 ("isn't this redundant?"; "is ther
 
 ### Pending decision (2026-12-30): `omitClaudeMd` for the read-only agents
 
-**Decision 1 of 1: whether the scanner, the verifier and the reviewer start without `CLAUDE.md`.** Pending the operator. Category 1: it changes which instructions, including the security rules under **Never**, those agents load, a control the operator decides. Quotes read on 2026-12-30.
+**Decision 1 of 1: whether the scanner, the verifier and the reviewer start without `CLAUDE.md`.** Pending the operator. Category 1: it changes which instructions, including the security rules under **Never**, those agents load, a control the operator decides. Quotes verified 2026-12-30.
 
 **The problem:** decision 3 asked that the read-only agents get `omitClaudeMd` "only where their own prompt already reads the files they need", checked in the same change. Each subagent now loads `CLAUDE.md` and, through its `@AGENTS.md` import, `AGENTS.md`: 9,804 and 23,130 bytes on `main` at 17bf33ed, about 33 KB per run, most of it session mechanics (pacing, state files, the **Open items** section) a read-only agent never acts on. The three agents differ in what they need: the **verifier** (tools `Read`, `Grep`, `Glob`, `WebFetch`, `WebSearch`) takes everything from its task and its own prompt; the **reviewer** reviews against `AGENTS.md`, `CLAUDE.md` and the agent setup README, and its prompt already names them; the **scanner** applies `AGENTS.md`'s "Ask the operator first" categories and `CLAUDE.md`'s "Briefs are kept ready", which its prompt names but does not tell it to read. The installed Claude Code is 2.1.352.
 
