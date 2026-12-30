@@ -2,8 +2,8 @@ name: docs-deploy
 
 # Publishes the site to GitHub Pages from main. It is kept apart from docs.yml, which
 # also runs on pull requests, so a pull request never shows a skipped deploy check. The
-# build steps are docs.yml's; keep the two in step. The checks run in docs.yml, and main
-# takes changes only through pull requests whose required checks pass.
+# checks and build steps are docs.yml's; keep the two in step. As before, the publish
+# waits for the doc checks and the build.
 
 on:
   push:
@@ -19,7 +19,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  checks:
+    # The same checks every repo runs, through the reusable workflow.
+    uses: ./.github/workflows/doc-checks.yml
+    with:
+      standard-ref: ${{ github.sha }}
+
   build:
+    needs: checks
     # A manual run from another branch publishes nothing.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
