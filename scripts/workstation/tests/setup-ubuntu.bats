@@ -38,7 +38,7 @@ function stub_full_run() {
 
   make_isolated_bin
   fake_os_release ubuntu 24.04
-  for util in awk touch mkdir install; do
+  for util in awk touch mkdir install sort; do
     ln -s "$(command -v "${util}")" "${BIN}/${util}"
   done
   stub_script sudo "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/sudo.log'
@@ -49,17 +49,23 @@ if [[ \"\$1\" == tee ]]; then
 fi
 exit 0"
   stub_script dpkg-query 'exit 1'
-  stub dpkg amd64
+  # dpkg: the architecture, and the gh package's file list, which holds /usr/bin/gh
+  # unless GH_FILES gives another list
+  stub_script dpkg 'if [[ "$1" == -L ]]; then
+  printf "%s\\n" "${GH_FILES-/usr/bin/gh}"
+else
+  echo amd64
+fi'
   stub_script curl 'exit 0'
   # Each repository's key check reads the primary keys' fingerprints from gpg's
-  # output (the GitHub CLI's keyring holds two keys); BAD_KEY names a repository
-  # whose key has another fingerprint
+  # output (the GitHub CLI's keyring holds two keys, or those GH_FPRS names, in
+  # its order); BAD_KEY names a repository whose key has another fingerprint
   stub_script gpg 'if [[ "$1" == "--show-keys" ]]; then
   case "${@: -1}" in
     *claude-code*) fprs=(31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE) ;;
     *docker*) fprs=(9DC858229FC7DD38854AE2D88D81803C0EBFCD88) ;;
     *mise*) fprs=(24853EC9F655CE80B48E6C3A8B81C9D17413A06D) ;;
-    *githubcli*) fprs=(2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325) ;;
+    *githubcli*) fprs=(${GH_FPRS:-2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325}) ;;
   esac
   [[ -n "${BAD_KEY:-}" && "${@: -1}" == *"${BAD_KEY}"* ]] && fprs=(0000000000000000000000000000000000000000)
   for fpr in "${fprs[@]}"; do
@@ -131,6 +137,47 @@ exit 255"
   [[ "${output}" == *"the github-cli repository key does not have the expected fingerprint 2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325"* ]]
   grep -qx 'rm -f /etc/apt/keyrings/githubcli-archive-keyring.gpg /etc/apt/sources.list.d/github-cli.list' "${BATS_TEST_TMPDIR}/sudo.log"
   run grep -q 'install -y gh$' "${BATS_TEST_TMPDIR}/sudo.log"
+  [ "${status}" -ne 0 ]
+}
+
+@test "the GitHub CLI keyring's two keys are accepted in either order" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  GH_FPRS="2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325" run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  GH_FPRS="7F38BBB59D064DBCB3D84D725612B36462313325 2C6106201985B60E6C7AC87323F3D4EA75716059" run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -q 'install -y gh$' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "a GitHub CLI keyring with an extra key exits 65 and installs nothing from it" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  GH_FPRS="7F38BBB59D064DBCB3D84D725612B36462313325 2C6106201985B60E6C7AC87323F3D4EA75716059 0000000000000000000000000000000000000000" \
+    run_isolated "${SETUP}"
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the github-cli repository key does not have the expected fingerprint"* ]]
+  run grep -q 'install -y gh$' "${BATS_TEST_TMPDIR}/sudo.log"
+  [ "${status}" -ne 0 ]
+}
+
+@test "a GitHub CLI keyring missing one of the two keys exits 65 and installs nothing from it" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  GH_FPRS="7F38BBB59D064DBCB3D84D725612B36462313325" run_isolated "${SETUP}"
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"(found: 7F38BBB59D064DBCB3D84D725612B36462313325)"* ]]
+  run grep -q 'install -y gh$' "${BATS_TEST_TMPDIR}/sudo.log"
+  [ "${status}" -ne 0 ]
+}
+
+@test "a gh package that does not install /usr/bin/gh exits 71 before the account is created" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  GH_FILES="/usr/local/bin/gh" run_isolated "${SETUP}"
+  [ "${status}" -eq 71 ]
+  [[ "${output}" == *"the gh package does not install /usr/bin/gh (dpkg -L gh does not list it)"* ]]
+  run grep -q 'useradd' "${BATS_TEST_TMPDIR}/sudo.log"
   [ "${status}" -ne 0 ]
 }
 

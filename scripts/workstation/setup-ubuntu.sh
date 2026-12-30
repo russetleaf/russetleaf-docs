@@ -129,7 +129,7 @@ function init_script() {
   readonly ERR_BAD_KEY=65     # A downloaded repository key has the wrong fingerprint
   readonly ERR_UNSUPPORTED=69 # Not Ubuntu 24.04
   readonly ERR_CLAMD=70       # clamd.conf names no local socket
-  readonly ERR_GH_PATH=71     # /usr/bin/gh is not root-owned, or others can write to it
+  readonly ERR_GH_PATH=71     # gh's package lacks /usr/bin/gh, or it is not root-owned or others can write to it
   readonly ERR_CLAMAV_DB=75   # freshclam did not download the signatures in time
   readonly ERR_ROOT=77        # Run as root
   readonly ERR_CONFLICT=78    # Docker snap or conflicting packages installed
@@ -200,7 +200,8 @@ Exit codes:
   65   A repository key does not have its expected fingerprint
   69   Not Ubuntu 24.04
   70   ClamAV's clamd.conf names no local socket
-  71   /usr/bin/gh is not owned by root, or others can write to it
+  71   The gh package does not install /usr/bin/gh, or it is not owned by root,
+       or others can write to it
   75   freshclam did not download ClamAV's signatures in time
   77   Run as root
   78   The Docker snap or a conflicting package is installed
@@ -283,12 +284,14 @@ function append_once() {
 #   $2 (required): URL of the signing key
 #   $3 (required): Key file; a .gpg name is converted from ASCII armor, unless the
 #                  key's URL also ends in .gpg (a binary key, saved as it is)
-#   $4 (required): The expected primary-key fingerprints, in the keyring's order,
-#                  separated by spaces (one for a single key)
+#   $4 (required): The expected primary-key fingerprints, in any order, separated
+#                  by spaces (one for a single key); the keyring must hold exactly
+#                  these, since its order is not published
 #   $5 (required): The deb line
 ########################################
 function add_apt_repo() {
   local name="$1" key_url="$2" key_file="$3" expected="$4" deb_line="$5" found
+  local -a expected_fprs found_fprs
 
   sudo install -m 0755 -d "${KEYRING_DIR}"
   if [[ "${key_file}" == *.gpg && "${key_url}" != *.gpg ]]; then
@@ -297,10 +300,14 @@ function add_apt_repo() {
     sudo curl -fsSL "${key_url}" -o "${key_file}"
   fi
   # The fingerprint of each primary key (the fpr record after a pub record), not
-  # of its subkeys, joined by spaces
-  found="$(gpg --show-keys --with-colons "${key_file}" |
-    awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { printf "%s%s", sep, $10; sep = " "; want = 0 }')"
-  if [[ "${found}" != "${expected}" ]]; then
+  # of its subkeys, sorted, so the keyring's order does not matter; an extra or a
+  # missing key still fails the comparison
+  mapfile -t found_fprs < <(gpg --show-keys --with-colons "${key_file}" |
+    awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }' | LC_ALL=C sort)
+  read -ra expected_fprs <<<"${expected}"
+  mapfile -t expected_fprs < <(printf '%s\n' "${expected_fprs[@]}" | LC_ALL=C sort)
+  found="${found_fprs[*]}"
+  if [[ "${found}" != "${expected_fprs[*]}" ]]; then
     sudo rm -f "${key_file}" "${SOURCES_DIR}/${name}.list"
     die "${ERR_BAD_KEY}" "the ${name} repository key does not have the expected fingerprint ${expected} (found: ${found:-none}); removed it"
   fi
@@ -593,7 +600,7 @@ function install_github_cli() {
 #   None
 ########################################
 function install_github_cli_system() {
-  local arch key_file="${KEYRING_DIR}/githubcli-archive-keyring.gpg" owner mode
+  local arch key_file="${KEYRING_DIR}/githubcli-archive-keyring.gpg" files owner mode
 
   log_step "The GitHub CLI at ${GH_SYSTEM_PATH} (from GitHub's signed apt repository, owned by root)"
   arch="$(dpkg --print-architecture)"
@@ -602,6 +609,11 @@ function install_github_cli_system() {
   apt_get update
   apt_get install -y gh
 
+  # GitHub's guide does not name the binary's path, so confirm from the package's
+  # own file list that it installs GH_SYSTEM_PATH, the path rl-agent-gh runs
+  if ! files="$(dpkg -L gh 2>/dev/null)" || ! grep -Fqx "${GH_SYSTEM_PATH}" <<<"${files}"; then
+    die "${ERR_GH_PATH}" "the gh package does not install ${GH_SYSTEM_PATH} (dpkg -L gh does not list it); check the package with: dpkg -L gh"
+  fi
   read -r owner mode < <(stat -c '%u %a' "${GH_SYSTEM_PATH}")
   if [[ "${owner}" != 0 ]] || ((8#${mode} & 8#022)); then
     die "${ERR_GH_PATH}" "${GH_SYSTEM_PATH} must be owned by root and writable by no one else (found uid ${owner}, mode ${mode}); reinstall it with: sudo apt-get install --reinstall gh"
