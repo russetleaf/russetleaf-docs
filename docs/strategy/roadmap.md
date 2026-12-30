@@ -32,7 +32,7 @@ What comes after the work in progress, in what order, and why. The [ADRs](../ove
 
 ### 3. End of support, pending the operator
 
-- The [improvements list](../phase-1-russetleaf-dev/improvements.md)'s row I1-108 (**Deferred**): "Community support for Talos 1.14 ended on 2026-12-23 and 1.15.0 is out"; the upgrade is node by node through the planned runbook `docs/runbooks/upgrade-talos-kubernetes.md`, after checking that Cilium 1.20 is tested on it.
+- The [improvements list](../phase-1-russetleaf-dev/improvements.md)'s row I1-108 (**Deferred**): "Community support for Talos 1.14 ended on 2026-12-23 and 1.15.0 is out"; the upgrade is node by node through the [Talos and Kubernetes upgrade runbook](../runbooks/upgrade-talos-kubernetes.md), after checking that Cilium 1.20 is tested on it.
 - Row I1-11 (**Deferred**): the workstation's upgrade to Ubuntu 26.04 LTS, after porting the setup script, its tests and the CI test container.
 - A component out of support receives no security fixes, so every later feature built on it inherits that exposure; bringing it back into support first keeps the fixes flowing to everything built afterwards. The update deadlines themselves are [ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md)'s.
 - **Missing input:** step 7.6's version-age report, which lists every component's end-of-support date, does not exist yet ([Phase 1 plan](../phase-1-russetleaf-dev/plan.md#progress-checklist)). Until it does, this section lists only the rows already in the improvements list; once it exists, its dates are added here as the order in which components are upgraded.

@@ -79,6 +79,14 @@ nav:
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
       - Roll back Kyverno when it blocks deployments: runbooks/rollback-kyverno.md
+      - Roll back an application release: runbooks/rollback-applications.md
+      - Roll back a broken configuration change: runbooks/rollback-configuration.md
+      - Roll back a platform component: runbooks/rollback-platform.md
+      - Roll back an OpenTofu change: runbooks/rollback-opentofu.md
+      - Roll back a secret: runbooks/rollback-secrets.md
+      - Restore lost or corrupted data: runbooks/rollback-data.md
+      - Restore resources deleted by mistake: runbooks/restore-deleted-resources.md
+      - Upgrade Talos and Kubernetes: runbooks/upgrade-talos-kubernetes.md
       - Rollback drill on EKS: runbooks/rollback-drill-eks.md
       - Sign-in to the cluster is lost: runbooks/lost-access.md
   - Exercise program: exercises.md
