@@ -915,7 +915,7 @@ class UsageStopTest(unittest.TestCase):
 
     def test_away_stops_at_97(self):
         self.away()
-        self.save(five=95.0)
+        self.save(five=95.0, seven=90.0)  # the week ahead of its line: no floor either
         self.assertIsNone(self.decide('', self.agent_lines()))
         self.save(five=97.0)
         self.assertIn('97% used, at or above the 97% stop (away)', self.decide('', self.agent_lines())['reason'])
@@ -1086,9 +1086,13 @@ class PaceTest(unittest.TestCase):
         self.save(five=75.0)  # the week behind, but the five-hour window is at its 75% ceiling
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
 
-    def test_five_hour_window_ahead_of_its_line_accepted(self):
-        self.save(five=20.0)  # its line is 10.5%: more than 5 points ahead
+    def test_five_hour_window_ahead_of_its_line_accepted_with_the_week_on_its_line(self):
+        self.save(five=20.0, seven=50.0)  # the week on its line; the five-hour line is 9.5%
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+
+    def test_five_hour_window_ahead_of_its_line_refused_with_the_week_behind(self):
+        self.save(five=20.0)  # the week behind: only the ceiling and the stops limit the agents
+        self.assertIn('floor of 11', self.decide(floor_reply(0), [OPERATOR])['reason'])
 
     def test_five_hour_window_alone_sets_no_floor(self):
         self.save(seven=None, seven_reset=None)

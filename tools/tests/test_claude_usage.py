@@ -285,6 +285,18 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(plan['agents_floor'], 0)
         self.assertIn('ahead of its line', plan['hold'])
 
+    def test_week_behind_its_line_ignores_the_five_hour_line(self):
+        # The live case of the review of #996: five-hour 30% (its line 11%), seven-day 72% with
+        # 30 hours left (its line 82%, 10 points behind). Only the ceiling and the stops limit
+        # the agents, so the step's floor applies: 4 + 4 x 2.16 = 12.6, a floor of 13.
+        plan = self.plan(record(five=30.0, five_left=2 * HOUR, week=72.0, week_left=30 * HOUR))
+        self.assertGreater(plan['gap'], 9.9)
+        self.assertIsNone(plan['hold'])
+        self.assertEqual(plan['agents_floor'], 13)
+        # At the 75% ceiling the hold still applies.
+        held = self.plan(record(five=75.0, five_left=2 * HOUR, week=72.0, week_left=30 * HOUR))
+        self.assertEqual(held['agents_floor'], 0)
+
     def test_fresh_window_first_minutes(self):
         # Two minutes into a new window, 1% used: no hold, no stop, the floor applies.
         rec = record(five=1.0, five_left=5 * HOUR - 120)

@@ -43,8 +43,10 @@ Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catc
    agent floor is BASE_AGENTS + KP x gap + KI x the gap's mean over the last five hours of
    samples (a proportional-integral step, as in PID budget pacing), rounded up and held
    between 0 and 16; the agent ceiling is the floor plus 4. While the five-hour window is at
-   its ceiling, or more than 5 points ahead of its own line (its target, at most the ceiling,
-   times the window's elapsed share), floor and ceiling are 0. This replaces the floor of
+   its ceiling, or, with the week on or ahead of its line, more than 5 points ahead of its
+   own line (its target, at most the ceiling, times the window's elapsed share), floor and
+   ceiling are 0; while the week is behind its line, the ceiling and the stops on readings
+   are the only limits. This replaces the floor of
    max(4, ceil(gap / 2)).
 4. **Ceiling and catch-up:** agents are held to 75% of the five-hour window, so the operator
    always has room. When the five-hour target needs more, the week is catching up: the
@@ -319,7 +321,9 @@ def pace_plan(record, history, now, presence=None):
         five_line = min(ceiling, five_target) * elapsed
         if five >= ceiling:
             hold = f'the five-hour window is at its {ceiling:.0f}% ceiling'
-        elif five > five_line + PACE_SLACK:
+        elif gap <= 0 and five > five_line + PACE_SLACK:
+            # The line hold applies only while the week is on or ahead of its line; behind it,
+            # the ceiling and the stops on readings are the only limits.
             hold = f'the five-hour window is ahead of its line ({five_line:.0f}%)'
     if per_window <= 0:
         hold = 'the week is used up'

@@ -51,7 +51,9 @@ check", "Writing each step"); checked on every reply:
   figure): a target line from the week's start to 99.9% at the weekly reset, a budget per
   five-hour window of (100 - weekly used) / windows left, the measured exchange rate between
   the meters, and a proportional-integral step on the gap that sets the agent floor and
-  ceiling, both 0 while the five-hour window is at its ceiling or ahead of its own line; the
+  ceiling, both 0 while the five-hour window is at its ceiling, or ahead of its own line
+  with the week on or ahead of the target line (behind it, only the ceiling and the stops on
+  readings limit the agents); the
   operator's presence (tools/claude_presence.py, read once per turn with this session's
   transcript) sets that ceiling. The status bar and the prompt line use the same function,
   so all three agree. When the floor is above 0, the substantive agents the transcript shows
@@ -296,7 +298,8 @@ RULE = (
     'operator, starting agents from the scanner\'s list up to the floor the hook states and '
     'none at its ceiling." The target line runs from the week\'s start to 99.9% at the weekly '
     'reset, and the agent floor comes from a proportional-integral step on the gap, 0 while '
-    'the five-hour window is at its ceiling or ahead of its own line (tools/claude_usage.py\'s '
+    'the five-hour window is at its ceiling, or ahead of its own line while the week is on or '
+    'ahead of the target line (tools/claude_usage.py\'s '
     'docstring).'
 )
 COUNT_REASON = (
