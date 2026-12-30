@@ -42,6 +42,8 @@ Current guidance has moved away from scheduled password changes. NIST SP 800-63B
     | WordPress keys and salts | Quarterly | Plan recurring tasks |
     | MariaDB and Valkey passwords | Quarterly (automatic) | [ADR 1047](1047-in-cluster-credentials-and-rotation.md) |
     | Scoped IAM access keys | Every 90 days, until step 9.1 removes them | Plan recurring tasks |
+    | The Cloudflare Access service token `rl-onprem-staging-test` (step 5.6) | Yearly: refreshed a month before it expires, which resets its expiry to a year from then; rotated (a new secret) on a leak | [On-demand staging setup guide](../setup/on-demand-staging.md), the reminder `rl-reminder-staging-service-token` |
+    | The Argo CD account `staging-test`'s API token (step 5.6) | Every 90 days (it expires after 90 days) | [On-demand staging setup guide](../setup/on-demand-staging.md), the reminder `rl-reminder-argocd-staging-token` |
     | GPG backup key | Its expiry is extended every 2 years (the key itself is kept, so existing backups still decrypt) | [Break-glass kit setup guide](../setup/break-glass-kit.md#keeping-the-kit-current) |
 
     The **credential inventory** (step 4.2) lists every credential that is not a short-lived session, with its interval. A credential with no interval of its own (for example the Slack bot token or a webhook URL) is replaced on the same events as a password, and its row says so.
