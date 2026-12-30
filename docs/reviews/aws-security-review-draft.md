@@ -406,7 +406,7 @@ gh run list -R russetleaf/russetleaf-infra --workflow <Prowler workflow file> --
 
 ### Part C26: Rehearsal of the emergency custom block rule at the edge
 
-Following the AWS WAF section of `emergency-vulnerability.md` (written in this step, checked by the verifier before the demo): a custom block rule `rl-aws-review-block` (its name, like the web ACL's, pending the operator under the [step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions)'s decision 3, the naming rule for WAF web ACLs and rules) on the edge web ACL `rl-aws-edge` for a test path (`/rl-review-block-test`), made in the console as in an emergency and recorded in a test incident thread.
+Following the AWS WAF section of `emergency-vulnerability.md` (written in this step, checked by the verifier before the demo): a custom block rule `rl-aws-review-block-test` (its name, like the web ACL's, pending the operator under the [step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions)'s decision 3, the naming rule for WAF web ACLs and rules) on the edge web ACL `rl-aws-edge` for a test path (`/rl-review-block-test`), made in the console as in an emergency and recorded in a test incident thread.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://aws.russetleaf.dev/rl-review-block-test
