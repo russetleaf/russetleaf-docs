@@ -654,6 +654,12 @@ def launch(agent):
         {'type': 'text', 'text': f'Async agent launched successfully.\nagentId: {agent} (internal ID)'}]}])
 
 
+def agent_call(agent, kind, description):
+    """The Agent tool call whose result is launch(agent)."""
+    return entry('assistant', [{'type': 'tool_use', 'id': 't' + agent, 'name': 'Agent', 'input': {
+        'subagent_type': kind, 'description': description, 'prompt': 'x'}}])
+
+
 def notification(agent, status='completed'):
     return entry('user', f'<task-notification>\n<task-id>{agent}</task-id>\n<status>{status}</status>\n</task-notification>')
 
@@ -670,6 +676,55 @@ class RealCountTest(unittest.TestCase):
             entry('user', [{'type': 'tool_result', 'tool_use_id': 'x', 'content': f'Successfully stopped task: {AGENTS[2]}'}]),
         ])
         self.assertEqual(hook.running_agents(path), {AGENTS[3]})
+
+    def test_mid_task_message_does_not_end_the_agent(self):
+        # An agent's message while it works is no hand-back: reading low would send back
+        # every turn once the floor applies (review of #677).
+        path = transcript([launch(AGENTS[0]), entry('user', f'<agent-message from="{AGENTS[0]}">\n'
+                                                            'Brief rewritten: option C.</agent-message>')])
+        self.assertEqual(hook.running_agents(path), {AGENTS[0]})
+
+    def test_handback_ends_the_agent(self):
+        path = transcript([launch(AGENTS[0]), entry('user', f'<agent-message from="{AGENTS[0]}">\n'
+                                                            '[Subagent hand-back] The text below is the '
+                                                            'final report.</agent-message>')])
+        self.assertEqual(hook.running_agents(path), set())
+
+    def test_failed_or_killed_notification_ends_but_running_does_not(self):
+        path = transcript([launch(a) for a in AGENTS[:3]] + [
+            notification(AGENTS[0], 'failed'), notification(AGENTS[1], 'killed'),
+            notification(AGENTS[2], 'running')])
+        self.assertEqual(hook.running_agents(path), {AGENTS[2]})
+
+    def test_scanner_watchers_and_merge_waits_are_not_substantive(self):
+        calls = [agent_call(AGENTS[0], 'scanner', 'Scan the five repos'),
+                 agent_call(AGENTS[1], 'general-purpose', 'Watch PR #677 checks'),
+                 agent_call(AGENTS[2], 'general-purpose', 'Merge wait for #600'),
+                 agent_call(AGENTS[3], 'general-purpose', 'Wait for CI on infra #140'),
+                 agent_call(AGENTS[4], 'prep', 'Build step 4.7 manifests'),
+                 agent_call(AGENTS[5], 'reviewer', 'Review gitops #108')]
+        path = transcript(calls + [launch(a) for a in AGENTS[:7]])
+        self.assertEqual(hook.running_agents(path), {AGENTS[4], AGENTS[5], AGENTS[6]})
+
+    def test_wait_or_watch_words_inside_a_description_still_count(self):
+        # Only a description that starts with a wait or watch word is left out: these real
+        # descriptions, dropped by the earlier word match, made the count read low (review of #677).
+        counted = ['Rebase and fix waiting drafts', 'Push and merge waiting branches',
+                   'Push everything waiting on SSH', 'AGENTS.md: never keep the operator waiting',
+                   'Rules: US spelling and standing scanner']
+        left_out = ['Watch CI on #677', 'Wait for merge of #600', 'Merge watch for infra #140',
+                    'CI wait on gitops #108', 'Watching the docs build', 'Waits on #690']
+        descriptions = counted + left_out
+        calls = [agent_call(AGENTS[n], 'general-purpose', d) for n, d in enumerate(descriptions)]
+        path = transcript(calls + [launch(a) for a in AGENTS[:len(descriptions)]])
+        self.assertEqual(hook.running_agents(path), set(AGENTS[:len(counted)]))
+
+    def test_summary_with_a_non_running_status_ends_the_agent(self):
+        path = transcript([launch(a) for a in AGENTS[:2]] + [entry('user', [{
+            'type': 'tool_result', 'tool_use_id': 'z', 'content':
+            f'Task {AGENTS[0]} (type: local_agent) (status: completed)\n'
+            f'Task {AGENTS[1]} (type: local_agent) (status: running)'}])])
+        self.assertEqual(hook.running_agents(path), {AGENTS[1]})
 
     def test_resumed_agent_counts_again(self):
         path = transcript([launch(AGENTS[0]), notification(AGENTS[0]),
@@ -810,7 +865,7 @@ class UsageStopTest(unittest.TestCase):
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def tearDown(self):
-        for name in ('usage.json', 'usage-threshold'):
+        for name in ('usage.json', 'usage-threshold', 'usage-history.json'):
             (self.dir / name).unlink(missing_ok=True)
 
     def save(self, five=95.0, seven=40.0, saved=NOW - 60, five_reset=RESET, seven_reset=RESET + 86400):
@@ -831,8 +886,27 @@ class UsageStopTest(unittest.TestCase):
     def test_over_threshold_blocks_an_agent_turn(self):
         self.save()
         result = self.decide('', self.agent_lines())
-        self.assertIn('at or above the threshold of 90% in the five-hour window', result['reason'])
+        self.assertIn('calls for the stop in the five-hour window', result['reason'])
+        self.assertIn('at or above 90% (no burn-rate history)', result['reason'])
         self.assertIn('2026-12-28 19:21 New York, one minute after 2026-12-28 19:20', result['reason'])
+
+    def history(self, five_now, rate=0.5):
+        (self.dir / 'usage-history.json').write_text(json.dumps([
+            {'t': NOW - m * 60, 'five_hour': five_now - rate * m, 'seven_day': 40.0}
+            for m in range(15, -1, -1)]), encoding='utf-8')
+
+    def test_projected_stop_blocks_before_90(self):
+        # 89% rising 1 point a minute, an hour from the reset: 99% within ten minutes.
+        self.save(five=89.0)
+        self.history(89.0, rate=1.0)
+        result = self.decide('', self.agent_lines())
+        self.assertIn('projected 99% within 10 min', result['reason'])
+
+    def test_projection_under_98_passes_above_90(self):
+        # 92% rising 0.5 a minute: 97% in ten minutes, so no stop.
+        self.save(five=92.0)
+        self.history(92.0)
+        self.assertIsNone(self.decide('', self.agent_lines()))
 
     def test_restart_after_the_later_reset(self):
         self.save(five=95.0, seven=92.0)
@@ -847,13 +921,13 @@ class UsageStopTest(unittest.TestCase):
     def test_threshold_file_is_used(self):
         self.save(five=75.0)
         (self.dir / 'usage-threshold').write_text('70\n', encoding='utf-8')
-        self.assertIn('threshold of 70%', self.decide('', self.agent_lines())['reason'])
+        self.assertIn('the threshold of 70%', self.decide('', self.agent_lines())['reason'])
 
     def test_missing_stale_or_passed_figures_never_block(self):
         self.assertIsNone(self.decide('', self.agent_lines()))
         self.save(saved=NOW - 6 * 3600 - 1)
         self.assertIsNone(self.decide('', self.agent_lines()))
-        self.save(five_reset=NOW - 1)
+        self.save(five_reset=NOW - 1, seven=85.0)  # the seven-day window on pace: no floor
         self.assertIsNone(self.decide('', self.agent_lines()))
         (self.dir / 'usage.json').write_text('not json', encoding='utf-8')
         self.assertIsNone(self.decide('', self.agent_lines()))
@@ -886,7 +960,7 @@ class UsageStopTest(unittest.TestCase):
     def test_operator_turn_gets_both_reasons(self):
         self.save()
         result = self.decide('Done.', [entry('user', 'go on')])
-        self.assertTrue(result['reason'].startswith('Claude usage is at or above'))
+        self.assertTrue(result['reason'].startswith('Claude usage calls for the stop'))
         self.assertIn(hook.REASON, result['reason'])
 
     def test_never_blocks_twice_in_a_row(self):
@@ -894,10 +968,13 @@ class UsageStopTest(unittest.TestCase):
         self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': ''}, now=NOW))
 
 
-# At NOW, the five-hour window (reset in 1 hour) is 80% elapsed, a target of 68%; the seven-day
-# window (reset in 3.5 days) is 50% elapsed, a target of 42.5%.
+# At NOW, the five-hour window (reset in 1 hour) is 80% elapsed, a target of 76%; the seven-day
+# window (reset in 3.5 days) is 50% elapsed, a target of 47.5%.
 SEVEN_RESET = NOW + 84 * 3600
-SCANNER_LINE = '- No background work available: the scanner\'s run at 14:05 New York found nothing.\n'
+# NOW is 18:20 New York: a run at 18:05 is 15 minutes old, one at 17:40 is 40.
+SCANNER_LINE = '- No background work available: the scanner\'s run at 18:05 New York found nothing.\n'
+OLD_SCANNER_LINE = '- No background work available: the scanner\'s run at 17:40 New York found nothing.\n'
+FLOOR_AGENTS = [f'a{n:016x}' for n in range(0x100, 0x114)]
 
 
 class PaceTest(unittest.TestCase):
@@ -924,42 +1001,46 @@ class PaceTest(unittest.TestCase):
                   'seven_day_used_percentage': 20.0, 'seven_day_resets_at': SEVEN_RESET, 'saved_at': NOW}
         paces = {p[0]: p[1:] for p in hook.pace_windows(record, NOW)}
         self.assertAlmostEqual(paces['five-hour'][1], 80.0)
-        self.assertAlmostEqual(paces['five-hour'][2], 68.0)
+        self.assertAlmostEqual(paces['five-hour'][2], 76.0)
         self.assertAlmostEqual(paces['seven-day'][1], 50.0)
-        self.assertAlmostEqual(paces['seven-day'][2], 42.5)
+        self.assertAlmostEqual(paces['seven-day'][2], 47.5)
 
     def test_passed_reset_or_missing_window_left_out(self):
         record = {'five_hour_used_percentage': 30.0, 'five_hour_resets_at': NOW - 1,
                   'seven_day_used_percentage': None, 'seven_day_resets_at': None, 'saved_at': NOW}
         self.assertEqual(hook.pace_windows(record, NOW), [])
 
-    def test_behind_without_a_launch_refused(self):
+    def test_behind_without_agents_refused(self):
         self.save()
         result = self.decide(floor_reply(0), [OPERATOR])
         self.assertIn('behind the pace', result['reason'])
-        self.assertIn('seven-day 20% used at 50% elapsed (target 42%)', result['reason'])
+        self.assertIn('seven-day 20% used at 50% elapsed (target 48%)', result['reason'])
 
-    def test_behind_with_a_launch_this_turn_accepted(self):
+    def test_one_launch_no_longer_excuses_a_large_gap(self):
+        # The incident of 2026-12-29: one agent per turn passed at any gap.
         self.save()
-        self.assertIsNone(self.decide(floor_reply(1), [OPERATOR, launch(AGENTS[0])]))
+        result = self.decide(floor_reply(1), [OPERATOR, launch(AGENTS[0])])
+        self.assertIn('behind the pace', result['reason'])
 
-    def test_behind_with_a_resume_this_turn_accepted(self):
+    def test_behind_with_the_floor_running_accepted(self):
+        self.save()  # the seven-day window binds, 27.5 points behind: a floor of 14
+        lines = [launch(a) for a in FLOOR_AGENTS[:14]] + [OPERATOR]
+        self.assertIsNone(self.decide(floor_reply(14), lines))
+
+    def test_agents_launched_before_the_operator_message_count_while_running(self):
+        self.save()
+        lines = [launch(a) for a in FLOOR_AGENTS[:14]] + [reply_entry('x' + END), OPERATOR]
+        self.assertIsNone(self.decide(floor_reply(14), lines))
+
+    def test_a_resumed_agent_counts_again(self):
         self.save()
         resumed = entry('user', [{'type': 'tool_result', 'tool_use_id': 'r',
-                                  'content': '{"success":true,"resumedAgentId":"' + AGENTS[0] + '"}'}])
-        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR, resumed]))
+                                  'content': '{"success":true,"resumedAgentId":"' + FLOOR_AGENTS[0] + '"}'}])
+        lines = [launch(a) for a in FLOOR_AGENTS[:14]] + [notification(FLOOR_AGENTS[0]), OPERATOR]
+        self.assertIn('behind the pace', self.decide(floor_reply(13), lines)['reason'])
+        self.assertIsNone(self.decide(floor_reply(14), lines + [resumed]))
 
-    def test_launch_before_the_operator_message_does_not_count(self):
-        self.save()
-        lines = [launch(AGENTS[0]), reply_entry('x' + END), OPERATOR]
-        self.assertIn('behind the pace', self.decide(floor_reply(1), lines)['reason'])
-
-    def test_hook_feedback_keeps_the_turn_launch(self):
-        self.save()
-        lines = [OPERATOR, launch(AGENTS[0]), reply_entry('Done.'), HOOK_FEEDBACK]
-        self.assertIsNone(self.decide(floor_reply(1), lines))
-
-    def test_behind_with_the_scanner_line_accepted(self):
+    def test_behind_with_a_fresh_scanner_line_accepted(self):
         self.save()
         self.assertIsNone(self.decide(floor_reply(0, SCANNER_LINE), [OPERATOR]))
 
@@ -970,18 +1051,24 @@ class PaceTest(unittest.TestCase):
             result = self.decide(floor_reply(0, line), [OPERATOR])
             self.assertIn('behind the pace', result['reason'], line)
 
+    def test_scanner_line_older_than_30_minutes_refused(self):
+        self.save()
+        for line in (OLD_SCANNER_LINE, '- No background work available: the scanner\'s run at 14:05 found nothing.\n'):
+            result = self.decide(floor_reply(0, line), [OPERATOR])
+            self.assertIn('behind the pace', result['reason'], line)
+
     def test_binding_window_ahead_accepted(self):
-        self.save(five=30.0, seven=40.0)  # the seven-day window is 2.5 points behind: binding
+        self.save(five=30.0, seven=45.0)  # the seven-day window is 2.5 points behind: binding
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
 
     def test_exactly_five_points_behind_accepted(self):
-        self.save(five=30.0, seven=37.5)
+        self.save(five=30.0, seven=42.5)
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
 
     def test_one_window_reported_alone(self):
         self.save(seven=None, seven_reset=None)
         result = self.decide(floor_reply(0), [OPERATOR])
-        self.assertIn('five-hour 30% used at 80% elapsed (target 68%)', result['reason'])
+        self.assertIn('five-hour 30% used at 80% elapsed (target 76%)', result['reason'])
 
     def test_missing_or_stale_figures_never_block(self):
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
@@ -990,6 +1077,145 @@ class PaceTest(unittest.TestCase):
         (self.dir / 'usage.json').write_text('not json', encoding='utf-8')
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
 
-    def test_agent_turn_not_paced(self):
+    def test_agent_turn_paced(self):
         self.save()
+        result = self.decide('Merged.', [OPERATOR, reply_entry('x' + END), DONE_NOTE])
+        self.assertIn('behind the pace', result['reason'])
+
+
+def work_list(rows, age=60):
+    """Write independent-work.md with rows queued tasks, its mtime age seconds before NOW."""
+    path = Path(STATE_HOME) / 'russetleaf' / 'independent-work.md'
+    table = '\n'.join(f'| russetleaf-docs | task {n} | step 1.{n} | prep | 2 |' for n in range(rows))
+    path.write_text('Scanner run: 2026-12-28 18:10 America/New_York\n\n**Independent work:**\n\n'
+                    '| Repo | Task | Source | Agent | Hours |\n| --- | --- | --- | --- | --- |\n'
+                    + (table or 'None found') + '\n\n**Merge-ready:**\n\n| Repo | Pull request | Unblocks | Hours |\n'
+                    '| --- | --- | --- | --- |\n| russetleaf-docs | #1 x | y | 1 |\n', encoding='utf-8')
+    os.utime(path, (NOW - age, NOW - age))
+    return path
+
+
+class PaceFloorTest(unittest.TestCase):
+    """A floor of running agents sized to the gap, on every turn (decision log, 2026-12-29: two
+    agents ran for over an hour with the five-hour window 6% used against a 19-23% target)."""
+
+    def setUp(self):
+        self.dir = Path(STATE_HOME) / 'russetleaf'
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        for name in ('usage.json', 'independent-work.md', 'usage-history.json', 'usage-threshold'):
+            (self.dir / name).unlink(missing_ok=True)
+
+    def save(self, five=59.0, seven=20.0, saved=NOW - 60):
+        # five-hour: 80% elapsed, target 76%; seven-day: 50% elapsed, target 47.5%. The binding
+        # window is the one with the least room: by default the five-hour, 17 points behind.
+        (self.dir / 'usage.json').write_text(json.dumps({
+            'five_hour_used_percentage': five, 'five_hour_resets_at': RESET,
+            'seven_day_used_percentage': seven, 'seven_day_resets_at': SEVEN_RESET,
+            'saved_at': saved}), encoding='utf-8')
+
+    def decide(self, reply, lines):
+        return hook.decide({'last_assistant_message': reply, 'transcript_path': transcript(lines)}, now=NOW)
+
+    def running(self, n):
+        return [launch(a) for a in FLOOR_AGENTS[:n]]
+
+    def test_floor_sized_to_the_gap(self):
+        self.assertEqual([hook.agent_floor(g) for g in (5.5, 8, 9, 17, 24, 31, 32, 40, 80)],
+                         [4, 4, 5, 9, 12, 16, 16, 16, 16])
+
+    def test_behind_by_17_with_2_running_sent_back(self):
+        self.save()
+        work_list(10)
+        result = self.decide(floor_reply(2), self.running(2) + [OPERATOR])
+        self.assertIn('17 points below its target', result['reason'])
+        self.assertIn('floor of 9', result['reason'])
+        self.assertIn('shows 2', result['reason'])
+        self.assertIn('start 7 agents from ~/.local/state/russetleaf/independent-work.md or run the scanner',
+                      result['reason'])
+        self.assertNotIn('run the scanner first', result['reason'])
+
+    def test_behind_by_17_with_9_running_accepted(self):
+        self.save()
+        self.assertIsNone(self.decide(floor_reply(9), self.running(9) + [OPERATOR]))
+
+    def test_agent_only_turn_behind_with_too_few_sent_back(self):
+        self.save()
+        lines = self.running(9) + [OPERATOR, reply_entry('x' + END), tagged(
+            f'<task-notification>\n<task-id>{FLOOR_AGENTS[0]}</task-id>\n<status>completed</status>\n'
+            '</task-notification>', 'task-notification', 'task_notification')]
+        self.assertTrue(hook.agent_turn(transcript(lines)))
+        for reply in ('Recorded.', ''):
+            result = self.decide(reply, lines)
+            self.assertIn('start 1 agents', result['reason'], reply)
+        self.assertIsNotNone(hook.decide({'transcript_path': transcript(lines)}, now=NOW))
+
+    def test_agent_only_turn_with_the_floor_met_accepts_one_line(self):
+        self.save()
+        lines = self.running(10) + [OPERATOR, reply_entry('x' + END), tagged(
+            f'<task-notification>\n<task-id>{FLOOR_AGENTS[0]}</task-id>\n<status>completed</status>\n'
+            '</task-notification>', 'task-notification', 'task_notification')]
+        self.assertIsNone(self.decide('Merged #12.', lines))
+        self.assertIsNone(hook.decide({'transcript_path': transcript(lines)}, now=NOW))
+
+    def test_agent_only_turn_with_a_fresh_no_work_line_accepted(self):
+        self.save()
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        self.assertIsNone(self.decide(SCANNER_LINE.lstrip('- '), lines))
+        self.assertIsNotNone(self.decide(OLD_SCANNER_LINE.lstrip('- '), lines))
+
+    def test_on_pace_accepted(self):
+        self.save(five=74.0, seven=45.0)
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
         self.assertIsNone(self.decide('Merged.', [OPERATOR, reply_entry('x' + END), DONE_NOTE]))
+
+    def test_stale_or_missing_usage_never_blocks(self):
+        agent_lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+        self.assertIsNone(self.decide('Merged.', agent_lines))
+        self.save(saved=NOW - 6 * 3600 - 1)
+        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+        self.assertIsNone(self.decide('Merged.', agent_lines))
+        (self.dir / 'usage.json').write_text('not json', encoding='utf-8')
+        self.assertIsNone(self.decide('Merged.', agent_lines))
+
+    def test_fresh_no_work_line_accepted(self):
+        self.save()
+        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
+
+    def test_unreadable_transcript_never_blocks_the_floor(self):
+        self.save()
+        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(0)}, now=NOW))
+
+    def test_missing_work_list_says_run_the_scanner_first(self):
+        self.save()
+        result = self.decide(floor_reply(2), self.running(2) + [OPERATOR])
+        self.assertIn('run the scanner first', result['reason'])
+
+    def test_old_work_list_says_run_the_scanner_first(self):
+        self.save()
+        work_list(20, age=61 * 60)
+        result = self.decide(floor_reply(2), self.running(2) + [OPERATOR])
+        self.assertIn('run the scanner first', result['reason'])
+        self.assertIn('older than 60 minutes', result['reason'])
+
+    def test_short_work_list_says_run_the_scanner_first(self):
+        self.save()
+        work_list(3)
+        self.assertEqual(hook.queued_tasks(self.dir / 'independent-work.md'), 3)
+        result = self.decide(floor_reply(2), self.running(2) + [OPERATOR])
+        self.assertIn('run the scanner first', result['reason'])
+        self.assertIn('3 queued tasks', result['reason'])
+
+    def test_empty_work_list_counts_none(self):
+        work_list(0)
+        self.assertEqual(hook.queued_tasks(self.dir / 'independent-work.md'), 0)
+
+    def test_stop_due_skips_the_floor(self):
+        # A window that calls for the stop orders the agents stopped; the floor never asks for more.
+        self.save()  # 17 points behind, with the operator's fixed threshold of 50% reached
+        (self.dir / 'usage-threshold').write_text('50\n', encoding='utf-8')
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        result = self.decide('Agents stopped at threshold: none running; restart 19:21.', lines)
+        self.assertIsNone(result)

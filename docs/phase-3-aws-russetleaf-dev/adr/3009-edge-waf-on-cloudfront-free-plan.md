@@ -5,6 +5,11 @@
 - **Applies to:** aws.russetleaf.dev's CloudFront distribution (`envs/aws-edge`) and the ALB's web ACL (`envs/aws`)
 - **Phase:** 3
 
+> **Update (2026-12-29):** two facts found by the verifier; neither is a decision, so neither has a decision-log row.
+>
+> - **AWS WAF's pricing changes on February 1, 2027:** "$0.01 per hour per resource (about $7.30 per month)" and "$0.60 per 1 million requests", and "Web ACL, rule, rule group, capacity, body inspection, CAPTCHA, and Challenge charges are removed"; a premium fee of "$5.00 per 1 million requests, in addition to the base request fee" applies only to the premium groups, which the page lists as Bot Control's targeted level, Fraud Control's Account Takeover Prevention and Account Creation Fraud Prevention, and the API Security and AI Security groups ([AWS WAF Pricing](https://aws.amazon.com/waf/pricing/), read 2026-12-29). The WordPress application, PHP application, SQL database and anonymous IP list groups are not among them, so they are base protections, as are the core rule set, known bad inputs and the IP reputation list ("All AWS Managed Rules rule groups that are not premium"). Revised figures from that date: the edge stays $0, since the Free plan bundles its web ACL; the ALB's web ACL during demos costs $0.01 per demo hour plus $0.60 per million requests (about $0.20 a month at 20 demo hours), in place of the web ACL and per-rule charges; and the third alternative below, on-demand WAF on CloudFront, costs about $7.30 a month plus requests rather than about $15. Whether that lower price changes the choice between the Free plan and on-demand WAF on a pay-as-you-go distribution (every rule at the edge, without the plan's bundled Route 53 zone and allowances) is for the operator; this note changes no part of the decision.
+> - **A prerequisite of the plans:** "Free Tier accounts cannot use CloudFront Flat-Rate Plans" ([Available Plans](https://docs.aws.amazon.com/PricingPlanManager/latest/UserGuide/plans.html), **Account Requirements**, read 2026-12-29), added under **Decision** below. Step 1.2 confirms on the console that russetleaf-aws can subscribe, and that the Free plan allows the URI-path matches the edge web ACL uses: the rate-based rule's scope-down to `/wp-login.php` and the block of `/xmlrpc.php` ([step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md#tasks)).
+
 ## Context
 
 AWS WAF sat only on the ALB, so it existed (and cost money) only during demos; the always-on CloudFront distribution, which serves the offline page and the media, had no WAF. On-demand WAF on CloudFront would cost about $15 a month around the clock. In late 2025 AWS introduced **CloudFront flat-rate pricing plans**, which bundle CloudFront, AWS WAF, DDoS protection, the Route 53 hosted zone, CloudWatch Logs ingestion and S3 storage credits into one monthly price per distribution, with no overage charges. From AWS's documentation at the time of writing:
@@ -23,6 +28,7 @@ Requests blocked by WAF do not count toward the allowance; exceeding it never ad
 
 ## Decision
 
+- **Prerequisite:** russetleaf-aws must not be a Free Tier account, since "Free Tier accounts cannot use CloudFront Flat-Rate Plans" ([Available Plans](https://docs.aws.amazon.com/PricingPlanManager/latest/UserGuide/plans.html)); step 1.2 confirms it on the console before the subscription.
 - **Subscribe the CloudFront distribution to the flat-rate Free plan**, with a web ACL holding five rules that protect the edge around the clock:
     1. AWS managed **core rule set**
     2. AWS managed **known bad inputs**
@@ -65,8 +71,9 @@ Requests blocked by WAF do not count toward the allowance; exceeding it never ad
 
 ## References
 
-- AWS: ["Available Plans"](https://docs.aws.amazon.com/PricingPlanManager/latest/UserGuide/plans.html) (the plan tiers, their prices and allowances), checked 2026-12-27
+- AWS: ["Available Plans"](https://docs.aws.amazon.com/PricingPlanManager/latest/UserGuide/plans.html) (the plan tiers, their prices and allowances, and the account requirement), checked 2026-12-29
 - AWS: ["AWS Managed Rules rule groups list"](https://docs.aws.amazon.com/waf/latest/developerguide/aws-managed-rule-groups-list.html) (the core rule set, known bad inputs, IP reputation, anonymous IP, WordPress, PHP and SQL database groups), checked 2026-12-27
+- AWS: ["AWS WAF Pricing"](https://aws.amazon.com/waf/pricing/) (the pricing from February 1, 2027, and the premium groups), checked 2026-12-29
 - AWS: ["CDN Pricing, Plans & Free Tier - Amazon CloudFront - AWS"](https://aws.amazon.com/cloudfront/pricing/) (Free at $0 and Pro at $15 a month), checked 2026-12-27
 - AWS: ["CloudFront flat-rate pricing plans"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html) (features by tier, the required web ACL, unsupported features, usage allowances and the one-time spike up to three times the allowance), checked 2026-12-27
 - AWS: ["Use managed cache policies"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html) (`CachingDisabled`), checked 2026-12-27
