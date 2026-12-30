@@ -6,7 +6,7 @@
 - **Issue:** none (work outside a plan step)
 - **Plan:** [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) ("Instructions live in `AGENTS.md`, a format most coding agents read"); improvement [I1-56](../../phase-1-russetleaf-dev/improvements.md#the-list)
 - **Tier / estimate:** not a plan step / 20.5 to 30.5 hours, plus decision 2's trial: 2 to 3 for decision 1, 4.5 to 6.5 for decision 2, 5 to 7 for decision 3 (2 to 3 for the move, 3 to 4 for the reorder), 3 to 4 for decision 4, about 2 for decision 5 and 4 to 6 for decision 6 (the agent's estimates in each brief)
-- **Status:** In progress: built and merged on 2026-12-30 except the items listed under [Outcome](#outcome); every decision is answered, the last ([`omitClaudeMd` for the read-only agents](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)) answered A on 2026-12-30
+- **Status:** In progress: built and merged on 2026-12-30 except the items listed under [Outcome](#outcome); every decision is answered except [brief 298 on recursive searches that reach credential files](#pending-decision-2026-12-30-recursive-searches-that-reach-credential-files), pending the operator since 2026-12-30
 - **Dates:** started 2026-12-29; finished YYYY-MM-DD
 
 ## Goal
@@ -29,7 +29,7 @@ The answers are recorded here and in the decision log as they come. With decisio
 
 ## Decisions
 
-All six decisions are answered. The one decision raised by the build, on `omitClaudeMd`, was answered A by the operator on 2026-12-30 (brief 287, [below](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)); the heading keeps its first wording so its anchor stays stable.
+All six decisions are answered. The one decision raised by the build, on `omitClaudeMd`, was answered A by the operator on 2026-12-30 (brief 287, [below](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)); the heading keeps its first wording so its anchor stays stable. Brief 298, on the guard hook's handling of recursive searches that reach credential files, is pending the operator ([below](#pending-decision-2026-12-30-recursive-searches-that-reach-credential-files)).
 
 ### Decision 1 of 6: replace the prose descriptions of hooks with one sentence and a pointer
 
@@ -329,6 +329,44 @@ Combining options: B and C combine well (option E), because they address differe
 Reply: **Hook workarounds: <letter>**
 
 Answer: **Hook workarounds: E** (the operator, 2026-12-30).
+
+### Pending decision (2026-12-30): recursive searches that reach credential files
+
+**Decision 1 of 1 (brief 298): recursive searches that reach credential files.** Pending the operator (a security control: the guard hook and `permissions.deny`, and what `AGENTS.md` says enforces the rule "Never print a file that can hold a credential"; `AGENTS.md`, "Ask the operator first", item 1). Raised 2026-12-30. Quotes read again 2026-12-30.
+
+Source: a security review on 2026-12-30 of `tools/claude_guard_hook.py` and `.claude/settings.json` on `main`; the false positives recorded in [I1-226](../../phase-1-russetleaf-dev/improvements.md#the-list) are the same control's other side.
+
+**The problem.** The guard hook on `main` allows `grep -r aws_secret_access_key ~ | head -n 3` and `grep -rh token ~/.config | sort | uniq`. These commands read credential files without naming them. `AGENTS.md` ("Never print a file that can hold a credential") says the hook and `permissions.deny` enforce that rule. On a Bash line, the hook refuses only text that matches `CREDENTIAL_PATHS` (`.aws/(cli/cache|sso/cache|credentials)`, `.config/gh/hosts.yml`, `.kube/`, `.talos/`, `Bitwarden CLI`, `.env`, `.config/argocd/config`). `protected_path()` checks only a file tool's own path, so a start folder of `~` or `~/.config` passes both checks. The deny list's 22 `Read` and `Edit` rules cover the same files, and Claude Code applies them only to the file tools and to Bash commands that name the file.
+
+**The standard:**
+
+- NIST SP 800-53 Rev. 5, [AC-6 Least Privilege](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-6/) (read 2026-12-30): "Employ the principle of least privilege, allowing only authorized accesses for users (or processes acting on behalf of users) that are necessary to accomplish assigned organizational tasks."
+- NIST SP 800-53 Rev. 5, [AC-3 Access Enforcement](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-3/) (read 2026-12-30): "Enforce approved authorizations for logical access to information and system resources", in accordance with the applicable access control policies.
+- OWASP Top 10 for LLM Applications 2025, [LLM06: Excessive Agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/) (read 2026-12-30): "Implement authorization in downstream systems rather than relying on an LLM to decide if an action is allowed or not." and "Limit the permissions that LLM extensions are granted to other systems to the minimum necessary in order to limit the scope of undesirable actions."
+- Claude Code, [Configure permissions](https://code.claude.com/docs/en/permissions) (read 2026-12-30): "In Bash, some commands can still read or change a denied file. For example: A command that reads files without naming them, such as `grep -r pattern .` run from the directory that holds the file; A subprocess that reads or writes files indirectly, like a Python or Node script that opens files itself". The vendor's control for this is operating-system limits: "To add operating system limits on sandboxed shell commands, enable the sandbox and turn off the unsandboxed retry." And: "For filesystem and network enforcement that doesn't depend on the command text, use sandboxing."
+- How comparable systems handle it: the vendor's page above confines the agent with an operating-system boundary (the sandbox), not with command-text filters; no other published account was found in the pages read.
+
+**Options:**
+
+- **A: refuse recursive reads of credential folders.** The hook refuses `grep -r` or `-R`, `rg`, `find … -exec cat` and similar commands when the start path, after `cd` and `~` are resolved, is the home folder or a folder that holds a credential folder (`~`, `~/.aws`, `~/.config`, `~/.kube`, `~/.talos`, `~/.ssh` and so on), with the hook's tests extended to cover them.
+    - **Cost:** about 3 agent hours; no money.
+    - **Risk:** a denylist misses forms nobody thought of, such as a bare `grep -r x` run from `~`, `xargs` or scripts.
+    - **Work left:** each new tool or folder needs a new entry.
+    - **Departures:** none, but it falls short of AC-3's enforcement for the forms it misses.
+- **B: allow-list the start paths of recursive searches.** Recursive searches may start only in the five repository clones and the session's scratch folder, with the paths resolved and tests added.
+    - **Cost:** about 4 agent hours; no money.
+    - **Risk:** some legitimate searches elsewhere (`/usr/share`, `/etc`) are refused and need the operator; scripts that open files themselves still get through.
+    - **Work left:** a path added when a real need appears.
+    - **Departures:** none.
+- **C: accept the gap as defense in depth.** The gap is recorded as a controlled deviation in the risk register and the statement of applicability, and the "Enforced by" wording in `AGENTS.md` is corrected; the project relies on the auto-mode classifier and on the later move of agents to a separate operating-system account.
+    - **Cost:** about 1 agent hour; no money.
+    - **Risk:** one command can print a credential into the session today.
+    - **Work left:** the operating-system account must be built.
+    - **Departures:** from AC-3 and LLM06's downstream authorization, until that account exists.
+
+**Recommendation: B.** AC-6 allows only "authorized accesses … that are necessary to accomplish assigned organizational tasks". The agents' recursive searches are needed only in the clones and the scratch folder, so an allow-list matches the standard, and a denylist (A) does not. Neither A nor B closes the subprocess route that the vendor names; with A or B, an improvements-list row is added in the same change to keep the sandbox or separate-account work as the complete control, which the vendor's page names as operating-system limits.
+
+Reply: **Credential grep: <letter>**
 
 ## Tasks
 
