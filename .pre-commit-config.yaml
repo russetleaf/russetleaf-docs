@@ -34,10 +34,10 @@ repos:
         entry: python3 tools/check_doc_links.py
         language: unsupported
         files: \.md$
-      # Warn-only until AGENTS.md is under its budget; then the entry adds --fail (ADR 1068)
+      # Fails over the budget since AGENTS.md came under it (ADR 1068; decision log, 2026-12-30)
       - id: agents-size
         name: AGENTS.md within its 24 KiB budget (ADR 1068)
-        entry: python3 tools/check_agents_size.py
+        entry: python3 tools/check_agents_size.py --fail
         language: unsupported
         pass_filenames: false
         verbose: true
