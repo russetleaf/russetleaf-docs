@@ -9,6 +9,14 @@
 
 > **Update ([ADR 1059](1059-google-workspace-identity.md), 2026-11-10):** Dex's Google connector accepts only russetleaf.dev accounts and reads the user's groups from Google Workspace, so the cluster roles bind to Workspace groups.
 
+> **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md), 2026-12-27):** the API server's structured authentication trusts Dex without a `certificateAuthority`, since Dex is reached through Cloudflare at `https://login.russetleaf.dev` and presents Cloudflare's public certificate, not one from the internal CA; Talos renders the configuration as `apiserver.config.k8s.io/v1beta1`.
+
+> **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 16, 2026-12-28):** the `operator` role restarts workloads through Argo CD's restart action, not `kubectl rollout restart`: it holds no `patch` on Deployments, StatefulSets or DaemonSets, since `patch` can rewrite a pod template's ServiceAccount and volumes ([decision log](../plan.md#decision-log)).
+
+> **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 12, 2026-12-29):** use of the `os:admin` talosconfig is detected as well as kept rare: Alloy routes Talos's `apid` lines to Loki's `security` tenant, a ruler rule, `TalosAdminRoleUsed`, fires in `#rl-security` on any request with an `os:admin` certificate (planned changes fire it too and are acknowledged against their pull requests), and `TalosLogsMissing` fires when a node's Talos service logs stop, so the first alert's silence is not taken for safety. Both are built in step 4.7, which grows by 4 hours ([decision log](../plan.md#decision-log)).
+
+> **Update (2026-12-29, ADR review):** the **When to revisit** trigger "Talos or Kubernetes changes the authentication configuration interface" is met by Talos 1.15.0 (released 2026-12-23): "Webhook authorization and webhook token authentication can now be configured with the Kubernetes configuration documents," and "The new `KubeAuthenticationWebhookConfig` document configures webhook token authentication" ([Talos v1.15.0 release notes](https://github.com/siderolabs/talos/releases/tag/v1.15.0), read 2026-12-29). Whether the decision stands is pending the operator, as the brief under [Pending revisit (2026-12-29)](#pending-revisit-2026-12-29) sets out; until it is answered, the decision below stands.
+
 ## Context
 
 Workload identity was well covered (projected service-account tokens off by default, Pod Identity on EKS, scoped keys on premises), and the admin UIs sat behind Cloudflare Access with Google. But for **people**:
@@ -54,6 +62,25 @@ Workload identity was well covered (projected service-account tokens off by defa
 - More people or teams: use identity-provider groups (for example, Google Workspace groups through Dex) rather than per-user bindings.
 - Talos or Kubernetes changes the authentication configuration interface.
 
+## Pending revisit (2026-12-29)
+
+**Decision 1 of 1: does OIDC through Dex and structured authentication configuration stand, now that Talos 1.15 configures webhook token authentication?** (pending the operator; in the decision-brief form of AGENTS.md)
+
+**The problem.** People sign in to the on-premises cluster with Dex's OIDC tokens, which the API server trusts through Kubernetes' structured authentication configuration (step 4.7). Talos 1.15.0 adds a machine configuration document, `KubeAuthenticationWebhookConfig`, for a different mechanism, webhook token authentication, in which the API server asks an outside service to validate each token. The trigger is met because the interface changed; the mechanism this ADR uses did not. Judging that a met trigger leaves the decision unchanged is the operator's.
+
+**The standard:**
+
+- NIST SP 800-53 Rev. 5, IA-2 Identification and Authentication (Organizational Users) ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/ia/ia-2/), read 2026-12-29): "Uniquely identify and authenticate organizational users and associate that unique identification with processes acting on behalf of those users."
+- Kubernetes, [Authenticating](https://kubernetes.io/docs/reference/access-authn-authz/authentication/), read 2026-12-29: the authentication configuration file is "Stable since Kubernetes v1.34" and "You can no longer disable or opt out of this feature or behavior (it is locked)"; "Kubernetes *webhook authentication* is a mechanism to make an HTTP callout for verifying bearer tokens."
+- Sidero Labs, [Talos v1.15.0 release notes](https://github.com/siderolabs/talos/releases/tag/v1.15.0), read 2026-12-29: "The new `KubeAuthenticationWebhookConfig` document configures webhook token authentication".
+
+**Options:**
+
+- **A: the decision stands:** Dex and structured authentication configuration, the new document not used; step 4.7 checks after the upgrade that Talos 1.15 still writes the same authentication configuration. What gets built: that check in step 4.7's upgrade notes. Cost: about 0.5 hours, $0. Risk: none new. Work later: none. Departure: none.
+- **B: move to webhook token authentication,** with a token-review service (for example, the one Pinniped provides) behind the new document. What gets built: the service, its certificates and network policies, the document, and step 4.7 redone (about 10–16 hours). Cost: the hours, $0. Risk: every API request's authentication then depends on one more in-cluster service, an outage of which locks people out until the break-glass path is used. Work later: one more component to update. Departure: from this ADR and step 4.7's spec.
+
+**Recommendation: A.** IA-2 is met by personal, short-lived OIDC tokens that the API server validates itself; structured authentication configuration is stable and locked on in Kubernetes, while the webhook adds a network call and a dependency on every request for no added identification.
+
 ## Open items
 
 - Phase 1 step 4.7: Dex, OIDC sign-in, roles, tool SSO, the break-glass alert, Talos `os:reader`.
@@ -69,4 +96,6 @@ Workload identity was well covered (projected service-account tokens off by defa
 - kubelogin: ["int128/kubelogin: kubectl plugin for Kubernetes OpenID Connect authentication (kubectl oidc-login)"](https://github.com/int128/kubelogin), checked 2026-12-27
 - Kubernetes: ["Authenticating"](https://kubernetes.io/docs/reference/access-authn-authz/authentication/) (structured authentication configuration "Stable since Kubernetes v1.34"; "Kubernetes 1.38 does not support certificate revocation. Any certificate that is issued remains valid until it expires."), checked 2026-12-27
 - Kubernetes: ["Pod Security Admission"](https://kubernetes.io/docs/concepts/security/pod-security-admission/) (`pod-security.kubernetes.io/<MODE>-version`), checked 2026-12-27
-- Sidero Labs: ["Role-based access control (RBAC)"](https://docs.siderolabs.com/talos/v1.12/security/rbac) (`os:reader` "grants access to 'safe' methods"; `os:admin` "grants access to all methods"), checked 2026-12-27
+- NIST: ["IA-2: Identification and Authentication (Organizational Users)"](https://csf.tools/reference/nist-sp-800-53/r5/ia/ia-2/) (NIST SP 800-53 Rev. 5), checked 2026-12-29
+- Sidero Labs: ["Release v1.15.0"](https://github.com/siderolabs/talos/releases/tag/v1.15.0) (`KubeAuthenticationWebhookConfig`), checked 2026-12-29
+- Sidero Labs: ["Role-based access control (RBAC)"](https://docs.siderolabs.com/talos/v1.14/security/rbac) (`os:reader` "grants access to "safe" methods"; `os:admin` "grants access to all methods"), checked 2026-12-29
