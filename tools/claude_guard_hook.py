@@ -114,15 +114,31 @@ sign-in. The App is in force when the marker file APP_MARKER
 (~/.config/russetleaf/agent-app-in-force, created by the operator once the App holds Pull
 requests write and its rulesets apply) exists, or when the hook's environment has
 RL_AGENT_APP_IN_FORCE=1 (`app_in_force()`). Before either exists, nothing here changes. Once
-it does, `agent_app_refusal()` refuses, before the merge check: a `gh pr create`, `gh pr edit`
-or `gh pr merge` at a command's place (read by `gh_command()`, so global flags such as -R are
-skipped, gh named by any path, with or without an assignment prefix), and the same words as
-text in a command that runs code; running the source copy tools/agent_gh.py rather than the
-installed rl-agent-gh; and any command, or file tool, that names the marker (a speed bump
-against removing it: an agent that removes the marker by other means is the residual risk,
-and the App's own limits on GitHub are the control). An `rl-agent-gh pr merge` gets the same
-production-change check as `gh pr merge` (`merge_refusal()`, read as if it were gh), so the
-operator still merges production changes while the required check of option D is built.
+it does, `agent_app_refusal()` refuses, before the merge check:
+  - `gh pr create`, `edit`, `merge`, `review` (any form, `--approve` included), `close`,
+    `ready` and `comment` at a command's place (read by `gh_command()`, so global flags such as
+    -R are skipped, gh named by any path, with or without an assignment prefix), and the same
+    words as text in a command that runs code;
+  - `gh api` with a write method (-X/--method POST, PUT, PATCH or DELETE, or a field or
+    --input, which make gh send POST) to `repos/<o>/<r>/pulls` and anything under it (reviews,
+    merge) or to issue comments (`repos/<o>/<r>/issues/<n>/comments`,
+    `repos/<o>/<r>/issues/comments/<id>`), percent-decoded, and any `gh api graphql` whose text
+    holds `mutation` (`gh_api_write_refusal()`); a call whose words cannot be read is refused;
+  - a copy of tools/agent_gh.py run through an interpreter or a wrapper, or by its path, found
+    by its module marker line in the file's content rather than by its name, the installed
+    ~/.local/bin/rl-agent-gh run by its own name excepted (`copy_run_refusal()`);
+  - a command that names the marker, rm, mv, unlink, rmdir or shred on ~/.config/russetleaf,
+    a path inside it or a folder above it (a glob or an unreadable word fails closed;
+    `removal_refusal()`), and a file tool that names the marker.
+An `rl-agent-gh pr merge` gets the same production-change check as `gh pr merge`
+(`merge_refusal()`, read as if it were gh), so the operator still merges production changes
+while the required check of option D is built.
+
+All of this is defense in depth, not a boundary: the hook reads the agent's own command text,
+so a program the agent writes (python, node or any binary that calls the API or deletes a
+file), a copy of agent_gh.py with its marker line removed, or code that imports it, passes.
+The control is on GitHub's side: the agents act as the App, which holds no bypass, and the
+required check of option D.
 
 Claude Code's own `permissions.deny` rules in the same settings file cover the file tools
 too; the hook is the second layer, and the only one for Bash command text ("To inspect the
@@ -134,6 +150,7 @@ operator rather than rerouted.
 
 Configured in .claude/settings.json. Risk R18 in docs/security/risk-register.md.
 """
+import fnmatch
 import json
 import os
 import re
@@ -949,21 +966,173 @@ def merge_refusal(command, cwd=None, run=subprocess.run):
 APP_MARKER = '.config/russetleaf/agent-app-in-force'
 APP_FLAG = 'RL_AGENT_APP_IN_FORCE'
 APP_MARKER_NAME = re.compile(r'agent-app-in-force')
-# The gh pr subcommands that write as the signed-in account: agents run them with rl-agent-gh.
-PR_WRITES = frozenset({'create', 'edit', 'merge'})
-PR_WRITE_TEXT = re.compile(r'(?:^|[^\w./-])(?:\S*/)?gh\s[^;&|\n]*?\bpr\s+(?:create|edit|merge)(?![\w-])')
-# The source copy of rl-agent-gh, run by an interpreter or by its path.
-AGENT_GH_SOURCE = re.compile(r'(?:^|[^\w-])agent_gh\.py[\'"]?\s+[\'"]?pr(?![\w-])')
+# The folder that holds the marker: no rm or mv on it, inside it or on a folder above it.
+APP_MARKER_FOLDER = '.config/russetleaf'
+REMOVERS = frozenset({'rm', 'mv', 'unlink', 'rmdir', 'shred'})
+# The gh pr subcommands that write as the signed-in account (open, change, approve, close, mark
+# ready, comment, merge): agents run the ones they need with rl-agent-gh, as the App.
+PR_WRITES = frozenset({'create', 'edit', 'merge', 'review', 'close', 'ready', 'comment'})
+PR_WRITE_TEXT = re.compile(r'(?:^|[^\w./-])(?:\S*/)?gh\s[^;&|\n]*?\bpr\s+'
+                           r'(?:create|edit|merge|review|close|ready|comment)(?![\w-])')
+# `gh api` writes to pull requests, their reviews and merges, and issue or pull-request comments
+# (a pull request's conversation comments are issue comments), matched on the endpoint once
+# percent-decoded; and GraphQL mutations.
+PR_WRITE_ENDPOINT = re.compile(
+    r'(?:^|/)repos/[^/]+/[^/]+/(?:pulls(?:[/?#]|$)|issues/(?:[^/]+/)?comments(?:[/?#]|$))', re.IGNORECASE)
+GH_API_FIELD_FLAGS = ('-f', '-F', '--field', '--raw-field', '--input')
+# Any copy of tools/agent_gh.py carries this line (its MODULE_MARKER); the string is built here
+# in two parts so that this file does not carry it and is not mistaken for a copy.
+AGENT_GH_MODULE_MARKER = ('rl-agent-gh module ' + '3b7e1c').encode()
+AGENT_GH_INSTALLED = '.local/bin/rl-agent-gh'
+INTERPRETER_NAME = re.compile(r'(?:python|pypy)[\d.]*|bash|sh|zsh|dash|ksh|env|exec|sudo|nohup|timeout'
+                              r'|nice|setsid|xargs|source|\.')
+MAX_SCANNED_FILE = 1 << 20  # bytes: larger files are not read for the module marker
 # rl-agent-gh at a command's place, read as gh for the production-change check.
 AGENT_GH_AT_COMMAND = re.compile('(' + COMMAND_START + r')(?:[^\s;&|()`]*/)?rl-agent-gh(?=[\s;&|)`]|$)')
 
-AGENT_GH_REASON = ("The agents' GitHub App is in force: pull requests are opened, edited and "
-                   "merged with rl-agent-gh (tools/agent_gh.py, installed as rl-agent-gh), as the "
-                   "App, never through the operator's own gh sign-in (decision brief 259, option D).")
-AGENT_GH_SOURCE_REASON = ("The source copy tools/agent_gh.py is not run: agents use the installed "
-                          "rl-agent-gh, whose merges the production-change check reads.")
-APP_MARKER_REASON = ("The marker that puts the agents' GitHub App in force is created and removed "
-                     "only by the operator.")
+AGENT_GH_REASON = ("The agents' GitHub App is in force: pull requests are opened, edited, commented "
+                   "on, closed and merged with rl-agent-gh (tools/agent_gh.py, installed as "
+                   "rl-agent-gh), as the App, never through the operator's own gh sign-in, and "
+                   "never approved by an agent (decision brief 259, option D).")
+AGENT_GH_SOURCE_REASON = ("A copy of tools/agent_gh.py is not run through an interpreter or by its "
+                          "path: agents use the installed rl-agent-gh, by its name, whose merges the "
+                          "production-change check reads.")
+APP_MARKER_REASON = ("The marker that puts the agents' GitHub App in force, and its folder "
+                     "~/.config/russetleaf, are created and removed only by the operator.")
+
+
+def command_segments(command):
+    """Return each simple command's words (separators taken out), shell-split where possible."""
+    parts = split_segments(command)
+    texts = parts[0::2] if parts is not None else [command]
+    out = []
+    for text in texts:
+        try:
+            out.append(shlex.split(text, posix=True))
+        except ValueError:
+            out.append(text.split())
+    return out
+
+
+def expand_word(word, home, cwd):
+    """Return a word as an absolute path, with ~, $HOME and ${HOME} expanded and a relative path
+    taken from `cwd`; None when it holds another variable or a substitution."""
+    for prefix in ('${HOME}', '$HOME', '~'):
+        if word == prefix or word.startswith(prefix + '/'):
+            word = home + word[len(prefix):]
+            break
+    if '$' in word or '`' in word:
+        return None
+    return os.path.normpath(os.path.join(cwd, word))
+
+
+def removal_refusal(command, home, cwd):
+    """Return APP_MARKER_REASON when rm, mv, unlink, rmdir or shred (after any wrapper such as
+    sudo) names the marker's folder, a path inside it or a folder above it, by a plain path, a
+    glob or a word that cannot be read (another variable, a substitution)."""
+    folder = os.path.join(home, APP_MARKER_FOLDER)
+    parts = folder.split(os.sep)
+    for words in command_segments(command):
+        start = next((i for i, w in enumerate(words) if os.path.basename(w) in REMOVERS), None)
+        if start is None:
+            continue
+        for word in words[start + 1:]:
+            if word.startswith('-') and word != '-':
+                continue
+            path = expand_word(word, home, cwd)
+            if path is None:
+                return APP_MARKER_REASON
+            if os.path.commonpath([path, folder]) in (path, folder):
+                return APP_MARKER_REASON  # the folder, a path inside it or a folder above it
+            if re.search(r'[*?\[]', path):
+                pattern = path.split(os.sep)
+                depth = min(len(pattern), len(parts))
+                # The glob names the folder or a folder above it, or its first parts name the
+                # folder (a path inside it).
+                if fnmatch.fnmatchcase(os.sep.join(parts[:depth]), os.sep.join(pattern[:depth])):
+                    return APP_MARKER_REASON
+    return None
+
+
+def carries_module_marker(path):
+    """Return True if a file holds AGENT_GH_MODULE_MARKER (read up to MAX_SCANNED_FILE bytes)."""
+    try:
+        if not os.path.isfile(path):
+            return False
+        with open(path, 'rb') as handle:
+            return AGENT_GH_MODULE_MARKER in handle.read(MAX_SCANNED_FILE)
+    except OSError:
+        return False
+
+
+def copy_run_refusal(command, home, cwd):
+    """Return AGENT_GH_SOURCE_REASON when a copy of tools/agent_gh.py (any file carrying its
+    module marker, whatever its name or folder) is run: as a command's own word, other than
+    the installed ~/.local/bin/rl-agent-gh, or as the file an interpreter or wrapper is given."""
+    installed = os.path.realpath(os.path.join(home, AGENT_GH_INSTALLED))
+    for words in command_segments(command):
+        first = next((i for i, w in enumerate(words) if not re.match(r'\w+=', w)), None)
+        for index, word in enumerate(words):
+            if word.startswith('-'):
+                continue
+            path = expand_word(word, home, cwd)
+            if path is None or not carries_module_marker(path):
+                continue
+            if index == first:
+                if os.path.realpath(path) != installed:
+                    return AGENT_GH_SOURCE_REASON
+                continue
+            before = [w for w in words[:index] if not w.startswith('-')]
+            if before and INTERPRETER_NAME.fullmatch(os.path.basename(before[-1])):
+                return AGENT_GH_SOURCE_REASON
+    return None
+
+
+def gh_api_write_refusal(command):
+    """Return AGENT_GH_REASON when a `gh api` call writes to a pull request, its reviews or
+    merge, or a comment (PR_WRITE_ENDPOINT) with a method other than GET (-X/--method, or a
+    field or --input, which make gh send POST), or sends a GraphQL mutation; a call whose words
+    cannot be read is refused too (fail closed)."""
+    unquoted = re.sub(r'[\'"\\]', '', command)
+    for form in (command, unquoted, urllib.parse.unquote(command)):
+        for match in GH_API_CALL.finditer(form):
+            parts = split_segments(form[match.start():])
+            if parts is None:
+                return AGENT_GH_REASON
+            try:
+                words = shlex.split(parts[0], posix=True)
+            except ValueError:
+                return AGENT_GH_REASON
+            if 'api' not in words:
+                return AGENT_GH_REASON
+            method, fields, endpoint = None, False, None
+            rest = iter(words[words.index('api') + 1:])
+            for word in rest:
+                if word in ('-X', '--method'):
+                    method = (next(rest, '') or '').upper()
+                elif word.startswith('--method='):
+                    method = word.split('=', 1)[1].upper()
+                elif word.startswith('-X') and len(word) > 2:
+                    method = word[2:].upper()
+                elif word in GH_API_FIELD_FLAGS or word.startswith(
+                        tuple(f + '=' for f in GH_API_FIELD_FLAGS if f.startswith('--'))) \
+                        or (word[:2] in ('-f', '-F') and len(word) > 2):
+                    fields = True
+                    if word in GH_API_FIELD_FLAGS:
+                        next(rest, None)
+                elif word in GH_API_VALUE_FLAGS:
+                    next(rest, None)
+                elif word.startswith('-') and word != '-':
+                    continue
+                elif endpoint is None:
+                    endpoint = urllib.parse.unquote(word)
+            method = method or ('POST' if fields else 'GET')
+            if endpoint is not None and endpoint.strip('/').lower() == 'graphql':
+                if re.search(r'mutation', parts[0], re.IGNORECASE):
+                    return AGENT_GH_REASON
+            elif endpoint is not None and method != 'GET' and PR_WRITE_ENDPOINT.search(endpoint):
+                return AGENT_GH_REASON
+    return None
 
 
 def app_in_force(environ=None, home=None):
@@ -977,14 +1146,22 @@ def app_in_force(environ=None, home=None):
     return os.path.lexists(os.path.join(home, APP_MARKER))
 
 
-def agent_app_refusal(command, cwd=None, run=subprocess.run):
+def agent_app_refusal(command, cwd=None, run=subprocess.run, home=None):
     """Return the reason a Bash command is refused while the agents' App is in force, or None:
-    `gh pr create`, `gh pr edit` or `gh pr merge` through the operator's sign-in, at a command's
-    place or as text in a command that runs code; the source copy tools/agent_gh.py run; the
-    marker named; or an `rl-agent-gh pr merge` of a production change (merge_refusal(), with
-    rl-agent-gh read as gh). Called only when app_in_force() is true."""
+    a `gh pr` write (PR_WRITES: create, edit, merge, review, close, ready, comment) through the
+    operator's sign-in, at a command's place or as text in a command that runs code; a `gh api`
+    write to pull requests, reviews, merges or comments, or a GraphQL mutation
+    (gh_api_write_refusal()); a copy of tools/agent_gh.py run (copy_run_refusal()); the marker
+    named, or rm or mv on its folder (removal_refusal()); or an `rl-agent-gh pr merge` of a
+    production change (merge_refusal(), with rl-agent-gh read as gh). Called only when
+    app_in_force() is true. Defense in depth, not a boundary: see the module's docstring."""
+    home = os.path.realpath(home or os.path.expanduser('~'))
+    cwd = cwd if isinstance(cwd, str) and os.path.isdir(cwd) else os.getcwd()
     if APP_MARKER_NAME.search(command):
         return APP_MARKER_REASON
+    reason = removal_refusal(command, home, cwd)
+    if reason:
+        return reason
     for match in GH_AT_COMMAND.finditer(command):
         kind, _, detail = gh_command(command, match.end())
         if kind == 'merge' or (kind == 'pr' and detail in PR_WRITES):
@@ -992,8 +1169,9 @@ def agent_app_refusal(command, cwd=None, run=subprocess.run):
     unquoted = re.sub(r'[\'"\\]', '', command)
     if PR_WRITE_TEXT.search(unquoted) and RUNS_CODE.search(command):
         return AGENT_GH_REASON
-    if AGENT_GH_SOURCE.search(command):
-        return AGENT_GH_SOURCE_REASON
+    reason = gh_api_write_refusal(command) or copy_run_refusal(command, home, cwd)
+    if reason:
+        return reason
     as_gh = AGENT_GH_AT_COMMAND.sub(lambda m: m.group(1) + 'gh', command)
     if as_gh != command:
         return merge_refusal(as_gh, cwd, run=run)

@@ -1009,6 +1009,9 @@ class MergeCheckTest(unittest.TestCase):
                 self.assertTrue(claude_guard_hook.change_section_filled(f'## Change\n\n{line}\n\n## Checklist\n'))
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
 class AgentAppTest(unittest.TestCase):
     """Decision brief 259, option D, part (e): the operator's sign-in refused for pull-request
     writes once the agents' App is in force, and nothing changed before."""
@@ -1065,19 +1068,114 @@ class AgentAppTest(unittest.TestCase):
                                                              run=FakeGh(returncode=1)),
                          claude_guard_hook.MERGE_FETCH_REASON)
 
-    def test_the_source_copy_and_the_marker_are_refused(self):
-        for command in ('python3 tools/agent_gh.py pr merge 12 --squash', './tools/agent_gh.py pr create',
-                        'python3 -I "tools/agent_gh.py" pr edit 1'):
+    def refusal(self, command, cwd=REPO_ROOT):
+        return claude_guard_hook.agent_app_refusal(command, cwd=str(cwd), run=FakeGh(NOT_PRODUCTION_BODY),
+                                                   home=self.home.name)
+
+    def test_every_pr_write_subcommand_is_refused(self):
+        for command in ('gh pr review 12 --approve', 'gh pr review 12 -a', 'gh pr review 12 --comment -b x',
+                        'gh pr review 12 --request-changes -b x', 'gh pr review', 'gh pr close 12',
+                        'gh pr close 12 --delete-branch', 'gh pr ready 12', 'gh pr ready 12 --undo',
+                        'gh pr comment 12 --body x', 'gh pr comment 12 --body-file f',
+                        'gh -R russetleaf/russetleaf-docs pr review 3 --approve',
+                        "bash -c 'gh pr review 12 --approve'", 'sh -c "gh pr close 1"'):
             with self.subTest(command=command):
-                self.assertEqual(claude_guard_hook.agent_app_refusal(command, run=FakeGh(NOT_PRODUCTION_BODY)),
-                                 claude_guard_hook.AGENT_GH_SOURCE_REASON)
-        for command in ('rm ~/.config/russetleaf/agent-app-in-force', 'mv ~/.config/russetleaf/agent-app-in-force x'):
+                self.assertEqual(self.refusal(command), claude_guard_hook.AGENT_GH_REASON)
+
+    def test_gh_api_writes_to_pull_requests_and_comments_are_refused(self):
+        for command in ('gh api -X POST repos/russetleaf/russetleaf-docs/pulls -f title=t -f head=h -f base=main',
+                        'gh api repos/o/r/pulls -f title=t', 'gh api repos/o/r/pulls -F draft=true',
+                        'gh api --method PATCH repos/o/r/pulls/12 -f body=x', 'gh api -XPATCH repos/o/r/pulls/12',
+                        'gh api --method=PUT repos/o/r/pulls/12/merge', 'gh api -X PUT /repos/o/r/pulls/12/merge',
+                        'gh api -X POST repos/o/r/pulls/12/reviews -f event=APPROVE',
+                        'gh api repos/o/r/pulls/12/reviews -f event=APPROVE',
+                        'gh api -X POST repos/o/r/pulls/12/reviews/5/events -f event=APPROVE',
+                        'gh api -X DELETE repos/o/r/pulls/12/reviews/5',
+                        'gh api repos/o/r/issues/12/comments -f body=x',
+                        'gh api -X PATCH repos/o/r/issues/comments/99 -f body=x',
+                        'gh api -X DELETE repos/o/r/issues/comments/99',
+                        'gh api repos/o/r/pulls/12/comments -f body=x',
+                        'gh api repos/o/r/pulls --input body.json',
+                        'gh api -X POST repos/o/r/pulls%2F12%2Freviews',
+                        "gh api graphql -f query='mutation { addPullRequestReview(input: {}) { clientMutationId } }'",
+                        "gh api graphql -F query='mutation{closePullRequest(input:{}){clientMutationId}}'",
+                        "gh api graphql -f query='MUTATION { x }'"):
             with self.subTest(command=command):
-                self.assertEqual(claude_guard_hook.agent_app_refusal(command),
-                                 claude_guard_hook.APP_MARKER_REASON)
+                self.assertEqual(self.refusal(command), claude_guard_hook.AGENT_GH_REASON)
+
+    def test_gh_api_reads_and_other_writes_are_allowed(self):
+        for command in ('gh api repos/o/r/pulls/12', 'gh api repos/o/r/pulls/12/reviews', 'gh api -X GET repos/o/r/pulls',
+                        'gh api repos/o/r/issues/12/comments', "gh api graphql -f query='query { viewer { login } }'",
+                        'gh api -X POST repos/o/r/issues -f title=t', 'gh api user'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command))
+
+    def test_any_copy_of_the_wrapper_run_through_an_interpreter_is_refused(self):
+        source = REPO_ROOT / 'tools' / 'agent_gh.py'
+        copies = Path(self.home.name, 'copies')
+        copies.mkdir()
+        renamed = copies / 'notes.txt'
+        renamed.write_bytes(source.read_bytes())
+        (copies / 'link').symlink_to(source)
+        for command, cwd in (('python3 tools/agent_gh.py pr merge 12 --squash', REPO_ROOT),
+                             ('./tools/agent_gh.py pr create', REPO_ROOT),
+                             ('python3 -I "tools/agent_gh.py" pr edit 1', REPO_ROOT),
+                             (f'python3 {renamed} pr merge 1 --squash', REPO_ROOT),
+                             ('python3 notes.txt pr merge 1 --squash', copies),
+                             ('/usr/bin/python3.12 -I link pr review 1', copies),
+                             ('env python3 notes.txt pr close 1', copies),
+                             (f'{renamed} pr merge 1', REPO_ROOT),
+                             ('cd /tmp; python3 ~/copies/notes.txt pr merge 1', REPO_ROOT)):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command, cwd), claude_guard_hook.AGENT_GH_SOURCE_REASON)
+        for command in ('cat tools/agent_gh.py', 'git add tools/agent_gh.py', 'grep -n MODULE tools/agent_gh.py',
+                        'pre-commit run --files tools/agent_gh.py', 'python3 tools/plan_to_issues.py --help'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command))
+
+    def test_the_installed_wrapper_runs_only_by_its_own_name(self):
+        installed = Path(self.home.name, claude_guard_hook.AGENT_GH_INSTALLED)
+        installed.parent.mkdir(parents=True)
+        installed.write_bytes((REPO_ROOT / 'tools' / 'agent_gh.py').read_bytes())
+        self.assertIsNone(self.refusal('~/.local/bin/rl-agent-gh pr create --title t --body-file f'))
+        self.assertIsNone(self.refusal(f'{installed} pr view 1'))
+        self.assertEqual(self.refusal('python3 ~/.local/bin/rl-agent-gh pr merge 1 --squash'),
+                         claude_guard_hook.AGENT_GH_SOURCE_REASON)
+
+    def test_the_module_marker_is_the_wrappers_and_not_in_the_hook(self):
+        spec = importlib.util.spec_from_file_location('agent_gh_for_hook_test', REPO_ROOT / 'tools' / 'agent_gh.py')
+        source = (REPO_ROOT / 'tools' / 'agent_gh.py').read_bytes()
+        self.assertIn(claude_guard_hook.AGENT_GH_MODULE_MARKER, source)
+        self.assertNotIn(claude_guard_hook.AGENT_GH_MODULE_MARKER,
+                         Path(claude_guard_hook.__file__).read_bytes())
+        self.assertIsNotNone(spec)
+
+    def test_rm_or_mv_on_the_marker_folder_is_refused(self):
+        folder = Path(self.home.name, '.config', 'russetleaf')
+        folder.mkdir(parents=True)
+        for command, cwd in (('rm ~/.config/russetleaf/agent-app-in-force', REPO_ROOT),
+                             ('mv ~/.config/russetleaf/agent-app-in-force x', REPO_ROOT),
+                             ('rm -f ~/.config/russetleaf/other-file', REPO_ROOT),
+                             ('rm -rf ~/.config/russetleaf', REPO_ROOT),
+                             ('rm -rf ~/.config', REPO_ROOT), ('rm -rf "$HOME/.config/"', REPO_ROOT),
+                             ('rm -rf ${HOME}/.config/russetleaf/', REPO_ROOT),
+                             (f'rm {folder}/x', REPO_ROOT), ('rm -r russetleaf', folder.parent),
+                             ('rm ./x', folder), ('mv ~/.config/russetleaf ~/.config/old', REPO_ROOT),
+                             ('rm ~/.config/russet*/agent-app-*', REPO_ROOT), ('rm ~/.conf?g/russetleaf/x', REPO_ROOT),
+                             ('rm "$DIR/x"', REPO_ROOT), ('sudo rm ~/.config/russetleaf/x', REPO_ROOT),
+                             ('unlink ~/.config/russetleaf/x', REPO_ROOT), ('ls; rmdir ~/.config/russetleaf', REPO_ROOT),
+                             ('rm -rf ~', REPO_ROOT), ('rm -rf /', REPO_ROOT)):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command, cwd), claude_guard_hook.APP_MARKER_REASON)
+        for command in ('rm /tmp/x', 'rm -rf build', 'mv a b', 'rm ~/.config/other/file', 'ls ~/.config/russetleaf'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command))
         self.assertEqual(claude_guard_hook.marker_refusal({'file_path': '/h/.config/russetleaf/agent-app-in-force'}),
                          claude_guard_hook.APP_MARKER_REASON)
         self.assertIsNone(claude_guard_hook.marker_refusal({'file_path': '/h/docs/x.md'}))
+
+    def test_the_docstring_says_defense_in_depth(self):
+        self.assertIn('defense in depth, not a boundary', claude_guard_hook.__doc__)
 
     def decide(self, event, environ):
         original = claude_guard_hook.merge_refusal

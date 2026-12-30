@@ -69,12 +69,27 @@ GH_PROMPT_DISABLED, "set to any value to disable interactive prompting in the te
 The workstation installs gh with mise, under the home folder, which an agent can write; a gh
 replaced there would see the token. The token is bounded by GitHub (one repository, the
 command's permissions, an hour at most, revoked after the run) and the App holds no bypass, so
-this is a residual risk recorded here, not a boundary this command claims.
+this command does not claim to be a boundary against it. PENDING the operator's acceptance
+decision (for the agent-merge-gate spec's briefs): this residual risk needs a row in the risk
+register (docs/security/risk-register.md) and a note in the threat model
+(docs/security/threat-model.md); accepting it, or moving gh to a path agents cannot write, is
+the operator's decision, not recorded as accepted here.
+
+SIGTERM and SIGHUP revoke the token before the command exits: rl-agent-push's
+terminate_on_signals() and with_token() stop gh (subprocess.run kills its child on the
+exception) and run the same revocation as any other end, with the signals deferred while the
+token is minted or revoked. SIGKILL cannot be caught: the token then stays valid until it
+expires, at most an hour.
+
+The guard hook (tools/claude_guard_hook.py) refuses running any copy of this file through an
+interpreter, found by the MODULE_MARKER line below rather than by its path; the installed
+rl-agent-gh, run by its own name, is the one allowed form. That is defense in depth, not a
+boundary: a copy with the line removed, or code that imports it, is not recognized.
 
 Exit codes: gh's own exit code once it ran and the token was revoked; 1 the token could not be
-minted; 2 refused before anything was sent; 3 a token was minted but could not be revoked,
-whatever gh's result (it stays valid until it expires, at most an hour: the agent reports it to
-the operator); 64 usage.
+minted, or a signal stopped the run; 2 refused before anything was sent; 3 a token was minted
+but could not be revoked, whatever gh's result (it stays valid until it expires, at most an
+hour: the agent reports it to the operator); 64 usage.
 """
 import datetime
 import glob
@@ -108,6 +123,9 @@ def load_module(name, candidates):
 apt = load_module("agent_push_token", ("agent_push_token.py",))
 ap = load_module("agent_push", ("agent_push.py", "rl-agent-push"))
 
+# Found by the guard hook in any copy of this file, whatever its name or folder (its
+# AGENT_GH_MODULE_MARKER): keep this line, in this form, at the start of a line.
+MODULE_MARKER = "rl-agent-gh module 3b7e1c: run only as the installed rl-agent-gh"
 OWNER = ap.OWNER
 # The permissions each command's token asks for, and nothing else. PENDING brief 259
 # sub-decision (agent-merge-gate spec): Pull requests write.
@@ -222,27 +240,23 @@ def run_gh(gh, args, home, repository, token, run=subprocess.run):
 
 
 def gh_with_token(gh, args, subcommand, home, repository, token_api, run):
-    """Mint a token with the command's permissions, run gh, and revoke it; return
+    """Mint a token with the command's permissions, run gh, and revoke it, through
+    rl-agent-push's with_token() (a SIGTERM or SIGHUP included); return
     (code, stdout, stderr, result, revoked)."""
-    try:
+    def mint():
         app_id, installation_id = token_api.read_app_ids()
-        token = token_api.mint(app_id, installation_id, repository,
-                               permissions=PERMISSIONS[subcommand])
-    except apt.NotRevoked as error:
-        return EXIT_FAILED, "", "", f"failed: {error}; {ap.REVOKE_FAILED}", False
-    except apt.TokenError as error:
-        return EXIT_FAILED, "", "", f"failed: {error}", True
-    code, out, err, result = EXIT_FAILED, "", "", "failed: gh did not run"
-    try:
+        return token_api.mint(app_id, installation_id, repository,
+                              permissions=PERMISSIONS[subcommand])
+
+    def use(token):
         code, out, err, result = run_gh(gh, args, home, repository, token.value, run)
-    finally:
-        try:
-            token_api.revoke(token)
-        except apt.TokenError as error:
-            err = (err + "\n" if err else "") + f"rl-agent-gh: {error}"
-            result, revoked = f"{result}; {ap.REVOKE_FAILED}", False
-        else:
-            revoked = True
+        return (code, out, err), result
+
+    payload, result, revoked, error = ap.with_token(mint, use, token_api.revoke,
+                                                    "failed: gh did not run")
+    code, out, err = payload if payload is not None else (EXIT_FAILED, "", "")
+    if error is not None:
+        err = (err + "\n" if err else "") + f"rl-agent-gh: {error}"
     return code, out, err, result, revoked
 
 
@@ -268,6 +282,16 @@ def main(argv=None, run=subprocess.run, token_api=None, environ=None, gh=None):
     except Refused as error:
         print(f"rl-agent-gh: refused: {error}", file=sys.stderr)
         return EXIT_REFUSED
+    try:
+        with ap.terminate_on_signals():
+            return run_command(args, subcommand, gh, log_path, run, token_api)
+    except ap.Terminated as stop:
+        print(f"rl-agent-gh: {stop}", file=sys.stderr)
+        return EXIT_FAILED
+
+
+def run_command(args, subcommand, gh, log_path, run, token_api):
+    """Check the clone, run gh with a token, and log it; return the exit code."""
     with tempfile.TemporaryDirectory(prefix="rl-agent-gh-") as home:
         try:
             repository = preflight(home, run)

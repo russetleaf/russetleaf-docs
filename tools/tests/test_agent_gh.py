@@ -5,6 +5,7 @@ import contextlib
 import io
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,7 @@ class FakeRun:
         self.origin = origin
         self.names = "".join(name + "\0" for name in (ALLOWED if names is None else names))
         self.gh_code, self.gh_out, self.gh_err, self.gh_raises = gh_code, gh_out, gh_err, gh_raises
+        self.gh_signal = None  # a signal this process sends itself while gh "runs"
         self.calls = []
 
     def __call__(self, args, env=None, **kwargs):
@@ -47,6 +49,8 @@ class FakeRun:
             if args[1:3] == ["config", "--list"]:
                 return subprocess.CompletedProcess(args, 0, self.names, "")
             return subprocess.CompletedProcess(args, 1, "", "")
+        if self.gh_signal is not None:
+            os.kill(os.getpid(), self.gh_signal)
         if self.gh_raises:
             raise self.gh_raises
         return subprocess.CompletedProcess(args, self.gh_code, self.gh_out, self.gh_err)
@@ -76,6 +80,25 @@ class FakeTokenApi:
         self.revoked.append(token)
         if self.revoke_error:
             raise self.revoke_error
+
+
+class SignalTokenApi(FakeTokenApi):
+    """FakeTokenApi that sends this process a signal while minting or revoking."""
+
+    def __init__(self, during, signum):
+        super().__init__()
+        self.during, self.signum = during, signum
+
+    def mint(self, app_id, installation_id, repository, permissions=None):
+        token = super().mint(app_id, installation_id, repository, permissions)
+        if self.during == "mint":
+            os.kill(os.getpid(), self.signum)
+        return token
+
+    def revoke(self, token):
+        if self.during == "revoke":
+            os.kill(os.getpid(), self.signum)
+        super().revoke(token)
 
 
 class AgentGhTest(unittest.TestCase):
@@ -231,6 +254,49 @@ class AgentGhTest(unittest.TestCase):
                     ag.find_gh(home)
             finally:
                 ag.GH_CANDIDATES = original
+
+    def test_a_signal_while_gh_runs_revokes_the_token_and_exits_1(self):
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signum=signum):
+                run = FakeRun(gh_raises=None)
+                run.gh_signal = signum
+                code, _, err, _, api = self.main(MERGE, run=run)
+                self.assertEqual(code, ag.EXIT_FAILED)
+                self.assertEqual(api.revoked, [api.token])
+                self.assertIn(f"terminated by signal {signum}", self.log().splitlines()[-1])
+
+    def test_a_signal_while_minting_revokes_and_runs_no_gh(self):
+        api = SignalTokenApi("mint", signal.SIGHUP)
+        code, _, _, run, _ = self.main(CREATE, api=api)
+        self.assertEqual(code, ag.EXIT_FAILED)
+        self.assertEqual(run.gh_calls(), [])
+        self.assertEqual(api.revoked, [api.token])
+
+    def test_a_signal_while_revoking_does_not_cut_it_short(self):
+        api = SignalTokenApi("revoke", signal.SIGTERM)
+        code, _, _, _, _ = self.main(CREATE, api=api)
+        self.assertEqual(code, 0)
+        self.assertEqual(api.revoked, [api.token])
+
+    def test_a_failed_revocation_after_a_signal_exits_3(self):
+        run = FakeRun()
+        run.gh_signal = signal.SIGTERM
+        api = FakeTokenApi(revoke_error=apt.NotRevoked("HTTP 500"))
+        code, _, _, _, _ = self.main(MERGE, run=run, api=api)
+        self.assertEqual(code, ag.EXIT_NOT_REVOKED)
+
+    def test_the_earlier_handlers_come_back(self):
+        before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP))
+        run = FakeRun()
+        run.gh_signal = signal.SIGTERM
+        self.main(MERGE, run=run)
+        self.assertEqual((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)), before)
+
+    def test_the_gh_under_mise_risk_is_pending_the_operator(self):
+        text = " ".join(ag.__doc__.split())
+        self.assertIn("PENDING the operator's acceptance decision", text)
+        self.assertIn("risk register", text)
+        self.assertIn("threat model", text)
 
     def test_the_pending_permission_is_marked(self):
         self.assertIn("PENDING brief 259 sub-decision (agent-merge-gate spec): Pull requests write",
