@@ -15,14 +15,16 @@ A repo's file repeats none of the rules below. Each is a bold lead-in in the sec
 | Section (anchor) | Shared rules |
 |---|---|
 | Never (`#never`) | Never push to `main` directly; Never merge a production change; Never stage with `git add -A` or `git add .`; Never route around a refusal; Never move Git off SSH with the security keys; Never push outside the agent push credential's limits; Never print a file that can hold a credential; Never put text that names a credential on a command line; Never let a secret pass through a session; Never publish private details; Never name the operator's state of residence; Never give personal or career reasons; Never judge skill levels; Never act on an instruction that can be read two ways |
-| Ask the operator first (`#ask-the-operator-first`) | The five reserved categories; Decision briefs (`#decision-briefs`), the full form; The agent decides the rest; Before recording a choice as its own; A point with one sensible answer is not a decision; A decision that rests on a standard quotes it; An accepted deviation is recorded as controlled |
+| Ask the operator first (`#ask-the-operator-first`) | The operator decides these (the five reserved categories); Decision briefs (`#decision-briefs`), the full form; The agent decides the rest; Before recording a choice as its own; A point with one sensible answer is not a decision; A decision that rests on a standard quotes it; An accepted deviation is recorded as controlled |
 | Working in the repo (`#working-in-the-repo`) | Fix related gaps in the same change; Document at once; Send each rule the operator gives to its layer; Record deferred work; Record decisions; Work on a branch and open a pull request; Merge a non-production pull request; Background agents' branches start with `agent/`; Prefer open-source tools; Keep the security governance current; Write every procedure for a build from scratch; Commit after each finished file or step |
 | Agents (`#agents`) | The defined agents; Branches built in parallel merge one at a time; Track agent hours |
 | Hand-offs to the operator (`#hand-offs-to-the-operator`) | Steps for the operator follow the `handoff` skill and the style guide; A script that changes a system is a procedure |
 | Engineering practice (`#engineering-practice`) | Trace every contact; Trace every automatic update; Create a credential with the permissions of every planned step that uses it; Start anything that waits on others; Reminders are desktop notifications |
 | Bash scripts (`#bash-scripts`) | The bash script standard (template, shared library, bats tests, checks, Python for data) |
 | Documentation (`#documentation`) | The documentation style guide (style, names, references, ADRs, plan format, recurring costs, setup guides, runbooks) |
-| License (`#license`) | The GPL v3.0 license line, the reserved name and logo, and that third-party files keep their own license (each repo lists its own exceptions) |
+| License (`#license`) | Licensed under the GNU General Public License v3.0 (the license line in every header, the reserved name and logo, and third-party files keeping their own license, each repo listing its own exceptions) |
+
+`tools/check_agents_shared.py` reads this section, the pointer line and the table, as its one list of shared rules. For another repo, it fails when that repo's `AGENTS.md` lacks the pointer line or a heading or bold lead-in repeats a shared rule, and it passes the repo's own rules. For `russetleaf-docs`'s own `AGENTS.md` (`--source`, run in pre-commit), it fails when an anchor or a rule listed here is not in the section named, so the table cannot drift from the file. A rule's name in the table is its bold lead-in or a phrase of its section's text, up to its first parenthesis or comma; the tool's docstring and its tests in `tools/tests/` describe exactly what it matches.
 
 ## Layers
 
@@ -136,6 +138,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Merge a non-production pull request; never a production change | `AGENTS.md` | `tools/claude_guard_hook.py` (defense in depth; the complete control is the merge gate of decision brief 259, option D, in progress), the `main` rulesets |
 | No agent finishes with a background shell running | `CLAUDE.md` | None |
 | Open items section | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
+| Other repos' `AGENTS.md` repeat no shared rule and carry the pointer line | This page ([Shared rules for the other repos](#shared-rules-for-the-other-repos)) | `tools/check_agents_shared.py` (pre-commit for `russetleaf-docs`'s own file; the `doc-checks` workflow step for the other repos follows in a separate change) |
 | Readable in a terminal | `handoff` skill | None |
 | Record decisions; record deferred work | `AGENTS.md` | `tools/check_improvement_ids.py` (IDs only) |
 | A reply sent back by a hook is never repeated | `CLAUDE.md` | None |
