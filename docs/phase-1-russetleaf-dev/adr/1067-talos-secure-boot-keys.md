@@ -5,6 +5,8 @@
 - **Applies to:** russetleaf.dev
 - **Phase:** 1 (step 2.2)
 
+> **Update (2026-12-29):** Talos v1.15.0 was released on 2026-12-23, and the references below cite the v1.14 documentation; they are read again against the v1.15 documentation when the nodes move to 1.15. The release changes the kernel lockdown mode of Secure Boot images: "Secure Boot images no longer have `lockdown=confidentiality` enabled by default." "This change was made to improve compatibility with eBPF tooling under default schematic." "This means that Secure Boot images will now have `lockdown=integrity` enabled by default (implicitly)," "which is the recommended setting for most users." "Users can override it by adding `lockdown=confidentiality` to the kernel command line" "through Image Factory if they require it." ([Talos: Release v1.15.0](https://github.com/siderolabs/talos/releases/tag/v1.15.0), "Secure Boot Lockdown"). The nodes boot Image Factory's images, so from 1.15 they run in `integrity` mode unless the schematic adds the argument; which mode the project keeps is a security control, left to the operator under **Open items**.
+
 ## Context
 
 Each node of the on-premises cluster boots Talos with UEFI Secure Boot, and its system partitions are encrypted with keys sealed to its TPM, so the disks unlock only on an untampered boot chain ([ADR 1032](1032-defense-in-depth.md), [ADR 1031](1031-kubernetes-component-hardening.md)). The firmware has to trust the keys that sign the Talos boot image, the unified kernel image (UKI).
@@ -37,7 +39,12 @@ Talos offers two ways ([Secure Boot](https://docs.siderolabs.com/talos/v1.14/pla
 - A second operator or an audit requires the project to control its own boot chain.
 - A requirement to run a custom-built Talos image, which needs the project's own keys anyway.
 
+## Open items
+
+- Before the nodes move to Talos 1.15, pending the operator: whether the schematic adds `lockdown=confidentiality` to the kernel command line, keeping the mode the nodes had before 1.15, or the nodes take 1.15's default, `integrity`. The choice touches a security control and the eBPF tools the cluster runs (Cilium, Falco), so it is written as a decision brief, with the effect of each mode on those tools checked in a local cluster, before the upgrade.
+
 ## References
 
+- Sidero Labs: ["Release v1.15.0"](https://github.com/siderolabs/talos/releases/tag/v1.15.0) (Secure Boot images default to `lockdown=integrity`), checked 2026-12-29
 - Sidero Labs: ["SecureBoot"](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/secureboot) (images signed with the Sidero Labs key, **Enroll Secure Boot keys: auto**, and the own-keys alternative), checked 2026-12-27
 - Sidero Labs: ["VolumeConfig"](https://docs.siderolabs.com/talos/v1.14/reference/configuration/block/volumeconfig) (`checkSecurebootStatusOnEnroll`), checked 2026-12-27
