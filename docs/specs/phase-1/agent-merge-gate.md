@@ -113,7 +113,9 @@ Was pending the operator (category 1: a credential, a trust boundary and a contr
 
 Quotes verified 2026-12-30.
 
-Pending the operator (category 1: a credential and its permissions). Estimate: the operator's 5 minutes to answer; unblocks about 6 agent hours (the wrapper, the hook rule, the setup guide's part).
+**Decided 2026-12-30: A (the operator)** ("Merge gate D3: A"): agents open, edit and merge pull requests as the existing App `russetleaf-agent-push`, with no second App; `rl-agent-gh` reads the same keyring item and mints, per call, a token limited to one repository and the one permission that call needs, so a push token still carries **Contents** only. The permissions the App gains stay decision 4's question. The brief follows as it was put.
+
+Was pending the operator (category 1: a credential and its permissions). Estimate: the operator's 5 minutes to answer; unblocks about 6 agent hours (the wrapper, the hook rule, the setup guide's part).
 
 **The problem:** under decision 1's answer D, agents open, edit and merge pull requests as a GitHub App. The App `russetleaf-agent-push` already exists, holds **Contents: Read and write** on the five repositories, and keeps its key in the GNOME keyring; it could gain **Pull requests** (decision 4), or a second App (`russetleaf-agent-pr`) could hold the pull-request permissions, with its own key and keyring item. Merging needs **Contents** write in either case, since GitHub lists the merge endpoint under **Contents**.
 
