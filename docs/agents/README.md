@@ -143,7 +143,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Decision brief form | `AGENTS.md` (Ask the operator first, Decision briefs) | `tools/claude_open_items_hook.py` |
 | A departure stops before it is written as accepted | `AGENTS.md` (Ask the operator first, category 2) | None |
 | The agent-state repository's rules | This page ([The agent-state repository](#the-agent-state-repository)) | Its rulesets |
-| Never route around a refusal | `AGENTS.md` | None |
+| Never route around a refusal, including never building, encoding or disguising a path or command to get past a hook, a check or a refusal (brief 286, decision log, 2026-12-30) | `AGENTS.md` | None; the guard hook's wider read-only Markdown allowance (brief 286) removes the commonest refused read |
 | OpenTofu plans for review | `handoff` skill | `tools/check_plan.py` |
 | Decisions cascade | `CLAUDE.md` | None |
 | Document at once | `AGENTS.md` | None |
