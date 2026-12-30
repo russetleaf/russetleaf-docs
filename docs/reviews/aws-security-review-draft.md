@@ -2,10 +2,11 @@
 
 This is the draft checklist for the security review of aws.russetleaf.dev, [Phase 3 step 4.1](../phase-3-aws-russetleaf-dev/plan.md#step-41-security-review), written before the review demo as the [step 4.1 spec](../specs/phase-3/4.1-security-review.md)'s approach asks: one check per item of the plan's **Do** list, in its order, each with its command or console path, its expected result and an empty result. During the demo, the operator runs each check and the result and evidence are filled in; the checklist is then filed under its dated name.
 
-**Status:** Draft, not yet run. Two decisions it follows are pending the operator, and the draft is written at each one's recommendation:
+**Status:** Draft, not yet run. Three decisions it follows are pending the operator, and the draft is written at each one's recommendation:
 
 - **Decision 1 (PENDING, drafted at A):** Amazon Inspector scans the EKS nodes, agentless, for the review demo only ([step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions), decision 1). Under B, check C5 is replaced by the line that node vulnerabilities rest on the pinned Bottlerocket AMI, updated through Renovate.
 - **Decision 2 (PENDING, drafted at A):** the checklist is filed beside the other reviews as `docs/reviews/aws-security-review-<YYYY-MM-DD>.md`, the date being the demo's ([step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions), decision 2). This draft carries the name `aws-security-review-draft.md` until then; under B it moves to `docs/security/aws-security-review-<YYYY-MM-DD>.md`.
+- **Decision 3 (PENDING):** the names of the AWS WAF web ACLs and their rules ([step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions), decision 3, recommended C). Under A or C the demo's temporary rule is `rl-aws-review-block-test`; under C the ALB's web ACL is `rl-aws-origin` rather than `rl-aws-alb`. The checks that name a web ACL or a rule take the names decision 3 sets.
 
 The commands' options and output fields were checked against the AWS CLI and kubectl references on 2026-12-29 ([command reference check](#command-reference-check)); the check of the whole procedure by the verifier before the hand-off still applies.
 
