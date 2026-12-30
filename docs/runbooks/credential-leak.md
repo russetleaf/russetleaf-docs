@@ -22,7 +22,7 @@ The rule for any leak is **revoke first, then investigate**: a leaked credential
 | Exposed | Severity |
 |---|---|
 | A credential that reaches the cluster as an administrator (the Talos secrets bundle, the `os:admin` talosconfig, the break-glass kubeconfig), the OpenTofu state passphrase together with a copy of the state, or the internal CA root's key | SEV1 |
-| A credential that can change code or configuration (the Renovate app's key, the GitHub CLI token, a GitLab token, the signing key), or that reads secrets (the External Secrets key, from step 4.2's AWS half), or that reads personal data (the database restore key of `rl-onprem-db-restore`, which reads the database dumps, with commenters' email addresses and password hashes) | SEV2 |
+| A credential that can change code or configuration (the Renovate app's key, the promotion app's key, the GitHub CLI token, a GitLab token, the signing key), or that reads secrets (the External Secrets key, from step 4.2's AWS half), or that reads personal data (the database restore key of `rl-onprem-db-restore`, which reads the database dumps, with commenters' email addresses and password hashes) | SEV2 |
 | A credential that can only post messages or report status (the Slack bot token, a webhook, the heartbeat URL), or read the monitoring data behind Cloudflare Access (Grafana's admin password) | SEV3 |
 
 The severities are those of the planned incident response runbook (`docs/runbooks/incident-response.md` in `russetleaf-gitops`).
@@ -53,6 +53,7 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | *From step 2.3:* Google OAuth client secret for Cloudflare Access | Bitwarden item `Google Workspace russetleaf - rl-onprem-access OAuth client`; the OpenTofu state of `envs/onprem` (the login method's configuration) | Signing in to Cloudflare Access as a russetleaf.dev account, with the client's ID | Yearly | Sign-in with Google Workspace to the admin hostnames, until the new secret is applied |
 | *From step 2.3:* Slack incoming webhook for `#rl-onprem-alerts` | Bitwarden item `Slack russetleaf #rl-onprem-alerts - incoming webhook`; the OpenTofu state of `envs/onprem` (Cloudflare's webhook destination `rl-onprem-alerts`) | Posting to `#rl-onprem-alerts` | On events | Cloudflare's notifications, until the new URL is applied |
 | *From step 2.4:* the OpenTofu GitHub apps' private keys | Bitwarden items `GitHub russetleaf-opentofu - app private key` and `GitHub russetleaf-opentofu-read - app private key`; the Secrets Manager secrets `rl/org/github/opentofu-app` and `rl/org/github/opentofu-read-app` in russetleaf-shared-services | `russetleaf-opentofu`: changing the organization's Actions policy, rulesets and environments; `russetleaf-opentofu-read`: reading them | Yearly | `envs/github`'s plans (the read app) or applies (the write app), until the new key is in Secrets Manager |
+| *From step 5.3:* the promotion GitHub app's private key (`russetleaf-promotion`; step 5.7 adds a second key, in its own environment) | Bitwarden item `GitHub russetleaf-promotion - release environment private key` (with the key's fingerprint); the `PROMOTION_APP_PRIVATE_KEY` secret of the `release` environment in `russetleaf-wordpress`, which only `main` can use | Acting as `russetleaf-promotion` on `russetleaf-gitops` alone: pushing branches and commits outside `.github/workflows/`, and opening, labeling and merging pull requests; the required check `promotion-paths` fails any of its own pull requests that changes more than the WordPress image's and chart's digests, but it does not stop the key merging any other open pull request whose required checks pass, nor pushing a verified commit authored by another account onto someone else's pull request (both pending the operator's decision, step 5.3 spec); its own promotion can still move russetleaf.dev to another of the project's signed releases, an older one included | Yearly | The `promote` job of `russetleaf-wordpress`' release workflow, until the new key is in the environment; releases still publish, and a missed promotion is opened by hand or by the next release |
 | Cloudflare API token `rl-onprem-opentofu` (from step 4.3) | Bitwarden item `Cloudflare russetleaf - rl-onprem-opentofu API token` (with the account ID); the operator's terminal while OpenTofu runs | In the account: its tunnels, Access applications and policies, Access organizations, identity providers and groups, and notification policies with their webhook destinations (each **Edit**), and account rulesets (**Read**); in russetleaf.dev: DNS with DNSSEC, zone settings, WAF rules and transform rules (each **Edit**) ([Cloudflare Zero Trust setup guide](../phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md#part-3-create-the-api-token-once), Part 3) | Yearly (it expires after a year) | OpenTofu's plans and applies for `envs/onprem`, until the new token is saved |
 | *From step 4.3:* the tunnel's token | The OpenTofu state of `envs/onprem`; the Secrets Manager secret `rl/onprem/cloudflared/tunnel-token` in russetleaf-onprem, which OpenTofu writes and, once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, External Secrets copies into the Secret; the Secret `cloudflared-tunnel-token` in `cloudflared` | Running a connector for the tunnel `rl-onprem`, and so receiving russetleaf.dev's traffic | On events | The site, while cloudflared restarts with the new token |
 | Grafana admin password (from step 4.4, until Dex in step 4.7) | Bitwarden item `rl-onprem - Grafana admin login`; once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, the Secrets Manager secret `rl/onprem/monitoring/grafana-admin` in russetleaf-onprem, from which External Secrets writes the Secret; the Secret `monitoring-grafana-admin` (keys `admin-user` and `admin-password`) in `monitoring` on `rl-onprem` | Grafana at `monitoring.russetleaf.dev` as its administrator, behind Cloudflare Access's one-time PIN: the dashboards, and queries to Prometheus and Alertmanager | On events | Nothing: Grafana keeps no volume, so it takes the new password when it restarts |
@@ -1004,6 +1005,127 @@ For one app after a leak, or both on the yearly schedule. Run the terminal steps
 ### OpenTofu state passphrase
 
 Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md) sets out, following the [OpenTofu state runbook](https://github.com/russetleaf/russetleaf-infra/blob/main/docs/runbooks/opentofu-state.md) (in `russetleaf-infra`), Part 4, whose steps the hand-off writes out in full: the old passphrase kept in Bitwarden as `OpenTofu russetleaf (retired v<n>) - state passphrase`, a new [state passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) (64 characters: `A-Z`, `a-z` and `0-9`) generated in `OpenTofu russetleaf - state passphrase`, a vault export holding both, both put into Secrets Manager (`rl/org/opentofu/state-passphrase` and `rl/org/opentofu/state-passphrase-previous`), the new key added with the old one as its `fallback`, every state re-encrypted by a refresh-only apply, and the fallback removed. **Check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): each item found once by its exact name, the two values different, every state's metadata naming only the new key, the new passphrase **working** alone (`tofu plan` shows `No changes.` in every root module), and the old one **refused** (`decryption failed`). The old passphrase still opens the state copies made before the rotation; it stays in the kit for 12 months, as the ADR requires, and the copies made with it are the part of the leak that cannot be undone. Its last step moves `rl-reminder-rotate-state-passphrase` to two weeks before the next due date, a year from today, and `rl-reminder-retired-state-passphrase` to the retired item's deletion date, 12 months from today, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
+
+### Promotion app private keys
+
+For the `release` environment's key of `russetleaf-promotion` (step 5.3), after a leak or on the yearly schedule. Step 5.7, when it is built, adds the same steps for its own key, in the `promotion` environment of `russetleaf-gitops`; each key is revoked on its own, so replacing one leaves the other working. Each block below sets the Bitwarden data folder itself and stops with `Bitwarden LOCKED` when the vault is locked: then unlock it with this block, on its own and not logged, since `bw unlock` asks `Master password:` (the CLI's own text, [`apps/cli/src/utils.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. It sets the data folder too, so the unlock is the project's vault and both variables last in the terminal:
+
+```bash
+export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+export BW_SESSION="$(bw unlock --raw)"
+```
+
+Then run the block that stopped again. `gh` is signed in as the operator.
+
+1. **Add a new key first** (GitHub refuses to delete an app's only key): on `https://github.com`, profile picture → **Your organizations** → **Settings** next to `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-promotion`; in the left sidebar, **Credentials**, then **Key pairs**, then **New key** ([promotion app setup guide](../phase-1-russetleaf-dev/setup/github-promotion-app.md#part-4-the-private-key-in-bitwarden), Part 4, step 1). Expected: the browser downloads `russetleaf-promotion.<date>.private-key.pem` (the name as the screen showed it; GitHub's page says only that a PEM file downloads), and **Key pairs** lists the new key with its fingerprint. <!-- style: allow -->
+2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by the fingerprint in the field `Key fingerprint` of the old Bitwarden item, and when GitHub asks to confirm deleting the private key, select **Delete** again. Expected: the old fingerprint is no longer listed. Releases' promotions fail until step 4. On the yearly schedule, leave it until step 5. After a leak, also look at what the key did: the organization's audit log for `russetleaf-promotion[bot]`, and `russetleaf-gitops`' pull requests and branches by the app; close any pull request and delete any branch it did not open from a release.
+3. **Replace the Bitwarden item:** one block keeps the old item's ID in a variable, creates the new item (as the guide's Part 4, step 4), checks the new item by its own ID (each field filled, and a token minted with its key: the guide's Part 4, step 5 check), and only then moves the old item to the trash and shreds the file. A new key that fails its check has its new item deleted permanently, so a rerun starts clean:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    for n in "GitHub russetleaf-promotion - release environment private key"; do
+      [ "$(bw status | jq -r .status)" = unlocked ] || { echo "Bitwarden LOCKED: unlock it, then run this block again"; break; }
+      bw sync
+      pem="$(ls -t ~/Downloads/russetleaf-promotion.*.private-key.pem 2>/dev/null | head -n 1)"
+      [ -n "${pem}" ] || { echo "no new key file in ~/Downloads, nothing done"; break; }
+      openssl rsa -in "${pem}" -check -noout 2>/dev/null | grep -qx 'RSA key ok' || { echo "key file not a readable RSA private key, nothing done"; break; }
+      old="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n) | .id] | join(" ")')"
+      fpr="SHA256:$(openssl rsa -in "${pem}" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64)"
+      ids="$(gh api apps/russetleaf-promotion --jq '[.id, .client_id] | @tsv' 2>/dev/null | grep -E '^[0-9]+[[:space:]][^[:space:]]+$')"
+      [ -n "${ids}" ] || ids="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | select(.app_id and .client_id) | [.app_id, .client_id] | @tsv')"
+      inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-promotion") | .id')"
+      echo "new key fingerprint: ${fpr}"
+      new="$([ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
+        | jq --arg n "${n}" --rawfile notes "${pem}" \
+             --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" --arg fpr "${fpr}" \
+          '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+           | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                        {name: "Installation ID", value: $iid, type: 0}, {name: "Key fingerprint", value: $fpr, type: 0}]' \
+        | bw encode | bw create item | jq -r '.id // empty')"
+      [ -n "${new}" ] || { echo "new item NOT created, old item kept"; break; }
+      item="$(bw get item "${new}")"
+      jq -r '"notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)")' <<<"${item}"
+      cid="$(jq -r '.fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+      iid="$(jq -r '.fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+      now="$(date +%s)"
+      hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+      sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.notes' <<<"${item}") | b64url)"
+      resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+        | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+          "https://api.github.com/app/installations/${iid}/access_tokens")"
+      jq -S -c '{token: (if (.token // "") == "" then "NONE" else "minted" end), permissions, repository_selection}' <<<"${resp}"
+      tok="$(jq -r '.token // empty' <<<"${resp}")"
+      if [ -n "${tok}" ]; then
+        printf 'Authorization: Bearer %s\n' "${tok}" \
+          | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+        for o in ${old}; do bw delete item "${o}" >/dev/null && echo "old item moved to the trash"; done
+        shred -u "${pem}" && echo "key file shredded"
+      else
+        bw delete item "${new}" --permanent >/dev/null && echo "new key does not work: new item deleted, old item and key file kept"
+      fi
+      bw sync
+      bw list items --search "${n}" | jq -r --arg n "${n}" '"\($n): \([.[] | select(.name == $n)] | length) item(s)"'
+    done
+    unset -f b64url; unset n pem old fpr ids inst new item cid iid now hp sig resp tok o
+    ```
+
+    Expected: `Syncing complete.`; `new key fingerprint: SHA256:…`, equal to the new key's fingerprint under **Key pairs**; `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`, `Key fingerprint: set`; `{"permissions":{"contents":"write","metadata":"read","pull_requests":"write"},"repository_selection":"selected","token":"minted"}`; `revoked: 204`; `old item moved to the trash` (once per old item); `key file shredded`; then `Syncing complete.` and `GitHub russetleaf-promotion - release environment private key: 1 item(s)`: the new item **found** by its exact name (the count leaves out the item in the trash, since the CLI lists trashed items only with `--trash`: in its source, `options.trash = options.trash || false;` and `const passesTrashFilter = options.trash === c.isDeleted;`). If the new key does not work: `new key does not work: new item deleted, old item and key file kept` (deleted permanently, with `--permanent`, so it never reaches the trash that step 5 reads); fix the cause (the App's installation, a wrong file) and run the block again. `Bitwarden LOCKED`, `no new key file`, `key file not a readable RSA private key` or `new item NOT created` change nothing. The key file is tested with `openssl rsa -check` ("This option checks the consistency of an RSA private key", [openssl-rsa](https://docs.openssl.org/3.0/man1/openssl-rsa/), and the test reads its output line `RSA key ok`, since the command exits 0 on a failed check when `-noout` is given ([apps/rsa.c](https://raw.githubusercontent.com/openssl/openssl/openssl-3.0/apps/rsa.c))) before anything else, since a fingerprint alone proves nothing: `openssl sha256` of an empty input still prints a hash.
+4. **Replace the environment's secret:** the Client ID does not change, so only the key is set again, piped from the new item, never on a command line:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    item="GitHub russetleaf-promotion - release environment private key"
+    key="$([ "$(bw status | jq -r .status)" = unlocked ] && bw get notes "${item}")" && [ -n "${key}" ] \
+      && printf '%s\n' "${key}" | gh secret set PROMOTION_APP_PRIVATE_KEY --env release -R russetleaf/russetleaf-wordpress \
+      && echo "PROMOTION_APP_PRIVATE_KEY set" || echo "PROMOTION_APP_PRIVATE_KEY NOT set (vault locked, or the item missing)"
+    unset item key
+    gh secret list --env release -R russetleaf/russetleaf-wordpress
+    ```
+
+    Expected: `PROMOTION_APP_PRIVATE_KEY set`, then the secret `PROMOTION_APP_PRIVATE_KEY` with today's date (GitHub never shows a secret's value).
+5. **Check the new key works, then remove the old one:** the next release's `promote` job opens its pull request, which shows the new key **works** (step 3 has already minted a token with it); then delete the old key on GitHub (step 2), if not done already. Expected: under **Key pairs**, the app lists only its current keys (one, or two once step 5.7 is built), the old fingerprint gone.
+
+    Then try the old key, read from the old item in the Bitwarden trash (kept there for 30 days), so GitHub's refusal is seen rather than assumed. Only `HTTP 401` counts as refused: GitHub's page for the token request lists `201`, `401`, `403`, `404` and `422`, and a `403`, `404`, `422`, a server error or no answer (`000`) says nothing about the key:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    for n in "GitHub russetleaf-promotion - release environment private key"; do
+      [ "$(bw status | jq -r .status)" = unlocked ] || { echo "Bitwarden LOCKED: unlock it, then run this block again"; break; }
+      bw sync
+      cur="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
+      echo "current item(s): $(jq 'length' <<<"${cur}")"
+      cid="$(jq -r '.[0].fields[]? | select(.name == "Client ID") | .value' <<<"${cur}")"
+      iid="$(jq -r '.[0].fields[]? | select(.name == "Installation ID") | .value' <<<"${cur}")"
+      echo "Client ID: $([ -n "${cid}" ] && echo set || echo empty), Installation ID: $([ -n "${iid}" ] && echo set || echo empty)"
+      trash="$(bw list items --trash --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
+      count="$(jq 'length' <<<"${trash}")"
+      echo "old item(s) in the trash: ${count:-0}"
+      [ -n "${cid}" ] && [ -n "${iid}" ] && [ "${count:-0}" -gt 0 ] || { echo "not checked: no current item or no old item"; break; }
+      for i in $(seq 0 $((count - 1))); do
+        now="$(date +%s)"
+        hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+        sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r --argjson i "${i}" '.[$i].notes' <<<"${trash}") 2>/dev/null | b64url)"
+        [ -n "${sig}" ] || { echo "old item $((i + 1)): not checked: key unreadable"; continue; }
+        resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+          | curl -s -w '\n%{http_code}' -X POST -H 'Accept: application/vnd.github+json' --header @- \
+            "https://api.github.com/app/installations/${iid}/access_tokens")"
+        code="$(tail -n 1 <<<"${resp}")"
+        case "${code}" in
+          201)
+            sed '$d' <<<"${resp}" | jq -r '.token // empty' | sed 's/^/Authorization: Bearer /' \
+              | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+            echo "old item $((i + 1)): OLD KEY STILL WORKS (HTTP 201): delete it on GitHub (step 2), then run this block again" ;;
+          401) echo "old item $((i + 1)): old key refused: HTTP 401" ;;
+          *) echo "old item $((i + 1)): not checked: HTTP ${code}" ;;
+        esac
+      done
+    done
+    unset -f b64url; unset n cur cid iid trash count i now hp sig resp code
+    ```
+
+    Expected: `Syncing complete.`; `current item(s): 1`; `Client ID: set, Installation ID: set`; `old item(s) in the trash: 1` (or more, one per earlier replacement still in the trash); then `old item 1: old key refused: HTTP 401` for each. Only these lines show the old key was tried and refused: a locked vault prints `Bitwarden LOCKED`, and a missing item `not checked`, never a refusal. `not checked: HTTP <code>` (no GitHub page names the status for a JWT signed with a deleted key, but `401` is the one GitHub lists for a failed authentication) or `not checked: key unreadable`: the old key was not tried; check the network, the Installation ID and the trash, and run the block again. `OLD KEY STILL WORKS`: the token it minted has just been revoked (`revoked: 204`); delete the key on GitHub (step 2) and run the block again. The old item stays in the trash, where Bitwarden empties it after 30 days.
 
 ### Renovate app private key
 
