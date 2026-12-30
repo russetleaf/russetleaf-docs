@@ -233,7 +233,15 @@ class Refusals(Base):
             with self.subTest(branch=branch):
                 self.assert_refused([branch], reason="not a branch under agent/")
 
-    def test_a_repository_outside_the_five_or_another_owner_or_host_is_refused(self):
+    def test_an_agent_branch_is_pushed_in_russetleaf_llm_summarizer(self):
+        git = FakeGit(origin="git@github.com:russetleaf/russetleaf-llm-summarizer.git")
+        self.assertEqual(self.run_main(["agent/x"], git=git), ap.EXIT_PUSHED)
+        (args, _, _), = self.git.pushes()
+        self.assertTrue(args[4].endswith("/russetleaf/russetleaf-llm-summarizer.git"))
+        self.assertEqual(self.tokens.events[1],
+                         ("mint", "987654", "42", "russetleaf-llm-summarizer"))
+
+    def test_a_repository_outside_the_six_or_another_owner_or_host_is_refused(self):
         for origin in ("git@github.com:russetleaf/russetleaf-onprem-jobs.git",
                        "git@github.com:someone/russetleaf-docs.git",
                        "git@gitlab.com:russetleaf/russetleaf-docs.git"):
@@ -292,7 +300,7 @@ class Check(Base):
         self.assertIn("minted a token for russetleaf-docs", self.out)
         self.assertNotIn(self.tokens.value, self.out + self.err)
 
-    def test_check_outside_the_five_repositories_is_refused(self):
+    def test_check_outside_the_six_repositories_is_refused(self):
         code = self.run_main(["--check"], git=FakeGit(origin="git@github.com:someone/x.git"))
         self.assertEqual(code, ap.EXIT_REFUSED)
         self.assertEqual(self.tokens.events, [])
