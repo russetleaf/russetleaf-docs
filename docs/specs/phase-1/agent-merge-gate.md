@@ -584,7 +584,7 @@ Decisions 1 to 18 are answered (decisions 5 and 9 answered A, decision 14 answer
 - [x] The paths list in [`russetleaf-wordpress` #48](https://github.com/russetleaf/russetleaf-wordpress/pull/48) at decision 15's answer A, as built (commit `6306c88`).
 - [x] `tools/agent_gh.py` (`rl-agent-gh`) with tests, installed by `setup-ubuntu.sh`, with its bats test updated ([pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926)).
 - [x] The guard hook's refusal of the operator's token in agent `gh` write commands, with tests ([pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926)).
-- [x] The documents of Approach part (f) and the governance updates, in one pull request ([pull request #933](https://github.com/russetleaf/russetleaf-docs/pull/933), with the setup guide's steps in #928 and decision 2's governance changes in #995).
+- [x] The documents of Approach part (f) and the governance updates, in three pull requests: the documents in [pull request #933](https://github.com/russetleaf/russetleaf-docs/pull/933), the setup guide's steps in [pull request #928](https://github.com/russetleaf/russetleaf-docs/pull/928) and decision 2's governance changes in [pull request #995](https://github.com/russetleaf/russetleaf-docs/pull/995).
 - [ ] The verifier checks every quote above and the App's permission click path.
 
 ## Acceptance criteria
