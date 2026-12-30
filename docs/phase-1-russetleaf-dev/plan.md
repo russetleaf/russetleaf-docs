@@ -1232,7 +1232,7 @@ Spec: [step 8.3 spec](../specs/phase-1/8.3-developer-portal.md) (draft; decision
 
 **Test:** someone unfamiliar with the project can follow the README to understand it in five minutes; `tools/check_doc_style.py` passes with every ADR carrying dated references.
 
-**Spec:** [step 9.2 spec](../specs/phase-1/9.2-documentation.md) (Draft, decisions 1 to 4 answered on 2026-12-27, decision 5 pending the operator).
+**Spec:** [step 9.2 spec](../specs/phase-1/9.2-documentation.md) (Draft, decisions 1 to 4 answered on 2026-12-27; decision 5 and three open points, the guide's names, where the PDF report is kept and a second reader, pending the operator).
 
 ### Step 9.3: Post go-live improvements
 
