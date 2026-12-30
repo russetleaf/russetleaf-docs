@@ -56,7 +56,7 @@ The four agents defined in `.claude/agents/` in `russetleaf-docs`. The `prep` ag
 
 <!-- END GENERATED agents -->
 
-The `verifier` sets `omitClaudeMd: true`, so it starts without `CLAUDE.md` and the `AGENTS.md` it imports: it takes everything it needs from its task and its own prompt, which names the [documentation style guide](../standards/documentation.md#setup-guides) by path. A rule that must reach it goes into `.claude/agents/verifier.md` or the task. Its limits rest on its tool list, `permissions.deny` and the hooks, which also fire on its tool calls when it runs as a subagent.
+PENDING brief 287 (the operator's answer): the `verifier` sets `omitClaudeMd: true`, so it starts without `CLAUDE.md` and the `AGENTS.md` it imports: it takes everything it needs from its task and its own prompt, which names the [documentation style guide](../standards/documentation.md#setup-guides) by path. A rule that must reach it goes into `.claude/agents/verifier.md` or the task. Its limits rest on its tool list, `permissions.deny` and the hooks, which also fire on its tool calls when it runs as a subagent.
 
 Claude Code's built-in `web-fetch` agent stands in for a missing web-fetch tool and only reads pages.
 
