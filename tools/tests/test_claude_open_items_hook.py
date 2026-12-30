@@ -1083,11 +1083,12 @@ class PaceTest(unittest.TestCase):
         self.assertIn('behind the pace', result['reason'])
 
 
-def work_list(rows, age=60):
-    """Write independent-work.md with rows queued tasks, its mtime age seconds before NOW."""
+def work_list(rows, age=60, run='2026-12-28 18:10'):
+    """Write independent-work.md with rows queued tasks, its mtime age seconds before NOW, and
+    the scanner's run time run (New York)."""
     path = Path(STATE_HOME) / 'russetleaf' / 'independent-work.md'
     table = '\n'.join(f'| russetleaf-docs | task {n} | step 1.{n} | prep | 2 |' for n in range(rows))
-    path.write_text('Scanner run: 2026-12-28 18:10 America/New_York\n\n**Independent work:**\n\n'
+    path.write_text(f'Scanner run: {run} America/New_York\n\n**Independent work:**\n\n'
                     '| Repo | Task | Source | Agent | Hours |\n| --- | --- | --- | --- | --- |\n'
                     + (table or 'None found') + '\n\n**Merge-ready:**\n\n| Repo | Pull request | Unblocks | Hours |\n'
                     '| --- | --- | --- | --- |\n| russetleaf-docs | #1 x | y | 1 |\n', encoding='utf-8')
@@ -1211,6 +1212,39 @@ class PaceFloorTest(unittest.TestCase):
     def test_empty_work_list_counts_none(self):
         work_list(0)
         self.assertEqual(hook.queued_tasks(self.dir / 'independent-work.md'), 0)
+
+    # I1-161: the no-work line must name the run that the scanner's saved list records, and
+    # that list must hold no independent work. SCANNER_LINE names 18:05 on 2026-12-28.
+    def test_no_work_line_matching_an_empty_list_accepted(self):
+        self.save()
+        work_list(0, run='2026-12-28 18:05')
+        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
+
+    def test_no_work_line_for_a_stale_run_refused(self):
+        self.save()
+        work_list(0, run='2026-12-28 17:40')
+        result = self.decide(floor_reply(2, OLD_SCANNER_LINE), self.running(2) + [OPERATOR])
+        self.assertIn('behind the pace', result['reason'])
+
+    def test_no_work_line_for_another_run_than_the_list_refused(self):
+        self.save()
+        for run in ('2026-12-28 18:10', '2026-12-27 18:05'):
+            work_list(0, run=run)
+            result = self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])
+            self.assertIn('behind the pace', result['reason'], run)
+
+    def test_no_work_line_refused_when_the_list_has_work(self):
+        self.save()
+        work_list(3, run='2026-12-28 18:05')
+        result = self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])
+        self.assertIn('behind the pace', result['reason'])
+
+    def test_missing_or_unreadable_list_never_blocks_the_escape(self):
+        self.save()
+        (self.dir / 'independent-work.md').unlink(missing_ok=True)
+        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
+        (self.dir / 'independent-work.md').write_text('no run line here\n', encoding='utf-8')
+        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
 
     def test_stop_due_skips_the_floor(self):
         # A window that calls for the stop orders the agents stopped; the floor never asks for more.
