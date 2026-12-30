@@ -89,7 +89,7 @@ One fact decides most of the options: background agents open and merge pull requ
 
 Quotes verified 2026-12-30.
 
-**Decided 2026-12-30: A (the operator)** ("Merge gate D2: A"): the operator's `gh` sign-in moves to a second workstation user account, and `gh` is installed root-owned at `/usr/bin/gh`, which `rl-agent-gh` alone runs; this also names control (i) for the residual risk below. The account's name, `rl-operator`, stays a proposal for the [naming standard](../../standards/naming.md#the-workstation), pending the operator's approval of the rule. The brief follows as it was put.
+**Decided 2026-12-30: A (the operator)** ("Merge gate D2: A"): the operator's `gh` sign-in moves to a second workstation user account, and `gh` is installed root-owned at `/usr/bin/gh`, which `rl-agent-gh` alone runs; this also names control (i) for the residual risk below. The account's name, `rl-operator`, follows the [naming standard](../../standards/naming.md#the-workstation)'s rule, approved in [decision 17](#decision-17-of-17-the-naming-rule-for-the-account-rl-operator-answered-a), answered A on 2026-12-30. The brief follows as it was put.
 
 Was pending the operator (category 1: a credential, a trust boundary and a control; category 3: a change to how the workstation is set up, more than an hour to undo). Raised on 2026-12-30 by the review of [pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926), the most important finding so far. Estimate: the operator's 5 minutes to answer and about 20 minutes of hands; unblocks the rest of the build (10–14 agent hours), which proves nothing while this stays open.
 

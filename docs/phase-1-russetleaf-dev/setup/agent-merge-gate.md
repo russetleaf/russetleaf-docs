@@ -5,7 +5,7 @@ The step-by-step procedure for the merge gate of decision brief 259, option D (a
 Once this guide is done, the operator keeps no `gh` sign-in for routine work (decision 11, answered D): approvals and production merges are made on `https://github.com` in the browser, behind the operator's security-key sign-in, and the account `rl-operator` is used only for rare by-hand `gh` jobs, signed in with `gh auth login --web` at the start and out with `gh auth logout` at the end, nothing stored (Part 7).
 
 > [!IMPORTANT]
-> This guide is a draft, written on 2026-12-30 from GitHub's documentation read that day with WebFetch, and not yet checked by the verifier; it is not handed to the operator until the verifier has checked every click path. Steps marked **PENDING** still depend on the operator: the [naming standard](../../standards/naming.md)'s rule for the account name `rl-operator`.
+> This guide is a draft, written on 2026-12-30 from GitHub's documentation read that day with WebFetch, and not yet checked by the verifier; it is not handed to the operator until the verifier has checked every click path.
 
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
