@@ -74,20 +74,30 @@ git -C ~/GitHub/russetleaf-gitops log --oneline --since="14 days ago" origin/mai
 ```bash
 git -C ~/GitHub/russetleaf-gitops switch main
 git -C ~/GitHub/russetleaf-gitops pull --ff-only
-git -C ~/GitHub/russetleaf-gitops switch -c fix/revert-llm-routing
+git -C ~/GitHub/russetleaf-gitops switch -c p2-5.2-revert-llm-routing
 git -C ~/GitHub/russetleaf-gitops revert --no-edit <commit>
-git -C ~/GitHub/russetleaf-gitops push -u origin fix/revert-llm-routing
+git -C ~/GitHub/russetleaf-gitops push -u origin p2-5.2-revert-llm-routing
 ```
 
-Open the pull request with the `fix` label, link the incident thread, and merge it once its checks pass. **Expected:** Argo CD shows the Application `llm-gateway` `Synced` and `Healthy` at the merge commit within a few minutes, and the gateway's pod has restarted with the earlier configuration:
+The branch name follows the [naming standard](../standards/naming.md)'s `<step>-<short description>`. Open the pull request with its **Change** section filled in, link the incident thread, and merge it once its checks pass. It needs no label as a normal change; made as an emergency change, it carries the `emergency` label ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)); and if the same cause has already led to an earlier incident or failed change, open an issue with the `problem` label in `russetleaf-gitops` linking them. **Expected:** Argo CD shows the Application `llm-gateway` `Synced` and `Healthy` at the merge commit within a few minutes, and the gateway's pod has restarted with the earlier configuration:
 
 ```bash
-kubectl -n llm-gateway rollout status deployment/llm-gateway --timeout=180s
+kubectl -n llm-gateway rollout status deployment/litellm --timeout=180s
+kubectl -n llm-gateway get pods -l app.kubernetes.io/name=litellm
 ```
 
-**Expected:** `deployment "llm-gateway" successfully rolled out`.
+**Expected:** `deployment "litellm" successfully rolled out`, and every pod's **AGE** is younger than the merge. `rollout status` alone also succeeds when nothing restarted, so the pods' age is the check that the earlier configuration was loaded.
 
-**Fix 2. Set the prompt version back.** **Risk:** low. **Reversible:** yes. **Git change.** Revert the commit that changed the prompt version in the summarizer's values, as in Fix 1, on a branch named `fix/revert-prompt-version`. **Expected:** the Application `post-summarizer` `Synced` and `Healthy`, and:
+A revert that changes only the gateway's configuration restarts the gateway only when the Deployment's pod template changes with it. In the step 2.2 build (`russetleaf-gitops` [#116](https://github.com/russetleaf/russetleaf-gitops/pull/116)), the ConfigMap `litellm-config` comes from the Kustomize `configMapGenerator`, whose content-hash suffix renames it on every change, so the revert rolls the Deployment. If the build moves to a Helm chart without a checksum annotation on the pod template, or turns the suffix off, a ConfigMap-only revert leaves the running pods on the bad configuration; when the pods are older than the merge, restart them:
+
+```bash
+kubectl -n llm-gateway rollout restart deployment/litellm
+kubectl -n llm-gateway rollout status deployment/litellm --timeout=180s
+```
+
+**Expected:** `deployment.apps/litellm restarted`, then `deployment "litellm" successfully rolled out`, with every pod younger than the merge.
+
+**Fix 2. Set the prompt version back.** **Risk:** low. **Reversible:** yes. **Git change.** Revert the commit that changed the prompt version in the summarizer's values, as in Fix 1, on a branch named `p2-5.2-revert-prompt-version`. **Expected:** the Application `post-summarizer` `Synced` and `Healthy`, and:
 
 ```bash
 kubectl -n post-summarizer rollout status deployment/post-summarizer --timeout=180s
@@ -136,6 +146,7 @@ In staging, with the [exercise program](../exercises.md)'s procedure, before thi
 ## Gaps closed at the first drill
 
 - The summarizer's values file (written here as under `apps/post-summarizer/`), the `resummarize` value's keys and the Job's labels come from step 2.4's build, not yet written.
+- Whether a revert of the gateway's configuration alone restarts the gateway: true while `russetleaf-gitops` #116's `configMapGenerator` keeps its content-hash suffix; Fix 1's pod-age check and `rollout restart` cover a build that loses it (a Helm chart with no checksum annotation on the pod template, or the suffix turned off). The Deployment's name, `litellm`, is #116's.
 - The span name `save summary` and the attributes `prompt_version` and `model` come from step 5.2's tracing work.
 - The Application names `llm-gateway` and `post-summarizer`, and the Deployment names, are taken from the draft in `russetleaf-gitops` pull request #116 and the step 2.4 spec.
 - The summary's meta keys (`_rl_summary`, `_rl_summary_model`, `_rl_summary_prompt_version`) are the [step 2.3 spec](../specs/phase-2/2.3-summarizer-code.md#decisions)'s proposal, **PENDING** the operator under its decisions 1 (the role and the plugin route that saves the keys) and 2 (their names).
