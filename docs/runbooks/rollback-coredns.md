@@ -52,7 +52,7 @@ How much breaks depends on the change:
 - **A Corefile that parses but whose new listener fails** (for example `health` or `prometheus` moved to a port already in use): the `reload` plugin aborts and keeps the old process, but CoreDNS's page notes that the old listener is already closed, so "the health endpoint is broken"; the liveness probe on `/health` (port 8080) then restarts the pods, and each restarted pod reads the new Corefile. Treat it as the Corefile case above.
 - **CoreDNS's objects deleted** (pruned by a `talosctl upgrade-k8s`): no DNS at all.
 
-After step 4.7, `kubectl` signs in through Dex at `https://login.russetleaf.dev`, which depends on the cluster's own DNS through Cloudflare Tunnel; a token already cached keeps working until it expires (within the hour). If sign-in fails, use the break-glass admin kubeconfig as `docs/runbooks/lost-access.md` sets out (planned, step 4.7).
+After step 4.7, `kubectl` signs in through Dex at `https://login.russetleaf.dev`, which depends on the cluster's own DNS through Cloudflare Tunnel; a token already cached keeps working until it expires (within the hour). If sign-in fails, use the break-glass admin kubeconfig as the [lost-access runbook](lost-access.md) sets out (planned, step 4.7).
 
 ## Checks
 
@@ -254,6 +254,8 @@ Argo CD's own rollback (`argocd app rollback coredns <id>`) is also available, s
 
 ### Fix 2: roll back from the workstation (Argo CD cannot sync)
 
+Fix 2 changes the cluster outside GitOps, which is allowed only in a SEV1 ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md); decision log, 2026-12-28). Before step 1, declare a SEV1 in `#rl-critical`, or raise a SEV2 to a SEV1, and post each command in the incident thread. If names still resolve and Argo CD can sync, use Fix 1 instead.
+
 1. **A change to the pod template** (a new image, resources, probes, affinity): roll the Deployment back to its previous revision:
 
     ```bash
@@ -299,7 +301,7 @@ Argo CD's own rollback (`argocd app rollback coredns <id>`) is also available, s
 ### Fix 3: return to Talos's own CoreDNS (last resort)
 
 > [!WARNING]
-> An outline, **not rehearsed**, for when Fix 1 and Fix 2 both fail (the workstation's clone or GitHub unavailable as well, for example). It changes the Talos machine configuration, so declare an incident in `#rl-critical` first and follow `docs/runbooks/emergency-change.md` (planned, step 7.14). The rehearsal confirms each step before this is relied on.
+> An outline, **not rehearsed**, for when Fix 1 and Fix 2 both fail (the workstation's clone or GitHub unavailable as well, for example). It changes the Talos machine configuration, so declare a SEV1 in `#rl-critical` first (changes outside GitOps are allowed only in a SEV1: [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md); decision log, 2026-12-28) and follow `docs/runbooks/emergency-change.md` (planned, step 7.14). The rehearsal confirms each step before this is relied on.
 
 Talos's manifest controller creates an object only when it is missing and not listed in Talos's inventory, the ConfigMap `kube-system/talos-bootstrap-manifests-inventory` (Talos 1.14's source, `manifest_apply.go`: "check if the resource is already in the inventory, if so, skip applying it"), and it never changes an existing one. Turning Talos's CoreDNS back on therefore re-creates the CoreDNS objects only because the hand-over removed them from the inventory, and only once broken objects of the same names are deleted. For every object that exists, it backfills the inventory instead ("backfill the inventory if the resource is missing"), so turning the inline manifests back on also puts Cilium's, Argo CD's and the root Application's objects, and CoreDNS's Service, ServiceAccount and RBAC, back into the inventory; the hand-back in step 6 removes all of them.
 
