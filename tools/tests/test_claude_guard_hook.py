@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -694,6 +695,120 @@ class FileContentTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event),
                                 capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(result.stdout)['hookSpecificOutput']['permissionDecision'], 'deny')
+
+
+TEMPLATE = (Path(__file__).resolve().parents[2] / '.github' / 'pull_request_template.md').read_text()
+CODE_REPO_CHANGE = '''## Change
+
+For a production change ([ADR 1063](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1063-change-management/)); otherwise write "Not a production change" and delete the list.
+
+- **Type:** <!-- standard (name the catalog entry), normal or emergency -->
+- **Risk:** <!-- low, medium or high -->
+- **Rollback:** <!-- how it is undone -->
+
+## Checklist
+'''
+FILLED = TEMPLATE.replace('- **Type:** <!--', '- **Type:** normal <!--', 1)
+NOT_PRODUCTION_BODY = re.sub(r'(## Change\n)[\s\S]*?(\n## Checklist)', r'\1\nNot a production change.\n\2', TEMPLATE)
+
+
+class FakeGh:
+    """A stand-in for subprocess.run that records each call and answers like `gh pr view --json body`."""
+
+    def __init__(self, body=None, returncode=0, stdout=None, raises=None):
+        self.calls, self.body, self.returncode, self.stdout, self.raises = [], body, returncode, stdout, raises
+
+    def __call__(self, args, **kwargs):
+        self.calls.append((args, kwargs))
+        if self.raises:
+            raise self.raises
+        stdout = self.stdout if self.stdout is not None else json.dumps({'body': self.body})
+        return subprocess.CompletedProcess(args, self.returncode, stdout=stdout, stderr='')
+
+
+class MergeCheckTest(unittest.TestCase):
+    def refusal(self, command, gh, cwd=None):
+        return claude_guard_hook.merge_refusal(command, cwd, run=gh)
+
+    def test_a_filled_change_section_is_refused(self):
+        for body in (FILLED, CODE_REPO_CHANGE.replace('**Risk:** <!--', '**Risk:** low <!--'),
+                     TEMPLATE.replace('## Change\n', '## Change\n\nRouter setting changed.\n', 1)):
+            for command in ('gh pr merge 12 --squash', 'gh pr merge --squash',
+                            'gh pr merge https://github.com/russetleaf/russetleaf-docs/pull/12 --squash',
+                            'gh pr merge agent/x --squash --delete-branch', 'gh pr checks 12 && gh pr merge 12 --squash'):
+                with self.subTest(command=command, body=body[:40]):
+                    reason = self.refusal(command, FakeGh(body))
+                    self.assertEqual(reason, claude_guard_hook.PRODUCTION_REASON)
+                    self.assertIn('merged by the operator', reason)
+
+    def test_the_empty_template_is_allowed(self):
+        for body in (TEMPLATE, CODE_REPO_CHANGE, NOT_PRODUCTION_BODY, '## Summary\n\nNo Change section.\n'):
+            with self.subTest(body=body[:60]):
+                self.assertIsNone(self.refusal('gh pr merge 12 --squash', FakeGh(body)))
+
+    def test_the_view_names_the_same_pull_request(self):
+        cases = {
+            'gh pr merge 12 --squash': ['gh', 'pr', 'view', '12', '--json', 'body'],
+            'gh pr merge --squash -d': ['gh', 'pr', 'view', '--json', 'body'],
+            'gh pr merge agent/x -R russetleaf/russetleaf-infra --squash':
+                ['gh', 'pr', 'view', 'agent/x', '--repo', 'russetleaf/russetleaf-infra', '--json', 'body'],
+            "gh pr merge 7 --squash --subject 'Fix: a b' --repo=o/r":
+                ['gh', 'pr', 'view', '7', '--repo', 'o/r', '--json', 'body'],
+        }
+        for command, args in cases.items():
+            with self.subTest(command=command):
+                gh = FakeGh(TEMPLATE)
+                self.assertIsNone(self.refusal(command, gh, cwd='/tmp'))
+                self.assertEqual(gh.calls[0][0], args)
+                self.assertEqual(gh.calls[0][1]['cwd'], '/tmp')
+                self.assertLessEqual(gh.calls[0][1]['timeout'], 9)
+
+    def test_a_gh_failure_is_refused(self):
+        for gh in (FakeGh(returncode=1, stdout=''), FakeGh(stdout='not json'), FakeGh(stdout='{}'),
+                   FakeGh(stdout='{"body": null}'), FakeGh(raises=FileNotFoundError('gh')),
+                   FakeGh(raises=subprocess.TimeoutExpired(['gh'], 6))):
+            with self.subTest(gh=vars(gh)):
+                self.assertEqual(self.refusal('gh pr merge 12 --squash', gh), claude_guard_hook.MERGE_FETCH_REASON)
+
+    def test_a_form_that_cannot_be_read_is_refused_without_calling_gh(self):
+        for command in ('GH_REPO=o/r gh pr merge 12', 'gh pr merge $N --squash', 'gh pr merge "$(cat n)"',
+                        'gh pr merge 12 --squash 2>&1', 'gh pr merge 1 && gh pr merge 2', "gh 'pr' merge 12",
+                        'cd ../russetleaf-infra && gh pr merge 12 --squash', 'gh pr merge 1 2',
+                        'echo 12 | xargs gh pr merge', "bash -c 'gh pr merge 12'", 'sudo gh pr merge 12',
+                        'gh api -X PUT repos/o/r/pulls/12/merge', 'gh alias set m "pr merge"'):
+            with self.subTest(command=command):
+                gh = FakeGh(TEMPLATE)
+                self.assertIsNotNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_a_url_merge_after_a_folder_change_is_checked(self):
+        gh = FakeGh(TEMPLATE)
+        self.assertIsNone(self.refusal(
+            'cd /tmp && gh pr merge https://github.com/russetleaf/russetleaf-infra/pull/3 --squash', gh))
+        self.assertEqual(len(gh.calls), 1)
+
+    def test_a_command_without_a_merge_is_untouched(self):
+        for command in ('gh pr view 12', 'gh pr checks 12', 'gh pr create --title t --body-file f', 'git merge main',
+                        "grep -rn 'gh pr merge' docs/", 'git log --grep merge', 'ls'):
+            with self.subTest(command=command):
+                gh = FakeGh(FILLED)
+                self.assertIsNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_decide_runs_the_merge_check_on_bash(self):
+        original = claude_guard_hook.merge_refusal
+        seen = []
+        claude_guard_hook.merge_refusal = lambda command, cwd=None: seen.append((command, cwd)) or 'refused'
+        try:
+            event = {'tool_name': 'Bash', 'cwd': '/w', 'tool_input': {'command': 'gh pr merge 1'}}
+            self.assertEqual(claude_guard_hook.decide(event), 'refused')
+            self.assertEqual(seen, [('gh pr merge 1', '/w')])
+        finally:
+            claude_guard_hook.merge_refusal = original
+
+    def test_the_failure_mode_is_documented(self):
+        self.assertIn('fails closed', claude_guard_hook.__doc__)
+        self.assertIn('Fail closed', claude_guard_hook.merge_refusal.__doc__)
 
 
 if __name__ == '__main__':

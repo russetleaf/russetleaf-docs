@@ -40,6 +40,22 @@ operator's answer A). Documentation, commit messages and pull-request bodies tha
 these things are written to Markdown files with the Write or Edit tools and passed by path
 (`git commit -F <file>`, `gh pr create --body-file <file>`), never put on a command line.
 
+After those checks, a Bash command that runs `gh pr merge` (with a number, a URL, a branch or
+none) is refused when the pull request is a production change: its body, read with `gh pr
+view <ref> --json body` (a subprocess with a timeout of GH_VIEW_TIMEOUT seconds, in the
+session's folder), has a Change section with any content beyond the pull-request template's
+own instruction, empty labels and <!-- --> placeholders, the single line "Not a production
+change" excepted (`merge_refusal()`, `change_section_filled()`). Production changes are
+merged by the operator (ADR 1063; the AGENTS.md restructure's decision 5, answer A). The
+check fails closed: when the body cannot be read (gh missing or failing, no such pull
+request, a timeout, output that is not JSON), or the command's form cannot be read for
+certain (quoted words, an assignment or other prefix, a substitution, variable, redirection,
+more than one merge, a folder change with no pull-request URL, text naming it in a command
+that runs code), the merge is refused. A merge through `gh api` or a `gh` alias is refused
+outright. A body with no Change section is allowed. A command that does not run `gh pr
+merge` is untouched, and gh is not called. This is a check on the agent's own command, not a
+boundary: the downstream control is the `main` ruleset, and the operator's review.
+
 Claude Code's own `permissions.deny` rules in the same settings file cover the file tools
 too; the hook is the second layer, and the only one for Bash command text ("To inspect the
 full command text with your own logic before it runs, use a PreToolUse hook", Claude Code's
@@ -54,6 +70,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 
 # Paths of files that hold credentials, as they appear in a command or a name pattern:
@@ -510,6 +527,147 @@ def check_file_tool(tool_input, home=None):
     return None
 
 
+# Production changes are merged by the operator (AGENTS.md restructure, decision 5, answer A;
+# ADR 1063): `gh pr merge` is refused when the pull request's body has a filled Change section.
+GH_PR_MERGE = re.compile(r'(?:\S*/)?gh\s+pr\s+merge(?![\w-])')
+MERGE_AT_COMMAND = re.compile(COMMAND_START + r'(?P<gh>(?:\S*/)?gh)\s+pr\s+merge(?![\w-])')
+MERGE_PLAIN_PREFIX = re.compile(r'[;&|(\n]?\s*')
+MERGE_ELSEWHERE = re.compile(
+    r'\bgh\s+api\b[^;&|\n]*(?:/merge\b|mergePullRequest|enablePullRequestAutoMerge)'
+    r'|\bgh\s+alias\s+set\b[^;&|\n]*\bmerge\b', re.IGNORECASE)
+CHANGES_DIRECTORY = re.compile(r'(?:^|[;&|(\n])\s*(?:cd|pushd|popd)(?![\w-])')
+MERGE_VALUE_OPTIONS = {'-A', '--author-email', '-b', '--body', '-F', '--body-file',
+                       '--match-head-commit', '-t', '--subject', '-R', '--repo'}
+PR_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/\d+/?')
+GH_VIEW_TIMEOUT = 6  # seconds; the hook's own timeout in .claude/settings.json is 10
+CHANGE_HEADING = re.compile(r'\s{0,3}(?P<level>#{1,6})\s+change\s*#*\s*', re.IGNORECASE)
+ANY_HEADING = re.compile(r'\s{0,3}(?P<level>#{1,6})(?:\s|$)')
+# The template's own lines (.github/pull_request_template.md in each repo): its instruction,
+# ending `write "Not a production change" and delete the list.`, and the list's labels left
+# empty once their <!-- --> placeholders are taken out.
+TEMPLATE_INSTRUCTION = re.compile(r'write\s+["“]Not a production change["”]\s+and delete the list\.$')
+EMPTY_LABEL = re.compile(r'[-*+]\s+\*\*[\w ]+:\*\*')
+NOT_PRODUCTION = re.compile(r'not a production change\b', re.IGNORECASE)
+
+PRODUCTION_REASON = ("The pull request's Change section is filled, so it is a production change "
+                     "(ADR 1063), and production changes are merged by the operator; report it to "
+                     "the operator instead of merging it.")
+MERGE_FETCH_REASON = ("The pull request's body could not be read with `gh pr view` to check its "
+                      "Change section, so the merge is refused (fail closed): production changes "
+                      "are merged by the operator.")
+MERGE_FORM_REASON = ("`gh pr merge` is checked only as one plain command: one merge, its words "
+                     "unquoted, no prefix, substitution, variable or redirection, and the pull "
+                     "request's URL when the command changes folder. Production changes are merged "
+                     "by the operator.")
+MERGE_ELSEWHERE_REASON = ("Pull requests are merged only with `gh pr merge`, which checks for a "
+                          "production change, never through `gh api` or a `gh` alias: production "
+                          "changes are merged by the operator.")
+
+
+def change_section_filled(body):
+    """Return True if a pull request's body has a Change section with any content beyond the
+    template's own instruction, empty labels and <!-- --> placeholders. The single line "Not a
+    production change" (the template's answer for any other change) is not a filling. Unsure
+    text counts as filled: an unclosed comment, or anything else left in the section."""
+    text = re.sub(r'<!--.*?-->', '', body, flags=re.S)
+    if '<!--' in text:
+        return True
+    lines = text.splitlines()
+    for start, line in enumerate(lines):
+        heading = CHANGE_HEADING.fullmatch(line)
+        if not heading:
+            continue
+        content = []
+        for rest in lines[start + 1:]:
+            other = ANY_HEADING.match(rest)
+            if other and len(other['level']) <= len(heading['level']):
+                break
+            rest = rest.strip()
+            if rest and not TEMPLATE_INSTRUCTION.search(rest) and not EMPTY_LABEL.fullmatch(rest):
+                content.append(rest)
+        if len(content) == 1 and NOT_PRODUCTION.match(content[0].strip('*_ ')):
+            continue
+        if content:
+            return True
+    return False
+
+
+def merge_target(tail):
+    """Return (ref, repo) from the words after `gh pr merge`, or None when they cannot be
+    read for certain: a substitution, variable, redirection, glob or a second operand."""
+    if re.search(r'[$`<>*?\\]', tail):
+        return None
+    try:
+        words = shlex.split(tail, posix=True)
+    except ValueError:
+        return None
+    refs, repo, rest = [], None, iter(words)
+    for word in rest:
+        if word in MERGE_VALUE_OPTIONS:
+            value = next(rest, None)
+            if value is None:
+                return None
+            if word in ('-R', '--repo'):
+                repo = value
+        elif word.startswith('--repo='):
+            repo = word.split('=', 1)[1]
+        elif word.startswith('-R') and len(word) > 2:
+            repo = word[2:]
+        elif word.startswith('-') and word != '-':
+            continue
+        else:
+            refs.append(word)
+    if len(refs) > 1:
+        return None
+    return (refs[0] if refs else None), repo
+
+
+def merge_refusal(command, cwd=None, run=subprocess.run):
+    """Return the reason a `gh pr merge` in a command is refused, or None.
+
+    The pull request is the one `gh pr merge` would merge: the number, URL or branch given,
+    or, with none, the current branch's, read in the session's folder (the hook input's
+    `cwd`). Its body is read with `gh pr view <ref> --json body`, and the merge is refused
+    when its Change section is filled (change_section_filled()). Fail closed: when the body
+    cannot be read (gh missing, an error, no pull request, a timeout after GH_VIEW_TIMEOUT
+    seconds, output that is not JSON) or the command's form cannot be read for certain, the
+    merge is refused, since an unread body could be a production change. A command that
+    does not run `gh pr merge` is untouched, and gh is not called."""
+    if MERGE_ELSEWHERE.search(command):
+        return MERGE_ELSEWHERE_REASON
+    unquoted = re.sub(r'[\'"\\]', '', command)
+    if not GH_PR_MERGE.search(unquoted):
+        return None
+    at_command = list(MERGE_AT_COMMAND.finditer(command))
+    if not MERGE_AT_COMMAND.search(unquoted):
+        # Only text naming it, such as a grep pattern: refused if the command can run text.
+        return MERGE_FORM_REASON if RUNS_CODE.search(command) else None
+    if len(at_command) != 1 or len(GH_PR_MERGE.findall(unquoted)) != 1:
+        return MERGE_FORM_REASON
+    match = at_command[0]
+    if not MERGE_PLAIN_PREFIX.fullmatch(command[match.start():match.start('gh')]):
+        return MERGE_FORM_REASON
+    parts = split_segments(command[match.end():])
+    target = merge_target(parts[0]) if parts is not None else None
+    if target is None:
+        return MERGE_FORM_REASON
+    ref, repo = target
+    if not (ref and PR_URL.fullmatch(ref)) and CHANGES_DIRECTORY.search(command[:match.start('gh')]):
+        return MERGE_FORM_REASON
+    args = ['gh', 'pr', 'view'] + ([ref] if ref else []) + (['--repo', repo] if repo else []) \
+        + ['--json', 'body']
+    try:
+        result = run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                     timeout=GH_VIEW_TIMEOUT,
+                     cwd=cwd if isinstance(cwd, str) and os.path.isdir(cwd) else None)
+        body = json.loads(result.stdout)['body'] if result.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        body = None
+    if not isinstance(body, str):
+        return MERGE_FETCH_REASON
+    return PRODUCTION_REASON if change_section_filled(body) else None
+
+
 def decide(event):
     """Return the reason a tool call is refused, or None if it is allowed."""
     tool = event.get('tool_name')
@@ -517,7 +675,8 @@ def decide(event):
     if not isinstance(tool_input, dict):
         return "The tool call's input could not be read, so the call is refused."
     if tool == 'Bash':
-        return check(tool_input.get('command') or '')
+        command = tool_input.get('command') or ''
+        return check(command) or merge_refusal(command, event.get('cwd'))
     if tool in FILE_TOOLS:
         return check_file_tool(tool_input)
     return None
