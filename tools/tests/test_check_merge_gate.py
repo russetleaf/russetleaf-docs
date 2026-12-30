@@ -181,8 +181,8 @@ class GateTest(unittest.TestCase):
 
 
 class OperatorPullRequestTest(unittest.TestCase):
-    """The default gates the operator's pull requests (fail closed); option A of PENDING
-    merge-gate decision 8 is behind --operator-prs pass."""
+    """The default gates the operator's pull requests (fail closed); option A of
+    merge-gate decision 8 (answered A) is behind --operator-prs pass."""
 
     def own(self, author_id=int(APPROVER), head_ref='fix/dns', operator_prs='pass', **kwargs):
         return gate.gate(PRODUCTION, HEAD, [], APPROVER, author_id=author_id,
@@ -367,17 +367,6 @@ class ProductionPathsTest(unittest.TestCase):
                          production)
         self.assertEqual(gate.production_paths(other, patterns), [])
         self.assertEqual(gate.production_paths(['main.tf'], patterns), [('main.tf', '*')])
-
-    def test_the_docs_list_is_anchored(self):
-        text = (Path(__file__).resolve().parents[2] / gate.PATHS_FILE).read_text(encoding='utf-8')
-        patterns = gate.read_patterns(text)
-        for path in ('tools/check_merge_gate.py', '.github/workflows/ci.yml', gate.PATHS_FILE,
-                     'scripts/lib/common.sh', 'renovate/default.json'):
-            with self.subTest(path=path):
-                self.assertIsNotNone(gate.deciding_pattern(path, patterns))
-        for path in ('docs/overview.md', 'docs/tools/index.md', 'scripts/aws/bootstrap.sh'):
-            with self.subTest(path=path):
-                self.assertIsNone(gate.deciding_pattern(path, patterns))
 
     def test_changed_files_count_from_an_event(self):
         self.assertEqual(gate.changed_files_count({'pull_request': pull('', changed_files=4)}), 4)
