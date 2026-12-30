@@ -4,12 +4,18 @@
 
 AGENTS.md (hand-offs), checked on every reply:
 
-- **Open items:** the reply ends with an **Open items** section (decision log, 2026-12-18,
-  2026-12-28): the next one to three action items for the operator, as numbered or bulleted
-  lines (decisions first, then hand-offs; "1. None" when there are none), and a line naming
-  the full list's file, `open-items.md` (`~/.local/state/russetleaf/open-items.md`, or its
-  page in `russetleaf-agent-state` once that repository exists), which holds every item the
-  agent has said it is going to do and has not finished.
+- **Open items:** the reply to the operator ends with an **Open items** section (decision
+  log, 2026-12-18, 2026-12-28), which holds the next one to three action items for the
+  operator, as numbered or bulleted top-level lines ("1. None" when there are none), the
+  background line, the "Pace:" line and a line naming the full list's file, `open-items.md`
+  (`~/.local/state/russetleaf/open-items.md`, or its page in `russetleaf-agent-state`), which
+  holds every item the agent has said it is going to do and has not finished. The parts are
+  checked in this order, and only the first one missing is reported: the heading, the
+  background line, the line naming `open-items.md`, the count of action items (none, or more
+  than three, is sent back), a pointer to another reply, the written count, then the "Pace:"
+  line and the floor. Not checked: that the items are a numbered list rather than bullets,
+  that the line naming the file is a Markdown link to its page in `russetleaf-agent-state`
+  (any line naming `open-items.md` passes), and the order of the section's lines.
 - **Agent-only turns are quiet:** on a turn with no operator message since the last reply
   (only a task notification or an agent's hand-back or message), the Open items section, the
   background line and its count are not asked for, and an empty or one-line reply passes;
@@ -21,16 +27,27 @@ AGENTS.md (hand-offs), checked on every reply:
   running>" (decision log, 2026-12-27 and 2026-12-28). The written count is checked against
   the session's transcript, which records each agent's launch and end: a count above the
   transcript's is refused. Claude Code's Stop input has no list of running agents, so the
-  transcript is the only source. Only a recognized end (a final task notification, a
-  hand-back, a stop, a summary line with a status other than running) lowers the count, never
-  an agent's message while it works; scanner runs (by type) and watchers and waits (a
-  description starting with a wait or watch word) are left out; a format change that hides a launch would read
-  low, the unsafe direction with the floor, which the tests guard by sampling each format.
+  transcript is the only source. Each launch counts until the agent ends, and again after a
+  resume (a SendMessage that resumes it). Only a recognized end lowers the count: a task
+  notification with a final status (completed, failed, killed or stopped), its hand-back, a
+  stop, or a task summary line giving it a status other than running; never an agent's
+  message while it works. Left out of the count: scanner runs (by the agent's type) and
+  watchers, merge waits and CI waits, by a launch description that starts with "Watch",
+  "Wait", "Merge watch", "Merge wait", "CI watch" or "CI wait", in any form ("Watching",
+  "Waits"); the same words elsewhere in a description ("Push and merge waiting branches")
+  leave the agent counted. A change to the transcript's message formats can make the count
+  wrong either way: an end no longer recognized reads high, which lets the floor pass with
+  fewer agents than it asks for; a launch or resume no longer recognized reads low, which,
+  with the floor, sends back every turn while the gap lasts. Reading low is the unsafe
+  direction, so only a recognized end lowers the count, and the tests hold a sample of each
+  format the hook reads.
 - **Background work is paced to the usage windows:** that section also carries a line
   starting "Pace:", giving both windows' usage and elapsed share and what was started. From
   ~/.local/state/russetleaf/usage.json (tools/claude_usage.py), each window's elapsed share
   is 1 - (reset - now) / length (five hours, seven days), and its pacing target is that share
-  x 0.95 x 100. The binding window is the one with the least room, the smallest target minus
+  x 0.95 x 100 (claude_usage.pace_windows(), PACE_AIM; the status bar's pacing segment uses
+  the same function, so the hook and the bar agree; the aim is about 95 per cent of each window
+  used by its reset). The binding window is the one with the least room, the smallest target minus
   usage; when it is more than 5 points behind its target, the substantive agents the
   transcript shows running must number at least the floor, max(4, ceil(gap / 2)), at most 16.
   Below it, the reply is sent back with the gap, the floor, the count and the order to start
