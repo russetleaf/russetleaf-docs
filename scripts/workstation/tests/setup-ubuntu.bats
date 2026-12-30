@@ -205,7 +205,7 @@ exit 255"
   [ ! -L "${dir}/rl-agent-push-audit" ]
 }
 
-@test "the agent push audit timer runs the installed copy daily at 06:00 New York time" {
+@test "the agent push audit timer runs the installed copy daily at 06:00 New York time, written but not enabled" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run
   stub_script systemctl "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/systemctl.log'"
@@ -216,7 +216,10 @@ exit 255"
   grep -qx 'Type=oneshot' "${units}/rl-agent-push-audit.service"
   grep -qx 'OnCalendar=\*-\*-\* 06:00:00 America/New_York' "${units}/rl-agent-push-audit.timer"
   grep -qx 'Persistent=true' "${units}/rl-agent-push-audit.timer"
-  grep -qx -- '--user enable --now rl-agent-push-audit.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
+  [[ "${output}" == *"rl-agent-push-audit.timer is written but not enabled"* ]]
+  grep -qx -- '--user enable --now rl-mise-install.timer' "${BATS_TEST_TMPDIR}/systemctl.log"
+  run grep -q 'rl-agent-push-audit' "${BATS_TEST_TMPDIR}/systemctl.log"
+  [ "${status}" -eq 1 ]
 }
 
 @test "a second run replaces rl-agent-push with the repo's copy" {

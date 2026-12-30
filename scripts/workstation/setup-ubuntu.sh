@@ -643,20 +643,27 @@ UNIT
 #   $3 (required): The service's command line
 #   $4 (required): The timer's description
 #   $5 (required): The timer's OnCalendar value
+#   $6 (optional): "disabled" to write the units without enabling the timer;
+#                  defaults to "enabled"
 ########################################
 function install_user_timer() {
   local name="$1" service_desc="$2" command="$3" timer_desc="$4" calendar="$5"
+  local state="${6:-enabled}"
 
   mkdir -p "${SYSTEMD_USER_DIR}"
   printf '%s\n' '[Unit]' "Description=${service_desc}" '' '[Service]' 'Type=oneshot' \
     "ExecStart=${command}" >"${SYSTEMD_USER_DIR}/${name}.service"
   printf '%s\n' '[Unit]' "Description=${timer_desc}" '' '[Timer]' "OnCalendar=${calendar}" \
     'Persistent=true' '' '[Install]' 'WantedBy=timers.target' >"${SYSTEMD_USER_DIR}/${name}.timer"
-  if systemctl --user show-environment >/dev/null 2>&1; then
-    systemctl --user daemon-reload
-    systemctl --user enable --now "${name}.timer"
-  else
+  if ! systemctl --user show-environment >/dev/null 2>&1; then
     log_warn "no systemd user manager here; ${name}.timer is written but not enabled"
+    return 0
+  fi
+  systemctl --user daemon-reload
+  if [[ "${state}" == "disabled" ]]; then
+    log_warn "${name}.timer is written but not enabled, pending the operator"
+  else
+    systemctl --user enable --now "${name}.timer"
   fi
 }
 
@@ -724,9 +731,11 @@ function install_reminders() {
 # its own folder by path; and tools/agent_push_audit.py as
 # ~/.local/bin/rl-agent-push-audit (mode 0555), the daily check of the App's
 # pushes (decision 6 A and item 5), which loads the same token module, with the
-# user timer rl-agent-push-audit.timer that runs it at 06:00 New York time. A
-# rerun replaces the files, so a change merged in the repo reaches the
-# workstation.
+# user timer rl-agent-push-audit.timer that runs it at 06:00 New York time. The
+# timer is written but not enabled: it would read the App's private key with no
+# person present, which waits for the operator (brief 250, decision 14,
+# pending). A rerun replaces the files, so a change merged in the repo reaches
+# the workstation.
 # Globals:
 #   LOCAL_BIN_DIR, SCRIPT_DIR (read)
 # Arguments:
@@ -744,7 +753,7 @@ function install_agent_push() {
     "Check the pushes of the GitHub App russetleaf-agent-push (RussetLeaf)" \
     "${LOCAL_BIN_DIR}/rl-agent-push-audit" \
     "Check the agent push App's pushes every day at 06:00 (RussetLeaf)" \
-    "*-*-* 06:00:00 America/New_York"
+    "*-*-* 06:00:00 America/New_York" disabled
 }
 
 ########################################
