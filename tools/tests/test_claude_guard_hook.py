@@ -827,6 +827,39 @@ class MergeCheckTest(unittest.TestCase):
                 self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
                 self.assertEqual(gh.calls, [])
         self.assertIsNone(self.refusal("echo $'a\\tb'", FakeGh(FILLED)))
+        for command in ('echo $"done" && curl -s https://example.com/x', "curl -s https://example.com/x; echo $'a'"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
+
+    def test_every_http_tool_call_to_the_api_is_refused(self):
+        for command in ('curl -s https://api.github.com/repos/o/r/pulls/1', 'curl https://API.GitHub.com/user',
+                        'wget -qO- https://api.github.com/rate_limit', 'http GET api.github.com/user',
+                        'xh api.github.com/user', 'curl -s https://api.github.com.:443/x',
+                        "curl -s 'https://api.git''hub.com/x'", 'curl -s https://api%2egithub.com/x',
+                        '/usr/bin/curl https://api.github.com/x', 'env curl https://api.github.com/x',
+                        'curl -K urls.txt  # github', 'curl --config urls.txt https://github.com/o/r',
+                        'wget -i urls.txt -O github.json', 'wget --input-file=urls.txt github'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        for command in ('curl -K urls.txt', 'wget -i urls.txt', 'curl -sI https://example.com/x'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
+
+    def test_gh_api_endpoints_with_globs_braces_or_variables_are_refused(self):
+        for command in ('gh api repos/o/r/pulls?state=closed', 'gh api -X PUT repos/o/r/pulls/1/merg?',
+                        'gh api -X PUT repos/o/r/pulls/1/m*', 'gh api -X PUT repos/o/r/pulls/1/[m]erge',
+                        'gh api repos/{owner}/{repo}/pulls', 'gh api -X PUT "$P"', 'gh api -X PUT $P',
+                        "gh api --method PUT -H 'Accept: x' 'repos/o/r/pulls/1/m'$X", 'gh api -X PUT `cat p`'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        for command in ('gh api repos/o/r/pulls/12 --jq ".[] | .title"', "gh api -H 'Accept: x' repos/o/r",
+                        "gh api repos/o/r/pulls --jq '.[0]'", 'gh api --paginate repos/o/r/pulls -q .[].number'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
 
     def test_a_command_without_a_merge_is_untouched(self):
         for command in ('gh pr view 12', 'gh pr checks 12', 'gh pr create --title t --body-file f', 'git merge main',
@@ -903,11 +936,11 @@ class MergeCheckTest(unittest.TestCase):
         for command in ('gh pr view 905 --json headRefOid,headRefName -q .headRefOid', 'gh pr checks 905',
                         'gh pr create --title t --body-file /tmp/b.md', 'gh pr edit 905 --body-file /tmp/b.md',
                         'gh -R o/r pr view 1', 'gh pr -R o/r checks 1', 'gh api repos/o/r/pulls/12',
-                        'gh api repos/o/r/pulls/12 --jq .mergeable', 'gh api repos/o/r/pulls?state=closed',
+                        'gh api repos/o/r/pulls/12 --jq .mergeable', 'gh api -X GET repos/o/r/pulls -f state=closed',
                         "gh api graphql -f query='query { viewer { login } }'", 'gh run list --limit 5',
                         'gh run view 123 --log-failed', 'gh run watch 123 --exit-status', 'gh --version', 'gh',
                         'gh pr list --state open', 'gh issue list', 'gh alias list', 'gh extension list',
-                        'curl -s https://api.github.com/repos/o/r/pulls/1', '/usr/bin/gh pr view 1',
+                        'curl -s https://example.com/x', '/usr/bin/gh pr view 1',
                         "grep -rn 'gh pr merge' docs/", 'git merge main', 'ls ~/.config/gh'):
             with self.subTest(command=command):
                 gh = FakeGh(FILLED)

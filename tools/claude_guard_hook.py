@@ -86,23 +86,26 @@ in a command that runs code; `xargs gh`), the merge is refused: `gh pr merge` is
 as the only command on the line. Refused outright: a gh command that is not one of gh's
 built-ins (an alias or an extension could run `pr merge` under another name), `gh alias
 import`, `gh extension exec` and `gh copilot`; `gh api` to a merge endpoint
-(`/pulls/<n>/merge`, `/merges`, with any method), a percent-encoded path under /pulls/, or a
-merge mutation (`mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`); `gh
-api graphql` whose query is not an inline literal (a `$`, a backtick, `@file`, `--input`, a
-redirection, or no inline query); curl, wget or HTTPie calls to api.github.com (with or
-without a trailing dot or a port) at paths ending /merge or its GraphQL endpoint; and gh
-api, curl, wget or HTTPie calls with ANSI-C or locale quoting (`$'...'`, `$"..."`). A Change
-section left as the untouched template, or empty, is unanswered and refused; a body with no
-Change section is allowed. Other gh commands are untouched, and gh is not called. This is a
-check on the agent's own command, not a boundary. What it leaves open, with no other
-technical control behind it, since the `main` ruleset requires no approval
-(`required_approving_review_count: 0`), so only the operator's review after the fact remains:
-a gh api, curl, wget or HTTPie path or URL held in a shell variable or built by a
-substitution (`gh api -X PUT "$P"`, `curl -X PUT "$U"`); a request to the API from any other
-program (a Python, Node or other script, or a binary, that the agent writes or runs, or a
-host name that resolves to the API under another name); and a merge by `gh pr merge` of a
-pull request whose body has no Change section (Renovate's bodies, or an agent's body without
-the section).
+(`/pulls/<n>/merge`, `/merges`, with any method), a percent-encoded path under /pulls/, a
+merge mutation (`mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`), or
+an endpoint that is not plain (a `$`, backtick, glob or brace character); `gh api graphql`
+whose query is not an inline literal (a `$`, a backtick, `@file`, `--input`, a redirection,
+or no inline query); every curl, wget or HTTPie call to api.github.com (any host form, path
+or method; agents use gh for GitHub), one with ANSI-C or locale quoting (`$'...'`,
+`$"..."`) in its own arguments, and one that reads its URLs from a file (-K/--config,
+-i/--input-file) on a line that mentions github. A Change section left as the untouched
+template, or empty, is unanswered and refused; a body with no Change section is allowed.
+Other gh commands are untouched, and gh is not called.
+
+The merge check is a denylist and defense in depth, not a complete control: it refuses the
+routes to a merge that it knows, and any route it does not know passes. The known residual
+class is any program that can make HTTP requests (python, node or any other interpreter or
+binary the agent writes or runs) and any other host or proxy that reaches the API, along
+with a merge by `gh pr merge` of a pull request whose body has no Change section (Renovate's
+bodies). No other technical control stands behind it today: the `main` ruleset requires no
+approval (`required_approving_review_count: 0`). The complete control is a separate identity
+for agents that cannot merge, or an approval rule on `main` (decision brief 259, the
+operator's decision).
 
 Claude Code's own `permissions.deny` rules in the same settings file cover the file tools
 too; the hook is the second layer, and the only one for Bash command text ("To inspect the
@@ -599,21 +602,30 @@ GH_REFUSED_SUBCOMMANDS = {'alias': {'import'}, 'extension': {'exec'}}
 # The same command named in text (a quoted script for a shell, a pipe into one), with any words
 # between gh and `merge`, such as global flags.
 MERGE_TEXT = re.compile(r'(?:^|[^\w./-])(?:\S*/)?gh\s[^;&|\n]*?\bmerge(?![\w-])')
-# Other ways to merge a pull request: the REST merge endpoints and GraphQL mutations through
-# `gh api`; a direct call to the API's merge endpoints or its GraphQL endpoint (any method or
-# body) with curl, wget or HTTPie; and a percent-encoded path under /pulls/. The command is
-# matched as written, with its quotes taken out, and percent-decoded (merge_routes()).
+# Other ways to merge a pull request through `gh api`: the REST merge endpoints, GraphQL
+# mutations and a percent-encoded path under /pulls/. The command is matched as written, with
+# its quotes taken out, and percent-decoded (merge_routes()).
 MERGE_ELSEWHERE = re.compile(
     r'\bgh\s[^;&|\n]*\bapi\b[^;&|\n]*(?:/merges?(?![\w-])|mergePullRequest|enablePullRequestAutoMerge'
     r'|enqueuePullRequest)'
-    r'|(?:^|[\s;&|(`])(?:\S*/)?(?:curl|wget|https?|xh)\s[^;&|\n]*api\.github\.com\.?(?::\d+)?/'
-    r'(?:[^\s;&|]*/merges?(?![\w-])|graphql\b)'
-    r'|(?:\bgh\s[^;&|\n]*\bapi\b[^;&|\n]*|api\.github\.com\.?(?::\d+)?/[^\s;&|]*)pulls(?:/|%2f)[^\s;&|]*%[0-9a-f]{2}'
+    r'|\bgh\s[^;&|\n]*\bapi\b[^;&|\n]*pulls(?:/|%2f)[^\s;&|]*%[0-9a-f]{2}'
     r'|\bgh\s+alias\s+set\b[^;&|\n]*\bmerge\b', re.IGNORECASE)
-# An API call (gh api, curl, wget, HTTPie) with ANSI-C or locale quoting ($'...', $"...") in
-# it: the shell turns escapes such as \x2f into other characters, so its path cannot be read.
-API_CALL = re.compile(r'\bgh\s[^;&|\n]*\bapi\b|(?:^|[\s;&|(`])(?:\S*/)?(?:curl|wget|https?|xh)(?=\s)')
+# curl, wget and HTTPie: agents use gh for GitHub, so any call of theirs to api.github.com (any
+# host form, path or method) is refused; so is one with ANSI-C or locale quoting ($'...',
+# $"...") in its own arguments, which can spell the host with escapes, and one that reads its
+# URLs from a file (-K/--config, -i/--input-file) on a line that mentions github.
+HTTP_TOOL = re.compile(r'(?:^|[\s;&|(`])(?:\S*/)?(?:curl|wget|https?|xh)(?=\s|$)')
+GITHUB_API_HOST = re.compile(r'api\.github\.com', re.IGNORECASE)
 SHELL_QUOTING = re.compile(r'\$[\'"]')
+HTTP_URL_FILE = re.compile(r'(?:^|\s)(?:-K\S*|--config\b|-i\b|--input-file\b)')
+# `gh api`: its endpoint (the first word that is not a flag or a flag's value) must be plain,
+# with no `$`, backtick, glob or brace character (`*?[]{}`), since the shell or gh could turn it
+# into a merge endpoint.
+GH_API_CALL = re.compile(r'\bgh\s[^;&|\n]*?\bapi\b')
+GH_API_VALUE_FLAGS = {'-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field',
+                      '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p',
+                      '--preview', '-R', '--repo'}
+GH_API_UNREADABLE_PATH = re.compile(r'[$`*?\[\]{}]')
 # `gh api graphql`: its query must be given inline as a literal (`-f`/`-F`/`--field`/
 # `--raw-field` query=...), with no `$`, backtick, `@file`, `--input` or redirection anywhere
 # in the command, since a query that cannot be read could be a merge mutation.
@@ -649,9 +661,10 @@ MERGE_FORM_REASON = ("`gh pr merge` is checked only as the only command on the l
                      "substitution, variable or redirection; run it on its own. Production changes "
                      "are merged by the operator.")
 MERGE_ELSEWHERE_REASON = ("Pull requests are merged only with `gh pr merge`, which checks for a "
-                          "production change, never through `gh api`, a GraphQL query that is not "
-                          "an inline literal, a direct call to the API's merge or GraphQL endpoint, "
-                          "a percent-encoded pull-request path or a `gh` alias: production "
+                          "production change, never through `gh api` (its endpoint must be plain), "
+                          "a GraphQL query that is not an inline literal, curl, wget or HTTPie to "
+                          "api.github.com (use gh for GitHub), a percent-encoded pull-request path "
+                          "or a `gh` alias: production "
                           "changes are merged by the operator.")
 GH_FORM_REASON = ("gh is run only with one of its built-in commands, named in plain words, with no "
                   "flag before the command but -R/--repo, --help and --version (an alias, an "
@@ -695,16 +708,51 @@ def change_section_filled(body):
     return False
 
 
+def gh_api_path_unreadable(text):
+    """Return True when the `gh api` command at the start of `text` (up to a separator) cannot
+    be read, or its endpoint holds a `$`, backtick, glob or brace character."""
+    parts = split_segments(text)
+    if parts is None:
+        return True
+    try:
+        words = shlex.split(parts[0], posix=True)
+    except ValueError:
+        return True
+    if 'api' not in words:
+        return True
+    rest = iter(words[words.index('api') + 1:])
+    for word in rest:
+        if word in GH_API_VALUE_FLAGS:
+            next(rest, None)
+        elif word.startswith('-') and word != '-':
+            continue
+        else:
+            return bool(GH_API_UNREADABLE_PATH.search(word))
+    return False
+
+
 def merge_routes(command):
-    """Return True when a command merges through another route than `gh pr merge`
-    (MERGE_ELSEWHERE, matched on the command as written, without quotes and percent-decoded),
-    or runs `gh api graphql` with a query that is not an inline literal."""
+    """Return True when a command merges, or could merge, through another route than `gh pr
+    merge`: MERGE_ELSEWHERE, matched on the command as written, without quotes and
+    percent-decoded; curl, wget or HTTPie to api.github.com, with ANSI-C or locale quoting in
+    their own arguments, or reading URLs from a file on a line that mentions github; a `gh api`
+    endpoint that is not plain (gh_api_path_unreadable()); or `gh api graphql` with a query that
+    is not an inline literal."""
     unquoted = re.sub(r'[\'"\\]', '', command)
     forms = (command, unquoted, urllib.parse.unquote(command), urllib.parse.unquote(unquoted))
     if any(MERGE_ELSEWHERE.search(form) for form in forms):
         return True
-    if API_CALL.search(command) and SHELL_QUOTING.search(command):
-        return True
+    for form in (command, unquoted):
+        for match in HTTP_TOOL.finditer(form):
+            parts = split_segments(form[match.start():])
+            segment = parts[0] if parts is not None else form[match.start():]
+            if (GITHUB_API_HOST.search(segment) or GITHUB_API_HOST.search(urllib.parse.unquote(segment))
+                    or (form is command and SHELL_QUOTING.search(segment))
+                    or (HTTP_URL_FILE.search(segment) and re.search('github', command, re.IGNORECASE))):
+                return True
+    for match in GH_API_CALL.finditer(command):
+        if gh_api_path_unreadable(command[match.start():]):
+            return True
     for match in GRAPHQL_CALL.finditer(command):
         parts = split_segments(command[match.start():])
         segment = parts[0] if parts is not None else None
