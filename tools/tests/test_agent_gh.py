@@ -15,9 +15,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # The repository's modules are loaded first, so agent_gh reuses them (load_module()) rather than
 # its installed folder's, which these tests never read.
-import agent_push_token as apt  # noqa: E402
-import agent_push as ap  # noqa: E402
-import agent_gh as ag  # noqa: E402
+# agent_push_token.py signs with the `cryptography` package (Ubuntu's python3-cryptography), and
+# agent_push.py loads it on import. ci.yml installs it, so these tests run there; a job that does
+# not (such as the scheduled advisory feed) skips this module instead of failing on the import.
+try:
+    import agent_push_token as apt  # noqa: E402
+    import agent_push as ap  # noqa: E402
+    import agent_gh as ag  # noqa: E402
+except ModuleNotFoundError as error:
+    if error.name is None or error.name.split(".")[0] != "cryptography":
+        raise
+    HAVE_CRYPTOGRAPHY = False
+else:
+    HAVE_CRYPTOGRAPHY = True
+
+needs_cryptography = unittest.skipUnless(
+    HAVE_CRYPTOGRAPHY,
+    "the cryptography package (python3-cryptography) is not installed; "
+    "ci.yml installs it and runs these tests")
 
 ORIGIN = "git@github.com:russetleaf/russetleaf-docs.git"
 ALLOWED = ["core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates",
@@ -103,6 +118,7 @@ class SignalTokenApi(FakeTokenApi):
         super().revoke(token)
 
 
+@needs_cryptography
 class AgentGhTest(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
@@ -441,6 +457,7 @@ class AgentGhTest(unittest.TestCase):
         self.assertNotIn("brief 259 sub-decision", Path(apt.__file__).read_text())
 
 
+@needs_cryptography
 class MintPermissionsTest(unittest.TestCase):
     """agent_push_token.mint() with a caller's permission set (shared with rl-agent-push)."""
 
