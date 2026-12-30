@@ -51,12 +51,18 @@ Bash check when a command runs, which sees every command whole. That check refus
 that runs a Markdown file (an interpreter given it as a file, on standard input or through a
 pipe; its own path as the command; `make -f`, `pre-commit -c`; sed given it with a script
 file). Only one form is exempt, whatever words its pattern or program holds: a single simple
-command (no pipe, list, subshell, substitution, glob, variable, assignment prefix or
-redirection but one `>>` append to a Markdown document outside code folders) from a fixed
-allowlist with fixed options (`markdown_read()`): cat; head or tail with `-n N`; grep or rg
-with listed short flags; `sed -n` with line-number addresses and `p`; `git show
-<rev>:<path>.md`. awk is not on the list: its programs cannot be checked safely.
-Any other command is checked as before, so a form not listed fails closed.
+command (no list, subshell, substitution, glob, variable, assignment prefix or redirection but
+one `>>` append to a Markdown document outside code folders), or a pipe of such commands with
+the append, if any, on the last, each from a fixed allowlist with fixed options
+(`markdown_read()`): cat; head or tail with `-n N`; grep or rg with listed short flags
+(`-c` among them); `sed -n` with addresses (line numbers, `$`, or regular expressions between
+slashes with no slash, backslash or bracket inside) and `p` only; `git show <rev>:<path>.md`;
+and the filters wc, sort and uniq with listed short flags (no `sort -o`, no second operand to
+uniq). The pipe, the filters and the regular-expression addresses come from brief 286
+(answered E, 2026-12-30): they widen reads only, of files the Read and Grep tools already
+reach. awk and
+every interpreter are not on the list: their programs cannot be checked safely. Any other
+command is checked as before, so a form not listed fails closed.
 
 The Bash check is origin/main's check, unchanged (`main_refusal()`), followed by checks that
 only refuse more (`extra_refusal()`), so it is never weaker than origin/main: a command
@@ -64,6 +70,118 @@ origin/main refuses is refused here by the same code (decision log, 2026-12-28, 
 operator's answer A). Documentation, commit messages and pull-request bodies that name
 these things are written to Markdown files with the Write or Edit tools and passed by path
 (`git commit -F <file>`, `gh pr create --body-file <file>`), never put on a command line.
+
+After those checks, a Bash command that runs `gh pr merge` (with a number, a URL, a branch or
+none; gh named by any path, such as /usr/bin/gh) is refused when the pull request is a
+production change: its body, read with `gh pr view <ref> --json body` (a subprocess with a
+timeout of GH_VIEW_TIMEOUT seconds, in the session's folder), has a Change section (a
+`Change` heading, ATX or setext, with or without more words) with any content beyond the
+pull-request template's own instruction, empty labels and <!-- --> placeholders, a line that
+is "Not a production change" whole (a trailing period aside) excepted (`merge_refusal()`,
+`change_section_filled()`). Production changes are merged by the operator (ADR 1063; the
+AGENTS.md restructure's decision 5, answer A). Every gh at a command's place is read as gh
+reads its words (`gh_command()`): the flags gh takes before a command (-R/--repo and its
+value, --help, --version) are skipped, and the repository they name is the one checked. The
+check fails closed: when the body cannot be read (gh missing or failing, no such pull
+request, a timeout, output that is not JSON), or the command's form cannot be read for
+certain (any other command on the line, before or after it, since an earlier one could
+change the repository, the branch or the environment, such as `export GH_REPO=...`, `git
+switch` or `gh pr checkout`; quoted words; any other flag before the command; an assignment
+or other prefix; a substitution, variable or redirection; more than one merge; text naming it
+in a command that runs code; `xargs gh`), the merge is refused: `gh pr merge` is checked only
+as the only command on the line. Refused outright: a gh command that is not one of gh's
+built-ins (an alias or an extension could run `pr merge` under another name), `gh alias
+import`, `gh extension exec` and `gh copilot`; `gh api` to a merge endpoint
+(`/pulls/<n>/merge`, `/merges`, with any method), a percent-encoded path under /pulls/, a
+merge mutation (`mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`), or
+an endpoint that is not plain (a `$`, backtick, glob or brace character); `gh api graphql`
+whose query is not an inline literal (a `$`, a backtick, `@file`, `--input`, a redirection,
+or no inline query); every curl, wget or HTTPie call to api.github.com (any host form, path
+or method; agents use gh for GitHub), one with ANSI-C or locale quoting (`$'...'`,
+`$"..."`) in its own arguments, and one that reads its URLs from a file (-K/--config,
+-i/--input-file) on a line that mentions github. A Change section left as the untouched
+template, or empty, is unanswered and refused; a body with no Change section is allowed.
+Other gh commands are untouched, and gh is not called.
+
+The merge check is a denylist and defense in depth, not a complete control: it refuses the
+routes to a merge that it knows, and any route it does not know passes. The known residual
+class is any program that can make HTTP requests (python, node or any other interpreter or
+binary the agent writes or runs) and any other host or proxy that reaches the API, along
+with a merge by `gh pr merge` of a pull request whose body has no Change section (Renovate's
+bodies). No other technical control stands behind it today: the `main` ruleset requires no
+approval (`required_approving_review_count: 0`). The complete control is a separate identity
+for agents that cannot merge, or an approval rule on `main` (decision brief 259, the
+operator's decision).
+
+Agents' own GitHub identity (decision brief 259, option D, part (e)): once the App
+russetleaf-agent-push is in force for pull requests, agents open, edit and merge pull requests
+only with rl-agent-gh (tools/agent_gh.py), as the App, never through the operator's own `gh`
+sign-in. The App is in force when the marker file APP_MARKER
+(~/.config/russetleaf/agent-app-in-force, created by the operator once the App holds Pull
+requests write and its rulesets apply) exists, or when the hook's environment has
+RL_AGENT_APP_IN_FORCE=1 (`app_in_force()`). Before either exists, nothing here changes. Once
+it does, `agent_app_refusal()` refuses, before the merge check:
+  - `gh pr create`, `edit`, `merge`, `review` (any form, `--approve` included), `close`,
+    `ready` and `comment` at a command's place (read by `gh_command()`, so global flags such as
+    -R are skipped, gh named by any path, with or without an assignment prefix), and the same
+    words as text in a command that runs code; and likewise `gh issue close`, `comment` and
+    `edit`, which act on a pull request too;
+  - `gh api` with a write method (-X/--method POST, PUT, PATCH or DELETE, or a field or
+    --input, which make gh send POST) to `repos/<o>/<r>/pulls` and anything under it (reviews,
+    merge) or to anything under `repos/<o>/<r>/issues/` (closing a pull request through the
+    issues API, its comments, comments by ID), percent-decoded, and any `gh api graphql` whose
+    text holds `mutation` (`gh_api_write_refusal()`); a call whose words cannot be read is
+    refused;
+  - a command that names the marker; rm, mv, unlink, rmdir, shred or a find that deletes on
+    ~/.config/russetleaf, a path inside it or a folder above it, relative paths taken from the
+    folder the command's own cd, pushd or popd leave (`removal_refusal()`). Caught: an operand
+    that is a plain path, a glob that could match the folder or a folder above it, an operand
+    holding another variable or a substitution, and any removal after a cd, pushd or popd whose
+    target cannot be read (`cd -`, popd, a variable, a glob). Not caught: paths the remover
+    takes from elsewhere than its own words (see the residual routes below); and a file tool
+    that names the marker.
+An `rl-agent-gh pr merge` gets the same production-change check as `gh pr merge`
+(`merge_refusal()`, read as if it were gh), so the operator still merges production changes
+while the required check of option D is built.
+
+All of this is defense in depth, not a boundary: the hook reads the agent's own command text,
+and nothing more. It cannot catch a copied or re-created wrapper: any program that reads the
+App's key, or that runs gh with the operator's stored sign-in, under a name or in a form this
+hook does not know, passes, and so does any program the agent writes (python, node or another
+binary) that calls GitHub's API or deletes a file. Removals whose paths or folder the hook
+does not see in the remover's own words pass too, such as `... | xargs rm` (the paths come
+from standard input) and `env -C <dir> rm <path>` (env changes the folder, so a relative path
+is checked against the wrong one). No attempt is made to detect copies or close these. These
+residual routes are why the operator's own gh sign-in leaves the agents' reach (agent-merge-gate
+spec, decision 2 A, 2026-12-30: it moves to a second workstation account); until that is done,
+the control is on GitHub's side: the agents act as the App, which holds no bypass, and the
+required check of option D.
+
+The installed commands that hold the App's token, and the gh they run (agent push credential
+spec, item 4; agent-merge-gate spec, decision 4's control (i), answered 2026-12-30: the file-tool
+refusal on ~/.local/bin/rl-agent-push "extends to the wrapper and the chosen `gh` path"), are
+changed only by setup-ubuntu.sh, run by the operator, whatever the App's state: ~/.local/bin/rl-agent-push,
+~/.local/bin/rl-agent-gh, rl-agent-push's token module ~/.local/bin/agent_push_token.py,
+rl-agent-gh's module folder ~/.local/lib/rl-agent-gh and anything in it, and /usr/bin/gh, each
+also with its symbolic links resolved. Refused:
+  - Edit, Write, MultiEdit and NotebookEdit on one of them, named directly, with ~ or through a
+    symbolic link (`installed_file_refusal()`); reading them is allowed;
+  - a Bash command (`installed_write_refusal()`) that runs code (`RUNS_CODE`) and names one by
+    its path; or a writer whose operand, or a redirection whose target, is one of them or inside
+    the module folder, as a plain path or a glob, relative paths taken from the folder the
+    command's own cd, pushd or popd leave: mv, rm, rmdir, unlink, shred, cp, install, ln, link,
+    rsync, tar, unzip, cpio, chmod, chown, chgrp, chattr and setfacl, which also refuse a folder
+    above one (~/.local, ~/.local/bin, /usr/bin, the home folder), and touch, truncate, tee, dd
+    (`of=`), mkdir, curl, wget and sed or perl with -i; and such an operand the hook cannot read
+    (a variable, a substitution), or a relative one after a cd it cannot follow, in a command that
+    names an installed command, ~/.local/bin, ~/.local/lib, /usr/bin or gh. Running them
+    (`rl-agent-push <branch>`, `rl-agent-gh pr view 12`) and reading them (ls, stat, cmp,
+    sha256sum) are allowed.
+Like the rest of the hook, this reads only the command's text: a program that builds the path at
+run time, or a writer the lists do not name, passes. It is the second layer behind the files'
+modes (0555 and 0444, the module folder 0555) and rl-agent-gh's own check of its modules
+(tools/agent_gh.py, check_module()); `permissions.deny` rules for the same paths follow in
+.claude/settings.json in a later change.
 
 Claude Code's own `permissions.deny` rules in the same settings file cover the file tools
 too; the hook is the second layer, and the only one for Bash command text ("To inspect the
@@ -75,11 +193,14 @@ operator rather than rerouted.
 
 Configured in .claude/settings.json. Risk R18 in docs/security/risk-register.md.
 """
+import fnmatch
 import json
 import os
 import re
 import shlex
+import subprocess
 import sys
+import urllib.parse
 
 # Paths of files that hold credentials, as they appear in a command or a name pattern:
 # origin/main's pattern, with alternatives added (only more matches): the Argo CD CLI's
@@ -224,7 +345,21 @@ READ_FLAGS = {
     'rg': ('nicHlvwxoFsq', 'mABCe'),
 }
 NUMERIC_OPTIONS = set('mABC')
-SED_LINES = re.compile(r'(?:\d+|\$)(?:,(?:\d+|\$))?p(?:;(?:\d+|\$)(?:,(?:\d+|\$))?p)*')
+# Brief 286 (answered E, the wider read allowlist): filters that may stand at any stage
+# of a pipe of readers, with only these flags (no option that takes a value, no long option:
+# sort -o, sort -T and uniq's second operand write files, so they are off the list).
+FILTER_FLAGS = {
+    'wc': 'lwcm',
+    'sort': 'nrufb',
+    'uniq': 'cdui',
+}
+# A sed address: a line number, `$`, or (brief 286) a regular expression between
+# slashes holding no slash, backslash, bracket or new line, so that sed and this pattern end
+# it at the same slash (an escaped `\/` or a `[/]` could hide a w or e command from the
+# pattern). Each address or range is followed by p alone; no w, e, s, r or ! is ever matched.
+SED_ADDRESS = r'(?:\d+|\$|/[^/\\\[\]\n]+/)'
+SED_PRINT = re.compile(
+    SED_ADDRESS + r'(?:,' + SED_ADDRESS + r')?p(?:;' + SED_ADDRESS + r'(?:,' + SED_ADDRESS + r')?p)*')
 # awk is not on the list: no pattern for its programs can be both useful and safe, since awk
 # reads `p /x/ p` as a division, so `p /system("...")/ p` passes a regular-expression check
 # and still calls system() (the re-review of 2026-12-29). grep, sed -n, head, tail and cat read.
@@ -363,17 +498,59 @@ def options_allowed(words, flags, takes_value):
     return True
 
 
+def pipe_stages(command):
+    """Return the command split at each `|` outside quotes, or None when a stage is empty
+    (`||`, a leading or trailing `|`) or a quote is not closed. Brief 286."""
+    stages, current, quote = [], [], None
+    for c in command:
+        if quote:
+            quote = None if c == quote else quote
+            current.append(c)
+        elif c in '\'"':
+            quote = c
+            current.append(c)
+        elif c == '|':
+            stages.append(''.join(current))
+            current = []
+        else:
+            current.append(c)
+    stages.append(''.join(current))
+    if quote or any(not stage.strip() for stage in stages):
+        return None
+    return stages
+
+
 def markdown_read(command):
-    """Return True if the command is one simple command that only reads a file from the
-    allowlist (READ_FLAGS, SED_LINES, GIT_BLOB), optionally appending its output
-    to a Markdown document outside code folders; such a command does not run a Markdown file."""
-    parsed = simple_command(command)
-    if parsed is None:
+    """Return True if the command is one simple command, or (brief 286) a pipe of
+    simple commands, each of which only reads or filters from the allowlist (READ_FLAGS,
+    SED_PRINT, GIT_BLOB, FILTER_FLAGS), the last optionally appending its output to a
+    Markdown document outside code folders; such a command does not run a Markdown file."""
+    stages = pipe_stages(command)
+    if stages is None:
         return False
-    words, target = parsed
-    if target is not None and not documentation_file(target):
-        return False
+    for i, stage in enumerate(stages):
+        parsed = simple_command(stage)
+        if parsed is None:
+            return False
+        words, target = parsed
+        if target is not None and (i < len(stages) - 1 or not documentation_file(target)):
+            return False
+        if not stage_reads(words):
+            return False
+    return True
+
+
+def stage_reads(words):
+    """Return True if one simple command's words are a reader or a filter from the allowlist,
+    with only its listed options."""
     name, args = words[0], words[1:]
+    if name in FILTER_FLAGS:
+        if '--' in args:
+            return False  # operands after `--` could look like options; never needed here
+        operands = [a for a in args if not a.startswith('-') or a == '-']
+        if name == 'uniq' and len(operands) > 1:
+            return False  # uniq's second operand is a file it writes
+        return options_allowed(args, FILTER_FLAGS[name], '')
     if name == 'cat':
         return all(not a.startswith('-') for a in args)
     if name in ('head', 'tail'):
@@ -385,7 +562,7 @@ def markdown_read(command):
     if name in READ_FLAGS:
         return options_allowed(args, *READ_FLAGS[name])
     if name == 'sed':
-        return len(args) >= 2 and args[0] == '-n' and bool(SED_LINES.fullmatch(args[1])) \
+        return len(args) >= 2 and args[0] == '-n' and bool(SED_PRINT.fullmatch(args[1])) \
             and all(not a.startswith('-') for a in args[2:])
     if name == 'git':
         return len(args) == 2 and args[0] == 'show' and bool(GIT_BLOB.fullmatch(args[1]))
@@ -535,6 +712,733 @@ def check_file_tool(tool_input, home=None):
     return None
 
 
+# Production changes are merged by the operator (AGENTS.md restructure, decision 5, answer A;
+# ADR 1063): `gh pr merge` is refused when the pull request's body has a filled Change section.
+GH_PR_MERGE = re.compile(r'(?:\S*/)?gh\s+pr\s+merge(?![\w-])')
+# gh at a command's place (the start of a segment, a substitution, after a program that runs the
+# next word, a path such as /usr/bin/gh), and the words that follow it up to a separator.
+GH_AT_COMMAND = re.compile(COMMAND_START + r'(?P<gh>(?:[^\s;&|()`]*/)?gh)(?=[\s;&|)`]|$)')
+GH_WORD = re.compile(r'[ \t]*(?P<word>[^\s;&|()<>`]+)')
+UNREADABLE_WORD = re.compile(r'[\'"$`\\*?{}\[\]]')
+# gh's built-in commands (`gh help`, gh 2.106): anything else is an alias or an extension, which
+# can run `pr merge` under another name. `copilot` is left out: it runs another agent, which can
+# merge, and no planned step uses it.
+GH_BUILTINS = frozenset({
+    'agent-task', 'alias', 'api', 'attestation', 'auth', 'browse', 'cache', 'codespace',
+    'completion', 'config', 'discussion', 'event', 'extension', 'gist', 'gpg-key', 'help',
+    'issue', 'label', 'licenses', 'org', 'pr', 'preview', 'project', 'release', 'repo',
+    'ruleset', 'run', 'search', 'secret', 'skill', 'ssh-key', 'status', 'variable', 'version',
+    'workflow'})
+# Subcommands refused outright: `gh alias import` (a file of aliases, unseen) and `gh extension
+# exec` (runs an extension by name).
+GH_REFUSED_SUBCOMMANDS = {'alias': {'import'}, 'extension': {'exec'}}
+# The same command named in text (a quoted script for a shell, a pipe into one), with any words
+# between gh and `merge`, such as global flags.
+MERGE_TEXT = re.compile(r'(?:^|[^\w./-])(?:\S*/)?gh\s[^;&|\n]*?\bmerge(?![\w-])')
+# Other ways to merge a pull request through `gh api`: the REST merge endpoints, GraphQL
+# mutations and a percent-encoded path under /pulls/. The command is matched as written, with
+# its quotes taken out, and percent-decoded (merge_routes()).
+MERGE_ELSEWHERE = re.compile(
+    r'\bgh\s[^;&|\n]*\bapi\b[^;&|\n]*(?:/merges?(?![\w-])|mergePullRequest|enablePullRequestAutoMerge'
+    r'|enqueuePullRequest)'
+    r'|\bgh\s[^;&|\n]*\bapi\b[^;&|\n]*pulls(?:/|%2f)[^\s;&|]*%[0-9a-f]{2}'
+    r'|\bgh\s+alias\s+set\b[^;&|\n]*\bmerge\b', re.IGNORECASE)
+# curl, wget and HTTPie: agents use gh for GitHub, so any call of theirs to api.github.com (any
+# host form, path or method) is refused; so is one with ANSI-C or locale quoting ($'...',
+# $"...") in its own arguments, which can spell the host with escapes, and one that reads its
+# URLs from a file (-K/--config, -i/--input-file) on a line that mentions github.
+HTTP_TOOL = re.compile(r'(?:^|[\s;&|(`])(?:\S*/)?(?:curl|wget|https?|xh)(?=\s|$)')
+GITHUB_API_HOST = re.compile(r'api\.github\.com', re.IGNORECASE)
+SHELL_QUOTING = re.compile(r'\$[\'"]')
+HTTP_URL_FILE = re.compile(r'(?:^|\s)(?:-K\S*|--config\b|-i\b|--input-file\b)')
+# `gh api`: its endpoint (the first word that is not a flag or a flag's value) must be plain,
+# with no `$`, backtick, glob or brace character (`*?[]{}`), since the shell or gh could turn it
+# into a merge endpoint.
+GH_API_CALL = re.compile(r'\bgh\s[^;&|\n]*?\bapi\b')
+GH_API_VALUE_FLAGS = {'-X', '--method', '-H', '--header', '-f', '--raw-field', '-F', '--field',
+                      '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p',
+                      '--preview', '-R', '--repo'}
+GH_API_UNREADABLE_PATH = re.compile(r'[$`*?\[\]{}]')
+# `gh api graphql`: its query must be given inline as a literal (`-f`/`-F`/`--field`/
+# `--raw-field` query=...), with no `$`, backtick, `@file`, `--input` or redirection anywhere
+# in the command, since a query that cannot be read could be a merge mutation.
+GRAPHQL_CALL = re.compile(r'\bgh\s[^;&|\n]*?\bapi\b[^;&|\n]*?\bgraphql\b', re.IGNORECASE)
+GRAPHQL_INLINE_QUERY = re.compile(r'(?:^|\s)(?:-[fF]|--(?:raw-)?field)(?:\s+|=)?[\'"]?query=(?!@)')
+GRAPHQL_UNREADABLE = re.compile(r'[$`<]|--input\b|query=@|\\')
+MERGE_VALUE_OPTIONS = {'-A', '--author-email', '-b', '--body', '-F', '--body-file',
+                       '--match-head-commit', '-t', '--subject', '-R', '--repo'}
+PR_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/\d+/?')
+GH_VIEW_TIMEOUT = 6  # seconds; the hook's own timeout in .claude/settings.json is 10
+# The Change heading, with or without more words after it, as an ATX heading (`## Change ...`)
+# or a setext heading (its text over a line of = or -).
+CHANGE_HEADING = re.compile(r'\s{0,3}(?P<level>#{1,6})\s+[*_]*change\b.*', re.IGNORECASE)
+CHANGE_TEXT = re.compile(r'\s{0,3}[*_]*change\b.*', re.IGNORECASE)
+SETEXT_UNDERLINE = re.compile(r'\s{0,3}(?:=+|-+)\s*')
+ANY_HEADING = re.compile(r'\s{0,3}(?P<level>#{1,6})(?:\s|$)')
+# The template's own lines (.github/pull_request_template.md in each repo): its instruction,
+# ending `write "Not a production change" and delete the list.`, and the list's labels left
+# empty once their <!-- --> placeholders are taken out.
+TEMPLATE_INSTRUCTION = re.compile(r'write\s+["“]Not a production change["”]\s+and delete the list\.$')
+EMPTY_LABEL = re.compile(r'[-*+]\s+\*\*[\w ]+:\*\*')
+NOT_PRODUCTION = re.compile(r'not a production change\.?', re.IGNORECASE)
+
+PRODUCTION_REASON = ("The pull request's Change section is filled, so it is a production change "
+                     "(ADR 1063), and production changes are merged by the operator; report it to "
+                     "the operator instead of merging it.")
+MERGE_FETCH_REASON = ("The pull request's body could not be read with `gh pr view` to check its "
+                      "Change section, so the merge is refused (fail closed): production changes "
+                      "are merged by the operator.")
+MERGE_FORM_REASON = ("`gh pr merge` is checked only as the only command on the line: no other "
+                     "command before or after it (an earlier one could change the repository, the "
+                     "branch or the environment), one merge, its words unquoted, no prefix, "
+                     "substitution, variable or redirection; run it on its own. Production changes "
+                     "are merged by the operator.")
+MERGE_ELSEWHERE_REASON = ("Pull requests are merged only with `gh pr merge`, which checks for a "
+                          "production change, never through `gh api` (its endpoint must be plain), "
+                          "a GraphQL query that is not an inline literal, curl, wget or HTTPie to "
+                          "api.github.com (use gh for GitHub), a percent-encoded pull-request path "
+                          "or a `gh` alias: production "
+                          "changes are merged by the operator.")
+GH_FORM_REASON = ("gh is run only with one of its built-in commands, named in plain words, with no "
+                  "flag before the command but -R/--repo, --help and --version (an alias, an "
+                  "extension, `gh alias import` or `gh extension exec` could hide a merge, and "
+                  "production changes are merged by the operator).")
+
+
+def change_section_filled(body):
+    """Return True if a pull request's body has a Change section with any content beyond the
+    template's own instruction, empty labels and <!-- --> placeholders. The Change heading may
+    have more words after it, and be an ATX or a setext heading. The section ends at the next
+    ATX heading of the same or a higher level; a setext heading inside it is counted as content
+    (fail closed). The section counts as not filled only when its one line of content is "Not a
+    production change" whole (a trailing period and spaces aside), the template's answer for any
+    other change. Anything else counts as filled: content, an untouched template (its
+    instruction and empty labels only) or an empty section, which are unanswered (fail closed),
+    and an unclosed comment."""
+    text = re.sub(r'<!--.*?-->', '', body, flags=re.S)
+    if '<!--' in text:
+        return True
+    lines = text.splitlines()
+    for start, line in enumerate(lines):
+        heading = CHANGE_HEADING.fullmatch(line)
+        if heading:
+            level, first = len(heading['level']), start + 1
+        elif (CHANGE_TEXT.fullmatch(line) and start + 1 < len(lines)
+              and SETEXT_UNDERLINE.fullmatch(lines[start + 1])):
+            level, first = (1 if '=' in lines[start + 1] else 2), start + 2
+        else:
+            continue
+        content = []
+        for rest in lines[first:]:
+            other = ANY_HEADING.match(rest)
+            if other and len(other['level']) <= level:
+                break
+            rest = rest.strip()
+            if rest and not TEMPLATE_INSTRUCTION.search(rest) and not EMPTY_LABEL.fullmatch(rest):
+                content.append(rest)
+        if not (len(content) == 1 and NOT_PRODUCTION.fullmatch(content[0])):
+            return True
+    return False
+
+
+def gh_api_path_unreadable(text):
+    """Return True when the `gh api` command at the start of `text` (up to a separator) cannot
+    be read, or its endpoint holds a `$`, backtick, glob or brace character."""
+    parts = split_segments(text)
+    if parts is None:
+        return True
+    try:
+        words = shlex.split(parts[0], posix=True)
+    except ValueError:
+        return True
+    if 'api' not in words:
+        return True
+    rest = iter(words[words.index('api') + 1:])
+    for word in rest:
+        if word in GH_API_VALUE_FLAGS:
+            next(rest, None)
+        elif word.startswith('-') and word != '-':
+            continue
+        else:
+            return bool(GH_API_UNREADABLE_PATH.search(word))
+    return False
+
+
+def merge_routes(command):
+    """Return True when a command merges, or could merge, through another route than `gh pr
+    merge`: MERGE_ELSEWHERE, matched on the command as written, without quotes and
+    percent-decoded; curl, wget or HTTPie to api.github.com, with ANSI-C or locale quoting in
+    their own arguments, or reading URLs from a file on a line that mentions github; a `gh api`
+    endpoint that is not plain (gh_api_path_unreadable()); or `gh api graphql` with a query that
+    is not an inline literal."""
+    unquoted = re.sub(r'[\'"\\]', '', command)
+    forms = (command, unquoted, urllib.parse.unquote(command), urllib.parse.unquote(unquoted))
+    if any(MERGE_ELSEWHERE.search(form) for form in forms):
+        return True
+    for form in (command, unquoted):
+        for match in HTTP_TOOL.finditer(form):
+            parts = split_segments(form[match.start():])
+            segment = parts[0] if parts is not None else form[match.start():]
+            if (GITHUB_API_HOST.search(segment) or GITHUB_API_HOST.search(urllib.parse.unquote(segment))
+                    or (form is command and SHELL_QUOTING.search(segment))
+                    or (HTTP_URL_FILE.search(segment) and re.search('github', command, re.IGNORECASE))):
+                return True
+    for match in GH_API_CALL.finditer(command):
+        if gh_api_path_unreadable(command[match.start():]):
+            return True
+    for match in GRAPHQL_CALL.finditer(command):
+        parts = split_segments(command[match.start():])
+        segment = parts[0] if parts is not None else None
+        if (segment is None or GRAPHQL_UNREADABLE.search(segment)
+                or not GRAPHQL_INLINE_QUERY.search(segment)):
+            return True
+    return False
+
+
+def gh_command(command, position):
+    """Read the gh command whose words start at `position` (just after the word gh), as gh
+    reads them: global flags (-R/--repo and its value, --help, --version), the command, and for
+    `gh pr` its flags and subcommand. Return (kind, repo, end): kind is 'unreadable' (a word
+    that is quoted, holds a variable, glob or escape, or a flag gh would not take there),
+    'refused' (not a built-in command, `gh alias import`, `gh extension exec`), 'bare' (no
+    command, or `gh pr` with no subcommand), 'merge' (`gh pr merge`, end where its own words
+    start), 'pr' (any other `gh pr` subcommand, whose name is returned in place of end),
+    'issue' (`gh issue`, its subcommand's name, or None, in place of end) or 'other'; repo is the -R/--repo value given before the subcommand."""
+    words = []
+    while True:
+        word = GH_WORD.match(command, position)
+        if not word:
+            break
+        words.append((word['word'], word.end()))
+        position = word.end()
+    repo = None
+
+    def skip_flags(index):
+        nonlocal repo
+        while index < len(words) and words[index][0].startswith('-'):
+            flag = words[index][0]
+            if UNREADABLE_WORD.search(flag):
+                return None
+            if flag in ('-R', '--repo'):
+                if index + 1 >= len(words) or UNREADABLE_WORD.search(words[index + 1][0]):
+                    return None
+                repo, index = words[index + 1][0], index + 2
+            elif flag.startswith('--repo='):
+                repo, index = flag.split('=', 1)[1], index + 1
+            elif flag.startswith('-R') and not flag.startswith('-R-'):
+                repo, index = flag[2:], index + 1
+            elif flag in ('-h', '--help', '--version') or flag.startswith(('--help=', '--version=')):
+                index += 1
+            else:
+                return None
+        return index
+
+    index = skip_flags(0)
+    if index is None:
+        return 'unreadable', None, None
+    if index >= len(words):
+        return 'bare', repo, None
+    name = words[index][0]
+    if UNREADABLE_WORD.search(name):
+        return 'unreadable', None, None
+    if name not in GH_BUILTINS:
+        return 'refused', None, None
+    if name in GH_REFUSED_SUBCOMMANDS:
+        following = words[index + 1][0] if index + 1 < len(words) else ''
+        if UNREADABLE_WORD.search(following):
+            return 'unreadable', None, None
+        if following in GH_REFUSED_SUBCOMMANDS[name]:
+            return 'refused', None, None
+    if name == 'issue':
+        # Read for agent_app_refusal() only; merge_refusal() treats it as 'other'.
+        sub = skip_flags(index + 1)
+        return 'issue', repo, (words[sub][0] if sub is not None and sub < len(words) else None)
+    if name != 'pr':
+        return 'other', repo, None
+    index = skip_flags(index + 1)
+    if index is None:
+        return 'unreadable', None, None
+    if index >= len(words):
+        return 'bare', repo, None
+    if UNREADABLE_WORD.search(words[index][0]):
+        return 'unreadable', None, None
+    if words[index][0] == 'merge':
+        return 'merge', repo, words[index][1]
+    return 'pr', repo, words[index][0]
+
+
+def merge_target(tail):
+    """Return (ref, repo) from the words after `gh pr merge`, or None when they cannot be
+    read for certain: a substitution, variable, redirection, glob or a second operand."""
+    if re.search(r'[$`<>*?\\]', tail):
+        return None
+    try:
+        words = shlex.split(tail, posix=True)
+    except ValueError:
+        return None
+    refs, repo, rest = [], None, iter(words)
+    for word in rest:
+        if word in MERGE_VALUE_OPTIONS:
+            value = next(rest, None)
+            if value is None:
+                return None
+            if word in ('-R', '--repo'):
+                repo = value
+        elif word.startswith('--repo='):
+            repo = word.split('=', 1)[1]
+        elif word.startswith('-R') and len(word) > 2:
+            repo = word[2:]
+        elif word.startswith('-') and word != '-':
+            continue
+        else:
+            refs.append(word)
+    if len(refs) > 1:
+        return None
+    return (refs[0] if refs else None), repo
+
+
+def merge_refusal(command, cwd=None, run=subprocess.run):
+    """Return the reason a `gh pr merge` in a command is refused, or None.
+
+    Every gh at a command's place is read as gh reads its words (gh_command()): global flags
+    and their values are skipped, and a form that cannot be read, a command that is not one of
+    gh's built-ins (an alias or an extension), `gh alias import` and `gh extension exec` are
+    refused. A merge through `gh api`, a GraphQL query that is not an inline literal, a direct
+    call to the API's merge or GraphQL endpoint, or a percent-encoded pull-request path is
+    refused outright (merge_routes()).
+
+    The pull request is the one `gh pr merge` would merge: the number, URL or branch given,
+    or, with none, the current branch's, read in the session's folder (the hook input's
+    `cwd`). Its body is read with `gh pr view <ref> --json body`, and the merge is refused
+    when its Change section is filled (change_section_filled()). Fail closed: when the body
+    cannot be read (gh missing, an error, no pull request, a timeout after GH_VIEW_TIMEOUT
+    seconds, output that is not JSON) or the command's form cannot be read for certain, the
+    merge is refused, since an unread body could be a production change. A command that
+    does not run `gh pr merge` is otherwise untouched, and gh is not called."""
+    unquoted = re.sub(r'[\'"\\]', '', command)
+    if merge_routes(command):
+        return MERGE_ELSEWHERE_REASON
+    merges = []
+    for match in GH_AT_COMMAND.finditer(command):
+        kind, repo, end = gh_command(command, match.end())
+        if kind in ('unreadable', 'refused'):
+            return GH_FORM_REASON
+        if kind == 'bare' and RUNS_CODE.search(command):
+            # `xargs gh` or `xargs gh pr` takes its command from standard input, unseen.
+            return GH_FORM_REASON
+        if kind == 'merge':
+            merges.append((match, repo, end))
+    if not merges:
+        # Only text naming it, such as a grep pattern: refused if the command can run text.
+        if MERGE_TEXT.search(unquoted) and RUNS_CODE.search(command):
+            return MERGE_FORM_REASON
+        return None
+    if len(merges) != 1 or len(MERGE_TEXT.findall(unquoted)) > 1:
+        return MERGE_FORM_REASON
+    match, global_repo, end = merges[0]
+    if command[:match.start('gh')].strip():
+        return MERGE_FORM_REASON
+    parts = split_segments(command[end:])
+    if parts is not None and any(part.strip() for part in parts[1:]):
+        return MERGE_FORM_REASON
+    target = merge_target(parts[0]) if parts is not None else None
+    if target is None:
+        return MERGE_FORM_REASON
+    ref, repo = target
+    if global_repo and repo and global_repo != repo:
+        return MERGE_FORM_REASON
+    repo = repo or global_repo
+    args = ['gh', 'pr', 'view'] + ([ref] if ref else []) + (['--repo', repo] if repo else []) \
+        + ['--json', 'body']
+    try:
+        result = run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                     timeout=GH_VIEW_TIMEOUT,
+                     cwd=cwd if isinstance(cwd, str) and os.path.isdir(cwd) else None)
+        body = json.loads(result.stdout)['body'] if result.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        body = None
+    if not isinstance(body, str):
+        return MERGE_FETCH_REASON
+    return PRODUCTION_REASON if change_section_filled(body) else None
+
+
+# Agents' own GitHub identity (decision brief 259, option D, part (e)). The marker the operator
+# creates once the App russetleaf-agent-push holds Pull requests write and its rulesets apply
+# (agent-merge-gate spec, decisions 3 A and 4 B, 2026-12-30), and the environment flag that does
+# the same.
+APP_MARKER = '.config/russetleaf/agent-app-in-force'
+APP_FLAG = 'RL_AGENT_APP_IN_FORCE'
+APP_MARKER_NAME = re.compile(r'agent-app-in-force')
+# The folder that holds the marker: no rm, mv or find -delete on it, inside it or on a folder
+# above it.
+APP_MARKER_FOLDER = '.config/russetleaf'
+REMOVERS = frozenset({'rm', 'mv', 'unlink', 'rmdir', 'shred'})
+CHANGES_FOLDER = frozenset({'cd', 'pushd', 'popd'})
+# The gh pr subcommands that write as the signed-in account (open, change, approve, close, mark
+# ready, comment, merge): agents run the ones they need with rl-agent-gh, as the App.
+PR_WRITES = frozenset({'create', 'edit', 'merge', 'review', 'close', 'ready', 'comment'})
+PR_WRITE_TEXT = re.compile(r'(?:^|[^\w./-])(?:\S*/)?gh\s[^;&|\n]*?\bpr\s+'
+                           r'(?:create|edit|merge|review|close|ready|comment)(?![\w-])')
+# The gh issue subcommands that act on a pull request too (GitHub treats a pull request as an
+# issue): closing it, commenting on it, editing it.
+ISSUE_WRITES = frozenset({'close', 'comment', 'edit'})
+ISSUE_WRITE_TEXT = re.compile(r'(?:^|[^\w./-])(?:\S*/)?gh\s[^;&|\n]*?\bissue\s+(?:close|comment|edit)(?![\w-])')
+# `gh api` writes to pull requests, their reviews and merges, and to anything under an issue
+# (closing a pull request through the issues API, its comments, its labels), and issue comments
+# by ID; matched on the endpoint once percent-decoded; and GraphQL mutations.
+PR_WRITE_ENDPOINT = re.compile(
+    r'(?:^|/)repos/[^/]+/[^/]+/(?:pulls(?:[/?#]|$)|issues/[^?#\s]+)', re.IGNORECASE)
+GH_API_FIELD_FLAGS = ('-f', '-F', '--field', '--raw-field', '--input')
+# rl-agent-gh at a command's place, read as gh for the production-change check.
+AGENT_GH_AT_COMMAND = re.compile('(' + COMMAND_START + r')(?:[^\s;&|()`]*/)?rl-agent-gh(?=[\s;&|)`]|$)')
+
+AGENT_GH_REASON = ("The agents' GitHub App is in force: pull requests are opened, edited, commented "
+                   "on and merged with rl-agent-gh (tools/agent_gh.py, installed as "
+                   "rl-agent-gh), as the App, never through the operator's own gh sign-in, and "
+                   "never approved by an agent (decision brief 259, option D).")
+APP_MARKER_REASON = ("The marker that puts the agents' GitHub App in force, and its folder "
+                     "~/.config/russetleaf, are created and removed only by the operator.")
+
+
+def command_segments(command):
+    """Return each simple command's words (separators taken out), shell-split where possible."""
+    parts = split_segments(command)
+    texts = parts[0::2] if parts is not None else [command]
+    out = []
+    for text in texts:
+        try:
+            out.append(shlex.split(text, posix=True))
+        except ValueError:
+            out.append(text.split())
+    return out
+
+
+def expand_word(word, home, cwd):
+    """Return a word as an absolute path, with ~, $HOME and ${HOME} expanded and a relative path
+    taken from `cwd`; None when it holds another variable or a substitution."""
+    for prefix in ('${HOME}', '$HOME', '~'):
+        if word == prefix or word.startswith(prefix + '/'):
+            word = home + word[len(prefix):]
+            break
+    if '$' in word or '`' in word:
+        return None
+    return os.path.normpath(os.path.join(cwd, word))
+
+
+def removal_targets(words):
+    """Return the words a segment removes or moves, or None when it removes nothing: the
+    operands after rm, mv, unlink, rmdir or shred (after any wrapper such as sudo), and the
+    start folders of a find that deletes (-delete, or -exec/-execdir/-ok with a remover; `.`
+    when none is given)."""
+    names = [os.path.basename(word) for word in words]
+    if 'find' in names:
+        start = names.index('find')
+        if '-delete' in words[start + 1:] or any(name in REMOVERS for name in names[start + 1:]):
+            folders = []
+            for word in words[start + 1:]:
+                if word.startswith(('-', '(', '!')) or word in ('-H', '-L', '-P'):
+                    break
+                folders.append(word)
+            return folders or ['.']
+    start = next((i for i, name in enumerate(names) if name in REMOVERS), None)
+    if start is None:
+        return None
+    return [word for word in words[start + 1:] if not (word.startswith('-') and word != '-')]
+
+
+def removal_refusal(command, home, cwd):
+    """Return APP_MARKER_REASON when rm, mv, unlink, rmdir, shred or a find that deletes names
+    the marker's folder, a path inside it or a folder above it, by a plain path, a glob or a word
+    that cannot be read (another variable, a substitution). Relative paths are taken from the
+    folder that the command's own cd, pushd or popd leave; after a change of folder that cannot
+    be read (`cd -`, popd, a variable or a glob), any removal at all is refused."""
+    folder = os.path.join(home, APP_MARKER_FOLDER)
+    parts = folder.split(os.sep)
+    current = cwd
+    for words in command_segments(command):
+        # A subshell's or group's brackets, attached to its first or last word, are not part of it.
+        words = [w for w in (w.lstrip('({') if i == 0 else w for i, w in enumerate(words)) if w]
+        if words:
+            words[-1] = words[-1].rstrip(')}') or words[-1]
+        if words and os.path.basename(words[0]) in CHANGES_FOLDER:
+            operands = [w for w in words[1:] if w == '-' or not w.startswith('-')]
+            if words[0] == 'popd' or operands[:1] == ['-'] or len(operands) > 1:
+                current = None
+            elif not operands:
+                current = home
+            else:
+                path = expand_word(operands[0], home, current or '/')
+                current = None if current is None or path is None or re.search(r'[*?\[]', path) else path
+            continue
+        targets = removal_targets(words)
+        if targets is None:
+            continue
+        if current is None:
+            return APP_MARKER_REASON
+        for word in targets:
+            path = expand_word(word, home, current)
+            if path is None:
+                return APP_MARKER_REASON
+            if os.path.commonpath([path, folder]) in (path, folder):
+                return APP_MARKER_REASON  # the folder, a path inside it or a folder above it
+            if re.search(r'[*?\[]', path):
+                pattern = path.split(os.sep)
+                depth = min(len(pattern), len(parts))
+                # The glob names the folder or a folder above it, or its first parts name the
+                # folder (a path inside it).
+                if fnmatch.fnmatchcase(os.sep.join(parts[:depth]), os.sep.join(pattern[:depth])):
+                    return APP_MARKER_REASON
+    return None
+
+
+def gh_api_write_refusal(command):
+    """Return AGENT_GH_REASON when a `gh api` call writes to a pull request, its reviews or
+    merge, or a comment (PR_WRITE_ENDPOINT) with a method other than GET (-X/--method, or a
+    field or --input, which make gh send POST), or sends a GraphQL mutation; a call whose words
+    cannot be read is refused too (fail closed)."""
+    unquoted = re.sub(r'[\'"\\]', '', command)
+    for form in (command, unquoted, urllib.parse.unquote(command)):
+        for match in GH_API_CALL.finditer(form):
+            parts = split_segments(form[match.start():])
+            if parts is None:
+                return AGENT_GH_REASON
+            try:
+                words = shlex.split(parts[0], posix=True)
+            except ValueError:
+                return AGENT_GH_REASON
+            if 'api' not in words:
+                return AGENT_GH_REASON
+            method, fields, endpoint = None, False, None
+            rest = iter(words[words.index('api') + 1:])
+            for word in rest:
+                if word in ('-X', '--method'):
+                    method = (next(rest, '') or '').upper()
+                elif word.startswith('--method='):
+                    method = word.split('=', 1)[1].upper()
+                elif word.startswith('-X') and len(word) > 2:
+                    method = word[2:].upper()
+                elif word in GH_API_FIELD_FLAGS or word.startswith(
+                        tuple(f + '=' for f in GH_API_FIELD_FLAGS if f.startswith('--'))) \
+                        or (word[:2] in ('-f', '-F') and len(word) > 2):
+                    fields = True
+                    if word in GH_API_FIELD_FLAGS:
+                        next(rest, None)
+                elif word in GH_API_VALUE_FLAGS:
+                    next(rest, None)
+                elif word.startswith('-') and word != '-':
+                    continue
+                elif endpoint is None:
+                    endpoint = urllib.parse.unquote(word)
+            method = method or ('POST' if fields else 'GET')
+            if endpoint is not None and endpoint.strip('/').lower() == 'graphql':
+                if re.search(r'mutation', parts[0], re.IGNORECASE):
+                    return AGENT_GH_REASON
+            elif endpoint is not None and method != 'GET' and PR_WRITE_ENDPOINT.search(endpoint):
+                return AGENT_GH_REASON
+    return None
+
+
+def app_in_force(environ=None, home=None):
+    """Return True when the agents' App is in force for pull requests: the marker file
+    ~/.config/russetleaf/agent-app-in-force exists, or RL_AGENT_APP_IN_FORCE=1 is set in the
+    hook's environment."""
+    environ = os.environ if environ is None else environ
+    if environ.get(APP_FLAG) == '1':
+        return True
+    home = home or environ.get('HOME') or os.path.expanduser('~')
+    return os.path.lexists(os.path.join(home, APP_MARKER))
+
+
+def agent_app_refusal(command, cwd=None, run=subprocess.run, home=None):
+    """Return the reason a Bash command is refused while the agents' App is in force, or None:
+    a `gh pr` write (PR_WRITES: create, edit, merge, review, close, ready, comment) or a `gh
+    issue` close, comment or edit through the operator's sign-in, at a command's place or as
+    text in a command that runs code; a `gh api` write to pull requests, reviews, merges or
+    anything under an issue, or a GraphQL mutation (gh_api_write_refusal()); the marker named,
+    or rm, mv or find -delete on its folder (removal_refusal()); or an `rl-agent-gh pr merge` of a
+    production change (merge_refusal(), with rl-agent-gh read as gh). Called only when
+    app_in_force() is true. Defense in depth, not a boundary: see the module's docstring."""
+    home = os.path.realpath(home or os.path.expanduser('~'))
+    cwd = cwd if isinstance(cwd, str) and os.path.isdir(cwd) else os.getcwd()
+    if APP_MARKER_NAME.search(command):
+        return APP_MARKER_REASON
+    reason = removal_refusal(command, home, cwd)
+    if reason:
+        return reason
+    for match in GH_AT_COMMAND.finditer(command):
+        kind, _, detail = gh_command(command, match.end())
+        if kind == 'merge' or (kind == 'pr' and detail in PR_WRITES) \
+                or (kind == 'issue' and detail in ISSUE_WRITES):
+            return AGENT_GH_REASON
+    unquoted = re.sub(r'[\'"\\]', '', command)
+    if (PR_WRITE_TEXT.search(unquoted) or ISSUE_WRITE_TEXT.search(unquoted)) and RUNS_CODE.search(command):
+        return AGENT_GH_REASON
+    reason = gh_api_write_refusal(command)
+    if reason:
+        return reason
+    as_gh = AGENT_GH_AT_COMMAND.sub(lambda m: m.group(1) + 'gh', command)
+    if as_gh != command:
+        return merge_refusal(as_gh, cwd, run=run)
+    return None
+
+
+def marker_refusal(tool_input):
+    """Return the reason a file tool's call that names the App's marker is refused, or None."""
+    for key in ('file_path', 'notebook_path', 'path', 'glob', 'pattern'):
+        value = tool_input.get(key)
+        if isinstance(value, str) and APP_MARKER_NAME.search(value):
+            return APP_MARKER_REASON
+    return None
+
+
+# The installed commands that hold the App's token, their modules and the root-owned gh they run
+# (agent push credential spec, item 4; agent-merge-gate spec, decision 4's control (i), the
+# operator's answer of 2026-12-30: "The guard hook's refusal of the file tools on
+# ~/.local/bin/rl-agent-push extends to the wrapper and the chosen gh path"). Changed only by
+# setup-ubuntu.sh, which the operator runs.
+INSTALLED_FILES = ('.local/bin/rl-agent-push', '.local/bin/rl-agent-gh',
+                   '.local/bin/agent_push_token.py')
+INSTALLED_DIRS = ('.local/lib/rl-agent-gh',)
+SYSTEM_FILES = ('/usr/bin/gh',)
+WRITE_TOOLS = frozenset({'Edit', 'Write', 'MultiEdit', 'NotebookEdit'})
+# Commands that change a file or folder they name: these refuse the installed paths, a path
+# inside the module folder and any folder above them (moving, removing or copying over a folder
+# above replaces what is in it) ...
+WRITERS_ABOVE = frozenset({'mv', 'rm', 'rmdir', 'unlink', 'shred', 'cp', 'install', 'ln', 'link',
+                           'rsync', 'tar', 'unzip', 'cpio', 'chmod', 'chown', 'chgrp', 'chattr',
+                           'setfacl'})
+# ... and these the installed paths and a path inside the module folder only.
+WRITERS_DIRECT = frozenset({'touch', 'truncate', 'tee', 'dd', 'mkdir', 'curl', 'wget'})
+IN_PLACE = frozenset({'sed', 'perl'})  # writers only with -i or --in-place
+REDIRECTION = re.compile(r'(?:[0-9]*|&)>>?[|&]?(?P<target>.*)')
+# The installed paths as text, for a command that runs code (which could write them in any way).
+INSTALLED_TEXT = re.compile(r'\.local/bin/(?:rl-agent-push|rl-agent-gh|agent_push_token)'
+                            r'|\.local/lib/rl-agent-gh|/usr/bin/gh(?![\w.-])')
+# Names that make a word the hook cannot read (a variable, a substitution) or a write after a
+# change of folder it cannot follow suspect.
+INSTALLED_NAMES = re.compile(r'rl-agent-|agent_push|\.local/(?:bin|lib)\b|/usr/bin\b|(?:^|/)gh$')
+INSTALLED_REASON = ("rl-agent-push, rl-agent-gh, their modules (~/.local/lib/rl-agent-gh) and "
+                    "/usr/bin/gh are changed only by setup-ubuntu.sh, which the operator runs.")
+
+
+def installed_paths(home):
+    """Return the installed paths as (path, is_folder) pairs, each also with its symbolic links
+    resolved."""
+    pairs = [(os.path.join(home, name), False) for name in INSTALLED_FILES]
+    pairs += [(os.path.join(home, name), True) for name in INSTALLED_DIRS]
+    pairs += [(name, False) for name in SYSTEM_FILES]
+    resolved = [(os.path.realpath(path), folder) for path, folder in pairs]
+    return list(dict.fromkeys(pairs + resolved))
+
+
+def installed_match(path, home, above):
+    """Return True if an absolute path (or glob) is an installed path, lies inside the module
+    folder, or, with `above`, is a folder above one of them."""
+    globbed = bool(re.search(r'[*?\[]', path))
+    candidates = {os.path.normpath(path)}
+    if not globbed:
+        candidates.add(os.path.realpath(path))
+    for target, folder in installed_paths(home):
+        parts = target.split(os.sep)
+        for candidate in candidates:
+            if not globbed:
+                if candidate == target or (folder and candidate.startswith(target + os.sep)):
+                    return True
+                if above and os.path.commonpath([candidate, target]) == candidate:
+                    return True
+                continue
+            pattern = candidate.split(os.sep)
+            if len(pattern) == len(parts) or (above and len(pattern) < len(parts)):
+                if fnmatch.fnmatchcase(os.sep.join(parts[:len(pattern)]), candidate):
+                    return True
+            elif folder and len(pattern) > len(parts):
+                if fnmatch.fnmatchcase(target, os.sep.join(pattern[:len(parts)])):
+                    return True
+    return False
+
+
+def write_operands(words):
+    """Return (operands, above) for the words of one simple command: the words a writer names
+    (its operands, an attached `--option=` or dd's `of=` value) and whether folders above count;
+    plus every redirection's target. (None, False) when it writes nothing."""
+    names = [os.path.basename(word) for word in words]
+    operands, above, writer = [], False, False
+    start = next((i for i, name in enumerate(names) if name in WRITERS_ABOVE | WRITERS_DIRECT
+                  or (name in IN_PLACE and any(w.startswith(('-i', '--in-place')) for w in words))),
+                 None)
+    if start is not None:
+        writer, above = True, names[start] in WRITERS_ABOVE
+        for word in words[start + 1:]:
+            if REDIRECTION.fullmatch(word):
+                continue
+            if word.startswith('-'):
+                if '=' in word:
+                    operands.append(word.split('=', 1)[1])
+                continue
+            operands.append(word.split('=', 1)[1] if re.match(r'of=', word) else word)
+    for i, word in enumerate(words):
+        match = REDIRECTION.fullmatch(word)
+        if match:
+            target = match['target'] or (words[i + 1] if i + 1 < len(words) else '')
+            if target:
+                writer = True
+                operands.append(target)
+    return (operands, above) if writer else (None, False)
+
+
+def installed_write_refusal(command, home, cwd):
+    """Return INSTALLED_REASON when a Bash command could change an installed path: a command that
+    runs code and names one (INSTALLED_TEXT); a writer (WRITERS_ABOVE, WRITERS_DIRECT, sed or perl
+    with -i) or a redirection whose operand is one, lies inside the module folder or, for
+    WRITERS_ABOVE, is a folder above one, as a plain path or a glob, relative paths taken from the
+    folder the command's own cd, pushd or popd leave; or such an operand the hook cannot read (a
+    variable, a substitution), or a relative one after a change of folder it cannot follow, in a
+    command that names an installed command, its folder or gh (INSTALLED_NAMES)."""
+    if RUNS_CODE.search(command) and INSTALLED_TEXT.search(command):
+        return INSTALLED_REASON
+    current = cwd
+    for words in command_segments(command):
+        words = [w for w in (w.lstrip('({') if i == 0 else w for i, w in enumerate(words)) if w]
+        if words:
+            words[-1] = words[-1].rstrip(')}') or words[-1]
+        if words and os.path.basename(words[0]) in CHANGES_FOLDER:
+            operands = [w for w in words[1:] if w == '-' or not w.startswith('-')]
+            if words[0] == 'popd' or operands[:1] == ['-'] or len(operands) > 1:
+                current = None
+            elif not operands:
+                current = home
+            else:
+                path = expand_word(operands[0], home, current or '/')
+                current = None if current is None or path is None or re.search(r'[*?\[]', path) else path
+            continue
+        operands, above = write_operands(words)
+        for word in operands or ():
+            relative = not word.startswith(('/', '~', '$HOME', '${HOME}'))
+            path = expand_word(word, home, current or '/')
+            if path is None or (current is None and relative):
+                if INSTALLED_NAMES.search(command):
+                    return INSTALLED_REASON
+                continue
+            if installed_match(path, home, above):
+                return INSTALLED_REASON
+    return None
+
+
+def installed_file_refusal(tool, tool_input, home=None):
+    """Return INSTALLED_REASON when Edit, Write, MultiEdit or NotebookEdit names an installed
+    path or a path inside the module folder, before or after its symbolic links are resolved."""
+    if tool not in WRITE_TOOLS:
+        return None
+    home = os.path.realpath(home or os.path.expanduser('~'))
+    for key in ('file_path', 'notebook_path'):
+        value = tool_input.get(key)
+        if isinstance(value, str) and value:
+            path = os.path.abspath(os.path.expanduser(value))
+            if installed_match(path, home, above=False):
+                return INSTALLED_REASON
+    return None
+
+
 def decide(event):
     """Return the reason a tool call is refused, or None if it is allowed."""
     tool = event.get('tool_name')
@@ -542,9 +1446,16 @@ def decide(event):
     if not isinstance(tool_input, dict):
         return "The tool call's input could not be read, so the call is refused."
     if tool == 'Bash':
-        return check(tool_input.get('command') or '')
+        command = tool_input.get('command') or ''
+        cwd = event.get('cwd')
+        cwd = cwd if isinstance(cwd, str) and os.path.isabs(cwd) else os.getcwd()
+        home = os.path.realpath(os.path.expanduser('~'))
+        return check(command) or installed_write_refusal(command, home, cwd) \
+            or (app_in_force() and agent_app_refusal(command, event.get('cwd'))) \
+            or merge_refusal(command, event.get('cwd'))
     if tool in FILE_TOOLS:
-        return check_file_tool(tool_input)
+        return check_file_tool(tool_input) or installed_file_refusal(tool, tool_input) \
+            or (app_in_force() and marker_refusal(tool_input)) or None
     return None
 
 
