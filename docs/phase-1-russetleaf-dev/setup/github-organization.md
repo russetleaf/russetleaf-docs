@@ -28,11 +28,15 @@ To add a record in Cloudflare: **Account home → russetleaf.dev → DNS → Rec
 
 ## Part 2: Require two-factor authentication
 
-1. Profile picture → **Organizations** → **russetleaf** → **Settings** (under the organization name).
+1. Open `https://github.com/organizations/russetleaf/settings/profile`, the organization's settings (Profile picture → **Organizations** → **russetleaf** → **Settings**, under the organization name).
 2. In the **Security** section of the sidebar, select **Authentication security**.
-3. Under **Two-factor authentication**, select "Require two-factor authentication for everyone in your organization" and "Only allow secure two-factor methods", then **Save**, and **Confirm**. GitHub asks for a security key to confirm.
+3. Under **Two-factor authentication**, select "Require two-factor authentication for everyone in your organization" and "Only allow secure two-factor methods", then **Save**. GitHub's next two steps, word for word: "If prompted, read the information about members and outside collaborators who will be removed from the organization." "To confirm the change, click **Confirm**."
 
-Secure methods are passkeys, security keys, authenticator apps and GitHub Mobile; SMS is not. As the only owner, the operator cannot turn off two-factor authentication on the personal account while the organization requires it.
+    GitHub's documentation names no password, passkey or security-key prompt for this step. Any such prompt is an on-screen check, not a documented step: the order seen when the step is carried out is recorded here, and if the browser asks for a security key after **Confirm**, a touch of either YubiKey answers it, with no password or PIN.
+
+    **Expected:** the **Authentication security** page shows "Require two-factor authentication for everyone in your organization" selected after the reload, and no member or outside collaborator is removed, since the operator, the only member, already uses two-factor authentication.
+
+Secure methods are passkeys, security keys, authenticator apps and the GitHub mobile app; SMS is not. As the only owner, the operator cannot turn off two-factor authentication on the personal account while the organization requires it.
 
 ## Part 3: Verify russetleaf.dev for the organization
 
@@ -90,6 +94,17 @@ GitHub's **Secret Protection** scans a repo's history for credentials it recogni
 Every change reaches `main` through a pull request whose checks pass; nobody, the organization's owner included, can push to `main` directly, force-push to it or delete it. A pull request needs no approval, since the project has one operator, and is squash-merged on GitHub, which signs the merge commit, so every commit on `main` shows **Verified**. Each push to `main` is a merge, so the `gitlab-sync` workflow copies only checked commits to GitLab ([GitLab group setup guide](gitlab-group.md)). Rulesets were free for public repos on the organization's free plan, as of 2026-11-29. From step 2.4 the rulesets are code in `russetleaf-infra/envs/github/`; the merge settings (step 1 below) are not, since `envs/github` has no `github_repository` resource, and stay set by hand with `gh repo edit`.
 
 Each repo gets one ruleset, named `main`, made with the GitHub CLI from the workstation; GitHub shows it under the repo's **Settings → Rules → Rulesets**.
+
+**The merge gate (not yet applied).** Under the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#decisions) (decision brief 259, answered D on 2026-12-30, and its decisions 2 to 13, all answered the same day), coding agents merge as a GitHub App, and a production change needs the operator's approving review of its head commit. This part changes in `rulesets.tf`, never in the settings page, drafted in [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202) and applied in a maintenance window as a high-risk change ([ADR 1063](../adr/1063-change-management.md), whose Updates of 2026-12-30 record it). The gate's boundary is on GitHub's side: the `agent-branches` ruleset, which holds the App to `agent/` branches, and the required check `merge-gate`, whose source the App cannot write. The local wrapper `rl-agent-gh`, the guard hook and the wrapper's module checks run in the operator's own account, as the agents do, so they are defense in depth, not a boundary.
+
+- **The required check `merge-gate`,** from a workflow of that name in each repo, is required by a ruleset of its own, also named `merge-gate`, never by the `main` ruleset, with `integration_id` `15368` (GitHub Actions), so no other App or token can satisfy it; GitHub applies the most restrictive version of a rule across rulesets, so it adds to the `main` ruleset's required checks, and the `main` ruleset keeps no bypass actors.
+- **The operator's own production pull requests** pass `merge-gate` through the check itself, as pull requests the operator opened from a branch outside `agent/`, and the `merge-gate` ruleset has no bypass actor (decision 8, answered A).
+- **The approver:** the operator's numeric user ID in the organization Actions variable `MERGE_GATE_APPROVER` (decision 7, answered A). #202 creates it as an organization variable, which needs the organization permission **Variables** on the OpenTofu Apps of [Part 13](#part-13-the-opentofu-apps-step-24): read-only on `russetleaf-opentofu-read` and read and write on `russetleaf-opentofu` (decision 13, answered A on 2026-12-30), added to the existing Apps by the agent merge gate setup guide ([pull request #928](https://github.com/russetleaf/russetleaf-docs/pull/928)) before #202 is applied.
+- **Apply order:** the `merge-gate` ruleset is applied only after the operator's own account is signed out of `gh` (decision 2, answered A, and decision 11, answered D: approvals and merges in the browser, and the rare by-hand `gh` jobs in a second workstation account, `rl-operator`, named by decision 17, answered A) and the `agent-branches` ruleset is in force, and the check runs with `--operator-prs pass`; with no bypass, applying it first would block every production pull request the operator opens.
+- **The agents' App on `main-updates` (decision 5, answered A on 2026-12-30):** `exempt`, beside the operator and `russetleaf-renovate`, in the four public repositories only, so it merges a pull request there once every required check passes, `merge-gate` included.
+- **`russetleaf-llm-summarizer` (decision 9, answered A on 2026-12-30):** the rulesets `main` and `merge-gate` both, without the App's exemption on `main-updates`, and the App installed on it with the agent push credential's four rulesets.
+
+A pull request still needs no approval in the `main` ruleset itself (`required_approving_review_count: 0`), since GitHub does not let an author approve their own pull request; the approval the gate needs is read by `merge-gate`.
 
 1. Allow squash merges only, and delete a pull request's branch once it is merged:
 
@@ -375,12 +390,15 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     - **Redirect URL** (GitHub's pages call it **Callback URL**) and **Setup URL:** empty; **Expire user authorization tokens:** left selected; **Request user authorization (OAuth) during installation**, **Enable Device Flow** and **Redirect on update:** cleared; **Webhook:** **Active** cleared
     - **Permissions,** every other one left at **No access** (GitHub lists reading environments under **Actions**, and changing them and the rulesets under **Administration**; its permissions page also lists a **Rulesets** permission for reading rulesets, which the form did not offer on 2026-12-24):
 
-        | Permission | `russetleaf-opentofu-read` | `russetleaf-opentofu` |
-        |---|---|---|
-        | Repository permissions → **Actions** | Read-only | Read-only |
-        | Repository permissions → **Administration** | Read-only | Read and write |
-        | Repository permissions → **Metadata** | Read-only (set by GitHub) | Read-only (set by GitHub) |
-        | Organization permissions → **Administration** | Read-only | Read and write |
+        | Permission | `russetleaf-opentofu-read` | `russetleaf-opentofu` | The step that uses it |
+        |---|---|---|---|
+        | Repository permissions → **Actions** | Read-only | Read-only | Step 2.4: the environments |
+        | Repository permissions → **Administration** | Read-only | Read and write | Step 2.4: the rulesets and the environments |
+        | Repository permissions → **Metadata** | Read-only (set by GitHub) | Read-only (set by GitHub) | Step 2.4 (set by GitHub for every App) |
+        | Organization permissions → **Administration** | Read-only | Read and write | Step 2.4: the Actions policy, the allow-list and the default workflow token |
+        | Organization permissions → **Variables** | Read-only | Read and write | The agent merge gate: the organization Actions variable `MERGE_GATE_APPROVER` ([agent merge gate setup guide](agent-merge-gate.md), Part 4; its spec's decision 13, answered A on 2026-12-30) |
+
+        An App created before the merge gate lacks **Variables**; Part 4 of the [agent merge gate setup guide](agent-merge-gate.md) adds it to an existing App and approves it on the installation.
 
     - **Where can this GitHub App be installed?:** **Only on this account**
 
@@ -436,7 +454,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     unset -f b64url; unset app n item cid iid now hp sig resp
     ```
 
-    Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`); then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
+    Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`), and one entry for the organization's **Variables**, `"read"` (`"write"` for `russetleaf-opentofu`), whose key GitHub's reference for the token's `permissions` does not list (checked 2026-12-30), so it is read from the output; then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
 8. **Delete the downloaded files** once both items check out: `shred -u ~/Downloads/russetleaf-opentofu*.private-key.pem`.
 9. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button); the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
 
