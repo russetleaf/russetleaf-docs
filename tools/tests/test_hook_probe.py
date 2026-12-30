@@ -103,9 +103,10 @@ class HookProbeTest(unittest.TestCase):
         self.assertEqual(seen['event'], {'tool_name': 'Read', 'tool_input': {'file_path': 'x'}, 'cwd': '/w'})
         self.assertEqual(os.environ.get('HOME'), before)
 
-    def test_the_docstring_names_it_the_sanctioned_way(self):
-        self.assertIn('only sanctioned way to probe the guard hook', hook_probe.__doc__)
-        self.assertIn('never on a command line', hook_probe.__doc__)
+    def test_the_docstring_marks_the_rule_as_pending(self):
+        doc = ' '.join(hook_probe.__doc__.split())
+        self.assertIn('proposed as the sanctioned way to probe the hook (pending the operator, brief 286)', doc)
+        self.assertNotIn('only sanctioned way', doc)
 
     def test_stub_reports_an_unreadable_body(self):
         result = hook_probe.StubGh(None)(['gh'])

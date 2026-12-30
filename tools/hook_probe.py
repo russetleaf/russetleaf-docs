@@ -2,10 +2,10 @@
 # This program is licensed under the terms of the GNU General Public License v3.0.
 """Probe the guard hook's decisions offline, on sample tool calls read from a file.
 
-This is the only sanctioned way to probe the guard hook's decisions
-(tools/claude_guard_hook.py). A sample command typed on a live command line is judged by
-the live hook, and a sample disguised to get past it is a workaround of a security control.
-Instead, write the samples to a file with the Write tool, never on a command line, and run:
+The tool reads sample tool calls from a file and reports what the guard hook
+(tools/claude_guard_hook.py) would decide for each, without the live hook judging them,
+since they never appear on a live command line. It is proposed as the sanctioned way to
+probe the hook (pending the operator, brief 286). Run it on a samples file:
 
     python3 tools/hook_probe.py <samples-file>
 
