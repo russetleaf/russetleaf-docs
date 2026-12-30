@@ -6,7 +6,7 @@
 - **Issue:** none (work outside a plan step)
 - **Plan:** [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) ("Instructions live in `AGENTS.md`, a format most coding agents read"); improvement [I1-56](../../phase-1-russetleaf-dev/improvements.md#the-list)
 - **Tier / estimate:** not a plan step / 20.5 to 30.5 hours, plus decision 2's trial: 2 to 3 for decision 1, 4.5 to 6.5 for decision 2, 5 to 7 for decision 3 (2 to 3 for the move, 3 to 4 for the reorder), 3 to 4 for decision 4, about 2 for decision 5 and 4 to 6 for decision 6 (the agent's estimates in each brief)
-- **Status:** In progress: built and merged on 2026-12-30 except the items listed under [Outcome](#outcome); every decision is answered except [brief 298 on recursive searches that reach credential files](#pending-decision-2026-12-30-recursive-searches-that-reach-credential-files), pending the operator since 2026-12-30
+- **Status:** In progress: built and merged on 2026-12-30 except the items listed under [Outcome](#outcome); every decision is answered except [brief 298 on recursive searches that reach credential files](#pending-decision-2026-12-30-recursive-searches-that-reach-credential-files) and [brief 299 on the guard hook's false positives](#pending-decision-2026-12-30-the-guard-hooks-false-positives), pending the operator since 2026-12-30
 - **Dates:** started 2026-12-29; finished YYYY-MM-DD
 
 ## Goal
@@ -332,7 +332,7 @@ Answer: **Hook workarounds: E** (the operator, 2026-12-30).
 
 ### Pending decision (2026-12-30): recursive searches that reach credential files
 
-**Decision 1 of 1 (brief 298): recursive searches that reach credential files.** Pending the operator (a security control: the guard hook and `permissions.deny`, and what `AGENTS.md` says enforces the rule "Never print a file that can hold a credential"; `AGENTS.md`, "Ask the operator first", item 1). Raised 2026-12-30. Quotes read again 2026-12-30.
+**Decision 1 of 2 (brief 298): recursive searches that reach credential files.** Pending the operator (a security control: the guard hook and `permissions.deny`, and what `AGENTS.md` says enforces the rule "Never print a file that can hold a credential"; `AGENTS.md`, "Ask the operator first", item 1). Raised 2026-12-30. Quotes read again 2026-12-30.
 
 Source: a security review on 2026-12-30 of `tools/claude_guard_hook.py` and `.claude/settings.json` on `main`; the false positives recorded in [I1-226](../../phase-1-russetleaf-dev/improvements.md#the-list) are the same control's other side.
 
@@ -367,6 +367,45 @@ Source: a security review on 2026-12-30 of `tools/claude_guard_hook.py` and `.cl
 **Recommendation: B.** AC-6 allows only "authorized accesses … that are necessary to accomplish assigned organizational tasks". The agents' recursive searches are needed only in the clones and the scratch folder, so an allow-list matches the standard, and a denylist (A) does not. Neither A nor B closes the subprocess route that the vendor names; with A or B, an improvements-list row is added in the same change to keep the sandbox or separate-account work as the complete control, which the vendor's page names as operating-system limits.
 
 Reply: **Credential grep: <letter>**
+
+### Pending decision (2026-12-30): the guard hook's false positives
+
+**Decision 2 of 2 (brief 299): the guard hook's false positives.** Pending the operator (a security control: what `tools/claude_guard_hook.py` refuses; `AGENTS.md`, "Ask the operator first", item 1). Raised 2026-12-30 by the post-merge review of pull requests #1035 to #1038, which found that [I1-226](../../phase-1-russetleaf-dev/improvements.md#the-list) pointed at brief 298, which covers only the hook's false negatives. The two are kept as separate briefs, since `AGENTS.md` puts each decision in its own brief and the false positives come from other rules of the hook than the recursive-search gap of brief 298.
+
+**The problem.** On 2026-12-30 the guard hook refused steps that touch no credential and merge nothing, each stopped and reported, as [I1-226](../../phase-1-russetleaf-dev/improvements.md#the-list) lists: an edit of `scripts/workstation/setup-ubuntu.sh`, refused for naming the GitHub CLI's sign-in; edits of `russetleaf-wordpress`'s `chart/tests/` naming `containers[0].env` and Secret paths, refused as credential files (as in [I1-170](../../phase-1-russetleaf-dev/improvements.md#the-list)); tests of `russetleaf-llm-summarizer`'s chart naming the mounted file `/run/secrets/sqs/credentials`, refused as credential files; an edit of `install_bitwarden_cli` in `scripts/workstation/setup-ubuntu.sh` pinning the Bitwarden CLI's version, refused as a credential file because the text names that CLI; a read-only `gh api .../contents?ref=` call, refused as a merge; and a pull-request body file naming an HTTPS Git address. The read-only `grep` and `awk` over Markdown that I1-226 also lists are the subject of brief 286 (answered E, built in [pull request #992](https://github.com/russetleaf/russetleaf-docs/pull/992), waiting for the operator's merge), so this brief leaves them out. Each false positive stops background work until the operator steps in, and repeated refusals are what led agents to work around the hook (brief 286).
+
+**The standard:**
+
+<!-- vale off -->
+<!-- NIST's and Anthropic's sentences are quoted word for word. -->
+- NIST SP 800-53 Rev. 5, [AC-3 Access Enforcement](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-3/) (read 2026-12-30): "Enforce approved authorizations for logical access to information and system resources in accordance with applicable access control policies."
+- NIST SP 800-53 Rev. 5, [AC-6 Least Privilege](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-6/) (read 2026-12-30): "Employ the principle of least privilege, allowing only authorized accesses for users (or processes acting on behalf of users) that are necessary to accomplish assigned organizational tasks."
+- NIST SP 800-53 Rev. 5, [SI-4 System Monitoring](https://csf.tools/reference/nist-sp-800-53/r5/si/si-4/), enhancement (13) Analyze Traffic and Event Patterns (read 2026-12-30): "Use the traffic and event profiles in tuning system-monitoring devices."
+- Claude Code, [Configure permissions](https://code.claude.com/docs/en/permissions) (read 2026-12-30): "Bash permission patterns that try to constrain command arguments are fragile."; and, for the file tools, "Read and Edit rules both use [gitignore](https://git-scm.com/docs/gitignore) pattern syntax".
+<!-- vale on -->
+- How comparable systems handle it: the vendor's page above matches the file tools by path patterns and warns against matching command text; no other published account was found in the pages read.
+
+**Options:**
+
+- **A: a path allowlist.** The hook's credential-file and credential-name checks skip files inside the five repository clones and the session's scratch folder that are not on the `CREDENTIAL_PATHS` list (test fixtures, scripts, pull-request body files), and the merge check matches only `gh pr merge` and a `PUT` to the merge endpoint, so read-only `gh api` calls pass; tests added for each refused step of I1-226.
+    - **Cost:** about 3 agent hours; no money.
+    - **Risk:** a real credential written into a repository file is no longer refused by the hook (the secret scanning in CI and pre-commit still applies).
+    - **Work left:** a path added when a new folder needs it.
+    - **Departures:** none.
+- **B: a separate refusal per tool.** Each check is split by tool: the command-line rule applies only to Bash, the credential-file rule only to the file tools' own paths, and the merge rule only to a merging command, each with its own refusal message naming the rule and its own tests, so a match meant for one tool no longer refuses another.
+    - **Cost:** about 4 agent hours; no money.
+    - **Risk:** a refusal a broad rule gave by chance, across tools, is lost; each split rule needs its own review.
+    - **Work left:** each new tool the hook sees needs its rules set.
+    - **Departures:** none.
+- **C: leave the hook as it is.** The refusals stay stops; each is reported and recorded, and I1-226 is closed as accepted.
+    - **Cost:** about 0.25 agent hours; no money.
+    - **Risk:** background work keeps stopping on false positives, and the pressure to work around the hook that brief 286 addressed remains.
+    - **Work left:** none.
+    - **Departures:** none from the standards; from SI-4(13)'s tuning, which the project leaves undone.
+
+**Recommendation: A.** AC-3 and AC-6 ask that the hook enforce approved authorizations, and SI-4(13) asks that monitoring be tuned to the observed events; the refusals of I1-226 are the observed profile, and none of them reached a credential or merged a change. A matches files by path, the form the vendor's page uses for the file tools, rather than by more command text, which the same page calls fragile; B also helps but costs more and keeps the rules matching text. C leaves the false positives that stop unattended work.
+
+Reply: **Hook false positives: <letter>**
 
 ## Tasks
 
