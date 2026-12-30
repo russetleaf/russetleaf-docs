@@ -2,10 +2,13 @@
 # This program is licensed under the terms of the GNU General Public License v3.0.
 """Tests for the reusable merge-gate workflow, `.github/workflows/merge-gate.yml`.
 
-Merge-gate decision 16, option B: the step that checks out the gate's tools from
-russetleaf-docs takes them at the workflow's own commit, `job.workflow_sha`, so the tool and
-the pinned workflow are one commit. Never `github.workflow_sha`, which in a reusable workflow
-names the caller's commit, and never a branch such as `main`.
+Merge-gate decision 16, option B: in the other four repositories, the step that checks out the
+gate's tools from russetleaf-docs takes them at the workflow's own commit, `job.workflow_sha`,
+so the tool and the pinned workflow are one commit. Merge-gate decision 18, option B: on
+russetleaf-docs' own pull requests, it takes them at the base branch's commit,
+`github.event.pull_request.base.sha`, so a pull request never runs its own edited tool. Neither
+branch is `github.workflow_sha`, which in a reusable workflow names the caller's commit, nor a
+branch such as `main`.
 """
 import re
 import unittest
@@ -37,16 +40,45 @@ class MergeGateWorkflowTest(unittest.TestCase):
         self.assertEqual(len(self.steps), 1)
         self.assertRegex(self.steps[0], r'(?m)^\s*repository:\s*russetleaf/russetleaf-docs\s*$')
 
-    def test_the_tools_are_checked_out_at_the_workflows_own_commit(self):
-        self.assertEqual(ref_lines(self.steps[0]), ['${{ job.workflow_sha }}'])
+    def ref_branches(self):
+        """Return (condition, docs branch, other branch) of the ref's `a && b || c` expression."""
+        refs = ref_lines(self.steps[0])
+        self.assertEqual(len(refs), 1)
+        match = re.fullmatch(r'\$\{\{\s*(.+?)\s*&&\s*(.+?)\s*\|\|\s*(.+?)\s*\}\}', refs[0])
+        self.assertIsNotNone(match, refs[0])
+        return match.groups()
 
-    def test_the_ref_is_neither_the_callers_commit_nor_a_branch(self):
-        for ref in ref_lines(self.steps[0]):
+    def test_the_ref_is_the_documented_expression(self):
+        self.assertEqual(
+            ref_lines(self.steps[0]),
+            ["${{ github.repository == 'russetleaf/russetleaf-docs'"
+             " && github.event.pull_request.base.sha || job.workflow_sha }}"])
+
+    def test_the_condition_names_russetleaf_docs(self):
+        condition, _, _ = self.ref_branches()
+        self.assertEqual(condition, "github.repository == 'russetleaf/russetleaf-docs'")
+
+    def test_russetleaf_docs_takes_the_tools_from_the_base_branchs_commit(self):
+        _, docs_ref, _ = self.ref_branches()
+        self.assertEqual(docs_ref, 'github.event.pull_request.base.sha')
+
+    def test_the_other_repositories_take_the_tools_at_the_workflows_own_commit(self):
+        _, _, other_ref = self.ref_branches()
+        self.assertEqual(other_ref, 'job.workflow_sha')
+
+    def test_neither_branch_is_the_callers_commit_nor_a_branch_name(self):
+        _, docs_ref, other_ref = self.ref_branches()
+        for ref in (docs_ref, other_ref):
             with self.subTest(ref=ref):
                 self.assertNotIn('github.workflow_sha', ref)
-                self.assertNotIn('github.sha', ref)
+                self.assertNotEqual(ref, 'github.sha')
+                self.assertNotIn('head', ref)
+                self.assertNotIn('base.ref', ref)
+                self.assertNotIn('head_ref', ref)
+                self.assertNotIn('base_ref', ref)
                 self.assertNotEqual(ref, 'main')
-                self.assertNotRegex(ref, r'^(refs/heads/)?[A-Za-z][\w./-]*$')
+                self.assertNotRegex(ref, r'^(refs/heads/)?[A-Za-z][\w/-]*$')
+                self.assertRegex(ref, r'(^|\.)(workflow_sha|sha)$')
 
     def test_a_caller_cannot_choose_the_version(self):
         self.assertRegex(self.text, r'(?m)^  workflow_call:\s*$')

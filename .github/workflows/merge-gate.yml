@@ -21,10 +21,19 @@ name: merge-gate
 #     merge-gate:
 #       uses: russetleaf/russetleaf-docs/.github/workflows/merge-gate.yml@<commit>
 #
-# The tool is checked out from russetleaf-docs at the workflow's own commit,
-# job.workflow_sha (merge-gate decision 16, option B), so the tool and the workflow are one
-# pinned, reviewed commit, as in bash-checks.yml and doc-checks.yml; never github.workflow_sha,
-# which in a reusable workflow names the caller's commit, and never a branch. A caller cannot
+# Where the tool comes from (merge-gate decisions 16 and 18, each answered B):
+#   - In the other four repositories, the tool is checked out from russetleaf-docs at the
+#     workflow's own commit, job.workflow_sha, so the tool and the workflow are one pinned,
+#     reviewed commit, as in bash-checks.yml and doc-checks.yml. In a called workflow,
+#     github.repository is the caller's, so the expression below takes this branch there.
+#   - In russetleaf-docs' own pull requests, job.workflow_sha would be the pull request's own
+#     commit, so a pull request that edits tools/check_merge_gate.py would judge itself. There the
+#     tool is checked out at the base branch's commit the event names,
+#     github.event.pull_request.base.sha, code already reviewed onto main (decision 18). A change
+#     to the tool's command line and to this workflow therefore lands in two pull requests: the
+#     tool accepts the new form first, then the workflow uses it.
+# Never github.workflow_sha, which in a reusable workflow names the caller's commit, and never a
+# branch. A caller cannot
 # choose the tool's version other than by its pin: the workflow takes no input for it, and a
 # gate fix reaches a repository when Renovate moves its pin. The caller's own
 # workflow file is under .github/, which is on each repository's merge-gate paths list, so a
@@ -34,10 +43,10 @@ name: merge-gate
 #   - This workflow file is NOT protected from the pull request it judges. On pull_request (and
 #     pull_request_review), GitHub runs the workflow file as it is in the pull request's merge
 #     ref, so a pull request that edits merge-gate.yml or its caller can weaken or skip the gate
-#     for itself. In russetleaf-docs' own pull requests, job.workflow_sha is that pull request's
-#     commit, so the tool comes from the pull request too; in the other four repositories it
-#     comes from the caller's pinned russetleaf-docs commit. Until agents push only through the agent push App, whose rulesets
-#     refuse workflow files, a change to these files is held only by review.
+#     for itself. The tool does not come from the pull request (decision 18): in russetleaf-docs
+#     it comes from the base branch's commit, and in the other four repositories from the
+#     caller's pinned russetleaf-docs commit. Until agents push only through the agent push App,
+#     whose rulesets refuse workflow files, a change to these files is held only by review.
 #   - The body is written by whoever opens the pull request, so the agent the gate holds can
 #     write "Not a production change". The production paths list, .github/merge-gate-paths.txt,
 #     closes this for the paths it lists (merge-gate decision 6, option A): the tool reads it
@@ -81,12 +90,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Check out the gate's code from russetleaf-docs at the workflow's own commit
+      - name: Check out the gate's code from russetleaf-docs at a reviewed commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: russetleaf/russetleaf-docs
-          # Merge-gate decision 16, option B: job.workflow_sha, not github.workflow_sha.
-          ref: ${{ job.workflow_sha }}
+          # Merge-gate decision 18, option B: the base branch's commit in russetleaf-docs;
+          # decision 16, option B: job.workflow_sha (never github.workflow_sha) elsewhere.
+          ref: ${{ github.repository == 'russetleaf/russetleaf-docs' && github.event.pull_request.base.sha || job.workflow_sha }}
           persist-credentials: false
           sparse-checkout: |
             tools/check_merge_gate.py
