@@ -15,6 +15,8 @@ Every kind of thing that more than one provider has (service identities, groups,
 
 ## Context
 
+Quotes verified 2026-12-30.
+
 - **Decisions:** [ADR 1065](../../phase-1-russetleaf-dev/adr/1065-naming-standard.md) (the naming standard) and [ADR 1041](../../phase-1-russetleaf-dev/adr/1041-naming-convention.md) (the project code and site codes); step 4.7 decision 20 (decision log, 2026-12-28), which wrote the first cross-provider rule, for organizational units.
 - **The project's standard** ([naming standard](../../standards/naming.md)), read on 2026-12-29:
     - "A rule for a kind of thing names every provider it applies to; a new provider's thing of the same kind follows the existing rule, or a new rule is proposed to the operator before it is named."
@@ -38,6 +40,8 @@ All eight are pending.
 
 ### Decision 1 of 8: service identities
 
+Quotes verified 2026-12-30.
+
 **The problem.** Step 4.7 creates the first Google Cloud service account (for Dex to read groups), and step 7.16 a second. AWS IAM roles are `rl-<scope>-<who uses it>-<purpose>` (`rl-shared-github-plan`), with a site, account or `org` scope; Google Cloud service accounts are `rl-<site>-<app>` (`rl-onprem-dex`), a site scope only and no purpose. An access review reads the two clouds' machine identities in different forms, and the Google form cannot name two accounts for one application. GitHub Apps (`russetleaf-<purpose>`) act for the project as a whole and Kubernetes ServiceAccounts follow the cluster exception; neither changes here.
 
 **The standard:**
@@ -57,6 +61,8 @@ All eight are pending.
 
 ### Decision 2 of 8: tags and labels
 
+Quotes verified 2026-12-30.
+
 **The problem.** Step 4.7 exempts the project `russetleaf` from Google's key constraint with a Google Cloud tag (decision 2A of that step), the first tag or label in Google Cloud. AWS tag keys are PascalCase (`Project`, `Site`, `Env`, `ManagedBy`, `Stack`), as the tag policy enforces; Kubernetes label keys are `app.kubernetes.io/…` and `russetleaf.dev/<purpose>`; Google Cloud has two kinds, labels (annotations) and tags (which policies can match), and the standard has a rule for neither.
 
 **The standard:**
@@ -64,7 +70,7 @@ All eight are pending.
 - No industry standard found for the form of tag and label keys: searched NIST SP 800-53 Rev. 5 (IA-4, AC-2), the CIS Controls and the AWS Security Reference Architecture (sources under Context).
 - Google Cloud, [labels overview](https://docs.cloud.google.com/resource-manager/docs/labels-overview): "Keys and values can contain only lowercase letters, numeric characters, underscores, and dashes"; "Keys must start with a lowercase letter or international character"; "Keys have a minimum length of 1 character and a maximum length of 63 characters, and cannot be empty"; "Values can be empty, and have a maximum length of 63 characters"; "Labels can be used as queryable annotations for resources, but can't be used to set conditions on policies"; "Tags provide a way to conditionally allow or deny policies based on whether a resource has a specific tag".
 - Google Cloud, [troubleshoot organization policy errors for service accounts](https://docs.cloud.google.com/iam/docs/troubleshoot-org-policies): "We recommend creating a tag with the key `disableServiceAccountKeyCreation` and the values `enforced` and `not_enforced`."
-- Google Cloud, [creating and managing tags](https://docs.cloud.google.com/resource-manager/docs/tags/tags-creating-and-managing): "After the `shortName` has been created, it cannot be changed, and it must be unique within the same namespace."
+- Google Cloud, [creating and managing tags](https://docs.cloud.google.com/resource-manager/docs/tags/tags-creating-and-managing): "The tag key's `shortName` can have a maximum length of 256 characters. The permitted character set for the `shortName` includes UTF-8 encoded Unicode characters except single quotes (`'`), double quotes (`"`), backslashes (`\`), and forward slashes (`/`)."; "After the `shortName` has been created, it cannot be changed, and it must be unique within the same namespace."
 - AWS, [defining and publishing a tagging schema](https://docs.aws.amazon.com/whitepapers/latest/tagging-best-practices/defining-and-publishing-a-tagging-schema.html): "Employ a consistent approach in tagging your AWS resources"; "Define acceptable values and tag naming conventions (upper or lower case, dashes or underscores, hierarchy, and so on)"; "manage the schema in a version-controlled repository".
 
 **Options:**
@@ -76,6 +82,8 @@ All eight are pending.
 **Recommendation: A.** Google recommends the tag's exact key and values, and a tag key cannot be changed once made, so it keeps Google's name; AWS's schema guidance asks for one consistent convention, which lower-case copies of the existing tag keys give, within Google's lower-case-only label rule.
 
 ### Decision 3 of 8: groups
+
+Quotes verified 2026-12-30.
 
 **The problem.** Step 5.5's decision on the private repository's bypass actor offers, as option B, a GitHub team (proposed as `russetleaf-onprem-jobs-admins`, "a name to confirm against the naming standard"). Google Workspace has a group rule (an internal group is `russetleaf-<purpose>@`, a public contact address a role name); GitHub teams, IAM Identity Center groups, GitLab groups and Bitwarden groups have none.
 
@@ -94,6 +102,8 @@ All eight are pending.
 **Recommendation: A.** IA-4 asks for an identifier that identifies the group; one name for one set of people in every provider lets the access review compare memberships by name, which is worth the repeated organization name in GitHub's mention.
 
 ### Decision 4 of 8: API and access tokens
+
+Quotes verified 2026-12-30.
 
 **The problem.** Step 5.5 creates a GitLab mirror for `russetleaf-onprem-jobs`, and with it a new GitLab token. Cloudflare API tokens are `rl-<scope>-<who uses it>` (`rl-onprem-opentofu`); the GitLab mirror tokens are named after the repo ([GitLab group setup guide](../../phase-1-russetleaf-dev/setup/gitlab-group.md), Part 4), a practice the standard does not record; GitHub personal access tokens have no rule.
 
@@ -114,6 +124,8 @@ All eight are pending.
 
 ### Decision 5 of 8: administrative roles for people
 
+Quotes verified 2026-12-30.
+
 **The problem.** Step 7.16's decision 2, options B and C, create a Google Workspace custom admin role (proposed as `rl-reports-reader`, "naming rule proposed in this step"). AWS IAM Identity Center permission sets (`admin`, `break-glass`, `read-only`) and Kubernetes ClusterRoles (`platform-admin`, `operator`, `read-only`) are plain lower-case names; Google Workspace custom roles have no rule.
 
 **The standard:**
@@ -133,6 +145,8 @@ All eight are pending.
 
 ### Decision 6 of 8: policies
 
+Quotes verified 2026-12-30.
+
 **The problem.** Policies have five forms: AWS Organization policies are PascalCase by effect (`DenyIAMUsers`), IAM customer-managed policies `rl-<scope>-<who uses it>-<purpose>`, Cloudflare Access policies whom they allow (`operator`), Cloudflare notification policies `rl-<site>-<what they watch>`, Kyverno policies `<subject>-<rule>`. Google Workspace and Google Cloud policies have none. No planned step names a Google policy: step 4.7's exemption is a condition on Google's own constraint, whose policy is named by the constraint.
 
 **The standard:**
@@ -150,6 +164,8 @@ All eight are pending.
 **Recommendation: A.** It renames nothing, keeps each name matching its vendor's examples (`EnforceSSL` beside `DenyIAMUsers`), and gives a new provider's policy a rule.
 
 ### Decision 7 of 8: secrets
+
+Quotes verified 2026-12-30.
 
 **The problem.** AWS Secrets Manager secrets are `rl/<scope>/<area>/<name>`, GitHub Actions secrets and variables upper case with underscores, the service first (`CLOUDFLARE_API_TOKEN`), Bitwarden items `<subject> - <purpose>`; GitLab CI/CD variables have no rule. No planned step creates a GitLab CI/CD variable (the mirrors push from GitHub).
 
@@ -169,12 +185,14 @@ All eight are pending.
 
 ### Decision 8 of 8: accounts and projects
 
+Quotes verified 2026-12-30.
+
 **The problem.** AWS accounts are `russetleaf-<name>`; the one Google Cloud project is `russetleaf`, and a second has no rule; GitLab projects keep their repo's name. No planned step creates a second Google Cloud project.
 
 **The standard:**
 
 - No industry standard found for the form of an account's or project's name: searched NIST SP 800-53 Rev. 5 (IA-4, AC-2), the CIS Controls and the AWS Security Reference Architecture (sources under Context).
-- Google Cloud, [creating and managing projects](https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects): a project ID "must be 6 to 30 characters in length", "can only contain lowercase letters, numbers, and hyphens", and "After project creation, the project ID is permanent"; "It cannot be in use or previously used; this includes deleted projects."; "The project ID appears in the name of many other Google Cloud resources."
+- Google Cloud, [creating and managing projects](https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects): a project ID "must be 6 to 30 characters in length", "can only contain lowercase letters, numbers, and hyphens"; "It must start with a letter."; "It cannot end with a hyphen."; and "After project creation, the project ID is permanent"; "It cannot be in use or previously used; this includes deleted projects."; "The project ID appears in the name of many other Google Cloud resources."
 - Google Cloud, [enterprise foundations blueprint](https://docs.cloud.google.com/architecture/security-foundations/summary), naming conventions: project ID `prj-environmentcode-description-randomid`, example `prj-c-logging-a1b2`.
 
 **Options:**
