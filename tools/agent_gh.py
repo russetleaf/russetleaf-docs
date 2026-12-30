@@ -10,11 +10,12 @@ command is the brief's `gh` wrapper for agents, part (d); the guard hook's refus
 operator's sign-in for the same commands is part (e) (tools/claude_guard_hook.py, once the App
 is in force).
 
-PENDING brief 259 sub-decision (agent-merge-gate spec): Pull requests write. The App holds
-Contents write and Metadata only (agent push credential spec, decision 2 A); the permission sets
-below that name `pull_requests` need the App's permissions widened, a category 1 decision the
-operator has not yet made. Until then GitHub refuses those tokens and this command fails before
-running gh.
+PENDING merge-gate decision 3 (agent-merge-gate spec): this App or a second one. PENDING
+merge-gate decision 4 (agent-merge-gate spec): Pull requests write, and Checks read (option B).
+The App holds Contents write and Metadata only (agent push credential spec, decision 2 A); the
+permission sets below that name `pull_requests` or `checks` need the App's permissions widened, a
+category 1 decision the operator has not yet made. Until then GitHub refuses those tokens and
+this command fails before running gh.
 
 Modeled on tools/agent_push.py (rl-agent-push), whose code it shares rather than copies: it loads
 rl-agent-push's module (agent_push.py beside it in the repository, or the installed
@@ -24,9 +25,12 @@ clone of one of the App's five repositories:
 
   rl-agent-gh pr create --title <title> --body-file <file> [--draft] [--base <b>] [--head <h>]
   rl-agent-gh pr edit <number> [gh pr edit flags]
+  rl-agent-gh pr comment <number> --body-file <file>
+  rl-agent-gh pr checks <number> [gh pr checks flags]
   rl-agent-gh pr merge <number> --squash [--auto] [--subject <s>] [--body-file <file>]
-  rl-agent-gh pr view <number> [--json <fields>]
-  rl-agent-gh pr list [gh pr list flags]
+
+These are the five commands the agent-merge-gate spec's Approach (d) names; any other subcommand
+is refused, `pr view` and `pr list` included.
 
 It refuses, minting nothing, unless the command is one of those five; the clone's `origin` is
 the SSH address of one of the five repositories and its own Git configuration holds only
@@ -34,13 +38,14 @@ rl-agent-push's allowlisted settings (gh runs Git, and the token is in Git's env
 setting may run a program); and no word names another repository (-R/--repo), opens a browser
 (-w/--web), groups short flags (`-sd`), or, by command: for `pr create`, fills the body from the
 commits (--fill, -f and the like: the pull-request template is the body) or has no --title and
---body-file; for `pr merge`, bypasses the branch rules (--admin), deletes the branch (-d,
+--body-file; for `pr comment`, has no --body-file; for `pr merge`, bypasses the branch rules (--admin), deletes the branch (-d,
 --delete-branch: deleting agent branches is left to the operator) or uses another method than a
 squash (--merge, --rebase), or names no --squash. Then it:
 
   1. mints an installation token for that one repository with only the permissions the command
-     needs (PERMISSIONS): Pull requests write for `pr create` and `pr edit`; Pull requests write
-     and Contents write for `pr merge`; Pull requests read for `pr view` and `pr list`;
+     needs (PERMISSIONS): Pull requests write for `pr create`, `pr edit` and `pr comment`; Pull
+     requests read and Checks read for `pr checks`; Pull requests write and Contents write for
+     `pr merge`;
   2. runs gh, found only at a fixed path (GH_CANDIDATES), never through PATH, with GH_TOKEN set
      only in that child's environment, never on a command line or in a file; the environment is
      rl-agent-push's allowlist (an empty temporary HOME, PATH=/usr/bin:/bin, the C.UTF-8 locale,
@@ -69,11 +74,11 @@ GH_PROMPT_DISABLED, "set to any value to disable interactive prompting in the te
 The workstation installs gh with mise, under the home folder, which an agent can write; a gh
 replaced there would see the token. The token is bounded by GitHub (one repository, the
 command's permissions, an hour at most, revoked after the run) and the App holds no bypass, so
-this command does not claim to be a boundary against it. PENDING the operator's acceptance
-decision (for the agent-merge-gate spec's briefs): this residual risk needs a row in the risk
-register (docs/security/risk-register.md) and a note in the threat model
-(docs/security/threat-model.md); accepting it, or moving gh to a path agents cannot write, is
-the operator's decision, not recorded as accepted here.
+this command does not claim to be a boundary against it. PENDING merge-gate decision 4
+(agent-merge-gate spec): its control, (i) gh only from a root-owned path agents cannot write
+(/usr/bin/gh, after which the mise fallback in GH_CANDIDATES is dropped) or (ii) a checksum check
+before each call. PENDING merge-gate decision 2: the risk's row in the risk register and its note
+in the threat model. Neither is recorded as accepted here.
 
 SIGTERM and SIGHUP revoke the token before the command exits: rl-agent-push's
 terminate_on_signals() and with_token() stop gh (subprocess.run kills its child on the
@@ -85,8 +90,8 @@ A copied or re-created wrapper cannot be caught by the guard hook (tools/claude_
 which reads only the command's text: a copy of this file, or any program that mints the App's
 token or runs gh with the operator's stored sign-in under another name, passes it, and no
 attempt is made to detect one. This, like the hook's other residual routes, is why the
-operator's own gh sign-in must leave the agents' reach: a pending decision brief for the
-operator (agent-merge-gate spec).
+operator's own gh sign-in must leave the agents' reach: PENDING merge-gate decision 2
+(agent-merge-gate spec).
 
 Exit codes: gh's own exit code once it ran and the token was revoked; 1 the token could not be
 minted, or a signal stopped the run; 2 refused before anything was sent; 3 a token was minted
@@ -126,14 +131,16 @@ apt = load_module("agent_push_token", ("agent_push_token.py",))
 ap = load_module("agent_push", ("agent_push.py", "rl-agent-push"))
 
 OWNER = ap.OWNER
-# The permissions each command's token asks for, and nothing else. PENDING brief 259
-# sub-decision (agent-merge-gate spec): Pull requests write.
+# The permissions each command's token asks for, and nothing else: the five commands of the
+# agent-merge-gate spec's Approach (d). PENDING merge-gate decision 4 (agent-merge-gate spec):
+# Pull requests write, and Checks read (option B; under option A, `checks` asks for Pull requests
+# read only). Whether `pr merge` needs Pull requests write is tested in the build (decision 4).
 PERMISSIONS = {
     "create": {"pull_requests": "write"},
     "edit": {"pull_requests": "write"},
+    "comment": {"pull_requests": "write"},
+    "checks": {"pull_requests": "read", "checks": "read"},
     "merge": {"pull_requests": "write", "contents": "write"},
-    "view": {"pull_requests": "read"},
-    "list": {"pull_requests": "read"},
 }
 # gh by fixed paths only, never found through PATH: the package's, then mise's current install.
 GH_CANDIDATES = ("/usr/bin/gh", "~/.local/share/mise/installs/gh/latest/bin/gh",
@@ -148,15 +155,16 @@ REFUSED_BY_COMMAND = {
 }
 REQUIRED_BY_COMMAND = {
     "create": ({"-t", "--title"}, {"-F", "--body-file"}),
+    "comment": ({"-F", "--body-file"},),
     "merge": ({"-s", "--squash"},),
 }
 
 EXIT_FAILED, EXIT_REFUSED, EXIT_NOT_REVOKED, EXIT_USAGE = 1, 2, 3, 64
 USAGE = ("Usage: rl-agent-gh pr create --title <title> --body-file <file> [flags]\n"
          "       rl-agent-gh pr edit <number> [flags]\n"
-         "       rl-agent-gh pr merge <number> --squash [flags]\n"
-         "       rl-agent-gh pr view <number> [flags]\n"
-         "       rl-agent-gh pr list [flags]")
+         "       rl-agent-gh pr comment <number> --body-file <file>\n"
+         "       rl-agent-gh pr checks <number> [flags]\n"
+         "       rl-agent-gh pr merge <number> --squash [flags]")
 
 
 class Refused(Exception):
@@ -166,7 +174,8 @@ class Refused(Exception):
 def check_args(args):
     """Check a `pr` command's words; return its subcommand. Raises Refused."""
     if len(args) < 2 or args[0] != "pr" or args[1] not in PERMISSIONS:
-        raise Refused("only `pr create`, `pr edit`, `pr merge`, `pr view` and `pr list` are run")
+        raise Refused("only `pr create`, `pr edit`, `pr comment`, `pr checks` and "
+                      "`pr merge --squash` are run")
     subcommand, words = args[1], args[2:]
     flags = set()
     for word in words:
