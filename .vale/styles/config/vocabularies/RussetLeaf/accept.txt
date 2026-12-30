@@ -151,6 +151,7 @@ sshd
 Stakater
 Statuspage
 substeps?
+superpowered
 Suricata
 Syft
 Talos
@@ -299,6 +300,7 @@ EDPB
 Isovalent
 Nygard
 Akismet
+Akuity
 Automattic
 Lindqvist
 Soriano
@@ -326,3 +328,4 @@ Evidently's
 Radeon
 ROCm(?:'s)?
 SSM(?:'s)?
+kubesec
