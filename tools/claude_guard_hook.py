@@ -15,9 +15,34 @@ reason, which Claude Code passes back to Claude) when a Bash command would:
   - touch a file that holds credentials: the AWS CLI's and SSO caches, the AWS
     credentials file, the GitHub CLI's hosts file, the Argo CD CLI's configuration,
     kubeconfigs (~/.kube), talosconfigs (~/.talos), Bitwarden's CLI data or a `.env` file
-and when a file tool (Read, Edit, Write, Grep, Glob) names one of those files or a path
-inside those folders, or when Write or Edit would put any of those things in a file other
-than a Markdown document (a script, a configuration, a hook would run them later).
+and when a file tool (Read, Edit, Write, MultiEdit, NotebookEdit, Grep, Glob) names one of
+those files or a path inside those folders, or when Write or Edit would put any of those
+things in a file other than a Markdown document (a script, a configuration, a hook would run
+them later).
+
+The refused paths, the same list as the `permissions.deny` rules in .claude/settings.json
+(AGENTS.md, "Never print a file that can hold a credential"): under the home folder, the
+folders of the AWS CLI's cache, the AWS SSO cache, kubeconfigs, talosconfigs and Bitwarden's
+CLI data, and the files of the AWS credentials, the GitHub CLI's hosts, the Argo CD CLI's
+configuration and Git's stored credentials (the one in the home folder and the one in Git's
+own configuration folder); and any file named dot-env, wherever it is. A file tool's path is
+matched after its symbolic links are resolved (`protected_path()`), and Grep's glob and Glob's
+pattern by the same name pattern as a Bash command (`CREDENTIAL_PATHS`). On a Bash command
+line, Git's stored-credentials files are refused by the Git-control rule (`GIT_CONTROL`), and
+text that names any of these files is refused wherever it stands, except where it is only
+passed on as words (a quoted here-document body given to cat, tee, git or gh; the value of a
+commit or pull-request message option; a sed, grep or rg pattern) in a command that runs no
+code (`RUNS_CODE`): to see what a tool recorded there, list file names or JSON keys only.
+
+The credential-text rule (AGENTS.md, "Text that names a credential goes in a Markdown file,
+passed by path"): the Bash check reads the whole of every command, and Write, Edit,
+MultiEdit and NotebookEdit refuse new text that names a credential file, the GitHub CLI's
+token, Git's credential helper or an HTTPS address for Git, unless the target is a Markdown
+document outside code, hook and configuration folders (`documentation_file()`): its path,
+resolved through symbolic links, ends in .md and has no folder named scripts, tools, hooks,
+.githooks, .husky, .git or .github, and no .claude folder other than a session's scratch
+folder (the home folder's .claude/jobs/<session>/tmp/) or project memory
+(.claude/projects/<project>/memory/). Only the new text is checked, matched whole.
 
 The content check on Write and Edit, and its Markdown exception, is a speed bump, not a
 boundary: a Markdown file can still be copied and run under another name; an edit can be
