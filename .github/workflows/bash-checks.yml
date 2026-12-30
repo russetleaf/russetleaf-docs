@@ -12,8 +12,9 @@ name: bash-checks
 # It runs shellcheck, shfmt and the style checker on the calling repo's tracked shell
 # files, runs its bats tests, and fails if the repo's copies of the shared files
 # (scripts/lib/common.sh, scripts/lib/bats-helpers.bash, scripts/lib/tests/common.bats,
-# tools/check_bash_style.py, tools/claude_bash_hook.py, tools/claude_guard_hook.py) differ from the ones here, or
-# if the repo lacks the guard hook or its PreToolUse entry in .claude/settings.json.
+# tools/check_bash_style.py, tools/claude_bash_hook.py, tools/claude_guard_hook.py, and the merge gate's
+# tools/check_merge_gate.py and tools/tests/test_check_merge_gate.py where the repo has them) differ from the
+# ones here, or if the repo lacks the guard hook or its PreToolUse entry in .claude/settings.json.
 on:
   workflow_call:
     inputs:
@@ -52,7 +53,8 @@ jobs:
         if: github.repository != 'russetleaf/russetleaf-docs'
         run: |
           for file in scripts/lib/common.sh scripts/lib/bats-helpers.bash \
-            scripts/lib/tests/common.bats tools/check_bash_style.py tools/claude_bash_hook.py; do
+            scripts/lib/tests/common.bats tools/check_bash_style.py tools/claude_bash_hook.py \
+            tools/check_merge_gate.py tools/tests/test_check_merge_gate.py; do
             if [[ -f "${file}" ]] && ! diff -u ".standard/${file}" "${file}"; then
               echo "::error file=${file}::${file} differs from russetleaf-docs; copy it from there instead of editing it here"
               exit 1
