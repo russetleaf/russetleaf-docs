@@ -122,8 +122,8 @@ python -m russetleaf_llm_summarizer.requeue --prompt-version <bad-version>
 
 or `--model <bad-model>` in its place. The command:
 
-- reads every published post's summary meta through WordPress's REST API (`GET /wp-json/wp/v2/posts?status=publish&_fields=id,meta`, 100 posts a page) as the summarizer's WordPress user, with its application password; it never reads a post's text or a summary's text;
-- picks the posts that have a summary and whose stored prompt version (`_rl_summary_prompt_version`) or model (`_rl_summary_model`) is exactly the one given (**PENDING**, as under the components above), so `summary-v1` does not match `summary-v10`;
+- reads every published post's summary meta through WordPress's REST API (`GET /wp-json/wp/v2/posts?status=publish&_fields=id,meta._rl_summary_model,meta._rl_summary_prompt_version`, 100 posts a page) as the summarizer's WordPress user, with its application password; the nested `_fields` ask for the two keys only, so WordPress never sends a post's text or a summary's text;
+- picks the posts whose stored prompt version (`_rl_summary_prompt_version`) or model (`_rl_summary_model`) is exactly the one given (**PENDING**, as under the components above), so `summary-v1` does not match `summary-v10`;
 - sends `{"post_id": <id>}` for each to the summary queue, ten to a call, with the key of the sender `rl-onprem-post-requeue` (step 1.2's decision 7, **PENDING**); the summarizer then rewrites each summary as for a new post;
 - logs `<n> published posts have a summary with prompt version '<bad-version>'` (or `model '<bad-model>'`), then `queued <n> posts for a new summary`, and exits 0; it exits 1, with an `ERROR` line naming the cause, when WordPress refuses the user, a credential file is missing or SQS refuses a message, and 2 on bad arguments.
 
