@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened when the operator answers the pending decisions below
 - **Plan:** outside the plan steps; the operator's answer D to decision brief 259 ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-30), raised by [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905)'s open question
 - **Tier / estimate:** project work (`pm`) / 10–14 hours (decision 1's option D), plus the pending decisions' own estimates below
-- **Status:** In progress; decision 1 answered D, decision 2 A, decision 3 A, decision 4 B, decision 6 A, decision 7 A, decision 8 A, decision 10 A and decision 11 D by the operator on 2026-12-30; decisions 5 and 9 pending the operator. The quoted passages were read on 2026-12-30 with WebFetch by the agent that wrote this spec
+- **Status:** In progress; decision 1 answered D, decision 2 A, decision 3 A, decision 4 B, decision 6 A, decision 7 A, decision 8 A, decision 10 A, decision 11 D and decision 12 A by the operator on 2026-12-30; decisions 5 and 9 pending the operator. The quoted passages were read on 2026-12-30 with WebFetch by the agent that wrote this spec
 - **Dates:** started 2026-12-30
 
 ## Goal
@@ -19,7 +19,7 @@ Background coding agents open, update and merge pull requests as a GitHub App of
     - Each repository's `main` ruleset requires a pull request and its checks, with `required_approving_review_count = 0` and no bypass actors ([GitHub organization setup guide](../../phase-1-russetleaf-dev/setup/github-organization.md#part-8-protect-main-in-each-repo)); `main-updates` restricts updates of `main` to the operator and `russetleaf-renovate`, both `exempt` (agent push credential, decision 7b), so the App `russetleaf-agent-push` cannot merge today.
     - The App `russetleaf-agent-push` exists, with **Contents: Read and write** and **Metadata: Read-only** on five repositories, its key in the GNOME keyring, and `rl-agent-push` minting a token per push (agent push credential, decisions 1 to 9).
     - A tool for the check's logic, `tools/check_merge_gate.py` with its tests, is in review in [pull request #924](https://github.com/russetleaf/russetleaf-docs/pull/924).
-- **Depends on:** the answers to decisions 2 to 11; the operator's hands to change the App's permissions (or create a second App) and accept the change for the installation; the `envs/github` apply in `russetleaf-infra`, a high-risk change under [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md) (branch rules), in a maintenance window.
+- **Depends on:** the answers to decisions 2 to 12; the operator's hands to change the App's permissions (or create a second App) and accept the change for the installation; the `envs/github` apply in `russetleaf-infra`, a high-risk change under [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md) (branch rules), in a maintenance window.
 - **Lead times:** none. GitHub applies an App's new permissions once the installing organization accepts them.
 
 ## Scope
@@ -51,9 +51,9 @@ Still pending the operator, besides decisions 5 and 9: the naming standard's rul
 
 ## Decisions
 
-Eleven decisions. Decision 1 is brief 259, answered D on 2026-12-30; decisions 2, 3, 4, 6, 7, 8, 10 and 11 were answered A, A, B, A, A, A, A and D the same day. Decisions 5 and 9 are pending the operator. Decisions 10 and 11 were raised by decision 2's answer and its build, and added after the first nine. The decisions are given in the order the build needs them, decision 2 first because without it an agent can approve its own pull request as the operator; each is the operator's under `AGENTS.md`'s "Ask the operator first" (category 1: a control, a credential or its permissions; category 2 where it changes an earlier answer).
+Twelve decisions. Decision 1 is brief 259, answered D on 2026-12-30; decisions 2, 3, 4, 6, 7, 8, 10, 11 and 12 were answered A, A, B, A, A, A, A, D and A the same day. Decisions 5 and 9 are pending the operator. Decisions 10 and 11 were raised by decision 2's answer and its build, and decision 12 by decision 6's paths list (brief 296), and added after the first nine. The decisions are given in the order the build needs them, decision 2 first because without it an agent can approve its own pull request as the operator; each is the operator's under `AGENTS.md`'s "Ask the operator first" (category 1: a control, a credential or its permissions; category 2 where it changes an earlier answer).
 
-### Decision 1 of 11: require an approving review on `main` for production changes, or accept the guard hook as the only technical stop (answered D)
+### Decision 1 of 12: require an approving review on `main` for production changes, or accept the guard hook as the only technical stop (answered D)
 
 Source: [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905)'s open question, "require one approving review on `main` for production changes, or accept this residual risk", and the statement of applicability's row 8.32, which recorded it as pending the operator. Quotes read on 2026-12-30 with WebFetch, and verified the same day (GitHub passages).
 
@@ -85,7 +85,7 @@ One fact decides most of the options: background agents open and merge pull requ
 
 **Answer (the operator, 2026-12-30): D** ("why not D? can you work on that while I sleep"): agents get their own GitHub identity, and a required check blocks a production change's merge without the operator's approving review. The sub-choices D leaves open are decisions 2 to 9 below.
 
-### Decision 2 of 11: remove agents' access to the operator's `gh` sign-in
+### Decision 2 of 12: remove agents' access to the operator's `gh` sign-in
 
 Quotes verified 2026-12-30.
 
@@ -112,7 +112,7 @@ Was pending the operator (category 1: a credential, a trust boundary and a contr
 
 **Recommendation: A.** LLM06 asks for authorization downstream, and AC-5 and AC-6 ask that a process hold no access its task does not need: an agent needs no access to the operator's identity, and only removing the token from the agents' session makes `merge-gate`'s check of the operator's approval mean anything, as GitHub's own agent works without its user's credential. B leaves the approval open to forgery by any program, and C costs a seat yet leaves the operator's token in reach; GitHub offers no rule that would make C's second factor enforceable.
 
-### Decision 3 of 11: reuse the agent push app for pull requests, or create a second app
+### Decision 3 of 12: reuse the agent push app for pull requests, or create a second app
 
 Quotes verified 2026-12-30.
 
@@ -138,7 +138,7 @@ Was pending the operator (category 1: a credential and its permissions). Estimat
 
 **Recommendation: A.** CICD-SEC-6 and GitHub's own advice ask for least privilege and temporary credentials, which per-call tokens limited to one repository and one permission give with either App. AC-5's separation is between the agents and the operator, which either App provides; a second App adds a second static key in the same keyring (the place GitHub says must be "stored securely and never shared broadly") without separating its exposure, at 3–4 hours more.
 
-### Decision 4 of 11: widen the app's permissions to add pull-request write (and check read)
+### Decision 4 of 12: widen the app's permissions to add pull-request write (and check read)
 
 Quotes verified 2026-12-30.
 
@@ -168,7 +168,7 @@ In both options, each token is minted for one call with only what that call need
 
 **Recommendation: B.** AC-6 and GitHub's "minimum permissions" are met by read-only **Checks**, which sets nothing, and `AGENTS.md`'s rule asks that a credential be created with the permissions of every planned step, here the wrapper's wait for checks, so the operator accepts one permission change rather than two. Neither option grants **Checks** or **Commit statuses** write, which with the ruleset's pinned source keeps the App from passing its own gate.
 
-### Decision 5 of 11: let the agents' app merge non-production pull requests past `main-updates`
+### Decision 5 of 12: let the agents' app merge non-production pull requests past `main-updates`
 
 Quotes verified 2026-12-30.
 
@@ -192,7 +192,7 @@ Pending the operator (category 1: a ruleset's bypass list; category 2: it change
 
 **Recommendation: A.** CICD-SEC-1 asks that no single entity ship to production "without external verification or validation", and LLM06 asks for authorization downstream: under A, GitHub enforces both through the required check in a ruleset with no bypass, while `exempt` on `main-updates` only restores the merges decision 5 already allows. B keeps the App's narrowest reach but reverses decision 5's answer and stalls agent work; C undoes D.
 
-### Decision 6 of 11: how the gate classifies a production change when the author writes the body
+### Decision 6 of 12: how the gate classifies a production change when the author writes the body
 
 Quotes verified 2026-12-30.
 
@@ -218,7 +218,7 @@ Was pending the operator (category 1: a control's design; category 2: production
 
 **Recommendation: A.** LLM06 asks that authorization not rest on the model's own decision, and CM-3 a. asks that the types of controlled change be determined and documented: a list on `main`, read from the base branch as GitHub reads `CODEOWNERS`, documents them where the agent cannot edit them unreviewed, and the body can still widen the gate. B is stricter in the two deploying repositories at the cost of gating their documentation changes too; it is the option to take if a review finds A's lists missing a path there. C leaves the gap.
 
-### Decision 7 of 11: how the check identifies the operator's approval
+### Decision 7 of 12: how the check identifies the operator's approval
 
 Quotes verified 2026-12-30.
 
@@ -244,7 +244,7 @@ Was pending the operator (category 1: who can authorize a production change). Es
 
 **Recommendation: A.** AC-5 and CM-5 ask that the authorization be defined and enforced: a numeric ID held where only an organization owner can change it, and matched with the review's `commit_id` to the head commit (the protected-branch rule's "most recent reviewable push"), names exactly one approver, whom the App cannot imitate. B adds review requests on every pull request that is not a draft and a login that can change; C widens the approvers to every future admin.
 
-### Decision 8 of 11: how the operator's own production pull requests pass the gate
+### Decision 8 of 12: how the operator's own production pull requests pass the gate
 
 Quotes verified 2026-12-30.
 
@@ -272,7 +272,7 @@ Was pending the operator (category 1: a bypass of a control; category 2: [ADR 10
 
 Recommendation re-checked 2026-12-30: what changed is the review of #924, which found that A's test of the operator's own pull request rests on the author's ID (agents act as the operator until decision 2) and on a branch name (agents control it until the App and its rulesets are in force), and does not check who pushed the head. The recommendation stays A, made conditional: A is switched on (`--operator-prs pass`) only once decision 2's option A and the `agent-branches` ruleset are in force, and until then the operator's production pull requests need an approval like any other. The facts do not favor B or C, since a bypass granted to the operator's identity is equally open to an agent that holds the operator's sign-in, so all three options depend on decision 2; A still keeps the required checks free of a bypass, as [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md) and LLM06 ask.
 
-### Decision 9 of 11: the `main` ruleset and the merge gate in `russetleaf-llm-summarizer`
+### Decision 9 of 12: the `main` ruleset and the merge gate in `russetleaf-llm-summarizer`
 
 Quotes verified 2026-12-30.
 
@@ -296,7 +296,7 @@ Pending the operator (category 1: a control on a repository; category 3: a chang
 
 **Recommendation: A.** CM-5 asks that access restrictions for change be enforced, and CICD-SEC-1 asks for branch protection on code that reaches production; the Team plan's "Protected branches" in private repositories implies, without the plans page saying so, that rulesets are available there, which the apply confirms, so A closes the gap at the cost of one more repository in the same apply. B gates production approvals but leaves `main` open to direct and force pushes, and C leaves `AGENTS.md`'s statement untrue until Phase 2.
 
-### Decision 10 of 11: the app's read-only permissions for agents' `gh` reads outside decision 4's set
+### Decision 10 of 12: the app's read-only permissions for agents' `gh` reads outside decision 4's set
 
 Quotes verified 2026-12-30.
 
@@ -331,7 +331,7 @@ So the permissions this brief asks about, with every call that needs them: **Act
 
 **Recommendation: A.** Each permission is the minimum GitHub's table lists for an endpoint a planned step calls, which is what AC-6 ("necessary to accomplish assigned organizational tasks") and `AGENTS.md`'s rule ask, and GitHub's per-token limits keep each grant to one call, one repository and one hour at most. All are read-only, so none adds a way past the gate; B and C move routine reads onto the operator without reducing a risk that matters.
 
-### Decision 11 of 11: where the account `rl-operator` stores its `gh` token
+### Decision 11 of 12: where the account `rl-operator` stores its `gh` token
 
 Quotes read on 2026-12-30 with WebFetch.
 
@@ -364,6 +364,32 @@ Was pending the operator (category 1: a credential and how it is stored), raised
 - **D: no `gh` sign-in for routine work; approvals and production merges in the browser.** Put to the operator in chat on 2026-12-30, in these words (the site's name set in code here): "approvals and production merges on" `github.com` "in the browser, where the operator signs in with the security key; no gh token step; the browser session is in the same login account as agents, an exposure that exists today and D adds nothing; anything by hand with gh uses C's steps in rl-operator". What gets built: Part 7 keeps the account `rl-operator` only for rare by-hand `gh` jobs (such as `plan_to_issues.py --apply`), each run with C's steps (`gh auth login --web` at the start, `gh auth logout` at the end, nothing stored); the operator's approvals and production merges are made on `github.com`. Cost: about 1 hour (Part 7's steps); $0; no sign-in step for routine approvals. Risk: as C for the rare `gh` jobs; the browser session already sits in the login account where agents run, an exposure D does not add. Work later: none. Departure: none.
 
 **Recommendation: C, in its `gh auth login` per-use form.** IA-5 (g) asks that authenticator content be protected from disclosure, and SC-28(1) asks for cryptographic protection at rest: C leaves nothing at rest to protect, where A keeps the token unencrypted on disk while the machine runs and B protects it only until the keyring is unlocked, then falls back to plain text silently. The operator's GitHub work by hand is occasional (merges of production changes, approvals, `plan_to_issues.py --apply`), so a sign-in with the security key per use costs about a minute each time. It puts a touch in front of an approval only when GitHub asks for re-authentication, which decision 2's brief found no GitHub rule to require for approvals. If per-use sign-in proves too slow in practice, A with its checks is the fallback, recorded as a controlled deviation from SC-28(1).
+
+### Decision 12 of 12: the agent configuration paths in the merge gate's list
+
+Quotes as put to the operator in brief 296 on 2026-12-30.
+
+**Decided 2026-12-30: A (the operator)** ("Merge gate agent config: A"): `russetleaf-docs`' `.github/merge-gate-paths.txt` adds `/.claude/settings.json` and `/.claude/agents/`, so a pull request that changes the guard hook's wiring, `permissions.deny` or an agent definition waits for the operator's approval; `AGENTS.md`, `CLAUDE.md` and the skills in `.agents/skills/` stay off the list. Built in draft [pull request #924](https://github.com/russetleaf/russetleaf-docs/pull/924), with the paths-list test extended to match. The brief (296) follows as it was put.
+
+Was pending the operator (category 1: a control and its change authority).
+
+**The problem:** merge-gate decision 6 (answered A) gates a pull request whose changed files match `.github/merge-gate-paths.txt`, read from `main`. The draft list for `russetleaf-docs` (pull request #924 at `b5e6171f`) covers `.github/`, `renovate/`, `scripts/lib/`, `scripts/templates/`, `scripts/workstation/` and `tools/`. It leaves off `.claude/` (`settings.json`, which wires the guard hook and holds `permissions.deny`, and the agent definitions), `.agents/` (the skills), `AGENTS.md` and `CLAUDE.md`. An agent's pull request that edits them merges without the operator's approval, and could disconnect the guard hook, for example. The hook's code is gated under `tools/`, but its wiring is not.
+
+**The standard:**
+
+- NIST SP 800-53 Rev. 5, [CM-5](https://csf.tools/reference/nist-sp-800-53/r5/cm/cm-5/): "Define, document, approve, and enforce physical and logical access restrictions associated with changes to the system." From its discussion: "Therefore, organizations permit only qualified and authorized individuals to access systems for purposes of initiating changes."
+- NIST SP 800-53 Rev. 5, [CM-3](https://csf.tools/reference/nist-sp-800-53/r5/cm/cm-3/): "Determine and document the types of changes to the system that are configuration-controlled;" and "Review proposed configuration-controlled changes to the system and approve or disapprove such changes with explicit consideration for security and privacy impact analyses;"
+- OWASP [LLM06:2025 Excessive Agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/): "Excessive Agency is the vulnerability that enables damaging actions to be performed in response to unexpected, ambiguous or manipulated outputs from an LLM, regardless of what is causing the LLM to malfunction." Mitigation 6: "Utilise human-in-the-loop control to require a human to approve high-impact actions before they are taken."
+- [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md), "What counts as a production change": "Production is everything russetleaf.dev runs on and the controls that protect it", and the list includes "the CI workflows and the shared configuration in `russetleaf-docs` (the reusable workflows, the Renovate preset, the shared scripts)". A change is high risk if "it changes a security control".
+- How comparable systems handle it: not checked in this session, so no claim is made here.
+
+**Options** (load from the 731 pull requests merged 2026-12-23 to 2026-12-30 that the list does not already gate):
+
+- **A: add `.claude/settings.json` and `.claude/agents/` (the controls). Leave `AGENTS.md`, `CLAUDE.md` and the skills off.** Cost: 0.25 hours, no money. Load: 6 pull requests a week wait for approval. Risk: an agent can still edit its prose rules without approval. Those rules are not enforcement, and every merge still leaves a reviewable record. Departure: none.
+- **B: add all four.** Cost: 0.25 hours, no money. Load: 41 pull requests a week (about 6 a day) wait for approval, which conflicts with the rule that the operator never waits on work that does not need them. Risk: the lowest, but approvals done in bulk become rubber stamps. Departure: none.
+- **C: add none.** Cost: none. Load: none. Risk: an agent can merge a change that turns off the guard hook or widens its own permissions, the case LLM06 names. Departure: from CM-5 and from [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md)'s "the controls that protect it".
+
+**Recommendation: A.** CM-5 and LLM06 call for approval of changes to the access controls, and A gates the two paths that enforce them. That costs 6 approvals a week instead of 41, so the operator's approval stays a real review.
 
 ## Tasks
 
