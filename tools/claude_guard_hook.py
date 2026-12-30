@@ -976,7 +976,7 @@ def merge_refusal(command, cwd=None, run=subprocess.run):
 
 # Agents' own GitHub identity (decision brief 259, option D, part (e)). The marker the operator
 # creates once the App russetleaf-agent-push holds Pull requests write and its rulesets apply
-# (PENDING brief 259 sub-decision, agent-merge-gate spec: Pull requests write), and the
+# (PENDING merge-gate decision 4, agent-merge-gate spec: Pull requests write), and the
 # environment flag that does the same.
 APP_MARKER = '.config/russetleaf/agent-app-in-force'
 APP_FLAG = 'RL_AGENT_APP_IN_FORCE'
@@ -1005,7 +1005,7 @@ GH_API_FIELD_FLAGS = ('-f', '-F', '--field', '--raw-field', '--input')
 AGENT_GH_AT_COMMAND = re.compile('(' + COMMAND_START + r')(?:[^\s;&|()`]*/)?rl-agent-gh(?=[\s;&|)`]|$)')
 
 AGENT_GH_REASON = ("The agents' GitHub App is in force: pull requests are opened, edited, commented "
-                   "on, closed and merged with rl-agent-gh (tools/agent_gh.py, installed as "
+                   "on and merged with rl-agent-gh (tools/agent_gh.py, installed as "
                    "rl-agent-gh), as the App, never through the operator's own gh sign-in, and "
                    "never approved by an agent (decision brief 259, option D).")
 APP_MARKER_REASON = ("The marker that puts the agents' GitHub App in force, and its folder "

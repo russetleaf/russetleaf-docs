@@ -124,9 +124,9 @@ class AgentGhTest(unittest.TestCase):
     def test_each_command_asks_only_for_its_own_permissions(self):
         cases = {("pr", "create", "--title", "t", "--body-file", "b"): {"pull_requests": "write"},
                  ("pr", "edit", "12", "--add-label", "x"): {"pull_requests": "write"},
-                 ("pr", "merge", "12", "--squash"): {"pull_requests": "write", "contents": "write"},
-                 ("pr", "view", "12", "--json", "body"): {"pull_requests": "read"},
-                 ("pr", "list",): {"pull_requests": "read"}}
+                 ("pr", "comment", "12", "--body-file", "b"): {"pull_requests": "write"},
+                 ("pr", "checks", "12"): {"pull_requests": "read", "checks": "read"},
+                 ("pr", "merge", "12", "--squash"): {"pull_requests": "write", "contents": "write"}}
         for args, permissions in cases.items():
             with self.subTest(args=args):
                 code, _, _, run, api = self.main(list(args))
@@ -134,6 +134,9 @@ class AgentGhTest(unittest.TestCase):
                 self.assertEqual(api.minted, [("russetleaf-docs", permissions)])
                 self.assertEqual(api.revoked, [api.token])
                 self.assertEqual(run.gh_calls()[0][0], [GH, *args])
+
+    def test_only_the_five_commands_of_approach_d_are_run(self):
+        self.assertEqual(set(ag.PERMISSIONS), {"create", "edit", "comment", "checks", "merge"})
 
     def test_every_permission_set_is_one_mint_accepts(self):
         for permissions in ag.PERMISSIONS.values():
@@ -198,9 +201,13 @@ class AgentGhTest(unittest.TestCase):
     def test_refused_words_mint_nothing(self):
         refused = [
             ["pr", "checkout", "12"], ["api", "repos"], ["pr"], ["repo", "view"],
-            ["pr", "view", "12", "-R", "russetleaf/russetleaf-infra"],
-            ["pr", "view", "12", "--repo=russetleaf/russetleaf-infra"],
-            ["pr", "view", "12", "-Rrusset/x"], ["pr", "view", "12", "--web"], ["pr", "list", "-w"],
+            ["pr", "view", "12"], ["pr", "list"], ["pr", "review", "12", "--approve"],
+            ["pr", "close", "12"],
+            ["pr", "checks", "12", "-R", "russetleaf/russetleaf-infra"],
+            ["pr", "checks", "12", "--repo=russetleaf/russetleaf-infra"],
+            ["pr", "checks", "12", "-Rrusset/x"], ["pr", "checks", "12", "--web"],
+            ["pr", "comment", "12", "-w", "--body-file", "b"], ["pr", "comment", "12"],
+            ["pr", "comment", "12", "--body", "x"],
             ["pr", "create", "--title", "t", "--body-file", "b", "--fill"],
             ["pr", "create", "--title", "t", "-f"], ["pr", "create", "--title", "t"],
             ["pr", "create", "--body-file", "b"],
@@ -294,14 +301,17 @@ class AgentGhTest(unittest.TestCase):
 
     def test_the_gh_under_mise_risk_is_pending_the_operator(self):
         text = " ".join(ag.__doc__.split())
-        self.assertIn("PENDING the operator's acceptance decision", text)
-        self.assertIn("risk register", text)
+        self.assertIn("PENDING merge-gate decision 4 (agent-merge-gate spec): its control", text)
+        self.assertIn("PENDING merge-gate decision 2: the risk's row in the risk register", text)
         self.assertIn("threat model", text)
 
     def test_the_pending_permission_is_marked(self):
-        self.assertIn("PENDING brief 259 sub-decision (agent-merge-gate spec): Pull requests write",
-                      ag.__doc__)
-        self.assertIn("PENDING brief 259 sub-decision", Path(ag.__file__).read_text())
+        text = " ".join(ag.__doc__.split())
+        self.assertIn("PENDING merge-gate decision 4 (agent-merge-gate spec): Pull requests write",
+                      text)
+        self.assertIn("PENDING merge-gate decision 3", text)
+        self.assertNotIn("brief 259 sub-decision", Path(ag.__file__).read_text())
+        self.assertNotIn("brief 259 sub-decision", Path(apt.__file__).read_text())
 
 
 class MintPermissionsTest(unittest.TestCase):
@@ -341,7 +351,8 @@ class MintPermissionsTest(unittest.TestCase):
 
     def test_a_set_outside_the_allowlist_sends_nothing(self):
         for permissions in ({}, {"administration": "write"}, {"workflows": "write"},
-                            {"pull_requests": "admin"}, {"contents": "write", "actions": "read"}):
+                            {"pull_requests": "admin"}, {"contents": "write", "actions": "read"},
+                            {"checks": "write"}, {"statuses": "write"}):
             with self.subTest(permissions=permissions):
                 calls = []
                 with self.assertRaises(apt.TokenError):
