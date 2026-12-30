@@ -25,7 +25,7 @@ The rule for when credentials change is [ADR 1061](../phase-1-russetleaf-dev/adr
 | The **safe** (printed kit, USB stick and `yubikey-backup`) | A password and a second factor (the key and its PIN) for every root account in the kit, and so the services that sign in through the Google Accounts or send links to them; Bitwarden's recovery code and API key (not its master password); the backup key's identity file and its passphrase | SEV1 |
 | The **printed kit** only, or a decrypted kit file | The same, except the second factor: accounts with security keys still need a YubiKey, but each one's recovery codes bypass it | SEV1 |
 | The **kit passphrase** only, with the cloud copies intact | Nothing until a cloud copy is also obtained; then the same as the kit | SEV2 |
-| The **USB stick** only | The backup key's identity file, still encrypted with its passphrase (in the kit; pending decision 7 of [step 2.5's spec](../specs/phase-1/2.5-disaster-recovery-copies.md#decisions)), and the vault exports, still encrypted with the kit passphrase | SEV2 |
+| The **USB stick** only | The backup key's identity file, still encrypted with its passphrase (in the kit; pending decision 9 of [step 2.5's spec](../specs/phase-1/2.5-disaster-recovery-copies.md#decisions)), and the vault exports, still encrypted with the kit passphrase | SEV2 |
 
 The severities are those of the planned incident response runbook (`docs/runbooks/incident-response.md` in `russetleaf-gitops`). The steps below assume the worst case; for a lesser exposure, skip the steps for what was not exposed (for example, the YubiKey steps when only a decrypted file leaked).
 
@@ -355,7 +355,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
 ### Part 13: The backup key
 
-The thief holds the backup key's identity file (on the USB stick and the last page of the printed kit) and its passphrase (in the kit; how the identity is kept is pending decision 7 of [step 2.5's spec](../specs/phase-1/2.5-disaster-recovery-copies.md#decisions)), so the key is replaced: anyone with both, and with access to the R2 bucket, can decrypt every copy encrypted to it. An `age` key has no certificate or keyserver entry to revoke: what matters is that nothing new is encrypted to it, and that the copies already encrypted to it are out of reach ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#the-backup-key)).
+The thief holds the backup key's identity file (on the USB stick and the last page of the printed kit) and its passphrase (in the kit; how the identity is kept is pending decision 9 of [step 2.5's spec](../specs/phase-1/2.5-disaster-recovery-copies.md#decisions)), so the key is replaced: anyone with both, and with access to the R2 bucket, can decrypt every copy encrypted to it. An `age` key has no certificate or keyserver entry to revoke: what matters is that nothing new is encrypted to it, and that the copies already encrypted to it are out of reach ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#the-backup-key)).
 
 1. **Create a new key** with the break-glass kit setup guide's [replacing the backup key](../phase-1-russetleaf-dev/setup/break-glass-kit.md#replacing-the-backup-key), its steps 1 and 3 only:
     - **Guide step 1:** rename the old item to `age russetleaf (retired v1) - backups key` (the naming standard's form for retired keys, or the next free `v<n>`), writing in its **Notes** that it was retired because the kit was compromised, with today's date and the date to delete it.
