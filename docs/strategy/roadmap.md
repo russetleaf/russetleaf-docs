@@ -3,13 +3,13 @@
 What comes after the work in progress, in what order, and why. The [ADRs](../overview.md) record single decisions and each phase's plan and roadmap hold its steps and dates; this document sets the order between them and the reasons for it, and links to those documents rather than copying their steps, so every date has one source.
 
 > [!WARNING]
-> **Draft.** Written on 2026-12-29 for [Phase 1 step 8.7](../phase-1-russetleaf-dev/plan.md#step-87-strategy-documents), ahead of the step, from the [step 8.7 spec](../specs/phase-1/8.7-strategy-documents.md). Two of its inputs do not exist yet: step 7.6's version-age report (recommendation 3) and the other strategy documents, the capacity and cost plan and the migration plan, whose method and subject wait on the spec's **decisions 1 and 2, both pending the operator** (recommendation 6). This document orders no migration and no new spending; where a recommendation would change the scope or the schedule, it names the decision that would, and that decision stays the operator's.
+> **Draft.** Written on 2026-12-29 for [Phase 1 step 8.7](../phase-1-russetleaf-dev/plan.md#step-87-strategy-documents), ahead of the step, from the [step 8.7 spec](../specs/phase-1/8.7-strategy-documents.md). Two of its inputs do not exist yet: step 7.6's version-age report (recommendation 3, itself pending the operator) and the other strategy documents, the capacity and cost plan and the migration plan, whose method and subject wait on the spec's **decisions 1 and 2, both pending the operator** (recommendation 6). This document orders no migration and no new spending; where a recommendation would change the scope or the schedule, it names the decision that would, and that decision stays the operator's.
 
 ## Recommendations
 
 1. **Finish Phase 1 in its roadmap's order before starting another phase:** the Core tier first, then step 9.3's review of the improvements list after go-live, then the other Extended steps, then the Advanced steps. The one possible exception is an early start of Phase 2 step 1.1, the summarizer repository only and private first, proposed in [pull request #645](https://github.com/russetleaf/russetleaf-docs/pull/645), pending the operator; if the operator approves it, setting up one repository ahead of its phase leaves no Phase 1 step waiting and moves no milestone.
 2. **Phase 2 next, then Phase 3,** as the phases' roadmaps date them: the Phase 2 roadmap's decision 1, answered A on 2026-12-29, starts Phase 2 after all of Phase 1.
-3. **Bring end-of-support components back into support before adding features,** starting with Talos (community support for 1.14 ended on 2026-12-23), and use step 7.6's version-age report to find the rest once it exists.
+3. **Pending the operator: when end-of-support components are brought back into support.** Talos 1.14's community support ended on 2026-12-23, and the improvements list's row I1-108 dates its upgrade to step 9.1, after go-live, in line with recommendation 1's order; whether to move it, and later end-of-support work, ahead of the remaining Core-tier steps is a schedule decision, briefed under [evidence 3](#3-end-of-support-pending-the-operator). Until the operator answers, I1-108's **Due** stands, and step 7.6's version-age report, once it exists, finds the other components.
 4. **Work the improvements list by its Due column:** the **Deferred** rows by the step or date each names, go-live blockers first, and the **Improvement** rows only at the reviews the list sets (step 9.3 and each quarter), grouped by theme so related rows are done in one change.
 5. **Plan Phases 2 and 3 with the lessons of Phase 1's re-baselines:** each step's estimate checked against its spec when the spec is written, every hour tracked (including `pm`) counted in the performance factor, and the factor applied once three of the phase's steps are finished.
 6. **Treat a migration of russetleaf.dev as a later, separate decision:** the migration plan describes one, with its triggers and costs, but nothing moves until the operator decides, after Phase 3 has built and tested the target.
@@ -30,12 +30,25 @@ What comes after the work in progress, in what order, and why. The [ADRs](../ove
 - Phase 3 has lead times that start before its first step: the Phase 3 roadmap's [lead times](../phase-3-aws-russetleaf-dev/roadmap.md#lead-times) show the EC2 vCPU quota increase not fitting at the current pace, with starting step 0.1 before the phase pending the operator. The order here does not change that decision; it only places it before Phase 3's start.
 - [ADR 1037](../phase-1-russetleaf-dev/adr/1037-project-phases.md)'s "When to revisit" applies unchanged: if the EKS site's requirements become more pressing than the AI pipeline's, Phase 3 goes next. No such requirement is known on 2026-12-29.
 
-### 3. End-of-support first
+### 3. End of support, pending the operator
 
 - The [improvements list](../phase-1-russetleaf-dev/improvements.md)'s row I1-108 (**Deferred**): "Community support for Talos 1.14 ended on 2026-12-23 and 1.15.0 is out"; the upgrade is node by node through the planned runbook `docs/runbooks/upgrade-talos-kubernetes.md`, after checking that Cilium 1.20 is tested on it.
 - Row I1-11 (**Deferred**): the workstation's upgrade to Ubuntu 26.04 LTS, after porting the setup script, its tests and the CI test container.
 - A component out of support receives no security fixes, so every later feature built on it inherits that exposure; bringing it back into support first keeps the fixes flowing to everything built afterwards. The update deadlines themselves are [ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md)'s.
 - **Missing input:** step 7.6's version-age report, which lists every component's end-of-support date, does not exist yet ([Phase 1 plan](../phase-1-russetleaf-dev/plan.md#progress-checklist)). Until it does, this section lists only the rows already in the improvements list; once it exists, its dates are added here as the order in which components are upgraded.
+
+#### Decision: when end-of-support components are upgraded
+
+**The problem:** the draft recommended bringing end-of-support components back into support "before adding features", starting with Talos. That conflicts with row I1-108's **Due** on `main` (step 9.1, after go-live, the agent's choice of 2026-12-28, which the operator may move) and with recommendation 1, which finishes the Core tier in the roadmap's order first. Moving the Talos upgrade (3–5 hours) ahead of the remaining Core-tier steps moves work across milestones, a schedule decision that `AGENTS.md` reserves to the operator (category 5), so this document recommends neither order on its own.
+
+**The standard:** NIST SP 800-53 Rev. 5, SA-22, Unsupported System Components (the csf.tools copy of the catalog, <https://csf.tools/reference/nist-sp-800-53/r5/sa/sa-22/>): "Replace system components when support for the components is no longer available from the developer, vendor, or manufacturer; or Provide the following options for alternative sources for continued support for unsupported components"; its discussion: "An example of unsupported components includes when vendors no longer provide critical software patches or product updates, which can result in an opportunity for adversaries to exploit weaknesses in the installed components." The control sets no deadline; the project's update deadlines are [ADR 1011](../phase-1-russetleaf-dev/adr/1011-update-strategy.md)'s.
+
+**Options:**
+
+- **A: keep I1-108's Due (step 9.1, after go-live).** What changes: nothing; this document records the order. Cost: none now; 3–5 hours at step 9.1. Risk: the cluster runs a Talos minor version without community security fixes until after go-live, about four weeks at the current forecast (M5 on Fri, Jan 22, 2027). Work later: the upgrade at step 9.1. Departure: from SA-22 for that period, to be recorded as an accepted deviation with its requirement and controls.
+- **B: upgrade Talos before the remaining Core-tier steps, and put later end-of-support work first,** as the draft recommended. What changes: I1-108's **Due** moves before go-live and blocks it; the Phase 1 roadmap's M5 moves by about 3–5 hours. Cost: 3–5 hours now; no money. Risk: an upgrade on the production cluster before go-live, node by node by the planned runbook, which is not yet written. Work later: none. Departure: from recommendation 1's order and the Phase 1 roadmap's dates (moving a milestone).
+
+**Recommendation: B, pending the operator.** SA-22 asks that unsupported components be replaced, and every Core-tier step built on Talos 1.14 inherits the missing fixes; the cost is a few hours against a four-week exposure. A stays defensible if the operator prefers the dated milestone, with the deviation recorded.
 
 ### 4. The improvements list, by theme
 
@@ -44,7 +57,7 @@ The [improvements list](../phase-1-russetleaf-dev/improvements.md) had 101 rows 
 | Theme | Open rows (examples) | When |
 |---|---|---|
 | Go-live blockers | I1-57 (the project review's group 1 findings: "security exposures in what is built") | Before go-live; blocks it |
-| End of support and updates | I1-108 (Talos), I1-11 (Ubuntu 26.04), I1-52, I1-69, I1-72 (pins waiting on upstream releases) | By each row's Due; recommendation 3 |
+| End of support and updates | I1-108 (Talos), I1-11 (Ubuntu 26.04), I1-52, I1-69, I1-72 (pins waiting on upstream releases) | By each row's Due; I1-108's Due pending the operator (recommendation 3) |
 | Infrastructure as code coverage | I1-17, I1-27, I1-29, I1-30, I1-32, I1-169, I1-20 | By each Deferred row's Due; the rest at step 9.3 |
 | Security hardening | I1-13, I1-21, I1-60, I1-64, I1-107, I1-129 | By each Deferred row's Due; the rest at step 9.3 |
 | Identity and accounts | I1-26, I1-113, I1-114, I1-127 | By each Deferred row's Due; the rest at step 9.3 |
