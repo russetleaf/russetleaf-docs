@@ -17,6 +17,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-29):** step 7.16 adds a third Business Starter user, `russetleaf-dmarc-reports@russetleaf.dev`, the DMARC reports mailbox that parsedmarc reads ([step 7.16 spec](../../specs/phase-1/7.16-mail-and-identity-monitoring.md#decisions), decision 1, the operator's answer A), so the organization has three licenses, about $21 a month on the Annual plan. The same account holds a custom admin role with only the Reports privilege (decision 2, the operator's answer C), a third account holding an administrator privilege, which the two-account design above did not foresee; the operator accepted it as a controlled deviation. The requirement: the audit job reads the Workspace audit log, which only an account holding the Reports privilege can. The use: that alone, with no interactive sign-in beyond the one-time OAuth consent to the Internal client `rl-onprem-dmarc-reports` (decision 3, the operator's answer D). The controls: security keys enforced on the account, the single Reports privilege, its OAuth token revocable from the Admin console, and the audit log of the account's own use, which the job reads into the `security` tenant. A review of lower-cost alternatives to paid licenses is [improvement I1-148](../improvements.md).
 
+> **Update (2026-12-29, pending the operator):** with a third user, the **When to revisit** trigger "A second operator joins" may be read as met, depending on who the third user is. Whether it is met is a decision for the operator, in [Pending decisions](#pending-decisions-2026-12-29-the-third-user) below; until it is answered, this ADR's decision stands unchanged.
+
 ## Context
 
 The project needs an identity for its accounts and sign-ins: the AWS root email addresses, Slack, the Google sign-in for the WordPress admins and Dex, and the Google Cloud project that issues the OAuth clients. Registering them to the operator's personal Google Account would tie the platform's identity to a personal mailbox, offer no groups for role-based access (Dex maps cluster roles from groups, [ADR 1033](1033-identity-and-access.md)), and give no administrator control over how the identity signs in.
@@ -42,7 +44,7 @@ The project needs an identity for its accounts and sign-ins: the AWS root email 
 ## Consequences
 
 - One project identity on the project's domain, with roles from groups and sign-in restricted to the domain.
-- Business Starter for three users (the daily account, the admin-only super administrator and, from step 7.16, the DMARC reports mailbox; the Update of 2026-12-29 above): $7.00 a user a month on the Annual plan, $8.40 on the Flexible Plan (Google's pricing pages, 2026-12-27; check the current price and billing period at sign-up).
+- Business Starter for three users (the daily account, the admin-only super administrator and, from step 7.16, the DMARC reports mailbox; the Update of 2026-12-29 above): $7.00 a user a month on the Annual plan, and $8.40 on the Flexible Plan, a figure not confirmed: Google's pricing page, read on 2026-12-29, shows $7.00 under both the annual and the monthly headings, so the operator checks the plan and price on the Admin console's billing screen. The same page shows an introductory $3.50 a user a month ("50% off for 3 months", 2027-01-12 to 2027-04-12), for "new Google Workspace customers only", which an existing subscription does not get (Google's pricing pages, 2026-12-27 and 2026-12-29; check the current price and billing period at sign-up).
 - Mail to russetleaf.dev, including the AWS root email path, depends on the Workspace subscription and the domain's renewal; both stay on auto-renew, and the [disaster recovery plan](../disaster-recovery.md) covers their loss.
 - One super administrator, an accepted departure from Google's advice of more than one, each managed by a separate individual (the Update of 2026-12-27 above): the backup codes in the break-glass kit, two security keys and Google's administrator recovery through a DNS record take the second administrator's place.
 - Google Workspace is a proprietary hosted service, recorded as an exception in [ADR 1053](1053-open-source-tools-by-default.md).
@@ -60,10 +62,26 @@ The project needs an identity for its accounts and sign-ins: the AWS root email 
 - Phase 1 step 4.7: Dex's Google connector reading Workspace groups (a service account with read access to the Directory API).
 - Phase 1 step 7.16: the DMARC reports and the account's sign-in and admin events in the `security` tenant, with detection rules.
 
+## Pending decisions (2026-12-29): the third user
+
+1. **Decision 1 of 1: whether the third Workspace user meets the trigger.**
+
+    **The problem.** The organization now has three Business Starter users: the operator's daily account, the admin-only super administrator and, from step 7.16, `russetleaf-dmarc-reports@russetleaf.dev`, the mailbox parsedmarc reads, which also holds a custom admin role with only the Reports privilege (the Update of 2026-12-29 above). The trigger "A second operator joins: add a second super administrator, and reconsider Workspace as IAM Identity Center's identity provider" counts people, but the ADR does not say whether an account used only by a job counts. The third user is a service mailbox, not a person; if it were a person, the trigger would be met. Judging a trigger met or not is the operator's.
+
+    **The standard.** NIST SP 800-53 Rev. 5 ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r5.pdf)), AC-2 (page 19): "a. Define and document the types of accounts allowed and specifically prohibited for use within the system;" and "d. Specify: 1. Authorized users of the system; 2. Group and role membership; and 3. Access authorizations (i.e., privileges) …". Google ([Security best practices for administrator accounts](https://knowledge.workspace.google.com/admin/users/security-best-practices-for-administrator-accounts)): "Your organization should have more than one super administrator account, each managed by a separate individual", and "Delegate administrator tasks to user accounts with limited admin roles."
+
+    **Options:**
+
+    - **A: not met; the decision and the trigger stay as written.** What gets built: a decision-log row and this ADR's Update closed. Cost: about 0.25 hours, $0. Risk: the next reader of the trigger faces the same question. Work later: none. Departure: none.
+    - **B: not met, and the trigger is reworded to count people:** "A second person who operates or administers the project joins (accounts used only by a job, such as the DMARC reports mailbox, do not count)", with the account types (personal, administrator, service) listed under **Decision**, as AC-2 a. asks. What gets built: the Update and the reworded trigger. Cost: about 0.5 hours, $0. Risk: none. Work later: none. Departure: none.
+    - **C: met; a second super administrator and Workspace as IAM Identity Center's identity provider are reconsidered now.** What gets built: two decision briefs. Cost: about 2–4 hours of research, $0 until a choice adds a license. Risk: no second person exists to hold a second super administrator account, so Google's "each managed by a separate individual" still cannot be met. Work later: as decided. Departure: none.
+
+    **Recommendation: B.** AC-2 a. asks for the types of accounts to be defined and documented; naming the service account as a type, and counting only people in the trigger, keeps Google's advice on separate individuals as the reason the trigger exists, and removes the question for the next review.
+
 ## References
 
 - Dex: ["Authentication Through Google"](https://dexidp.io/docs/connectors/google/), checked 2026-12-27
-- Google: ["Compare Flexible Pricing Plan Options"](https://workspace.google.com/pricing), checked 2026-12-27
+- Google: ["Compare Flexible Pricing Plan Options"](https://workspace.google.com/pricing) ($7.00 a user a month under both headings; the introductory $3.50 for new customers), checked 2026-12-29
 - Google: ["Deploy 2-Step Verification"](https://knowledge.workspace.google.com/admin/security/deploy-2-step-verification), checked 2026-12-27
 - Google: ["Enable user enrollment in the Advanced Protection Program"](https://knowledge.workspace.google.com/admin/security/enable-user-enrollment-in-the-advanced-protection-program), checked 2026-12-27
 - Google: ["Manage Google Cloud security baseline constraints"](https://docs.cloud.google.com/resource-manager/docs/secure-by-default-organizations), checked 2026-12-27
