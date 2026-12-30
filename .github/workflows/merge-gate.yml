@@ -1,16 +1,37 @@
 name: merge-gate
 
-# Required check (decision brief 259, option D, part (b)): a production change (ADR 1063) cannot
-# merge without an approving review by the operator of the head commit the event names.
-# tools/check_merge_gate.py decides, with the guard hook's own test for a filled Change section.
+# Required check (decision brief 259, option D; agent merge gate spec, Approach part (b)): a
+# production change (ADR 1063) cannot merge without an approving review by the operator of the
+# head commit the event names. tools/check_merge_gate.py decides, with the guard hook's own test
+# for a filled Change section.
+#
+# A reusable workflow: russetleaf-docs runs it on its own pull requests through the triggers
+# below, and each of the other four repositories calls it from a workflow of the same name with
+# the same triggers:
+#
+#   on:
+#     pull_request:
+#       types: [opened, synchronize, reopened, edited]
+#     pull_request_review:
+#       types: [submitted, edited, dismissed]
+#   permissions:
+#     contents: read
+#     pull-requests: read
+#   jobs:
+#     merge-gate:
+#       uses: russetleaf/russetleaf-docs/.github/workflows/merge-gate.yml@<commit>
+#       with:
+#         standard-ref: <the same commit>
+#
+# The tool is always checked out from russetleaf-docs, never from the pull request.
 #
 # Limits, stated plainly:
 #   - This workflow file is NOT protected from the pull request it judges. On pull_request (and
 #     pull_request_review), GitHub runs the workflow file as it is in the pull request's merge
-#     ref, so a pull request that edits merge-gate.yml can weaken or skip the gate for itself.
-#     Only the tool's code is taken from the base branch below. Until agents push only through
-#     the agent push App, whose rulesets refuse workflow files, a change to this file is held
-#     only by review.
+#     ref, so a pull request that edits merge-gate.yml or its caller can weaken or skip the gate
+#     for itself. Only the tool's code is taken from russetleaf-docs' main (or the caller's
+#     pinned commit) below. Until agents push only through the agent push App, whose rulesets
+#     refuse workflow files, a change to these files is held only by review.
 #   - The body is written by whoever opens the pull request, so the agent the gate holds can
 #     write "Not a production change". The production paths list, .github/merge-gate-paths.txt,
 #     closes this for the paths it lists (merge-gate decision 6, option A): the tool reads it
@@ -18,27 +39,36 @@ name: merge-gate
 #     missing or empty list fails closed. A production change in a path the list misses still
 #     passes on the body's word.
 #
-# The approver is the repository or organization variable MERGE_GATE_APPROVER, a numeric GitHub
-# user ID; when it is unset, a production change fails closed.
+# The approver is the organization Actions variable MERGE_GATE_APPROVER, a numeric GitHub user
+# ID (merge-gate decision 7, answered A); when it is unset, a production change fails closed.
 #
 # --operator-prs gate (fail closed): the operator's own pull requests need an approval like any
-# other. Merge-gate decision 8, option A (--operator-prs pass) stays off until decision 2's
+# other. Merge-gate decision 8, answered A (--operator-prs pass), stays off until decision 2's
 # account and the agent-branches ruleset are in force.
+#
+# A new push, an edit of the body and a review each run the check again. Whether a run started
+# by pull_request_review reports on the head commit's required check is checked in the build;
+# if it does not, the review run re-runs the latest pull_request run of the check.
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, edited]
   pull_request_review:
-    types: [submitted, dismissed]
+    types: [submitted, edited, dismissed]
+  workflow_call:
+    inputs:
+      standard-ref:
+        description: Commit of russetleaf-docs to take the gate's tool from (the same commit as the uses line)
+        type: string
+        default: main
 
-# Read only: the checkout and the paths list (contents), the pull request, its reviews and its
-# files (pull-requests), and checks. No write permission is granted.
+# Read only: the paths list from the base branch (contents), and the pull request, its files
+# and its reviews (pull-requests). No write permission is granted.
 permissions:
-  checks: read
   contents: read
   pull-requests: read
 
 concurrency:
-  group: merge-gate-${{ github.event.pull_request.number }}
+  group: merge-gate-${{ github.repository }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -46,23 +76,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Check out the gate's code from the base branch
+      - name: Check out the gate's code from russetleaf-docs, never from the pull request
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          repository: russetleaf/russetleaf-docs
+          ref: ${{ inputs.standard-ref || 'main' }}
           persist-credentials: false
           sparse-checkout: |
             tools/check_merge_gate.py
             tools/claude_guard_hook.py
           sparse-checkout-cone-mode: false
-      - name: Read the pull request and its reviews
+      - name: Read the pull request
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          gh api "repos/${REPO}/pulls/${NUMBER}" >"${RUNNER_TEMP}/pull.json"
-          gh api --paginate "repos/${REPO}/pulls/${NUMBER}/reviews" >"${RUNNER_TEMP}/reviews.json"
+        run: gh api "repos/${REPO}/pulls/${NUMBER}" >"${RUNNER_TEMP}/pull.json"
+      # The tool reads the paths list from the base branch, the changed files and every page of
+      # the reviews itself, through the API.
       - name: A production change needs the operator's approval of the event's head commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,5 +105,4 @@ jobs:
             --repo "${REPO}" \
             --pull "${RUNNER_TEMP}/pull.json" \
             --head-sha "${HEAD_SHA}" \
-            --reviews "${RUNNER_TEMP}/reviews.json" \
             --operator-prs gate
