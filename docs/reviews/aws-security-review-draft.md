@@ -319,7 +319,7 @@ aws wafv2 list-web-acls --scope CLOUDFRONT --region us-east-1 --query 'WebACLs[]
 aws wafv2 list-web-acls --scope REGIONAL --region us-east-1 --query 'WebACLs[].[Name,Id]' --output text
 ```
 
-Each web ACL's rules and the rate rule's limit: `aws wafv2 get-web-acl --name <name> --scope <CLOUDFRONT or REGIONAL> --region us-east-1 --id <id> --query 'WebACL.Rules[].Name'`. `get-web-acl-for-resource` does not take a CloudFront distribution (its reference: "For Amazon CloudFront, don't use this call"), so the edge's attachment is read from the distribution instead. Requests blocked at the edge never reach the ALB, so the ALB's rules are checked by their configuration and their sampled requests, for a window inside the last three hours, the limit the reference sets:
+Each web ACL's rules and the rate rule's limit: `aws wafv2 get-web-acl --name <name> --scope <CLOUDFRONT or REGIONAL> --region us-east-1 --id <id> --query 'WebACL.Rules[].Name'`. `get-web-acl-for-resource` does not take a CloudFront distribution (its reference: "For Amazon CloudFront, don’t use this call"), so the edge's attachment is read from the distribution instead. Requests blocked at the edge never reach the ALB, so the ALB's rules are checked by their configuration and their sampled requests, for a window inside the last three hours, the limit the reference sets:
 
 ```bash
 aws wafv2 get-sampled-requests --web-acl-arn <ALB web ACL ARN, from the build> --rule-metric-name <the rule's metric name, from the build> --scope REGIONAL --region us-east-1 --time-window StartTime=<start, UTC, such as 2027-01-15T14:00Z>,EndTime=<end, UTC> --max-items 100
