@@ -118,6 +118,7 @@ nav:
           - Two-factor sign-in for the project's accounts: phase-1-russetleaf-dev/setup/account-sign-in.md
           - GitHub organization: phase-1-russetleaf-dev/setup/github-organization.md
           - Agent push app and its key: phase-1-russetleaf-dev/setup/agent-push-app.md
+          - Agent merge gate: phase-1-russetleaf-dev/setup/agent-merge-gate.md
           - GitLab group and repo mirrors: phase-1-russetleaf-dev/setup/gitlab-group.md
           - Renovate in every repo: phase-1-russetleaf-dev/setup/renovate.md
           - The promotion GitHub app: phase-1-russetleaf-dev/setup/github-promotion-app.md

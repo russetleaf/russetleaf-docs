@@ -166,7 +166,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Send each rule to its layer | `AGENTS.md` | `tools/check_agents_size.py` (size only) |
 | Size of `AGENTS.md` | This page, [ADR 1068](../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) | `tools/check_agents_size.py` |
 | The main session never blocks | `CLAUDE.md` | None |
-| Third-party licenses: the Kyverno library files and the four policies adapted from it under the Apache License 2.0 | `russetleaf-gitops`'s `AGENTS.md`, and `russetleaf-docs`'s `AGENTS.md` until `russetleaf-gitops` pull request #145 merges | None |
+| Third-party licenses: the Kyverno library files and the four policies adapted from it under the Apache License 2.0 | `russetleaf-gitops`'s `AGENTS.md` | None |
 | Never put text that names a credential on a command line | `AGENTS.md` (Never) | `tools/claude_guard_hook.py` |
 | Never print a file that can hold a credential | `AGENTS.md` (Never) | `tools/claude_guard_hook.py`, `permissions.deny` |
 | Work stops before a usage limit and resumes by itself | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/claude_usage.py` |
