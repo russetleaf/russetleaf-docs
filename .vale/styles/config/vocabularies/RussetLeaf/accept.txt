@@ -116,6 +116,7 @@ OUs?
 Palo
 PCI
 phishable
+PHPMailer
 PHPStan
 Plerion
 polkit
