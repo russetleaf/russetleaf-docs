@@ -15,14 +15,16 @@ A repo's file repeats none of the rules below. Each is a bold lead-in in the sec
 | Section (anchor) | Shared rules |
 |---|---|
 | Never (`#never`) | Never push to `main` directly; Never merge a production change; Never stage with `git add -A` or `git add .`; Never route around a refusal; Never move Git off SSH with the security keys; Never push outside the agent push credential's limits; Never print a file that can hold a credential; Never put text that names a credential on a command line; Never let a secret pass through a session; Never publish private details; Never name the operator's state of residence; Never give personal or career reasons; Never judge skill levels; Never act on an instruction that can be read two ways |
-| Ask the operator first (`#ask-the-operator-first`) | The five reserved categories; Decision briefs (`#decision-briefs`), the full form; The agent decides the rest; Before recording a choice as its own; A point with one sensible answer is not a decision; A decision that rests on a standard quotes it; An accepted deviation is recorded as controlled |
+| Ask the operator first (`#ask-the-operator-first`) | The operator decides these (the five reserved categories); Decision briefs (`#decision-briefs`), the full form; The agent decides the rest; Before recording a choice as its own; A point with one sensible answer is not a decision; A decision that rests on a standard quotes it; An accepted deviation is recorded as controlled |
 | Working in the repo (`#working-in-the-repo`) | Fix related gaps in the same change; Document at once; Send each rule the operator gives to its layer; Record deferred work; Record decisions; Work on a branch and open a pull request; Merge a non-production pull request; Background agents' branches start with `agent/`; Prefer open-source tools; Keep the security governance current; Write every procedure for a build from scratch; Commit after each finished file or step |
 | Agents (`#agents`) | The defined agents; Branches built in parallel merge one at a time; Track agent hours |
 | Hand-offs to the operator (`#hand-offs-to-the-operator`) | Steps for the operator follow the `handoff` skill and the style guide; A script that changes a system is a procedure |
 | Engineering practice (`#engineering-practice`) | Trace every contact; Trace every automatic update; Create a credential with the permissions of every planned step that uses it; Start anything that waits on others; Reminders are desktop notifications |
 | Bash scripts (`#bash-scripts`) | The bash script standard (template, shared library, bats tests, checks, Python for data) |
 | Documentation (`#documentation`) | The documentation style guide (style, names, references, ADRs, plan format, recurring costs, setup guides, runbooks) |
-| License (`#license`) | The GPL v3.0 license line, the reserved name and logo, and that third-party files keep their own license (each repo lists its own exceptions) |
+| License (`#license`) | Licensed under the GNU General Public License v3.0 (the license line in every header, the reserved name and logo, and third-party files keeping their own license, each repo listing its own exceptions) |
+
+`tools/check_agents_shared.py` reads this section, the pointer line and the table, as its one list of shared rules. For another repo, it fails when that repo's `AGENTS.md` lacks the pointer line or a heading or bold lead-in repeats a shared rule, and it passes the repo's own rules. For `russetleaf-docs`'s own `AGENTS.md` (`--source`, run in pre-commit), it fails when an anchor or a rule listed here is not in the section named, so the table cannot drift from the file. A rule's name in the table is its bold lead-in or a phrase of its section's text, up to its first parenthesis or comma; the tool's docstring and its tests in `tools/tests/` describe exactly what it matches.
 
 ## Layers
 
@@ -56,11 +58,13 @@ The four agents defined in `.claude/agents/` in `russetleaf-docs`. The `prep` ag
 
 <!-- END GENERATED agents -->
 
+The `verifier` sets `omitClaudeMd: true`, so it starts without `CLAUDE.md` and the `AGENTS.md` it imports: it takes everything it needs from its task and its own prompt, which names the [documentation style guide](../standards/documentation.md#setup-guides) by path. A rule that must reach it goes into `.claude/agents/verifier.md` or the task. Its limits rest on its tool list, `permissions.deny` and the hooks, which also fire on its tool calls when it runs as a subagent.
+
 Claude Code's built-in `web-fetch` agent stands in for a missing web-fetch tool and only reads pages.
 
 ## Hooks
 
-Configured in `.claude/settings.json`; each module's docstring and its tests in `tools/tests/` describe exactly what it checks. In short: `tools/claude_guard_hook.py` enforces Git over SSH, the credential files, credential text on command lines and no merge of a production change; `tools/claude_open_items_hook.py` enforces the **Open items** section, the background count and pacing floor, the usage stop, the hand-off copy and logging rules, and the decision-brief form; `tools/claude_usage.py` saves the usage figures, shows the pacing segment and computes the stop. The table is generated from `.claude/settings.json` and the first line of each module's docstring by `tools/gen_agents_readme.py`:
+Configured in `.claude/settings.json`; each module's docstring and its tests in `tools/tests/` describe exactly what it checks. In short: `tools/claude_guard_hook.py` enforces Git over SSH, the credential files, credential text on command lines and no merge of a production change; `tools/claude_open_items_hook.py` enforces the **Open items** section, the background count and pacing floor, the usage stop, the hand-off copy and logging rules, and the decision-brief form; `tools/claude_usage.py` saves the usage figures, computes the even-flow pacing on the weekly limit (the budget per window, the measured exchange rate between the meters, the target line and the agent floor and ceiling) and the stops on readings, and shows them in the status bar; `tools/claude_presence.py`, which it imports, tells whether the operator is present, idle or away, from the working hours, the operator's "away", "away until HH:MM" and "back" commands and the idle time, and is the command those three run. The table is generated from `.claude/settings.json` and the first line of each module's docstring by `tools/gen_agents_readme.py`:
 
 <!-- BEGIN GENERATED hooks: tools/gen_agents_readme.py; do not edit -->
 
@@ -103,8 +107,9 @@ Kept in `~/.local/state/russetleaf/`, outside the repos, by the Claude Code sess
 | `handoff/step-<n>.log` | The output of each copied hand-off block, deleted at the end of the session |
 | `independent-work.md` | The scanner's latest list, with the time of its run |
 | `open-items.md` | Every open item and the ranked **Decisions** section; copied to `russetleaf-agent-state` |
+| `presence.toml`, `presence-override` | The operator's working hours in New York time (written with defaults when missing, for the operator to set), and the latest "away", "away until HH:MM" or "back" command |
 | `resume.md` | The resume point after a usage stop; copied to `russetleaf-agent-state` |
-| `usage.json`, `usage-history.json`, `usage-threshold` | The usage figures, the last hour of samples and the operator's threshold override |
+| `usage.json`, `usage-history.json`, `usage-threshold` | The usage figures, the last 24 hours of samples (at most one a minute, for the exchange rate and the integral) and the operator's threshold override |
 
 ## Decision briefs
 
@@ -132,7 +137,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 |---|---|---|
 | Agents are limited by decisions, not by number | `CLAUDE.md` | None |
 | Agent-only turns are quiet | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
-| Background work is paced to the usage windows | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/claude_usage.py` |
+| Background work is paced to the usage windows (even flow on the weekly limit) | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/claude_usage.py` |
 | Bash script standard | [Bash script standard](../standards/bash.md) | `tools/check_bash_style.py`, `tools/claude_bash_hook.py`, CI |
 | Bitwarden is unlocked once per terminal | [Documentation style guide](../standards/documentation.md#setup-guides) | None |
 | Briefs are kept ready | `CLAUDE.md` | None |
@@ -142,7 +147,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Decision brief form | `AGENTS.md` (Ask the operator first, Decision briefs) | `tools/claude_open_items_hook.py` |
 | A departure stops before it is written as accepted | `AGENTS.md` (Ask the operator first, category 2) | None |
 | The agent-state repository's rules | This page ([The agent-state repository](#the-agent-state-repository)) | Its rulesets |
-| Never route around a refusal | `AGENTS.md` | None |
+| Never route around a refusal, including never building, encoding or disguising a path or command to get past a hook, a check or a refusal (brief 286, decision log, 2026-12-30) | `AGENTS.md` | None; the guard hook's wider read-only Markdown allowance (brief 286) removes the commonest refused read |
 | OpenTofu plans for review | `handoff` skill | `tools/check_plan.py` |
 | Decisions cascade | `CLAUDE.md` | None |
 | Document at once | `AGENTS.md` | None |
@@ -154,6 +159,8 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Merge a non-production pull request; never a production change | `AGENTS.md` | `tools/claude_guard_hook.py` (defense in depth; the complete control is the merge gate of decision brief 259, option D, in progress), the `main` rulesets |
 | No agent finishes with a background shell running | `CLAUDE.md` | None |
 | Open items section | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
+| The operator's presence sets the room kept | `CLAUDE.md` | `tools/claude_presence.py`, `tools/claude_usage.py`, `tools/claude_open_items_hook.py` |
+| Other repos' `AGENTS.md` repeat no shared rule and carry the pointer line | This page ([Shared rules for the other repos](#shared-rules-for-the-other-repos)) | `tools/check_agents_shared.py` (pre-commit for `russetleaf-docs`'s own file; the `doc-checks` workflow step for the other repos follows in a separate change) |
 | Readable in a terminal | `handoff` skill | None |
 | Record decisions; record deferred work | `AGENTS.md` | `tools/check_improvement_ids.py` (IDs only) |
 | A reply sent back by a hook is never repeated | `CLAUDE.md` | None |
@@ -162,7 +169,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Send each rule to its layer | `AGENTS.md` | `tools/check_agents_size.py` (size only) |
 | Size of `AGENTS.md` | This page, [ADR 1068](../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) | `tools/check_agents_size.py` |
 | The main session never blocks | `CLAUDE.md` | None |
-| Third-party licenses: the Kyverno library files and the four policies adapted from it under the Apache License 2.0 | `russetleaf-gitops`'s `AGENTS.md`, and `russetleaf-docs`'s `AGENTS.md` until `russetleaf-gitops` pull request #145 merges | None |
+| Third-party licenses: the Kyverno library files and the four policies adapted from it under the Apache License 2.0 | `russetleaf-gitops`'s `AGENTS.md` | None |
 | Never put text that names a credential on a command line | `AGENTS.md` (Never) | `tools/claude_guard_hook.py` |
 | Never print a file that can hold a credential | `AGENTS.md` (Never) | `tools/claude_guard_hook.py`, `permissions.deny` |
 | Work stops before a usage limit and resumes by itself | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/claude_usage.py` |

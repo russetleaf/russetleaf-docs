@@ -6,12 +6,12 @@ The background agents' one route for pushing while the operator's SSH connection
 (the agent push credential spec, option C; the operator's answers of 2026-12-29: decisions 1,
 2, 4 and 5 A). Every other push, and every pull, goes over SSH with the security keys. The
 enforcing control is on GitHub's side: the App's permissions (Contents write and Metadata on
-five repositories, decision 2) and the rulesets that hold it to `agent/` branches (decision 3);
+six repositories, decision 2 and the merge gate's decision 9 A) and the rulesets that hold it to `agent/` branches (decision 3);
 this command's checks and the guard hook are a second, workstation-side layer.
 
 Installed by scripts/workstation/setup-ubuntu.sh to ~/.local/bin/rl-agent-push (mode 0555),
 outside every clone, with agent_push_token.py beside it (mode 0444), which it loads from its own
-folder by path. Run inside a clone of one of the five repositories, on the branch to push:
+folder by path. Run inside a clone of one of the six repositories, on the branch to push:
 
   rl-agent-push agent/<name>
   rl-agent-push main          (in russetleaf-agent-state only)
@@ -23,7 +23,7 @@ dots, underscores and hyphens, in parts joined by `/`), or `main` in russetleaf-
 step 1.2 spec's decision 1, answered A: a direct push to main there, held by its ruleset), the
 checked-out commit is that branch's
 (HEAD and refs/heads/agent/<name> are the same commit), the clone's `origin` is the SSH address
-of one of the five repositories, every setting in the clone's own configuration (local and
+of one of the six repositories, every setting in the clone's own configuration (local and
 worktree; the global and system files are not read) is on a short allowlist, and no tracked file
 has uncommitted changes. The allowlist (ALLOWED_SETTING) holds only the keys the operator's five
 clones have (checked 2026-12-29: four `core` keys, `remote.origin.url` and `.fetch`, and
@@ -64,11 +64,21 @@ Exit codes: 0 pushed; 1 the push or the token failed, and no token is left valid
 before anything was sent; 3 a token was minted but could not be revoked, whatever the push's
 result (it stays valid until it expires, at most an hour: the agent reports it to the operator,
 and the log line shows it to the daily check); 64 usage.
+
+SIGTERM and SIGHUP (a stopped agent, a closed terminal) do not leave a token valid: while the
+command runs, either signal raises Terminated, which stops Git (subprocess.run kills its child on
+an exception) and goes through the same revocation as any other end; the two signals are blocked
+while a token is minted and while it is revoked, so neither can cut those calls short, and one
+that arrives then is handled right after (`terminate_on_signals()`, `block_signals()`). The run
+ends with exit 1 (or 3 if the revocation failed) and the log line says "terminated by signal".
+SIGKILL cannot be caught: the token then stays valid until it expires, at most an hour.
 """
+import contextlib
 import datetime
 import importlib.util
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -114,6 +124,63 @@ GIT_TIMEOUT = 60    # seconds
 
 EXIT_PUSHED, EXIT_FAILED, EXIT_REFUSED, EXIT_NOT_REVOKED, EXIT_USAGE = 0, 1, 2, 3, 64
 REVOKE_FAILED = "revoke failed"
+TERMINATING_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+
+
+class Terminated(BaseException):
+    """SIGTERM or SIGHUP arrived: the run stops, and a minted token is revoked on the way out.
+    A BaseException, so no `except Exception` or TokenError handler swallows it."""
+
+    def __init__(self, signum):
+        super().__init__(f"terminated by signal {signum}")
+        self.signum = signum
+
+
+_SIGNALS = {"deferring": 0, "pending": []}
+
+
+def raise_terminated(signum, frame):
+    """The handler of TERMINATING_SIGNALS: raise Terminated, or, while a token is being minted
+    or revoked (deferred_signals()), only record the signal, so the call is not cut short."""
+    del frame
+    if _SIGNALS["deferring"]:
+        _SIGNALS["pending"].append(signum)
+        return
+    raise Terminated(signum)
+
+
+@contextlib.contextmanager
+def terminate_on_signals():
+    """While the block runs, SIGTERM and SIGHUP raise Terminated; the earlier handlers come back
+    afterwards."""
+    _SIGNALS["pending"].clear()
+    previous = {signum: signal.signal(signum, raise_terminated) for signum in TERMINATING_SIGNALS}
+    try:
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+@contextlib.contextmanager
+def deferred_signals():
+    """While the block runs, SIGTERM and SIGHUP are recorded (pending_signal()) instead of
+    raising."""
+    _SIGNALS["deferring"] += 1
+    try:
+        yield
+    finally:
+        _SIGNALS["deferring"] -= 1
+
+
+def pending_signal():
+    """Return the first signal recorded while deferred, or None."""
+    return _SIGNALS["pending"][0] if _SIGNALS["pending"] else None
+
+
+def terminated_result(signum):
+    """Return the log's result for a run stopped by a signal."""
+    return f"failed: terminated by signal {signum}"
 
 
 class Refused(Exception):
@@ -177,11 +244,11 @@ def isolated_env(home, token=None, environ=None):
 
 
 def origin_repository(env, run=subprocess.run):
-    """Return the repository whose SSH address the clone's origin is, one of the five."""
+    """Return the repository whose SSH address the clone's origin is, one of the six."""
     origin = git(["config", "--get", "remote.origin.url"], env, run)
     match = ORIGIN.fullmatch(origin)
     if not match or match["repo"] not in apt.REPOSITORIES:
-        raise Refused("origin is not the SSH address of one of the App's five repositories")
+        raise Refused("origin is not the SSH address of one of the App's six repositories")
     return match["repo"]
 
 
@@ -240,33 +307,59 @@ def push(branch, commit, home, repository, token, run=subprocess.run):
         f"failed: git push exit {result.returncode}"
 
 
+def with_token(mint, use, revoke, not_run):
+    """Mint a token with `mint()`, call `use(token)`, which returns (payload, result), and
+    revoke it with `revoke(token)` whatever happened, a SIGTERM or SIGHUP included (Terminated).
+    Minting and revoking run with those signals deferred, so neither is cut short, and a signal
+    recorded while minting stops the run before the token is used. Return (payload, result,
+    revoked, revoke_error); payload is None when `use` did not finish. Shared by rl-agent-push
+    and rl-agent-gh."""
+    try:
+        with deferred_signals():
+            token = mint()
+    except apt.NotRevoked as error:
+        return None, f"failed: {error}; {REVOKE_FAILED}", False, None
+    except apt.TokenError as error:
+        return None, f"failed: {error}", True, None
+    payload, result, revoked, revoke_error = None, not_run, False, None
+    try:
+        if pending_signal() is not None:
+            raise Terminated(pending_signal())
+        payload, result = use(token)
+    except Terminated as stop:
+        result = terminated_result(stop.signum)
+    finally:
+        with deferred_signals():
+            try:
+                revoke(token)
+            except apt.TokenError as error:
+                result, revoke_error = f"{result}; {REVOKE_FAILED}", error
+            else:
+                revoked = True
+    return payload, result, revoked, revoke_error
+
+
 def push_with_token(branch, commit, home, repository, token_api, run):
     """Mint a token, push, and revoke it; return (output, result, revoked)."""
-    try:
+    def mint():
         app_id, installation_id = token_api.read_app_ids()
-        token = token_api.mint(app_id, installation_id, repository)
-    except apt.NotRevoked as error:
-        return "", f"failed: {error}; {REVOKE_FAILED}", False
-    except apt.TokenError as error:
-        return "", f"failed: {error}", True
-    output, result = "", "failed: git push did not run"
-    try:
+        return token_api.mint(app_id, installation_id, repository)
+
+    def use(token):
         _, output, result = push(branch, commit, home, repository, token.value, run)
-    finally:
-        try:
-            token_api.revoke(token)
-        except apt.TokenError as error:
-            output = (output + "\n" if output else "") + f"rl-agent-push: {error}"
-            result = f"{result}; {REVOKE_FAILED}"
-            revoked = False
-        else:
-            revoked = True
+        return output, result
+
+    output, result, revoked, error = with_token(mint, use, token_api.revoke,
+                                                "failed: git push did not run")
+    output = output or ""
+    if error is not None:
+        output = (output + "\n" if output else "") + f"rl-agent-push: {error}"
     return output, result, revoked
 
 
 def check(run=subprocess.run, token_api=None):
     """`rl-agent-push --check`: the check of the keyring item that the setup guide runs. In a
-    clone of one of the five repositories, mint a token for it and revoke it at once, printing
+    clone of one of the six repositories, mint a token for it and revoke it at once, printing
     only the repository and the expiry; push nothing and log nothing."""
     token_api = apt if token_api is None else token_api
     with tempfile.TemporaryDirectory(prefix="rl-agent-push-") as home:
@@ -300,7 +393,16 @@ def main(argv=None, run=subprocess.run, token_api=None, environ=None):
         print("Usage: rl-agent-push agent/<name>   (or main in russetleaf-agent-state)\n"
               "       rl-agent-push --check", file=sys.stderr)
         return EXIT_USAGE
-    branch = argv[1]
+    try:
+        with terminate_on_signals():
+            return push_branch(argv[1], run, token_api, environ)
+    except Terminated as stop:
+        print(f"rl-agent-push: {stop}", file=sys.stderr)
+        return EXIT_FAILED
+
+
+def push_branch(branch, run, token_api, environ):
+    """Check the clone, push the branch with a token, and log it; return the exit code."""
     user_home = environ.get("HOME") or os.path.expanduser("~")
     log_path = os.path.join(user_home, ".local", "state", "russetleaf", "agent-push.log")
     with tempfile.TemporaryDirectory(prefix="rl-agent-push-") as home:
