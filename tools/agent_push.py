@@ -6,12 +6,12 @@ The background agents' one route for pushing while the operator's SSH connection
 (the agent push credential spec, option C; the operator's answers of 2026-12-29: decisions 1,
 2, 4 and 5 A). Every other push, and every pull, goes over SSH with the security keys. The
 enforcing control is on GitHub's side: the App's permissions (Contents write and Metadata on
-five repositories, decision 2) and the rulesets that hold it to `agent/` branches (decision 3);
+six repositories, decision 2 and the merge gate's decision 9 A) and the rulesets that hold it to `agent/` branches (decision 3);
 this command's checks and the guard hook are a second, workstation-side layer.
 
 Installed by scripts/workstation/setup-ubuntu.sh to ~/.local/bin/rl-agent-push (mode 0555),
 outside every clone, with agent_push_token.py beside it (mode 0444), which it loads from its own
-folder by path. Run inside a clone of one of the five repositories, on the branch to push:
+folder by path. Run inside a clone of one of the six repositories, on the branch to push:
 
   rl-agent-push agent/<name>
   rl-agent-push main          (in russetleaf-agent-state only)
@@ -23,7 +23,7 @@ dots, underscores and hyphens, in parts joined by `/`), or `main` in russetleaf-
 step 1.2 spec's decision 1, answered A: a direct push to main there, held by its ruleset), the
 checked-out commit is that branch's
 (HEAD and refs/heads/agent/<name> are the same commit), the clone's `origin` is the SSH address
-of one of the five repositories, every setting in the clone's own configuration (local and
+of one of the six repositories, every setting in the clone's own configuration (local and
 worktree; the global and system files are not read) is on a short allowlist, and no tracked file
 has uncommitted changes. The allowlist (ALLOWED_SETTING) holds only the keys the operator's five
 clones have (checked 2026-12-29: four `core` keys, `remote.origin.url` and `.fetch`, and
@@ -244,11 +244,11 @@ def isolated_env(home, token=None, environ=None):
 
 
 def origin_repository(env, run=subprocess.run):
-    """Return the repository whose SSH address the clone's origin is, one of the five."""
+    """Return the repository whose SSH address the clone's origin is, one of the six."""
     origin = git(["config", "--get", "remote.origin.url"], env, run)
     match = ORIGIN.fullmatch(origin)
     if not match or match["repo"] not in apt.REPOSITORIES:
-        raise Refused("origin is not the SSH address of one of the App's five repositories")
+        raise Refused("origin is not the SSH address of one of the App's six repositories")
     return match["repo"]
 
 
@@ -359,7 +359,7 @@ def push_with_token(branch, commit, home, repository, token_api, run):
 
 def check(run=subprocess.run, token_api=None):
     """`rl-agent-push --check`: the check of the keyring item that the setup guide runs. In a
-    clone of one of the five repositories, mint a token for it and revoke it at once, printing
+    clone of one of the six repositories, mint a token for it and revoke it at once, printing
     only the repository and the expiry; push nothing and log nothing."""
     token_api = apt if token_api is None else token_api
     with tempfile.TemporaryDirectory(prefix="rl-agent-push-") as home:

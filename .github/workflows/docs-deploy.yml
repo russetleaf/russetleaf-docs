@@ -1,0 +1,67 @@
+name: docs-deploy
+
+# Publishes the site to GitHub Pages from main. It is kept apart from docs.yml, which
+# also runs on pull requests, so a pull request never shows a skipped deploy check. The
+# checks and build steps are docs.yml's; keep the two in step. As before, the publish
+# waits for the doc checks and the build.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# GitHub's Pages starter workflow: one deployment at a time, and a running one finishes.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    # The same checks every repo runs, through the reusable workflow.
+    uses: ./.github/workflows/doc-checks.yml
+    with:
+      standard-ref: ${{ github.sha }}
+
+  build:
+    needs: checks
+    # A manual run from another branch publishes nothing.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      - name: Install Zensical
+        run: pip install -r requirements-docs.txt
+      - name: "Build (strict mode: broken links and anchors fail)"
+        run: zensical build --strict
+      # security.txt (RFC 9116) lives in a dot-folder, which the build and, from
+      # upload-pages-artifact v4, the upload leave out unless told otherwise: on that
+      # upgrade, set include-hidden-files: true.
+      - name: Check security.txt is in the site
+        run: test -s site/.well-known/security.txt
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

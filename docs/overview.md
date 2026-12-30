@@ -618,7 +618,8 @@ russetleaf-docs/
   .vale.ini                 # Vale: the prose rules of the documentation style guide (Google package + project rules)
   .vale/styles/             # the project vocabulary (product and tool names); `vale sync` adds the Google package
   .pre-commit-config.yaml   # shellcheck, shfmt, the bash standard, Vale and the doc checks on every commit
-  .github/workflows/docs.yml  # markdownlint, Vale, the doc checks and a strict build on pull requests; publish to GitHub Pages on main
+  .github/workflows/docs.yml  # markdownlint, Vale, the doc checks and a strict build on pull requests and on main
+  .github/workflows/docs-deploy.yml  # on main only: a strict build and the publish to GitHub Pages
   .github/workflows/bash-checks.yml  # reusable: the bash standard's checks, called by every repo
   .github/workflows/bash.yml         # this repo's bash checks (calls bash-checks.yml)
   .github/workflows/workstation-scripts.yml  # the setup script end to end on a fresh Ubuntu (weekly)

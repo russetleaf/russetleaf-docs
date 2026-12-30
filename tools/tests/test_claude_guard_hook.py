@@ -386,7 +386,7 @@ MARKDOWN_REVIEW_CASES = [
     'GIT_EXTERNAL_DIFF=/bin/sh git diff docs/x.md', 'git show --textconv bash HEAD:docs/x.md',
     # sed e and w with other delimiters, regular-expression addresses, in-place edits:
     "sed -n 's|x|bash docs/x.md|e' docs/y.md", "sed -n 's#x# bash #w run.sh' docs/x.md",
-    "sed -n 's,x, bash ,ep' docs/x.md", "sed -n '/bash /p' docs/x.md",
+    "sed -n 's,x, bash ,ep' docs/x.md",
     "sed -i 's/the source of the risk/the origin/' docs/security/controls-matrix.md",
     # awk @ calls, print >, getline, options:
     "awk 'BEGIN{f=\"system\"} {@f($0)}' docs/x.md", "awk '{print > \"run.sh\"}' docs/x.md",
@@ -417,6 +417,43 @@ MARKDOWN_READ_ALLOWED = [
     "sed -n '3,9p' docs/bash.md", 'head -n 5 docs/bash.md', 'tail -n 3 docs/source.md', 'cat docs/bash.md',
 ]
 
+# Brief 286 (answered E): pipes of readers and filters, grep -c, and sed -n with
+# regular-expression addresses and p only. Each was refused by v3.1 (a pipe, or a sed address
+# that is not a line number) and runs nothing.
+MARKDOWN_READ_WIDER_ALLOWED = [
+    "grep -n 'bash' docs/x.md | head -n 20", "grep -rn 'Decision 4' docs | tail -n 5",
+    'cat docs/x.md | wc -l', "grep -c 'source' docs/x.md", "rg -c 'python3' docs/x.md",
+    "grep -h '^## ' docs/x.md | sort | uniq -c | sort -nr | head -n 10",
+    "sed -n '/bash /p' docs/x.md", "sed -n '/^## Decision 4/,/^## Decision 5/p' docs/x.md",
+    "sed -n '1,/^## /p' docs/x.md", "sed -n '/^# /p;/^## /p' docs/x.md",
+    "git show FETCH_HEAD:docs/x.md | grep -n bash | head -n 3",
+    "sed -n '/Expected/,$p' docs/x.md | head -n 40", 'wc -l docs/x.md docs/y.md',
+    "grep -c 'python3 x' docs/x.md | sort >> ~/.local/state/russetleaf/open-items.md",
+]
+
+# Brief 286 (answered E): still refused after the widening. A pipe into anything off the
+# allowlist, a write by a filter, sed commands other than p, addresses that could end at a
+# different slash for sed than for the pattern, and an append before the last stage.
+MARKDOWN_READ_WIDER_REFUSED = [
+    'grep bash docs/x.md | sh', 'cat docs/x.md | sort | bash', 'grep x docs/x.md | xargs bash',
+    "grep x docs/x.md | awk '{print}'", 'cat docs/x.md | python3 -', 'cat docs/x.md | tee run.sh',
+    'cat docs/x.md | sort -o run.sh', 'cat docs/x.md | sort -nro run.sh', 'sort -T /tmp docs/x.md',
+    'uniq docs/x.md run.sh', 'uniq -- docs/x.md -run.sh', 'cat docs/x.md | wc --files0-from=x',
+    'grep bash docs/x.md || bash docs/x.md', 'grep bash docs/x.md | | head', '| bash docs/x.md',
+    'grep bash docs/x.md >> a.md | head -n 5', 'grep bash docs/x.md | head -n 5 > run.sh',
+    'grep bash docs/x.md |& bash', 'grep bash docs/x.md | head -n 5; bash docs/x.md',
+    "sed -n '/x/w run.sh' docs/x.md", "sed -n '/x/e' docs/x.md", "sed -n '/x/!p' docs/x.md",
+    "sed -n '/a\\/p;/w run.sh/p' docs/x.md", "sed -n '/[/]p;/]w run.sh/p' docs/x.md",
+    "sed -n '//p' docs/x.md", "sed -n '/x/s/a/b/ep' docs/x.md", "sed -n '/x/r run.sh' docs/x.md",
+    "sed -n '/x/p' docs/x.md | sh", "cat docs/x.md | sed -n '/x/,/y/w run.sh'",
+    "sed -n '/x/p' docs/x.md | ./docs/x.md", 'cat docs/x.md | docs/x.md',
+]
+MARKDOWN_READ_WIDER_RUNS = [
+    'grep bash docs/x.md | sh', 'cat docs/x.md | sort | bash', 'cat docs/x.md | python3 -',
+    'grep bash docs/x.md || bash docs/x.md', 'grep bash docs/x.md | head -n 5; bash docs/x.md',
+    "sed -n '/x/p' docs/x.md | sh", "sed -n '/x/p' docs/x.md | ./docs/x.md",
+]
+
 
 class CheckTest(unittest.TestCase):
     def test_refused(self):
@@ -439,6 +476,22 @@ class CheckTest(unittest.TestCase):
         for command in MARKDOWN_READ_ALLOWED:
             with self.subTest(command=command):
                 self.assertIsNone(claude_guard_hook.check(command))
+
+    def test_wider_markdown_reads_are_allowed(self):
+        """Brief 286 (answered E)."""
+        for command in MARKDOWN_READ_WIDER_ALLOWED:
+            with self.subTest(command=command):
+                self.assertIsNone(claude_guard_hook.check(command))
+
+    def test_wider_markdown_reads_exempt_no_run_or_write(self):
+        """Brief 286 (answered E): none of these is exempt, so each is checked as by v3,
+        and each that runs a Markdown file is refused."""
+        for command in MARKDOWN_READ_WIDER_REFUSED:
+            with self.subTest(command=command):
+                self.assertFalse(claude_guard_hook.markdown_read(command))
+        for command in MARKDOWN_READ_WIDER_RUNS:
+            with self.subTest(command=command):
+                self.assertIsNotNone(claude_guard_hook.check(command))
 
     def test_too_many_brace_expansions_are_refused(self):
         self.assertIsNotNone(claude_guard_hook.check('echo ' + '{a,b}' * 7))

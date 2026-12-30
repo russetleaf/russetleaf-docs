@@ -4,7 +4,8 @@
 
 The token-minting core of the agent push credential (docs/specs/phase-1/agent-push-credential.md,
 option C; the operator's answers of 2026-12-29: decision 1 A, a GitHub App; decision 2 A, Contents
-write and Metadata on five repositories; decision 4 A, the App's private key in the GNOME keyring
+write and Metadata on five repositories, made six by the agent merge gate spec's decision 9 A of
+2026-12-30, which adds russetleaf-llm-summarizer; decision 4 A, the App's private key in the GNOME keyring
 through libsecret, a token minted per push; decision 5 A, one installed command, rl-agent-push,
 which is tools/agent_push.py and imports this module from beside it). rl-agent-gh
 (tools/agent_gh.py, decision brief 259 option D) loads it the same way and asks mint() for the
@@ -98,10 +99,11 @@ SAFE_PATH = "/usr/bin:/bin"
 # needs to reach the session bus, where the GNOME keyring's secret service runs.
 SECRET_TOOL_PASS = ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR")
 ID_ATTRIBUTES = ("app-id", "installation-id")
-# The five repositories of decision 2 A; a token is minted for one of them at a time.
+# The five repositories of decision 2 A, and russetleaf-llm-summarizer, which the agent merge gate
+# spec's decision 9 A (2026-12-30) adds; a token is minted for one of them at a time.
 REPOSITORIES = frozenset({
     "russetleaf-agent-state", "russetleaf-docs", "russetleaf-gitops", "russetleaf-infra",
-    "russetleaf-wordpress"})
+    "russetleaf-llm-summarizer", "russetleaf-wordpress"})
 PERMISSIONS = {"contents": "write"}
 # A granted token may hold only the permissions asked for, and Metadata read, which every App
 # with repository permissions holds (decision 2 A); mint() revokes any other grant.
