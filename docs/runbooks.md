@@ -50,6 +50,7 @@ All paths below are in `russetleaf-gitops` unless stated otherwise.
 
 | Runbook | Use it when | Sites | Written in | Rehearsed | Status |
 |---|---|---|---|---|---|
+| [`docs/runbooks/chaos-experiment.md`](runbooks/chaos-experiment.md) (in this repo) | Running one of the chaos experiments in [`docs/chaos/`](chaos/index.md): the checks before, the steady-state measures, the start, the watching, the abort and the record of the outcome | On-premises | [Phase 1 step 8.6](phase-1-russetleaf-dev/plan.md#step-86-chaos-experiments-and-postmortems) | Every chaos experiment run uses it | Planned; drafted 2026-12-30, not yet checked by the verifier or used; points pending the operator in the [step 8.6 spec](specs/phase-1/8.6-chaos-and-postmortems.md#decisions) |
 | `docs/runbooks/etcd-recovery.md` | etcd has lost quorum (two control-plane nodes down for good): recover from a snapshot | On-premises | [Phase 1 step 7.10](phase-1-russetleaf-dev/plan.md#step-710-first-full-disaster-drill) | Talos-in-Docker, step 7.10, then yearly | Planned |
 | `docs/runbooks/replace-node.md` | A node must be repaired, reset or replaced, and rejoined to the cluster | On-premises | [Phase 1 step 7.11](phase-1-russetleaf-dev/plan.md#step-711-node-failure-drills) | Step 7.11 | Planned |
 | `docs/runbooks/cold-start.md` | All three nodes lost power, or are being shut down for planned power work | On-premises | [Phase 1 step 7.11](phase-1-russetleaf-dev/plan.md#step-711-node-failure-drills) | Full power cut, step 7.11, then yearly | Planned |

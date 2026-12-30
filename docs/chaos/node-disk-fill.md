@@ -63,7 +63,7 @@ To abort, delete the Job; its pod and the `emptyDir` with every file the filler 
 kubectl -n <namespace> delete job node-disk-fill-test --wait=true
 ```
 
-Then check that the node's partition returns below the threshold and the taint is gone. The runbook `docs/runbooks/chaos-experiment.md`, written in step 8.6, gives the start, the watching and the abort in full.
+Then check that the node's partition returns below the threshold and the taint is gone. The [chaos experiment runbook](../runbooks/chaos-experiment.md) (drafted 2026-12-30, **Planned**) gives the start, the watching and the abort in full.
 
 ## Where and when
 
