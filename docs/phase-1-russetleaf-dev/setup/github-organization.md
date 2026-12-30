@@ -28,11 +28,15 @@ To add a record in Cloudflare: **Account home → russetleaf.dev → DNS → Rec
 
 ## Part 2: Require two-factor authentication
 
-1. Profile picture → **Organizations** → **russetleaf** → **Settings** (under the organization name).
+1. Open `https://github.com/organizations/russetleaf/settings/profile`, the organization's settings (Profile picture → **Organizations** → **russetleaf** → **Settings**, under the organization name).
 2. In the **Security** section of the sidebar, select **Authentication security**.
-3. Under **Two-factor authentication**, select "Require two-factor authentication for everyone in your organization" and "Only allow secure two-factor methods", then **Save**, and **Confirm**. GitHub asks for a security key to confirm.
+3. Under **Two-factor authentication**, select "Require two-factor authentication for everyone in your organization" and "Only allow secure two-factor methods", then **Save**. GitHub's next two steps, word for word: "If prompted, read the information about members and outside collaborators who will be removed from the organization." "To confirm the change, click **Confirm**."
 
-Secure methods are passkeys, security keys, authenticator apps and GitHub Mobile; SMS is not. As the only owner, the operator cannot turn off two-factor authentication on the personal account while the organization requires it.
+    GitHub's documentation names no password, passkey or security-key prompt for this step. Any such prompt is an on-screen check, not a documented step: the order seen when the step is carried out is recorded here, and if the browser asks for a security key after **Confirm**, a touch of either YubiKey answers it, with no password or PIN.
+
+    **Expected:** the **Authentication security** page shows "Require two-factor authentication for everyone in your organization" selected after the reload, and no member or outside collaborator is removed, since the operator, the only member, already uses two-factor authentication.
+
+Secure methods are passkeys, security keys, authenticator apps and the GitHub mobile app; SMS is not. As the only owner, the operator cannot turn off two-factor authentication on the personal account while the organization requires it.
 
 ## Part 3: Verify russetleaf.dev for the organization
 
@@ -386,12 +390,15 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     - **Redirect URL** (GitHub's pages call it **Callback URL**) and **Setup URL:** empty; **Expire user authorization tokens:** left selected; **Request user authorization (OAuth) during installation**, **Enable Device Flow** and **Redirect on update:** cleared; **Webhook:** **Active** cleared
     - **Permissions,** every other one left at **No access** (GitHub lists reading environments under **Actions**, and changing them and the rulesets under **Administration**; its permissions page also lists a **Rulesets** permission for reading rulesets, which the form did not offer on 2026-12-24):
 
-        | Permission | `russetleaf-opentofu-read` | `russetleaf-opentofu` |
-        |---|---|---|
-        | Repository permissions → **Actions** | Read-only | Read-only |
-        | Repository permissions → **Administration** | Read-only | Read and write |
-        | Repository permissions → **Metadata** | Read-only (set by GitHub) | Read-only (set by GitHub) |
-        | Organization permissions → **Administration** | Read-only | Read and write |
+        | Permission | `russetleaf-opentofu-read` | `russetleaf-opentofu` | The step that uses it |
+        |---|---|---|---|
+        | Repository permissions → **Actions** | Read-only | Read-only | Step 2.4: the environments |
+        | Repository permissions → **Administration** | Read-only | Read and write | Step 2.4: the rulesets and the environments |
+        | Repository permissions → **Metadata** | Read-only (set by GitHub) | Read-only (set by GitHub) | Step 2.4 (set by GitHub for every App) |
+        | Organization permissions → **Administration** | Read-only | Read and write | Step 2.4: the Actions policy, the allow-list and the default workflow token |
+        | Organization permissions → **Variables** | Read-only | Read and write | The agent merge gate: the organization Actions variable `MERGE_GATE_APPROVER` ([agent merge gate setup guide](agent-merge-gate.md), Part 4; its spec's decision 13, answered A on 2026-12-30) |
+
+        An App created before the merge gate lacks **Variables**; Part 4 of the [agent merge gate setup guide](agent-merge-gate.md) adds it to an existing App and approves it on the installation.
 
     - **Where can this GitHub App be installed?:** **Only on this account**
 
@@ -447,7 +454,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     unset -f b64url; unset app n item cid iid now hp sig resp
     ```
 
-    Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`); then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
+    Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`), and one entry for the organization's **Variables**, `"read"` (`"write"` for `russetleaf-opentofu`), whose key GitHub's reference for the token's `permissions` does not list (checked 2026-12-30), so it is read from the output; then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
 8. **Delete the downloaded files** once both items check out: `shred -u ~/Downloads/russetleaf-opentofu*.private-key.pem`.
 9. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button); the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
 
