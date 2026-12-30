@@ -9,9 +9,7 @@ Fails (exit 1) on:
 
 Allowed: an ADR's title and mentions of its own number, headings, code blocks (``` or ~~~ fences),
 the inside of HTML comments (text before or after a comment on the same line is checked), and
-paths to files that do not exist yet (such as future runbooks), and paths to drafts that
-mkdocs.yml's exclude_docs keeps out of the published site (listed there by their exact path
-under docs/), since a link to them would break the strict build.
+paths to files that do not exist yet (such as future runbooks).
 
 Usage: tools/check_doc_links.py [files...]   (default: every Markdown file in the repo)
 """
@@ -24,27 +22,6 @@ LINK = re.compile(r'\[[^\]]*\]\([^)]*\)')
 PLAIN_ADR = re.compile(r'\bADRs? (\d{4})((?:(?:, and |, | and |–)\d{4})*)')
 DOC_PATH = re.compile(r'`(docs/[A-Za-z0-9_./-]+\.md)`')
 FENCE = re.compile(r'^(`{3,}|~{3,})')
-
-
-def excluded_docs(config=Path('mkdocs.yml')):
-    """Return the repo paths (docs/...) that mkdocs.yml's exclude_docs lists by exact file path.
-
-    Only plain paths count: patterns with wildcards, negations (!) and comments are skipped."""
-    if not config.exists():
-        return set()
-    paths = set()
-    inside = False
-    for line in config.read_text().splitlines():
-        if not inside:
-            inside = re.match(r'^exclude_docs:\s*\|', line) is not None
-            continue
-        if line and not line[0].isspace():
-            break
-        entry = line.strip()
-        if not entry or entry[0] in '#!' or any(c in entry for c in '*?['):
-            continue
-        paths.add('docs/' + entry.lstrip('/'))
-    return paths
 
 
 def markdown_files():
@@ -76,7 +53,6 @@ def strip_comments(line, comment):
 def check(path):
     own = path.name[:4] if path.parent.name == 'adr' else None
     problems = []
-    excluded = excluded_docs()
     fence = None  # the opening fence's marker (``` or ~~~, or longer) while inside a code block
     comment = False
     for n, line in enumerate(path.read_text().splitlines(), 1):
@@ -102,7 +78,7 @@ def check(path):
             if any(num != own for num in nums):
                 problems.append((n, f'unlinked ADR reference "{m.group(0)}"; write it as [ADR {nums[0]}](relative/path.md), or in a code repo as a link to its page on https://docs.russetleaf.dev/'))
         for m in DOC_PATH.finditer(text):
-            if Path(m.group(1)).exists() and m.group(1) not in excluded:
+            if Path(m.group(1)).exists():
                 problems.append((n, f'repo path `{m.group(1)}` to an existing document; make it a link'))
     return problems
 
