@@ -29,7 +29,7 @@ Names used in this guide, from the [naming standard](../../standards/naming.md) 
 | The GitHub App | `russetleaf-portal` |
 | The Secrets Manager secret | `rl/onprem/backstage/github-app` (the rule `rl/<site>/<namespace>/<name>`) |
 
-**Why a client secret too (PENDING decision 5).** Backstage's configuration for a GitHub App marks the client secret as required beside the key: `clientId` "The client ID to use" and `clientSecret` "The client secret to use" are both without the optional mark, as `appId` and `privateKey` are, while `webhookSecret` is optional ([Backstage's integration configuration, `config.d.ts`](https://github.com/backstage/backstage/blob/master/packages/integration/config.d.ts)). A client secret is a new credential, so whether it is created is the operator's choice, in the step 8.3 spec's decision 5; every option there keeps it, since the schema requires it, and the spec's **For the build** section lists it for the verifier to confirm. No webhook secret is made: the App receives no events, and Backstage's page says "there's also currently no part of Backstage that makes use of the webhook" ([GitHub Apps, Backstage](https://backstage.io/docs/integrations/github/github-apps)).
+**Why a client secret too (PENDING decision 5).** Backstage's configuration for a GitHub App marks the client secret as required beside the key: `clientId` "The client ID to use" and `clientSecret` "The client secret to use" are both without the optional mark, as `appId` and `privateKey` are, while `webhookSecret` is optional ([Backstage's integration configuration, `config.d.ts`](https://github.com/backstage/backstage/blob/master/packages/integration/config.d.ts)). A client secret is a new credential, so whether it is created is the operator's choice, in the step 8.3 spec's decision 5; every option there keeps it, since the schema requires it, and the spec's **For the build** section lists it for the verifier to confirm. No webhook secret is made: the App receives no events, and Backstage's page says: "There's also currently no part of Backstage that makes use of the webhook" ([GitHub Apps, Backstage](https://backstage.io/docs/integrations/github/github-apps)).
 
 ## Part 1: Check first
 
@@ -53,7 +53,7 @@ Read-only: the signed-in account owns the organization, and the App does not exi
 GitHub's page: [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app).
 
 1. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Your organizations**, and click **Settings** to the right of `russetleaf`. <!-- style: allow -->
-2. In the left sidebar, click **Developer settings**, then **GitHub Apps**, then **New GitHub App**. **Expected:** the **Register new GitHub App** form (the screen showed **Registered GitHub Apps** for the sidebar entry on 2026-12-24, for the other Apps).
+2. In the left sidebar, click **Developer settings**, then **GitHub Apps**, then **New GitHub App**. **Expected:** the **Register new GitHub App** form (the form's title is not in GitHub's page; check on the screen. The screen showed **Registered GitHub Apps** for the sidebar entry on 2026-12-24, for the other Apps).
 3. Fill in the form, from the top:
     - **GitHub App name:** `russetleaf-portal`
     - **Description:** `Backstage's access to the RussetLeaf repositories (catalog, TechDocs and software templates)`
@@ -128,6 +128,8 @@ Run these steps in one terminal.
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
+
+    **Expected:** the prompt `Master password:`, then the shell's prompt again with no error; step 1, run again, prints `Bitwarden unlocked`.
 
 3. **Save the key in Bitwarden,** as a **Note** item named `GitHub russetleaf-portal - app private key`, the key in the note and the custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API, as the OpenTofu Apps' items are; the command stops if the file or an ID is missing:
 
@@ -466,7 +468,7 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
         ```
 
         **Expected:** `privateKey: match`, `clientSecret: match` (**PENDING decision 5**), and `["appId","clientId","clientSecret","privateKey"]` (its `clientSecret` **PENDING decision 5**). An `AccessDeniedException` means the `admin` permission set may not read the secret's value under its key policy; the value is then checked by the `ExternalSecret`'s sync (its status `SecretSynced`) and by Backstage's next catalog read. The Bitwarden CLI stays unlocked: steps 7 and 8 read the vault, and step 9 locks it.
-    6. **Delete the old key on GitHub:** on the App's **Credentials** → **Key pairs** page (opened in step 3; reload it), next to the old key, the one whose fingerprint step 2 printed (or, when the item was lost, the one whose fingerprint differs from the one step 4 printed), click **Delete** and confirm with **Delete**. GitHub's page does not show these buttons, so recognize them on the screen: a delete button beside the old key's fingerprint, then a confirming button in the dialog; the screen decides, and record its labels here if they differ. **Expected:** the page lists one key, the new one.
+    6. **Delete the old key on GitHub:** on the App's **Credentials** → **Key pairs** page (opened in step 3; reload it), next to the old key, the one whose fingerprint step 2 printed (or, when the item was lost, the one whose fingerprint differs from the one step 4 printed), click **Delete** to the right of it, then confirm the deletion by clicking **Delete** ([managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). **Expected:** the page lists one key, the new one.
     7. **Check that GitHub refuses the retired key:** a token is requested with the key from the retired item, as Part 5, step 4 does; only the status code is printed, and a token, if one is minted, is revoked at once:
 
         ```bash
@@ -699,7 +701,31 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
 
         **Expected:** the shell's prompt again, with no output.
 - **A token check fails with `401`:** the Client ID or the key does not belong to this App, or the workstation's clock is wrong (the JSON Web Token is valid for minutes only); `timedatectl` shows whether the clock is synchronized.
-- **A token check fails with `404`:** the `Installation ID` field is wrong; delete the item and save it again as in Part 5, step 3.
+- **A token check fails with `404`:** the `Installation ID` field is wrong; delete the item and save it again as in Part 5, step 3. Then check the new item: it is **found** by its exact name, with its note and each field filled, and it **works**: its note matches the downloaded file byte for byte, its fingerprint is the one GitHub lists, and a short-lived installation token minted with the key from the item (signed in memory, never written to disk) has the App's permissions. Only the permissions are printed, never the key or the token, which is revoked at once ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+    n='GitHub russetleaf-portal - app private key'
+    pem="$(ls -t ~/Downloads/russetleaf-portal.*.private-key.pem 2>/dev/null | head -n 1)"
+    item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
+    jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
+    cmp -s <(jq -r '.[0].notes' <<<"${item}") "${pem}" && echo "note: matches the key file" || echo "note: DIFFERS from the key file"
+    printf 'fingerprint: SHA256:'; jq -r '.[0].notes' <<<"${item}" | openssl rsa -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64
+    cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+    iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+    now="$(date +%s)"
+    hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+    sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}") | b64url)"
+    resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+      | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+        "https://api.github.com/app/installations/${iid}/access_tokens")"
+    jq -S -c '{token: (if (.token // "") == "" then "NONE" else "minted" end), permissions, repository_selection}' <<<"${resp}"
+    jq -r '.token // empty' <<<"${resp}" | sed 's/^/Authorization: Bearer /' \
+      | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+    ```
+
+    **Expected:** `1 item(s) named GitHub russetleaf-portal - app private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; `note: matches the key file`; a `fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the key (GitHub's page gives this command for that comparison, there reading the `.pem` file); a line with `"token":"minted"`, `"repository_selection":"all"` and the permissions that Part 4's check lists for the option chosen (**PENDING decision 5**); then `revoked: 204`. Anything else: keep the `.pem` file and fix the item or the App's permissions.
 - **Backstage reports that no installation was found:** the App is not installed on `russetleaf` (Part 4), or Backstage's `allowedInstallationOwners`, if set, does not list `russetleaf`.
 
 ## References
