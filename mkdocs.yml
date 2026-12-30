@@ -76,8 +76,6 @@ nav:
       - A credential may have leaked: runbooks/credential-leak.md
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
       - Forensics drill on EKS: runbooks/forensics-drill-eks.md
-      - InputDriftDetected: runbooks/input-drift-detected.md
-      - OnlineEvalStale: runbooks/online-eval-stale.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
       - Roll back Kyverno when it blocks deployments: runbooks/rollback-kyverno.md
