@@ -29,15 +29,25 @@ Later steps add the rules for what does not exist yet: Helm charts, images, Open
 
 ## Part 1: Create the app (once)
 
-1. Select the profile picture, then **Organizations**, then **Settings** next to `russetleaf` (the screen's labels on 2026-12-24; GitHub's page, [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), calls the item **Your organizations**). <!-- style: allow -->
-2. In the left sidebar, select **Developer settings**, then **Registered GitHub Apps** (the screen's label on 2026-12-24; GitHub's page calls it **GitHub Apps**), then **New GitHub App**.
-3. Fill in the form:
+1. **Check first** (read-only) whether the app already exists, with the GitHub CLI signed in as the operator, who owns the organization (GitHub's API shows a private app's details only to a signed-in account of its owner):
+
+    ```bash
+    gh api apps/russetleaf-renovate --jq '"app: \(.slug)"' 2>&1
+    ```
+
+    Expected: an error ending in `Not Found (HTTP 404)`: the app does not exist yet, so go on with step 2. If it prints `app: russetleaf-renovate`, the app exists: skip this part, and check its permissions against step 4's table on its settings (step 2's path, then **Edit** next to `russetleaf-renovate`, then **Permissions & events**).
+2. On the GitHub home page, `https://github.com`, select the profile picture in the upper-right corner, then **Organizations**, then **Settings** next to `russetleaf` (the screen's labels on 2026-12-24; GitHub's page, [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), calls the item **Your organizations**). <!-- style: allow -->
+3. In the left sidebar, select **Developer settings**, then **Registered GitHub Apps** (the screen's label on 2026-12-24; GitHub's page calls it **GitHub Apps**), then **New GitHub App**.
+4. Fill in the form:
     - **GitHub App name:** `russetleaf-renovate`
     - The box with the **Write** and **Preview** tabs below the name (the screen on 2026-12-24; GitHub's page calls the field **Description**): `Self-hosted Renovate for the RussetLeaf repos`
     - **Homepage URL:** `https://github.com/russetleaf/russetleaf-docs`
     - **Redirect URL** (the screen's label on 2026-12-24; GitHub's page calls it **Callback URL**: "Optionally, under "Callback URL", enter the full URL to redirect to after a user authorizes the installation", [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)): empty. **Expire user authorization tokens:** leave selected. **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared. **Setup URL:** empty. The app acts only as itself, never for a user.
     - **Webhook:** clear **Active**. The workflow runs on a schedule, so the app receives no events.
-    - **Permissions,** under **Repository permissions** (Renovate's [security and permissions](https://docs.renovatebot.com/security-and-permissions/) page lists why each is needed); leave every other permission, and all organization and account permissions, at **No access**:
+    - **Permissions,** under **Repository permissions** (Renovate's [security and permissions](https://docs.renovatebot.com/security-and-permissions/) page lists why each is needed); leave every other permission, and all organization and account permissions, at **No access**. **Merge queues** ("Read and write" on Renovate's [GitHub platform page](https://docs.renovatebot.com/modules/platform/github/), which says it "is needed to enqueue pull requests when the repository uses a merge queue") stays at **No access**, since no repo uses a merge queue; it is added if one ever does.
+
+        > [!IMPORTANT]
+        > **Pending the operator:** Renovate's GitHub platform page lists two permissions wider than this table: **Checks** at **Read and write** (here **Read-only**) and the organization permission **Members** at **Read-only** (here **No access**). A credential's permissions are the operator's decision, so the table keeps the app's current permissions until the operator approves the widening ([improvement I1-180](../improvements.md)). Once approved, set the two here, and add `permission-checks: write` and `permission-members: read` to the workflow's `permission-*` inputs in `.github/workflows/renovate.yml`, which narrow each token to what they name, in the same pull request.
 
         | Permission | Access |
         |---|---|
@@ -52,7 +62,9 @@ Later steps add the rules for what does not exist yet: Helm charts, images, Open
         | Workflows | Read and write (to update the actions pinned in `.github/workflows/`) |
 
     - **Where can this GitHub App be installed?:** **Only on this account**.
-4. Select **Create GitHub App**. Nothing needs copying from the page that opens: Part 2 reads the app's Client ID from GitHub's API, where it is public.
+5. Select **Create GitHub App**. Nothing needs copying from the page that opens: Part 2 reads the app's Client ID from GitHub's API, where it is public.
+
+    Expected: the new app's settings page opens (GitHub's page does not describe it; check on the screen), and the check from step 1, run again, prints `app: russetleaf-renovate`.
 
 ## Part 2: The private key, in Bitwarden (once)
 
@@ -60,7 +72,7 @@ The private key is the app's only credential: whoever holds it can act as the ap
 
 Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked, since `BW_SESSION` lasts only in that terminal. A hand-off logs each block in a child shell of its own, so every other value (the key file, the Client ID) is found again inside each block that needs it.
 
-1. On the app's settings (profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to `russetleaf-renovate`; the screen's labels on 2026-12-24, which GitHub's page, [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), calls **Your organizations** and **GitHub Apps**), select **Credentials** in the left sidebar, then **Key pairs**, then **New key**. The browser downloads a `.pem` file, an RSA key generated by GitHub. <!-- style: allow -->
+1. On the app's settings (from the GitHub home page, `https://github.com`: profile picture in the upper-right corner → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to `russetleaf-renovate`; the screen's labels on 2026-12-24, which GitHub's page, [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), calls **Your organizations** and **GitHub Apps**), select **Credentials** in the left sidebar, then **Key pairs**, then **New key**. The browser downloads a `.pem` file, an RSA key generated by GitHub. <!-- style: allow -->
 2. **Check the Bitwarden CLI** in the project's data folder (read-only):
 
     ```bash
@@ -83,6 +95,8 @@ Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked,
     pem="$(ls -t ~/Downloads/russetleaf-renovate.*.private-key.pem | head -n 1)"
     openssl rsa -in "${pem}" -pubout -outform DER | openssl sha256 -binary | openssl base64
     ```
+
+    Expected: one line of base64 text, 44 characters ending in `=` (the SHA-256 hash, as GitHub's page, [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), gives the command for), identical to the fingerprint the page shows next to the new key; where the page puts a prefix such as `SHA256:` before it, compare the text after the prefix. A different value, or an error that no file matches: stop, since the file is not the key just generated; delete it with `shred -u` and generate a new key (step 1).
 
 4. **Read the Client ID** from GitHub's API, which shows each app's public details (the Client ID identifies the app and is not a secret; the private key is):
 
@@ -123,9 +137,25 @@ Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked,
 
 ## Part 3: Install the app on the four repos (once)
 
-1. On the app's settings, select **Install App** in the sidebar, then **Install** next to `russetleaf`.
-2. Select **Only select repositories**, and under **Select repositories** choose `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress`. A repo created later is added here (**Configure** next to the app in the organization's **Settings → GitHub Apps**), and to `renovate/self-hosted.json` and the workflow's `repositories` list.
-3. Select **Install**.
+GitHub's page: [installing your own GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app). <!-- style: allow -->
+
+1. **Check first** (read-only) whether the app is already installed:
+
+    ```bash
+    gh api orgs/russetleaf/installations --jq '[.installations[] | select(.app_slug == "russetleaf-renovate")] | "installations: \(length)"'
+    ```
+
+    Expected: `installations: 0`, so go on with step 2. `installations: 1`: the app is installed; skip to step 5 to check its repositories.
+2. From the GitHub home page, `https://github.com`, select the profile picture in the upper-right corner → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to `russetleaf-renovate` (the screen's labels, as in Part 1; GitHub's page calls them **Your organizations** and **GitHub Apps**). In the left sidebar, select **Install App**, then **Install** next to `russetleaf`. <!-- style: allow -->
+3. Select **Only select repositories**, and under **Select repositories** choose `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress`. A repo created later is added here (**Configure** next to the app in the organization's **Settings → GitHub Apps**), and to `renovate/self-hosted.json` and the workflow's `repositories` list.
+4. Select **Install**. Expected: the installation's settings page in the organization (GitHub's page says only that the app can then access the selected repositories; check on the screen), listing the four repositories under **Only select repositories**.
+5. **Check the installation:**
+
+    ```bash
+    gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-renovate") | "repository_selection: \(.repository_selection)"'
+    ```
+
+    Expected: `repository_selection: selected`, and the installation's settings page (**Configure** next to the app in the organization's **Settings → GitHub Apps**) lists exactly the four repositories of step 3. `all`, or any other list: correct it on that page and run this step again.
 
 ## Part 4: The workflow's secrets, in the `renovate` environment (once)
 
@@ -225,9 +255,11 @@ Expected: `russetleaf-docs: true`, `russetleaf-gitops: true`, `russetleaf-infra:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
-- GitHub: ["Registering a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), checked 2026-11-30
-- GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) (the PEM file, the fingerprint check, no expiry, up to 25 keys), checked 2026-11-30
-- GitHub: ["Installing your own GitHub App"](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), checked 2026-11-30
+- GitHub: ["Registering a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), checked 2026-12-29
+- GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) (the PEM file, the fingerprint check, no expiry, up to 25 keys), checked 2026-12-29
+- GitHub: ["Installing your own GitHub App"](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), checked 2026-12-29
+- GitHub: ["Modifying a GitHub App registration"](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration) (**Permissions & events**, **Save changes**, the owners' approval by email), checked 2026-12-29
+- Renovate: ["GitHub"](https://docs.renovatebot.com/modules/platform/github/) (the GitHub App's permissions, Checks and Members among them, and Merge queues only with a merge queue), checked 2026-12-29
 - GitHub: ["actions/create-github-app-token"](https://github.com/actions/create-github-app-token) (`client-id`, `repositories`, `permission-*`; the token expires after an hour), checked 2026-11-30
 - GitHub: ["renovatebot/github-action"](https://github.com/renovatebot/github-action) (a GitHub App token, `renovate-version`, `configurationFile`, `platformCommit` for signed commits), checked 2026-11-30
 - Renovate: ["Security and permissions"](https://docs.renovatebot.com/security-and-permissions/) (the app's permissions), checked 2026-11-30

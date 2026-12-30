@@ -1,4 +1,7 @@
 Actuals
+[Aa]djustability
+Advisera(?:'s)?
+[Aa]gentless
 AICPA(?:'s)?
 ALBs?
 Alertmanager
@@ -13,6 +16,7 @@ Bitwarden
 blackbox
 Bottlerocket
 Buildx
+burndown
 [Cc]anarying
 CAs
 Ceph
@@ -29,6 +33,7 @@ Crossplane
 Danby
 Deepfence
 Dex
+DoiT(?:'s)?
 DORA(?:'s)?
 EFS
 EKS
@@ -39,8 +44,10 @@ Erecycler(?:'s)?
 etcd
 Falco
 Falcosidekick
+Fastmail(?:'s)?
 Firefox
 Firehose
+Flexsave
 fmt
 Forgejo
 forma
@@ -49,6 +56,7 @@ Fulcio
 Galera
 GDPR
 gitleaks
+Gloo
 GRUB
 Grype
 gVisor
@@ -56,6 +64,7 @@ hadolint
 HCL
 HPAs?
 HTTPRoutes?
+[Hh]ugepages
 IEEE(?:'s)?
 Infracost
 Inkscape
@@ -64,6 +73,7 @@ Instatus
 JMeter
 JFrog
 kagent
+khook
 Kargo
 Karpenter
 Kasten
@@ -87,10 +97,12 @@ Luhn
 Macie
 Mattermost
 Midjourney
+Migadu(?:'s)?
 mise
 MLflow
 MLOps
 Moto
+Multisite
 mypy
 mysqlnd
 New York
@@ -120,6 +132,7 @@ Rekor
 Reloader
 Renovate
 [Rr]eplatform(?:ing)?
+Robusta
 Rootly
 schedulable
 scriptable
@@ -141,6 +154,7 @@ Suricata
 Syft
 Talos
 talosconfigs?
+tcpdump
 teardowns?
 Tekton
 Tetragon
@@ -163,6 +177,7 @@ VLANs?
 WAFs?
 waypoints?
 WCUs?
+ztunnel
 Wolfi
 Wordfence
 wordmark
@@ -173,6 +188,7 @@ ZAP
 Zeek
 Zensical
 zizmor
+Zoho(?:'s)?
 Zulip
 OpenTofu
 GitHub
@@ -298,3 +314,11 @@ conntrack
 [Ss]calers?
 Uvicorn
 botocore
+[Dd]esync
+CUDA(?:'s)?
+DVC(?:'s)?
+Evidently's
+[Dd]escriptor(?:'s)?
+Radeon
+ROCm(?:'s)?
+SSM(?:'s)?

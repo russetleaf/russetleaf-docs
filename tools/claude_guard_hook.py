@@ -134,11 +134,12 @@ GIT_CONTROL = re.compile(
     r'|\bGIT_CONFIG_(?:GLOBAL|SYSTEM)\b', re.IGNORECASE)
 GIT_ADDRESS = re.compile(r'https?://(?:[^\s/@\'"`]*@)?(www\.)?(github|gitlab)\.com', re.IGNORECASE)
 
-# The agent push route of the operator's option C (a narrow credential of the agents' own,
-# pushing only to branches other than main) is not allowed yet. TODO: once option C's design
-# decisions are made (which credential, where it is kept, how pushes to main are refused,
-# and whether this hook checks the branch), allow that one route here, by its exact push
-# address or credential, and keep every other HTTPS address and helper change refused.
+# The agents' own push route is decided (agent push credential spec, decisions 1 to 9): the
+# installed command rl-agent-push mints a short-lived GitHub App token and hands it to Git
+# for one push without naming it on a command line or in a file, so this hook needs no
+# exception for it. GitHub enforces its limits (the App's permissions and the rulesets that
+# hold it to agent/ branches); this hook stays a second layer, and every HTTPS address and
+# helper change remains refused.
 
 EXTRA_RULES = [
     (re.compile(r'\bgh\s+auth\s+status\b[^;&|\n]*\s(?:--show-token|-[a-zA-Z]*t[a-zA-Z]*)(?![\w-])'

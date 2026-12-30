@@ -173,13 +173,13 @@ The repos are public. Never write secrets, AWS account or Organization IDs, pers
 
 | Check | What it enforces | Pre-commit | Claude Code hook | CI |
 |---|---|---|---|---|
-| **Vale** (`.vale.ini`, the Google style package and the project's vocabulary) | Spelling, the capitalization of product names, Latin abbreviations, first person, future tense, ellipses, units and ordinals; American spelling through the project's rule `RussetLeaf.AmericanSpelling` (`.vale/styles/RussetLeaf/AmericanSpelling.yml`), which `.vale.ini` turns on once the existing documents are fixed | Yes | Yes | Yes |
+| **Vale** (`.vale.ini`, the Google style package and the project's vocabulary) | Spelling, the capitalization of product names, Latin abbreviations, first person, future tense, ellipses, units and ordinals; American spelling through the project's rule `RussetLeaf.AmericanSpelling` (`.vale/styles/RussetLeaf/AmericanSpelling.yml`) | Yes | Yes | Yes |
 | `tools/check_doc_style.py` | Second person, contractions, sentence-case headings, dated references, and notes and warnings as alerts (no `!!! note`, no bold `**Note:**` label, only the three alert types) | Yes | Yes | Yes |
 | `tools/check_doc_links.py` | References to ADRs and documents are links | Yes | Yes | Yes |
 | **markdownlint** (`.markdownlint-cli2.yaml`) | Heading levels and style, one H1, `-` bullets, list numbering and indentation, blank lines, code-block languages, emphasis style | No | No | Yes |
 | `zensical build --strict` | Broken links and anchors on the site | No | No | Yes |
 
-In CI, every repo runs the first four through the reusable [`doc-checks.yml` workflow](https://github.com/russetleaf/russetleaf-docs/blob/main/.github/workflows/doc-checks.yml), pinned to a commit of `russetleaf-docs` (with `bash-checks.yml` and `security-checks.yml`, from each repo's `ci.yml`), which also fails when a repo's copies of the doc tools, `.vale.ini`, `.markdownlint-cli2.yaml` or the vocabulary differ from the ones here; the strict build runs only in `russetleaf-docs`, the one repo with a site. A change to a shared file, a new vocabulary word included, is made here, then copied to the other repos.
+In CI, every repo runs the first four through the reusable [`doc-checks.yml` workflow](https://github.com/russetleaf/russetleaf-docs/blob/main/.github/workflows/doc-checks.yml), pinned to a commit of `russetleaf-docs` (with `bash-checks.yml` and `security-checks.yml`, from each repo's `ci.yml`), which also fails when a repo's copies of the doc tools, `.vale.ini`, `.markdownlint-cli2.yaml`, the vocabulary or the project's Vale rule `.vale/styles/RussetLeaf/AmericanSpelling.yml` differ from the ones here; the strict build runs only in `russetleaf-docs`, the one repo with a site. A change to a shared file, a new vocabulary word included, is made here, then copied to the other repos.
 
 Run them locally before pushing:
 
