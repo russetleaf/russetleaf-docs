@@ -6,7 +6,7 @@
 - **Issue:** none (work outside a plan step)
 - **Plan:** [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) ("Instructions live in `AGENTS.md`, a format most coding agents read"); improvement [I1-56](../../phase-1-russetleaf-dev/improvements.md#the-list)
 - **Tier / estimate:** not a plan step / 20.5 to 30.5 hours, plus decision 2's trial: 2 to 3 for decision 1, 4.5 to 6.5 for decision 2, 5 to 7 for decision 3 (2 to 3 for the move, 3 to 4 for the reorder), 3 to 4 for decision 4, about 2 for decision 5 and 4 to 6 for decision 6 (the agent's estimates in each brief)
-- **Status:** In progress: built and merged on 2026-12-30 except the items listed under [Outcome](#outcome), with one pending decision ([`omitClaudeMd` for the read-only agents](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents))
+- **Status:** In progress: built and merged on 2026-12-30 except the items listed under [Outcome](#outcome); every decision is answered, the last ([`omitClaudeMd` for the read-only agents](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)) answered A on 2026-12-30
 - **Dates:** started 2026-12-29; finished YYYY-MM-DD
 
 ## Goal
@@ -29,7 +29,7 @@ The answers are recorded here and in the decision log as they come. With decisio
 
 ## Decisions
 
-All six decisions are answered. One decision raised by the build, on `omitClaudeMd`, is pending the operator ([below](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)).
+All six decisions are answered. The one decision raised by the build, on `omitClaudeMd`, was answered A by the operator on 2026-12-30 (brief 287, [below](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)); the heading keeps its first wording so its anchor stays stable.
 
 ### Decision 1 of 6: replace the prose descriptions of hooks with one sentence and a pointer
 
@@ -208,8 +208,6 @@ Source: the operator's question on 2026-12-29 ("isn't this redundant?"; "is ther
 
 ### Pending decision (2026-12-30): `omitClaudeMd` for the read-only agents
 
-Decided 2026-12-30: A (the operator; brief 287; decision log, 2026-12-30).
-
 **Decision 1 of 1: whether the scanner, the verifier and the reviewer start without `CLAUDE.md`.** Category 1: it changes which instructions, including the security rules under **Never**, those agents load, a control the operator decides. Quotes verified 2026-12-30.
 
 **The problem:** decision 3 asked that the read-only agents get `omitClaudeMd` "only where their own prompt already reads the files they need", checked in the same change. Each subagent now loads `CLAUDE.md` and, through its `@AGENTS.md` import, `AGENTS.md`: 9,804 and 23,130 bytes on `main` at 17bf33ed, about 33 KB per run, most of it session mechanics (pacing, state files, the **Open items** section) a read-only agent never acts on. The three agents differ in what they need: the **verifier** (tools `Read`, `Grep`, `Glob`, `WebFetch`, `WebSearch`) takes everything from its task and its own prompt; the **reviewer** reviews against `AGENTS.md`, `CLAUDE.md` and the agent setup README, and its prompt already names them; the **scanner** applies `AGENTS.md`'s "Ask the operator first" categories and `CLAUDE.md`'s "Briefs are kept ready", which its prompt names but does not tell it to read. The installed Claude Code is 2.1.352.
@@ -231,6 +229,8 @@ Decided 2026-12-30: A (the operator; brief 287; decision log, 2026-12-30).
 **Recommendation: A.** Anthropic's page describes `omitClaudeMd` for "subagents that take everything they need from the delegation prompt", which fits the verifier and not the scanner or the reviewer; and, as OWASP LLM06 puts it, the limits of the verifier rest on its tool list and the deny rules ("authorization in downstream systems"), not on the instructions it would stop loading.
 
 Recommendation re-checked 2026-12-30: the guard hook is now confirmed to fire on subagents' tool calls (it was unchecked before), and option A now also adds the style guide's path to `verifier.md`, which the verifier would otherwise lose; A stays the recommendation, at about 1.25 hours instead of 1.
+
+Answer: **A** (the operator, 2026-12-30; brief 287; decision log, 2026-12-30).
 
 **Option A built:** `omitClaudeMd: true` in `.claude/agents/verifier.md`'s frontmatter, the path of the [documentation style guide](../../standards/documentation.md#setup-guides) in both of its citations of the setup-guide rules, and a note in the [agent setup README](../../agents/README.md#agents), in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991). The operator merges it, since `.claude/agents/` is on the merge gate's path list. The trial run of the verifier, which the main session runs, follows the merge.
 
@@ -274,7 +274,7 @@ Recommendation re-checked 2026-12-30: the guard hook is now confirmed to fire on
 - **The size check's switch to a failure** (decision 4; [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)): `AGENTS.md` is now under the 24 KiB budget, but the `agents-size` pre-commit hook and the workflow step above still run `tools/check_agents_size.py` without `--fail`, so it only warns.
 - **The shared-rule check** in `doc-checks` (decision 6): being built.
 - **The README's generated part** (decision 6, "generated in part from the files so it cannot drift"): being built.
-- **`omitClaudeMd` for the read-only agents:** [pending the operator](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents); option A is built in a draft pull request held for the answer.
+- **`omitClaudeMd` for the read-only agents:** [answered A](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents) by the operator on 2026-12-30 (brief 287); option A is built in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991), which the operator merges, and a trial run of the verifier follows the merge.
 
 ## Test
 
