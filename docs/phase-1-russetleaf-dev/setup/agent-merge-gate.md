@@ -13,7 +13,7 @@ The step-by-step procedure for the merge gate of decision brief 259, option D (a
 Have these ready:
 
 - **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), signed in on `https://github.com` in the browser, with a YubiKey. GitHub may ask to confirm access (its **sudo mode**) before an App's settings are saved; GitHub's pages do not say whether it does, so this is checked on the screen: choose the security key, touch the YubiKey (no PIN); if GitHub asks for the account's password instead, it is in the Bitwarden item `GitHub personal - operator login`.
-- **The GitHub CLI** signed in as the operator, with the `read:org` scope (or `admin:org`), to read the installations, and the `repo` scope, to set repository variables; with decision 7, option A's organization variable, the `admin:org` scope, which GitHub's API needs to read an organization's Actions variables.
+- **The GitHub CLI** signed in as the operator, with the `read:org` scope (or `admin:org`), to read the installations, and the `repo` scope, to read repository variables; with decision 7, option A's organization variable, the `admin:org` scope, which GitHub's API needs to read an organization's Actions variables.
 - **The App `russetleaf-agent-push`,** created, installed and checked by Parts 1 to 7 of the [agent push App setup guide](agent-push-app.md).
 - **For Part 5:** the `merge-gate` workflow (`.github/workflows/merge-gate.yml`, pushed by the operator over SSH, since agent pushes refuse workflow files) merged to `main` in each of the four repositories the ruleset covers, and the check of [pull request #924](https://github.com/russetleaf/russetleaf-docs/pull/924) merged. A required check whose workflow is not on `main` never reports, so every merge would wait on it.
 - **For Part 6:** [pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926) merged, and `rl-agent-gh` installed to `~/.local/bin` by `scripts/workstation/setup-ubuntu.sh`.
@@ -26,7 +26,7 @@ Names used in this guide, from the [naming standard](../../standards/naming.md):
 | The agents' App for pull requests, Variant A | `russetleaf-agent-push` (the existing App) |
 | The agents' App for pull requests, Variant B | `russetleaf-agent-pr` (proposed; **PENDING decision 3: the agents' App identity**) |
 | Variant B's keyring item | label `GitHub russetleaf-agent-pr - app private key`, attributes `service` `russetleaf-agent-pr`, `kind` `private-key`, `app-id`, `installation-id` |
-| The Actions variable that names the approver | `MERGE_GATE_APPROVER`: an organization variable of `russetleaf`, visible to the four repositories below (decision 7, option A), or a repository variable in each of `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress` (the per-repository form of decision 7, option A) |
+| The Actions variable that names the approver | `MERGE_GATE_APPROVER`: an organization variable of `russetleaf`, visible to `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress` (decision 7, option A) |
 | The required check, and its ruleset | `merge-gate` |
 | The marker that turns the agents' App on for pull requests | `~/.config/russetleaf/agent-app-in-force` |
 | The workstation user account that holds the operator's `gh` sign-in, decision 2, option A | `rl-operator` (proposed in the spec, with a rule for the naming standard; **PENDING decision 2**) |
@@ -51,7 +51,7 @@ Read-only: the signed-in account owns the organization, the agents' App and its 
     done
     ```
 
-    **Expected:** signed in as the operator's account, with `read:org` or `admin:org` and `repo` among the token's scopes (if not, run `gh auth refresh -s read:org,repo`, which opens the browser for GitHub's device sign-in); `russetleaf role: admin`; one line for `russetleaf-agent-push`, `{"app_slug":"russetleaf-agent-push","repository_selection":"selected","permissions":{"contents":"write","metadata":"read"}}` (the keys may come in another order), and, before Variant B is carried out, no line for `russetleaf-agent-pr`; and, for each of the four repositories, an error that the variable is not found. If the App already has `"pull_requests":"write"` (and, with decision 4, option B, `"checks":"read"`), Part 2A is done: go on with Part 3. If a repository already has the variable, Part 4 checks its value.
+    **Expected:** signed in as the operator's account, with `read:org` or `admin:org` and `repo` among the token's scopes (if not, run `gh auth refresh -s read:org,repo`, which opens the browser for GitHub's device sign-in); `russetleaf role: admin`; one line for `russetleaf-agent-push`, `{"app_slug":"russetleaf-agent-push","repository_selection":"selected","permissions":{"contents":"write","metadata":"read"}}` (the keys may come in another order), and, before Variant B is carried out, no line for `russetleaf-agent-pr`; and, for each of the four repositories, an error that the variable is not found. If the App already has `"pull_requests":"write"` (and, with decision 4, option B, `"checks":"read"`), Part 2A is done: go on with Part 3. If a repository already has the variable, it would override the organization variable of Part 4, whose step 4 has it deleted.
 
 ## Part 2A: Widen the existing app (variant A)
 
@@ -59,11 +59,11 @@ Read-only: the signed-in account owns the organization, the agents' App and its 
 
 GitHub's page: [modifying a GitHub App registration](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration).
 
-1. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Your organizations**, and click **Settings** to the right of `russetleaf`. <!-- style: allow -->
+1. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Your organizations**, and click **Settings** to the right of `russetleaf`. **Expected:** the organization's settings page, with **russetleaf** at the top of the left sidebar and **Developer settings** listed in it. <!-- style: allow -->
 2. In the left sidebar, click **Developer settings**, then **GitHub Apps**, then **Edit** to the right of `russetleaf-agent-push`. **Expected:** the App's settings page.
 3. In the GitHub Apps settings sidebar, click **Permissions & events**. **Expected:** the sections **Repository permissions**, **Organization permissions** and **Account permissions**. Read-only check, on this screen: under **Repository permissions**, **Contents** shows **Read and write** and **Metadata** shows **Read-only**, and every other entry shows **No access**; if not, stop, since the App differs from the agent push App guide.
-4. Under **Repository permissions**, in the dropdown next to **Pull requests**, select **Read and write**. **Decision 4, option B only:** also, in the dropdown next to **Checks**, select **Read-only**. Leave every other permission as it is.
-5. Under **Add a note to users** (GitHub calls it optional), enter: `Agents open, edit and merge pull requests as this App (decision brief 259, option D).`
+4. Under **Repository permissions**, in the dropdown next to **Pull requests**, select **Read and write**. **Decision 4, option B only:** also, in the dropdown next to **Checks**, select **Read-only**. Leave every other permission as it is. **Expected:** the dropdown next to **Pull requests** shows **Read and write**, the one next to **Checks** shows **No access** (decision 4, option A) or **Read-only** (decision 4, option B), **Contents** still shows **Read and write**, **Metadata** **Read-only**, and every other entry **No access**; nothing is saved yet.
+5. Under **Add a note to users** (GitHub calls it optional), enter: `Agents open, edit and merge pull requests as this App (decision brief 259, option D).` **Expected:** the box shows exactly that sentence, and the **Save changes** button is at the bottom of the page.
 6. Click **Save changes**. **Expected:** the page saves (GitHub's page does not describe the message shown; check on the screen), **Pull requests** shows **Read and write**, and **Checks** shows **No access** (decision 4, option A) or **Read-only** (decision 4, option B). The installation keeps its old permissions until Part 3: "Updated permissions won't take effect on an installation or user authorization until the new permissions are approved."
 7. **Check that the approval email reached the owner's address.** "GitHub will send an email to each organization owner or user, notifying them of the request to update the app's permissions" ([modifying a GitHub App registration](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration)). Open the mailbox of the operator's personal GitHub account's primary email address (listed at `https://github.com/settings/emails`), and look in the inbox and the spam folder for GitHub's message about the permission request of `russetleaf-agent-push`. GitHub's page gives neither its sender nor its subject, so check on the screen. **Expected:** one message naming `russetleaf-agent-push` and the **Pull requests** permission (with decision 4, option B, also **Checks**), with a link to review the request. If none arrives within about 15 minutes, check the address at `https://github.com/settings/emails` and the email settings at `https://github.com/settings/notifications`, and approve from the installation's page (Part 3) meanwhile.
 
@@ -82,6 +82,9 @@ GitHub's pages: [registering a GitHub App](https://docs.github.com/en/apps/creat
     - **Webhook:** clear **Active**.
     - **Permissions:** under **Repository permissions**, set **Contents** to **Read and write** and **Pull requests** to **Read and write**; check on the screen that **Metadata** shows **Read-only**, and set it if not. **Decision 4, option B only:** also set **Checks** to **Read-only**. Leave every other permission at **No access**.
     - **Where can this GitHub App be installed?:** **Only on this account**.
+
+    **Expected:** before anything is submitted, the form shows the name `russetleaf-agent-pr`, the description and homepage URL above, **Active** under **Webhook** cleared, **Contents** and **Pull requests** at **Read and write**, **Metadata** at **Read-only**, **Checks** at **No access** (decision 4, option A) or **Read-only** (decision 4, option B), every other permission at **No access**, and **Only on this account** selected.
+
 3. Click **Create GitHub App**. **Expected:** the App's settings page, showing **App ID**. If GitHub reports that the name is in use, stop: a new name needs the naming standard and the spec changed first.
 4. In the left sidebar, click **Credentials**, then **Key pairs**, then **New key**. **Expected:** the browser downloads `russetleaf-agent-pr.<date>.private-key.pem` to `~/Downloads` (GitHub's page names no file; check the name in the browser's downloads list), and the page lists the key with its SHA256 fingerprint.
 5. In the left sidebar, click **Install App**, then **Install** next to `russetleaf`. Select **Only select repositories**, choose `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress`, and click **Install**. **Expected:** the installation's settings page, listing the four repositories. Then store the key in the keyring, with the two IDs read from GitHub's API. If the login keyring is locked, GNOME asks for the password of the keyring, which is the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`; otherwise nothing prompts:
@@ -158,7 +161,12 @@ GitHub's pages: [approving updated permissions for a GitHub App](https://docs.gi
 The `merge-gate` check reads the approver as a numeric GitHub user ID only, from the Actions variable `MERGE_GATE_APPROVER` (the workflow reads `vars.MERGE_GATE_APPROVER`, which an organization variable or a repository variable of that name both supply), and refuses a login; a missing or non-numeric value makes every production merge fail closed ([pull request #924](https://github.com/russetleaf/russetleaf-docs/pull/924)). A login can be renamed and then taken by another account; the numeric ID cannot. The ID comes from GitHub's API for the signed-in account, `GET /user` ([get the authenticated user](https://docs.github.com/en/rest/users/users#get-the-authenticated-user)), whose `id` is an integer. The variable reaches each of the four repositories whose `merge-gate` workflow reads it. Its name follows GitHub's rules for configuration variables: "Can only contain alphanumeric characters (`[a-z]`, `[A-Z]`, `[0-9]`) or underscores (`_`)" and "Must not start with the `GITHUB_` prefix" ([variables reference](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)).
 <!-- vale on -->
 
-**PENDING decision 7: the approver.** The operator is the drafted approver, as [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202) assumes (with decision 2, option C, the approver is the account `russetleaf-approver` instead, and step 1 reads its ID); whether `russetleaf-llm-summarizer` also gets the variable is **PENDING decision 9**. Two variants follow step 1: **decision 7, option A**, as the spec words it, an organization Actions variable set by OpenTofu in `russetleaf-infra/envs/github` (steps 2 to 5 under "If decision 7 is A: the organization variable"); and the per-repository form of decision 7, option A, a repository variable in each of the four repositories, set with `gh` (steps 2 and 3 under "If decision 7 is A in its per-repository form: repository variables"), which needs no `envs/github` change but four places to keep in step. Decision 7's options B (`CODEOWNERS`) and C (any admin's approval) set no variable, so with either this part is skipped.
+**PENDING decision 7: the approver.** The operator is the drafted approver, as [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202) assumes (with decision 2, option C, the approver is the account `russetleaf-approver` instead, and step 1 reads its ID); whether `russetleaf-llm-summarizer` also gets the variable is **PENDING decision 9**. This part is carried out only if decision 7 is A: an organization Actions variable set by OpenTofu in `russetleaf-infra/envs/github`. Decision 7's options B (`CODEOWNERS`) and C (any admin's approval) set no variable, so with either this part is skipped.
+
+**Decision 7, option A.** The variable is a resource in `russetleaf-infra/envs/github`, created by the same merge and apply as the rulesets in Part 5, and only an organization owner can change it. GitHub's [variables reference](https://docs.github.com/en/actions/reference/workflows-and-actions/variables): "If a variable with the same name exists at multiple levels, the variable at the lowest level takes precedence." So a repository variable named `MERGE_GATE_APPROVER` would override the organization's; step 4 checks that none exists.
+
+> [!NOTE]
+> The OpenTofu resource in step 2 (`github_actions_organization_variable` and its arguments) is checked only against Pulumi's bridged documentation of the GitHub provider, pending a check against the provider's own documentation for version 6.13.0.
 
 1. **Find the numeric user ID** (read-only):
 
@@ -167,13 +175,6 @@ The `merge-gate` check reads the approver as a numeric GitHub user ID only, from
     ```
 
     **Expected:** `login:` and the operator's own login (if another account is shown, stop and sign the GitHub CLI in as the operator with `gh auth login`), then `id:` and a number. With decision 2, option C, run `gh api users/russetleaf-approver --jq '"login: \(.login), id: \(.id)"'` instead, and in every later step of this part read `gh api users/russetleaf-approver --jq .id` where the commands read `gh api user --jq .id`. **Expected:** `login: russetleaf-approver, id:` and a number.
-
-### If decision 7 is A: the organization variable
-
-**Decision 7, option A.** The variable is a resource in `russetleaf-infra/envs/github`, created by the same merge and apply as the rulesets in Part 5, and only an organization owner can change it. GitHub's [variables reference](https://docs.github.com/en/actions/reference/workflows-and-actions/variables): "If a variable with the same name exists at multiple levels, the variable at the lowest level takes precedence." So a repository variable named `MERGE_GATE_APPROVER` would override the organization's; step 4 checks that none exists.
-
-> [!NOTE]
-> The OpenTofu resource in step 2 (`github_actions_organization_variable` and its arguments) is checked only against Pulumi's bridged documentation of the GitHub provider, pending a check against the provider's own documentation for version 6.13.0.
 
 2. **Check the variable in the plan** (read-only): open `https://github.com/russetleaf/russetleaf-infra/pull/202`, click the **Checks** tab, click the `plan-github` job, and read its summary. Then read the four repositories' IDs:
 
@@ -204,29 +205,6 @@ The `merge-gate` check reads the approver as a numeric GitHub user ID only, from
     **Expected:** `organization: MERGE_GATE_APPROVER matches the user ID`; `visibility: selected`; `repositories: russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress`; and, for each of the four repositories, `<repository>: no repository variable`. The `repositories` call answers `409` unless the variable's visibility is `selected`; a `409` there means the visibility differs from step 2's plan, so stop. If GitHub refuses the organization calls with `403`, run `gh auth refresh -s admin:org`, which opens the browser for GitHub's device sign-in, and run the block again. If a repository variable is set, delete it with `gh variable delete MERGE_GATE_APPROVER -R russetleaf/<repository>` and run the block again.
 
 5. **Check it on the screen:** go to `https://github.com`, click the profile picture in the upper-right corner, then **Your organizations**, and click **Settings** to the right of `russetleaf`; in the sidebar's **Security and quality** section, select **Secrets and variables**, then click **Actions**; click the **Variables** tab. **Expected:** `MERGE_GATE_APPROVER` listed under the organization variables, with the number step 1 printed; and, as a check on the screen (GitHub's pages do not describe this label), that it shows as available to four repositories. Change nothing here: the value is OpenTofu's, and a change on the screen is drift. <!-- style: allow -->
-
-### If decision 7 is A in its per-repository form: repository variables
-
-**The per-repository form of decision 7, option A** (the numeric ID, kept as a repository variable in each repository rather than one organization variable).
-
-2. **Set the variable in the four repositories,** from GitHub's API, so no number is typed by hand ([`gh variable set`](https://cli.github.com/manual/gh_variable_set)), and check each value:
-
-    ```bash
-    uid="$(gh api user --jq .id)"
-    if [[ "${uid}" =~ ^[0-9]+$ ]]; then
-      for repo in russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress; do
-        gh variable set MERGE_GATE_APPROVER -R "russetleaf/${repo}" --body "${uid}"
-        [ "$(gh variable get MERGE_GATE_APPROVER -R "russetleaf/${repo}")" = "${uid}" ] \
-          && echo "${repo}: MERGE_GATE_APPROVER matches the user ID" || echo "${repo}: MERGE_GATE_APPROVER DIFFERS"
-      done
-    else
-      echo "user ID not read"
-    fi
-    ```
-
-    **Expected:** for each of the four repositories, `<repository>: MERGE_GATE_APPROVER matches the user ID` (`gh` prints its own `✓ Created variable` line only when its output is a terminal). If `user ID not read` is printed, nothing was set: run step 1 again.
-
-3. **Check one repository on the screen,** where the variable is created by hand ([store information in variables](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables)): open `https://github.com/russetleaf/russetleaf-docs`; under the repository name, click **Settings**; in the **Security and quality** section of the sidebar, select **Secrets and variables**, then click **Actions**; click the **Variables** tab. **Expected:** `MERGE_GATE_APPROVER` listed under the repository variables, with the number step 1 printed. Where step 2 cannot be run, the same page creates the variable: click **New repository variable**, enter `MERGE_GATE_APPROVER` in the **Name** field and the number from step 1 in the **Value** field, and click **Add variable**; then run step 2's check again.
 
 ## Part 5: Apply the `merge-gate` rulesets
 
@@ -443,7 +421,7 @@ Deleting the marker turns the refusals off again. The marker is created by the o
 
 - [ ] `gh api orgs/russetleaf/installations` lists the agents' App with `contents: write`, `metadata: read` and `pull_requests: write` only (decision 4, option A) or also `checks: read` (decision 4, option B), on its selected repositories (Part 3 for Variant A, Part 2B for Variant B).
 - [ ] Variant B only: one keyring item `GitHub russetleaf-agent-pr - app private key`, whose fingerprint matches the App's only key, and no `russetleaf-agent-pr.*.private-key.pem` left in `~/Downloads` (Part 2B).
-- [ ] `MERGE_GATE_APPROVER` holds the numeric user ID of the approver: as the organization variable, visible to the four repositories, with no repository variable of that name (decision 7, option A), or in each of the four repositories (its per-repository form) (Part 4).
+- [ ] `MERGE_GATE_APPROVER` holds the numeric user ID of the approver: as the organization variable, visible to the four repositories, with no repository variable of that name (decision 7, option A; Part 4).
 - [ ] The operator's `gh` sign-in is out of the agents' reach as decision 2 sets: with option A, `gh auth status` in the operator's own account reports no sign-in and the sign-in lives in `rl-operator`; with option B, the guard hook's tests pass and the marker exists; with option C, `russetleaf-approver` has write access to the four repositories and is the approver (Part 7).
 - [ ] Each of the four repositories has an active `merge-gate` ruleset that requires the check `merge-gate`, with one bypass actor, a user in the mode `pull_request` (Part 5).
 - [ ] A test pull request with its **Change** section filled, merged by the agents' App with `rl-agent-gh pr merge --squash`, is refused until the operator approves its head commit, and merges after it (the spec's acceptance criteria; Parts 6 and 7 done).
@@ -451,7 +429,7 @@ Deleting the marker turns the refusals off again. The marker is created by the o
 ## If something goes wrong
 
 - **Every merge waits on `merge-gate`:** the workflow is not on `main` in that repository, or it fails. Open the pull request's **Checks** tab; if no `merge-gate` run exists, push the workflow to `main` over SSH; in an emergency, the operator disables the ruleset ([managing rulesets for a repository](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository)): open the repository's home page (such as `https://github.com/russetleaf/russetleaf-docs`); under the repository name, click **Settings**; in the left sidebar, under **Code, planning, and automation**, click **Rules**, then **Rulesets** (GitHub's page reads "click **Rulesets**, then click **Rulesets**"; follow the screen); on the **Rulesets** page, click `merge-gate`; set the ruleset's status to **Disabled**; at the bottom of the page, click **Save changes**. **Expected:** the **Rulesets** page shows `merge-gate` as disabled, and the pull request no longer waits on `merge-gate`. The drift check reports the change until the code matches; set the status back to **Active** the same way once the workflow is fixed.
-- **Every production merge fails with no approver:** `MERGE_GATE_APPROVER` is missing or not a number in that repository, or (decision 7, option A) the organization variable is not visible to it, or a repository variable of that name overrides it; run Part 4's checks again.
+- **Every production merge fails with no approver:** the organization variable `MERGE_GATE_APPROVER` is missing, not a number or not visible to that repository, or a repository variable of that name overrides it; run Part 4's checks again.
 - **The agents' token is refused with `403` on a pull request:** the installation has not approved **Pull requests** (Variant A: Part 3), or the repository is not in the installation.
 
 ## References
@@ -465,5 +443,4 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - GitHub: ["Get the authenticated user"](https://docs.github.com/en/rest/users/users#get-the-authenticated-user) (`id`, an integer), checked 2026-12-30
 - GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**) and ["Managing rulesets for a repository"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository) (**Rulesets**, **Disabled**, **Save changes**), checked 2026-12-30
 - GitHub: ["Reviewing deployments"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments) (**Review deployments**, **Approve and deploy**), checked 2026-12-30
-- GitHub CLI: ["gh variable set"](https://cli.github.com/manual/gh_variable_set), checked 2026-12-29
 - GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (the credential store and the fallback file) and GitHub: ["Pricing"](https://github.com/pricing) (the Team plan's seat price), checked 2026-12-30 for the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md)
