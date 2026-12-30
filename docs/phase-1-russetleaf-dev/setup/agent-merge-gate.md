@@ -161,12 +161,12 @@ GitHub's pages: [approving updated permissions for a GitHub App](https://docs.gi
 The `merge-gate` check reads the approver as a numeric GitHub user ID only, from the Actions variable `MERGE_GATE_APPROVER` (the workflow reads `vars.MERGE_GATE_APPROVER`, which an organization variable or a repository variable of that name both supply), and refuses a login; a missing or non-numeric value makes every production merge fail closed ([pull request #924](https://github.com/russetleaf/russetleaf-docs/pull/924)). A login can be renamed and then taken by another account; the numeric ID cannot. The ID comes from GitHub's API for the signed-in account, `GET /user` ([get the authenticated user](https://docs.github.com/en/rest/users/users#get-the-authenticated-user)), whose `id` is an integer. The variable reaches each of the four repositories whose `merge-gate` workflow reads it. Its name follows GitHub's rules for configuration variables: "Can only contain alphanumeric characters (`[a-z]`, `[A-Z]`, `[0-9]`) or underscores (`_`)" and "Must not start with the `GITHUB_` prefix" ([variables reference](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)).
 <!-- vale on -->
 
-**PENDING decision 7: the approver.** The operator is the drafted approver, as [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202) assumes (with decision 2, option C, the approver is the account `russetleaf-approver` instead, and step 1 reads its ID); whether `russetleaf-llm-summarizer` also gets the variable is **PENDING decision 9**. This part is carried out only if decision 7 is A: an organization Actions variable set by OpenTofu in `russetleaf-infra/envs/github`. Decision 7's options B (`CODEOWNERS`) and C (any admin's approval) set no variable, so with either this part is skipped.
+**PENDING decision 7: the approver.** The operator is the drafted approver, the user whose ID [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202) reserves (with decision 2, option C, the approver is the account `russetleaf-approver` instead, and step 1 reads its ID); whether `russetleaf-llm-summarizer` also gets the variable is **PENDING decision 9**. This part is carried out only if decision 7 is A: an organization Actions variable. Decision 7's options B (`CODEOWNERS`) and C (any admin's approval) set no variable, so with either this part is skipped.
 
-**Decision 7, option A.** The variable is a resource in `russetleaf-infra/envs/github`, created by the same merge and apply as the rulesets in Part 5, and only an organization owner can change it. GitHub's [variables reference](https://docs.github.com/en/actions/reference/workflows-and-actions/variables): "If a variable with the same name exists at multiple levels, the variable at the lowest level takes precedence." So a repository variable named `MERGE_GATE_APPROVER` would override the organization's; step 4 checks that none exists.
+**Decision 7, option A.** Pull request #202 creates no variable: it only reserves the OpenTofu variable `merge_gate_approver_id`, used by no resource, and its comment says the resource "is added once the operator answers". So Part 5's apply does not set `MERGE_GATE_APPROVER`. It is set in one of two ways, chosen with decision 7's answer: by hand, with the GitHub CLI (step 2), or by a later `russetleaf-infra` change that adds it as a resource of `envs/github` (step 3). Only an organization owner can change an organization variable either way. GitHub's [variables reference](https://docs.github.com/en/actions/reference/workflows-and-actions/variables): "If a variable with the same name exists at multiple levels, the variable at the lowest level takes precedence." So a repository variable named `MERGE_GATE_APPROVER` would override the organization's; step 4 checks that none exists.
 
 > [!NOTE]
-> The OpenTofu resource in step 2 (`github_actions_organization_variable` and its arguments) is checked only against Pulumi's bridged documentation of the GitHub provider, pending a check against the provider's own documentation for version 6.13.0.
+> The OpenTofu resource in step 3 (`github_actions_organization_variable` and its arguments) is checked only against Pulumi's bridged documentation of the GitHub provider, pending a check against the provider's own documentation for version 6.13.0.
 
 1. **Find the numeric user ID** (read-only):
 
@@ -176,7 +176,19 @@ The `merge-gate` check reads the approver as a numeric GitHub user ID only, from
 
     **Expected:** `login:` and the operator's own login (if another account is shown, stop and sign the GitHub CLI in as the operator with `gh auth login`), then `id:` and a number. With decision 2, option C, run `gh api users/russetleaf-approver --jq '"login: \(.login), id: \(.id)"'` instead, and in every later step of this part read `gh api users/russetleaf-approver --jq .id` where the commands read `gh api user --jq .id`. **Expected:** `login: russetleaf-approver, id:` and a number.
 
-2. **Check the variable in the plan** (read-only): open `https://github.com/russetleaf/russetleaf-infra/pull/202`, click the **Checks** tab, click the `plan-github` job, and read its summary. Then read the four repositories' IDs:
+2. **Set by hand** (**PENDING decision 7: carry out this step or step 3, as the answer sets**): set the organization variable to the numeric ID, visible to the four repositories only ([`gh variable set`](https://cli.github.com/manual/gh_variable_set)):
+
+    ```bash
+    uid="$(gh api user --jq .id)"
+    [[ "${uid}" =~ ^[0-9]+$ ]] \
+      && gh variable set MERGE_GATE_APPROVER --org russetleaf --visibility selected \
+        --repos russetleaf-docs,russetleaf-gitops,russetleaf-infra,russetleaf-wordpress --body "${uid}" \
+      || echo "NOT set: the user ID is not a number"
+    ```
+
+    **Expected:** a line saying the variable `MERGE_GATE_APPROVER` was created for `russetleaf` (the wording is on the screen, not in the manual), and no `NOT set` line. If GitHub refuses with `403`, run `gh auth refresh -s admin:org`, which opens the browser for GitHub's device sign-in, and run the block again. Then go on with step 4.
+
+3. **Or set it with a later `russetleaf-infra` change** (**PENDING decision 7**), instead of step 2: open that pull request, click the **Checks** tab, click the `plan-github` job, and read its summary. Then read the four repositories' IDs:
 
     ```bash
     gh api user --jq '"user ID: \(.id)"'
@@ -185,9 +197,7 @@ The `merge-gate` check reads the approver as a numeric GitHub user ID only, from
     done
     ```
 
-    **Expected:** the plan adds one `github_actions_organization_variable` with `variable_name = "MERGE_GATE_APPROVER"`, `value` equal to the `user ID:` number, `visibility = "selected"`, and `selected_repository_ids` holding exactly the four numbers the loop prints, one per repository. If the plan has no such resource, or a different value or visibility, stop: the pull request differs from decision 7, option A.
-
-3. **Apply it:** carry out Part 5's steps 1 to 3, which merge [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202) and approve its apply. **Expected:** the job `apply-github` finishes with a green check, as Part 5, step 3 expects.
+    **Expected:** the plan adds one `github_actions_organization_variable` with `variable_name = "MERGE_GATE_APPROVER"`, `value` equal to the `user ID:` number, `visibility = "selected"`, and `selected_repository_ids` holding exactly the four numbers the loop prints, one per repository. If the plan has no such resource, or a different value or visibility, stop: the pull request differs from decision 7, option A. Then merge that pull request and approve its apply as Part 5's steps 2 and 3 do for pull request #202. **Expected:** the job `apply-github` finishes with a green check.
 4. **Check the variable:**
 
     ```bash
@@ -202,13 +212,13 @@ The `merge-gate` check reads the approver as a numeric GitHub user ID only, from
     done
     ```
 
-    **Expected:** `organization: MERGE_GATE_APPROVER matches the user ID`; `visibility: selected`; `repositories: russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress`; and, for each of the four repositories, `<repository>: no repository variable`. The `repositories` call answers `409` unless the variable's visibility is `selected`; a `409` there means the visibility differs from step 2's plan, so stop. If GitHub refuses the organization calls with `403`, run `gh auth refresh -s admin:org`, which opens the browser for GitHub's device sign-in, and run the block again. If a repository variable is set, delete it with `gh variable delete MERGE_GATE_APPROVER -R russetleaf/<repository>` and run the block again.
+    **Expected:** `organization: MERGE_GATE_APPROVER matches the user ID`; `visibility: selected`; `repositories: russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress`; and, for each of the four repositories, `<repository>: no repository variable`. The `repositories` call answers `409` unless the variable's visibility is `selected`; a `409` there means the visibility differs from step 2 or step 3, so stop. If GitHub refuses the organization calls with `403`, run `gh auth refresh -s admin:org`, which opens the browser for GitHub's device sign-in, and run the block again. If a repository variable is set, delete it with `gh variable delete MERGE_GATE_APPROVER -R russetleaf/<repository>` and run the block again.
 
-5. **Check it on the screen:** go to `https://github.com`, click the profile picture in the upper-right corner, then **Your organizations**, and click **Settings** to the right of `russetleaf`; in the sidebar's **Security and quality** section, select **Secrets and variables**, then click **Actions**; click the **Variables** tab. **Expected:** `MERGE_GATE_APPROVER` listed under the organization variables, with the number step 1 printed; and, as a check on the screen (GitHub's pages do not describe this label), that it shows as available to four repositories. Change nothing here: the value is OpenTofu's, and a change on the screen is drift. <!-- style: allow -->
+5. **Check it on the screen:** go to `https://github.com`, click the profile picture in the upper-right corner, then **Your organizations**, and click **Settings** to the right of `russetleaf`; in the sidebar's **Security and quality** section, select **Secrets and variables**, then click **Actions**; click the **Variables** tab. **Expected:** `MERGE_GATE_APPROVER` listed under the organization variables, with the number step 1 printed; and, as a check on the screen (GitHub's pages do not describe this label), that it shows as available to four repositories. Change nothing here: a value set by step 2 changes only with the same command, and a value set by step 3 is OpenTofu's, where a change on the screen is drift. <!-- style: allow -->
 
 ## Part 5: Apply the `merge-gate` rulesets
 
-**PENDING decision 3: the agents' App identity, decision 5: the App on `main-updates`, decision 7: the approver, decision 8: the bypass design, and decision 9: `russetleaf-llm-summarizer`.** The rulesets are written in [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202): a ruleset `merge-gate` on the default branch of `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress` that requires the check `merge-gate`, with the approver alone as its bypass actor (mode `pull_request`) and no App on its bypass list. They are applied by `russetleaf-infra`'s pipeline: a merge to `main` runs `opentofu-apply`, which waits in the environment `apply` for the operator's approval and then applies the plan that `opentofu-pr` saved for the pull request. The merge is a production change, so it is the operator's.
+**PENDING decision 3: the agents' App identity, decision 5: the App on `main-updates`, decision 7: the approver, decision 8: the bypass design, and decision 9: `russetleaf-llm-summarizer`.** The rulesets are written in [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202): a ruleset `merge-gate` on the default branch of `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress` that requires the check `merge-gate`, in a ruleset of its own in every case, never in the ruleset `main`. By default it has no bypass actor (decision 8, option A); only with the OpenTofu variable `merge_gate_operator_bypass` set to true (decision 8, option B) does it gain one, the operator as `OrganizationAdmin` in mode `pull_request`. No App is on its bypass list in either case. They are applied by `russetleaf-infra`'s pipeline: a merge to `main` runs `opentofu-apply`, which waits in the environment `apply` for the operator's approval and then applies the plan that `opentofu-pr` saved for the pull request. The merge is a production change, so it is the operator's.
 
 1. **Check first** (read-only):
 
@@ -237,7 +247,11 @@ The `merge-gate` check reads the approver as a numeric GitHub user ID only, from
     done
     ```
 
-    **Expected:** for each repository, `{"enforcement":"active","bypass":[{"actor_type":"User","bypass_mode":"pull_request"}],"checks":["merge-gate"]}` (keys in any order): one bypass actor, a user, and no `Integration`.
+    **Expected, decision 8, option A** (the default): for each repository, `{"enforcement":"active","bypass":[],"checks":["merge-gate"]}` (keys in any order): no bypass actor at all.
+
+    **Expected, decision 8, option B** (`merge_gate_operator_bypass` set to true): for each repository, `{"enforcement":"active","bypass":[{"actor_type":"OrganizationAdmin","bypass_mode":"pull_request"}],"checks":["merge-gate"]}` (keys in any order): one bypass actor, the organization's owners, and no `Integration`.
+
+    If a repository shows any other bypass list, stop: the ruleset differs from the answer to decision 8.
 
 ## Part 6: Turn on the agents' app for pull requests
 
@@ -423,7 +437,7 @@ Deleting the marker turns the refusals off again. The marker is created by the o
 - [ ] Variant B only: one keyring item `GitHub russetleaf-agent-pr - app private key`, whose fingerprint matches the App's only key, and no `russetleaf-agent-pr.*.private-key.pem` left in `~/Downloads` (Part 2B).
 - [ ] `MERGE_GATE_APPROVER` holds the numeric user ID of the approver: as the organization variable, visible to the four repositories, with no repository variable of that name (decision 7, option A; Part 4).
 - [ ] The operator's `gh` sign-in is out of the agents' reach as decision 2 sets: with option A, `gh auth status` in the operator's own account reports no sign-in and the sign-in lives in `rl-operator`; with option B, the guard hook's tests pass and the marker exists; with option C, `russetleaf-approver` has write access to the four repositories and is the approver (Part 7).
-- [ ] Each of the four repositories has an active `merge-gate` ruleset that requires the check `merge-gate`, with one bypass actor, a user in the mode `pull_request` (Part 5).
+- [ ] Each of the four repositories has an active `merge-gate` ruleset that requires the check `merge-gate`, with no bypass actor (decision 8, option A) or one, `OrganizationAdmin` in the mode `pull_request` (decision 8, option B) (Part 5).
 - [ ] A test pull request with its **Change** section filled, merged by the agents' App with `rl-agent-gh pr merge --squash`, is refused until the operator approves its head commit, and merges after it (the spec's acceptance criteria; Parts 6 and 7 done).
 
 ## If something goes wrong
