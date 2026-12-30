@@ -15,7 +15,8 @@ set -Eeuo pipefail
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
 # reminders kept in reminders/, and rl-agent-push, the background agents' push
-# command, in ~/.local/bin with its token module beside it. Safe to
+# command, in ~/.local/bin with its token module beside it, and rl-agent-gh, their
+# gh wrapper, with its modules in ~/.local/lib/rl-agent-gh. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
 # rerun also upgrades the packages it installs, if newer versions exist.
 #
@@ -87,6 +88,8 @@ function init_script() {
   readonly SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
   # rl-agent-push and its token module, outside every clone (agent push credential spec, item 4)
   readonly LOCAL_BIN_DIR="${HOME}/.local/bin"
+  # rl-agent-gh's modules, the only folder it loads them from (agent-merge-gate spec, decision 4)
+  readonly AGENT_GH_LIB_DIR="${HOME}/.local/lib/rl-agent-gh"
   # The tests point this at a test file, to check the print-spool setting
   readonly CUPSD_CONF="${RL_CUPSD_CONF:-/etc/cups/cupsd.conf}"
   # The tests point this at a test folder of netplan files
@@ -737,6 +740,33 @@ function install_agent_push() {
 }
 
 ########################################
+# Install rl-agent-gh, the background agents' gh wrapper (agent-merge-gate spec,
+# Approach (d) and decision 4's control (i)): tools/agent_gh.py as
+# ~/.local/bin/rl-agent-gh (mode 0555), and the modules it loads,
+# agent_push.py and agent_push_token.py, in AGENT_GH_LIB_DIR (files 0444, folder
+# 0555), the only place it loads them from, so an edited copy in a clone is
+# never loaded. The folder is made writable only while a rerun replaces them.
+# Globals:
+#   AGENT_GH_LIB_DIR, LOCAL_BIN_DIR, SCRIPT_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_agent_gh() {
+  local tools_dir="${SCRIPT_DIR}/../../tools"
+  local module
+
+  log_step "rl-agent-gh (${LOCAL_BIN_DIR}, ${AGENT_GH_LIB_DIR})"
+  mkdir -p "${LOCAL_BIN_DIR}"
+  # install -d sets the mode of a folder that already exists, too
+  install -d -m 0755 "${AGENT_GH_LIB_DIR}"
+  for module in agent_push.py agent_push_token.py; do
+    install -m 0444 "${tools_dir}/${module}" "${AGENT_GH_LIB_DIR}/${module}"
+  done
+  install -d -m 0555 "${AGENT_GH_LIB_DIR}"
+  install -m 0555 "${tools_dir}/agent_gh.py" "${LOCAL_BIN_DIR}/rl-agent-gh"
+}
+
+########################################
 # Whether ClamAV's main and daily signature databases are in CLAMAV_DB_DIR, as
 # clamd's units require (a .cvd or .cld file, or an .inc folder, for each)
 # Globals:
@@ -965,6 +995,7 @@ function main() {
   install_update_timers
   install_reminders
   install_agent_push
+  install_agent_gh
   print_next_steps
 }
 

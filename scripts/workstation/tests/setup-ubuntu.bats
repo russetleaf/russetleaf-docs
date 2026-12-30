@@ -20,6 +20,22 @@ load helpers
 bats_require_minimum_version 1.5.0
 
 ########################################
+# Make rl-agent-gh's read-only module folder writable again, so bats can remove
+# the test's folder
+# Globals:
+#   BATS_TEST_TMPDIR (read)
+# Arguments:
+#   None
+########################################
+function teardown() {
+  local lib="${BATS_TEST_TMPDIR}/.local/lib/rl-agent-gh"
+
+  if [[ -d "${lib}" ]]; then
+    chmod u+w "${lib}"
+  fi
+}
+
+########################################
 # Stub every command a full run uses, for an Ubuntu 24.04 machine with snapd. The
 # sudo stub only records its arguments, in ${BATS_TEST_TMPDIR}/sudo.log, and keeps
 # what each `sudo tee <file>` would write under ${BATS_TEST_TMPDIR}/tee/<file>.
@@ -204,6 +220,34 @@ exit 255"
   [ "${status}" -eq 0 ]
   cmp -s "${SCRIPTS_DIR}/../../tools/agent_push.py" "${dir}/rl-agent-push"
   [ "$(stat -c %a "${dir}/rl-agent-push")" = 555 ]
+}
+
+@test "rl-agent-gh is installed read-only, with its modules in a read-only folder of their own" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local bin="${BATS_TEST_TMPDIR}/.local/bin" lib="${BATS_TEST_TMPDIR}/.local/lib/rl-agent-gh"
+  local tools="${SCRIPTS_DIR}/../../tools"
+  cmp -s "${tools}/agent_gh.py" "${bin}/rl-agent-gh"
+  cmp -s "${tools}/agent_push.py" "${lib}/agent_push.py"
+  cmp -s "${tools}/agent_push_token.py" "${lib}/agent_push_token.py"
+  [ "$(stat -c %a "${bin}/rl-agent-gh")" = 555 ]
+  [ "$(stat -c %a "${lib}")" = 555 ]
+  [ "$(stat -c %a "${lib}/agent_push.py")" = 444 ]
+  [ "$(stat -c %a "${lib}/agent_push_token.py")" = 444 ]
+}
+
+@test "a second run replaces rl-agent-gh's modules and leaves their folder read-only" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local lib="${BATS_TEST_TMPDIR}/.local/lib/rl-agent-gh"
+  cmp -s "${SCRIPTS_DIR}/../../tools/agent_push.py" "${lib}/agent_push.py"
+  [ "$(stat -c %a "${lib}")" = 555 ]
 }
 
 @test "each reminder has a service and a timer, every timer persistent and in New York time" {

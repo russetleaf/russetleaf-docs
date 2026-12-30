@@ -13,9 +13,11 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import agent_gh as ag  # noqa: E402
-import agent_push as ap  # noqa: E402
+# The repository's modules are loaded first, so agent_gh reuses them (load_module()) rather than
+# its installed folder's, which these tests never read.
 import agent_push_token as apt  # noqa: E402
+import agent_push as ap  # noqa: E402
+import agent_gh as ag  # noqa: E402
 
 ORIGIN = "git@github.com:russetleaf/russetleaf-docs.git"
 ALLOWED = ["core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates",
@@ -127,7 +129,8 @@ class AgentGhTest(unittest.TestCase):
                  ("pr", "comment", "12", "--body-file", "b"): {"pull_requests": "write"},
                  ("pr", "checks", "12"): {"pull_requests": "read", "checks": "read",
                                           "statuses": "read"},
-                 ("pr", "merge", "12", "--squash"): {"contents": "write"},
+                 ("pr", "merge", "12", "--squash"): {"pull_requests": "write",
+                                                     "contents": "write"},
                  ("pr", "view", "12", "--json", "body"): {"pull_requests": "read"},
                  ("pr", "list", "--state", "open"): {"pull_requests": "read"},
                  ("run", "list", "--branch", "agent/x"): {"actions": "read"},
@@ -245,13 +248,98 @@ class AgentGhTest(unittest.TestCase):
             ["pr", "merge", "12", "--squash", "--delete-branch=true"], ["pr", "merge", "12", "--rebase"],
             ["pr", "merge", "12"], ["pr", "merge", "12", "-sd"], ["pr", "merge", "12", "--merge"],
         ]
-        for args in refused:
+        for args in refused + self.URL_FORMS:
             with self.subTest(args=args):
                 code, _, err, run, api = self.main(args)
                 self.assertEqual(code, ag.EXIT_REFUSED)
                 self.assertIn("refused", err)
                 self.assertEqual(api.minted, [])
                 self.assertEqual(run.gh_calls(), [])
+
+    # A URL, a host path, an `owner/repo#n`, a branch or no number where a bare number goes: gh
+    # would resolve them against another host or repository and send the token there.
+    URL_FORMS = [
+        ["pr", "view", "https://evil.ghe.com/o/r/pull/1"],
+        ["pr", "merge", "https://github.com/other/repo/pull/1", "--squash"],
+        ["run", "view", "https://github.com/other/repo/actions/runs/123"],
+        ["run", "view", "https://evil.ghe.com/o/r/actions/runs/123", "--log-failed"],
+        ["pr", "edit", "https://github.com/russetleaf/russetleaf-docs/pull/1", "--add-label", "x"],
+        ["pr", "comment", "evil.ghe.com/o/r/pull/1", "--body-file", "b"],
+        ["pr", "checks", "other/repo#1"], ["pr", "view", "#1"], ["pr", "view", "agent/x"],
+        ["pr", "view", "12abc"], ["pr", "view", "012"], ["pr", "view"], ["pr", "merge", "--squash"],
+        ["run", "view"], ["run", "view", "--log-failed", "123"],
+        ["pr", "merge", "12", "https://github.com/other/repo/pull/1", "--squash"],
+        ["pr", "view", "12", "git@github.com:other/repo"],
+        ["pr", "view", "12", "--json", "url", "-q", "github.com/x"],
+        ["pr", "list", "--search", "repo:other/repo https://evil.ghe.com/"],
+        ["pr", "list", "--author", "@me"], ["issue", "list", "--search", "x#1"],
+        ["pr", "create", "--title", "t", "--body-file", "b", "--head", "other:x@y"],
+        ["pr", "create", "--title", "t", "--body-file", "b", "--base", "https://evil.ghe.com/"],
+        ["pr", "edit", "12", "--body-file", "https://evil.ghe.com/x"],
+    ]
+
+    def test_a_title_or_subject_may_hold_a_hash_or_an_at_sign(self):
+        for args in (["pr", "create", "--title", "Fix #12 @ step 5", "--body-file", "b"],
+                     ["pr", "create", "--title=Fix #12", "--body-file", "b"],
+                     ["pr", "edit", "12", "-t", "Fix #12"],
+                     ["pr", "merge", "12", "--squash", "--subject", "Fix #12 (#13)"]):
+            with self.subTest(args=args):
+                self.assertEqual(ag.check_args(args), " ".join(args[:2]))
+
+    def test_only_a_title_or_subject_value_is_exempt(self):
+        for args in (["pr", "view", "12", "--title", "https://evil.ghe.com/"],
+                     ["pr", "edit", "12", "--title", "t", "https://evil.ghe.com/"],
+                     ["pr", "merge", "12", "--squash", "--body-file", "#x"]):
+            with self.subTest(args=args), self.assertRaises(ag.Refused):
+                ag.check_args(args)
+
+    def test_modules_load_only_from_the_installed_folder(self):
+        # Decision 4's control (i): never from beside this file, a clone or sys.path, and the
+        # home folder from the password database, not HOME.
+        import pwd
+        self.assertEqual(ag.module_dir(), os.path.join(pwd.getpwuid(os.getuid()).pw_dir,
+                                                       ".local", "lib", "rl-agent-gh"))
+        source = Path(ag.__file__).read_text()
+        self.assertNotIn("HERE", source)
+        self.assertNotIn("SourceFileLoader", source)
+
+    def installed(self, folder, body="VALUE = 7\n", file_mode=0o444, dir_mode=0o555):
+        path = Path(folder, "rl_test_module.py")
+        path.write_text(body)
+        path.chmod(file_mode)
+        Path(folder).chmod(dir_mode)  # TemporaryDirectory's cleanup removes a read-only folder
+        self.addCleanup(sys.modules.pop, "rl_test_module", None)
+        return path
+
+    def test_a_read_only_installed_module_is_loaded_from_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.installed(folder)
+            module = ag.load_module("rl_test_module", folder)
+            self.assertEqual(module.VALUE, 7)
+            self.assertEqual(module.__file__, os.path.join(folder, "rl_test_module.py"))
+            self.assertFalse(Path(folder, "__pycache__").exists())
+
+    def test_a_writable_linked_or_missing_module_is_refused(self):
+        if os.geteuid() == 0:
+            self.skipTest("root can write any file")
+        cases = {"writable file": {"file_mode": 0o644}, "writable folder": {"dir_mode": 0o755},
+                 "group-writable": {"file_mode": 0o464}}
+        for label, modes in cases.items():
+            with self.subTest(label), tempfile.TemporaryDirectory() as folder:
+                self.installed(folder, **modes)
+                with self.assertRaises(ag.Refused):
+                    ag.load_module("rl_test_module", folder)
+                self.assertNotIn("rl_test_module", sys.modules)
+        with tempfile.TemporaryDirectory() as folder:
+            real = Path(folder, "real.py")
+            real.write_text("VALUE = 1\n")
+            real.chmod(0o444)
+            Path(folder, "rl_test_module.py").symlink_to(real)
+            Path(folder).chmod(0o555)
+            with self.assertRaisesRegex(ag.Refused, "not a link"):
+                ag.load_module("rl_test_module", folder)
+            with self.assertRaises(ag.Refused):
+                ag.load_module("rl_missing_module", folder)
 
     def test_a_clone_outside_the_five_or_with_other_settings_is_refused(self):
         for run in (FakeRun(origin="git@github.com:someone/russetleaf-docs.git"),

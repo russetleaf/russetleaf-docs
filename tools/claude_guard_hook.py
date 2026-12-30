@@ -151,6 +151,32 @@ spec, decision 2 A, 2026-12-30: it moves to a second workstation account); until
 the control is on GitHub's side: the agents act as the App, which holds no bypass, and the
 required check of option D.
 
+The installed commands that hold the App's token, and the gh they run (agent push credential
+spec, item 4; agent-merge-gate spec, decision 4's control (i), answered 2026-12-30: the file-tool
+refusal on ~/.local/bin/rl-agent-push "extends to the wrapper and the chosen `gh` path"), are
+changed only by setup-ubuntu.sh, run by the operator, whatever the App's state: ~/.local/bin/rl-agent-push,
+~/.local/bin/rl-agent-gh, rl-agent-push's token module ~/.local/bin/agent_push_token.py,
+rl-agent-gh's module folder ~/.local/lib/rl-agent-gh and anything in it, and /usr/bin/gh, each
+also with its symbolic links resolved. Refused:
+  - Edit, Write, MultiEdit and NotebookEdit on one of them, named directly, with ~ or through a
+    symbolic link (`installed_file_refusal()`); reading them is allowed;
+  - a Bash command (`installed_write_refusal()`) that runs code (`RUNS_CODE`) and names one by
+    its path; or a writer whose operand, or a redirection whose target, is one of them or inside
+    the module folder, as a plain path or a glob, relative paths taken from the folder the
+    command's own cd, pushd or popd leave: mv, rm, rmdir, unlink, shred, cp, install, ln, link,
+    rsync, tar, unzip, cpio, chmod, chown, chgrp, chattr and setfacl, which also refuse a folder
+    above one (~/.local, ~/.local/bin, /usr/bin, the home folder), and touch, truncate, tee, dd
+    (`of=`), mkdir, curl, wget and sed or perl with -i; and such an operand the hook cannot read
+    (a variable, a substitution), or a relative one after a cd it cannot follow, in a command that
+    names an installed command, ~/.local/bin, ~/.local/lib, /usr/bin or gh. Running them
+    (`rl-agent-push <branch>`, `rl-agent-gh pr view 12`) and reading them (ls, stat, cmp,
+    sha256sum) are allowed.
+Like the rest of the hook, this reads only the command's text: a program that builds the path at
+run time, or a writer the lists do not name, passes. It is the second layer behind the files'
+modes (0555 and 0444, the module folder 0555) and rl-agent-gh's own check of its modules
+(tools/agent_gh.py, check_module()); `permissions.deny` rules for the same paths follow in
+.claude/settings.json in a later change.
+
 Claude Code's own `permissions.deny` rules in the same settings file cover the file tools
 too; the hook is the second layer, and the only one for Bash command text ("To inspect the
 full command text with your own logic before it runs, use a PreToolUse hook", Claude Code's
@@ -1203,6 +1229,154 @@ def marker_refusal(tool_input):
     return None
 
 
+# The installed commands that hold the App's token, their modules and the root-owned gh they run
+# (agent push credential spec, item 4; agent-merge-gate spec, decision 4's control (i), the
+# operator's answer of 2026-12-30: "The guard hook's refusal of the file tools on
+# ~/.local/bin/rl-agent-push extends to the wrapper and the chosen gh path"). Changed only by
+# setup-ubuntu.sh, which the operator runs.
+INSTALLED_FILES = ('.local/bin/rl-agent-push', '.local/bin/rl-agent-gh',
+                   '.local/bin/agent_push_token.py')
+INSTALLED_DIRS = ('.local/lib/rl-agent-gh',)
+SYSTEM_FILES = ('/usr/bin/gh',)
+WRITE_TOOLS = frozenset({'Edit', 'Write', 'MultiEdit', 'NotebookEdit'})
+# Commands that change a file or folder they name: these refuse the installed paths, a path
+# inside the module folder and any folder above them (moving, removing or copying over a folder
+# above replaces what is in it) ...
+WRITERS_ABOVE = frozenset({'mv', 'rm', 'rmdir', 'unlink', 'shred', 'cp', 'install', 'ln', 'link',
+                           'rsync', 'tar', 'unzip', 'cpio', 'chmod', 'chown', 'chgrp', 'chattr',
+                           'setfacl'})
+# ... and these the installed paths and a path inside the module folder only.
+WRITERS_DIRECT = frozenset({'touch', 'truncate', 'tee', 'dd', 'mkdir', 'curl', 'wget'})
+IN_PLACE = frozenset({'sed', 'perl'})  # writers only with -i or --in-place
+REDIRECTION = re.compile(r'(?:[0-9]*|&)>>?[|&]?(?P<target>.*)')
+# The installed paths as text, for a command that runs code (which could write them in any way).
+INSTALLED_TEXT = re.compile(r'\.local/bin/(?:rl-agent-push|rl-agent-gh|agent_push_token)'
+                            r'|\.local/lib/rl-agent-gh|/usr/bin/gh(?![\w.-])')
+# Names that make a word the hook cannot read (a variable, a substitution) or a write after a
+# change of folder it cannot follow suspect.
+INSTALLED_NAMES = re.compile(r'rl-agent-|agent_push|\.local/(?:bin|lib)\b|/usr/bin\b|(?:^|/)gh$')
+INSTALLED_REASON = ("rl-agent-push, rl-agent-gh, their modules (~/.local/lib/rl-agent-gh) and "
+                    "/usr/bin/gh are changed only by setup-ubuntu.sh, which the operator runs.")
+
+
+def installed_paths(home):
+    """Return the installed paths as (path, is_folder) pairs, each also with its symbolic links
+    resolved."""
+    pairs = [(os.path.join(home, name), False) for name in INSTALLED_FILES]
+    pairs += [(os.path.join(home, name), True) for name in INSTALLED_DIRS]
+    pairs += [(name, False) for name in SYSTEM_FILES]
+    resolved = [(os.path.realpath(path), folder) for path, folder in pairs]
+    return list(dict.fromkeys(pairs + resolved))
+
+
+def installed_match(path, home, above):
+    """Return True if an absolute path (or glob) is an installed path, lies inside the module
+    folder, or, with `above`, is a folder above one of them."""
+    globbed = bool(re.search(r'[*?\[]', path))
+    candidates = {os.path.normpath(path)}
+    if not globbed:
+        candidates.add(os.path.realpath(path))
+    for target, folder in installed_paths(home):
+        parts = target.split(os.sep)
+        for candidate in candidates:
+            if not globbed:
+                if candidate == target or (folder and candidate.startswith(target + os.sep)):
+                    return True
+                if above and os.path.commonpath([candidate, target]) == candidate:
+                    return True
+                continue
+            pattern = candidate.split(os.sep)
+            if len(pattern) == len(parts) or (above and len(pattern) < len(parts)):
+                if fnmatch.fnmatchcase(os.sep.join(parts[:len(pattern)]), candidate):
+                    return True
+            elif folder and len(pattern) > len(parts):
+                if fnmatch.fnmatchcase(target, os.sep.join(pattern[:len(parts)])):
+                    return True
+    return False
+
+
+def write_operands(words):
+    """Return (operands, above) for the words of one simple command: the words a writer names
+    (its operands, an attached `--option=` or dd's `of=` value) and whether folders above count;
+    plus every redirection's target. (None, False) when it writes nothing."""
+    names = [os.path.basename(word) for word in words]
+    operands, above, writer = [], False, False
+    start = next((i for i, name in enumerate(names) if name in WRITERS_ABOVE | WRITERS_DIRECT
+                  or (name in IN_PLACE and any(w.startswith(('-i', '--in-place')) for w in words))),
+                 None)
+    if start is not None:
+        writer, above = True, names[start] in WRITERS_ABOVE
+        for word in words[start + 1:]:
+            if REDIRECTION.fullmatch(word):
+                continue
+            if word.startswith('-'):
+                if '=' in word:
+                    operands.append(word.split('=', 1)[1])
+                continue
+            operands.append(word.split('=', 1)[1] if re.match(r'of=', word) else word)
+    for i, word in enumerate(words):
+        match = REDIRECTION.fullmatch(word)
+        if match:
+            target = match['target'] or (words[i + 1] if i + 1 < len(words) else '')
+            if target:
+                writer = True
+                operands.append(target)
+    return (operands, above) if writer else (None, False)
+
+
+def installed_write_refusal(command, home, cwd):
+    """Return INSTALLED_REASON when a Bash command could change an installed path: a command that
+    runs code and names one (INSTALLED_TEXT); a writer (WRITERS_ABOVE, WRITERS_DIRECT, sed or perl
+    with -i) or a redirection whose operand is one, lies inside the module folder or, for
+    WRITERS_ABOVE, is a folder above one, as a plain path or a glob, relative paths taken from the
+    folder the command's own cd, pushd or popd leave; or such an operand the hook cannot read (a
+    variable, a substitution), or a relative one after a change of folder it cannot follow, in a
+    command that names an installed command, its folder or gh (INSTALLED_NAMES)."""
+    if RUNS_CODE.search(command) and INSTALLED_TEXT.search(command):
+        return INSTALLED_REASON
+    current = cwd
+    for words in command_segments(command):
+        words = [w for w in (w.lstrip('({') if i == 0 else w for i, w in enumerate(words)) if w]
+        if words:
+            words[-1] = words[-1].rstrip(')}') or words[-1]
+        if words and os.path.basename(words[0]) in CHANGES_FOLDER:
+            operands = [w for w in words[1:] if w == '-' or not w.startswith('-')]
+            if words[0] == 'popd' or operands[:1] == ['-'] or len(operands) > 1:
+                current = None
+            elif not operands:
+                current = home
+            else:
+                path = expand_word(operands[0], home, current or '/')
+                current = None if current is None or path is None or re.search(r'[*?\[]', path) else path
+            continue
+        operands, above = write_operands(words)
+        for word in operands or ():
+            relative = not word.startswith(('/', '~', '$HOME', '${HOME}'))
+            path = expand_word(word, home, current or '/')
+            if path is None or (current is None and relative):
+                if INSTALLED_NAMES.search(command):
+                    return INSTALLED_REASON
+                continue
+            if installed_match(path, home, above):
+                return INSTALLED_REASON
+    return None
+
+
+def installed_file_refusal(tool, tool_input, home=None):
+    """Return INSTALLED_REASON when Edit, Write, MultiEdit or NotebookEdit names an installed
+    path or a path inside the module folder, before or after its symbolic links are resolved."""
+    if tool not in WRITE_TOOLS:
+        return None
+    home = os.path.realpath(home or os.path.expanduser('~'))
+    for key in ('file_path', 'notebook_path'):
+        value = tool_input.get(key)
+        if isinstance(value, str) and value:
+            path = os.path.abspath(os.path.expanduser(value))
+            if installed_match(path, home, above=False):
+                return INSTALLED_REASON
+    return None
+
+
 def decide(event):
     """Return the reason a tool call is refused, or None if it is allowed."""
     tool = event.get('tool_name')
@@ -1211,10 +1385,15 @@ def decide(event):
         return "The tool call's input could not be read, so the call is refused."
     if tool == 'Bash':
         command = tool_input.get('command') or ''
-        return check(command) or (app_in_force() and agent_app_refusal(command, event.get('cwd'))) \
+        cwd = event.get('cwd')
+        cwd = cwd if isinstance(cwd, str) and os.path.isabs(cwd) else os.getcwd()
+        home = os.path.realpath(os.path.expanduser('~'))
+        return check(command) or installed_write_refusal(command, home, cwd) \
+            or (app_in_force() and agent_app_refusal(command, event.get('cwd'))) \
             or merge_refusal(command, event.get('cwd'))
     if tool in FILE_TOOLS:
-        return check_file_tool(tool_input) or (app_in_force() and marker_refusal(tool_input)) or None
+        return check_file_tool(tool_input) or installed_file_refusal(tool, tool_input) \
+            or (app_in_force() and marker_refusal(tool_input)) or None
     return None
 
 

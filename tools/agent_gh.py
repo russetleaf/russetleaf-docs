@@ -18,18 +18,27 @@ write. Until the operator adds those permissions to the App and accepts them for
 installation (the agent push App setup guide), GitHub refuses the tokens below that name
 `pull_requests` or `checks`, and this command fails before running gh.
 
-Modeled on tools/agent_push.py (rl-agent-push), whose code it shares rather than copies: it loads
-rl-agent-push's module (agent_push.py beside it in the repository, or the installed
-rl-agent-push) and agent_push_token.py from its own folder by path, never through sys.path, and
-uses their clone checks, isolated environment, token minting, revocation and log. Usage, inside a
-clone of one of the App's five repositories:
+Modeled on tools/agent_push.py (rl-agent-push), whose code it shares rather than copies: it uses
+their clone checks, isolated environment, token minting, revocation and log. It loads
+agent_push_token.py and agent_push.py only from their installed folder, MODULE_DIR
+(~/.local/lib/rl-agent-gh/, the home folder read from the password database, never from HOME),
+where setup-ubuntu.sh installs them read-only (files 0444, folder 0555), never from beside this
+file and never through sys.path, so an edited copy in a clone or worktree is never loaded (the
+merge-gate spec's decision 4, control (i): the guard hook's file-tool refusal extends to the
+wrapper). Each is read as source and compiled, never from a bytecode cache, and is refused,
+before anything is sent, unless it and its folder are owned by the user or root, are not symbolic
+links and have no write bit set (check_module()). The guard hook (tools/claude_guard_hook.py)
+refuses the Edit, Write, MultiEdit and NotebookEdit tools and shell writes on this folder,
+~/.local/bin/rl-agent-gh, ~/.local/bin/rl-agent-push and /usr/bin/gh; both are defense in depth
+in the operator's own account, not a boundary. Usage, inside a clone of one of the App's five
+repositories:
 
   rl-agent-gh pr create --title <title> --body-file <file> [--draft] [--base <b>] [--head <h>]
   rl-agent-gh pr edit <number> [gh pr edit flags]
   rl-agent-gh pr comment <number> --body-file <file>
   rl-agent-gh pr checks <number> [gh pr checks flags]
   rl-agent-gh pr merge <number> --squash [--auto] [--subject <s>] [--body-file <file>]
-  rl-agent-gh pr view [<number>] [gh pr view flags]
+  rl-agent-gh pr view <number> [gh pr view flags]
   rl-agent-gh pr list [gh pr list flags]
   rl-agent-gh run list [gh run list flags]
   rl-agent-gh run view <run-id> [--log-failed] [gh run view flags]
@@ -45,8 +54,14 @@ run or issue, and an organization token is outside this wrapper's per-repository
 It refuses, minting nothing, unless the command is one of those ten; the clone's `origin` is
 the SSH address of one of the five repositories and its own Git configuration holds only
 rl-agent-push's allowlisted settings (gh runs Git, and the token is in Git's environment, so no
-setting may run a program); and no word names another repository (-R/--repo), opens a browser
-(-w/--web), groups short flags (`-sd`), or, by command: for `pr create`, fills the body from the
+setting may run a program); for `pr view`, `pr edit`, `pr comment`, `pr checks`, `pr merge` and
+`run view`, the first word after the command is a bare number (NUMBER), never a URL or a branch,
+since gh takes a pull request's or run's URL to another host (a subdomain of ghe.com) or another
+repository than GH_REPO and would send the token there; no word holds `://`, `.com/`, `@` or `#`
+(URL_MARKS: a URL, a host path, an `owner/repo#n` or a host after a user), except the value of
+--title or --subject for the commands that take one; and no word names another repository
+(-R/--repo), opens a browser (-w/--web), groups short flags (`-sd`), or, by command: for
+`pr create`, fills the body from the
 commits (--fill, -f and the like: the pull-request template is the body) or has no --title and
 --body-file; for `pr comment`, has no --body-file; for `pr merge`, bypasses the branch rules (--admin), deletes the branch (-d,
 --delete-branch: deleting agent branches is left to the operator) or uses another method than a
@@ -55,9 +70,9 @@ squash (--merge, --rebase), or names no --squash. Then it:
   1. mints an installation token for that one repository with only the permissions the command
      needs (PERMISSIONS, decisions 4 B and 10 A): Pull requests write for `pr create`,
      `pr edit` and `pr comment`; Pull requests read, Checks read and Commit statuses read for
-     `pr checks`; Contents write for `pr merge`, with Pull requests write added only if the
-     build's test of a merge with a Contents-only token shows `gh pr merge` needs it; Pull
-     requests read for `pr view` and `pr list`; Actions read for `run list` and `run view`;
+     `pr checks`; Pull requests write and Contents write for `pr merge`, as decision 4's brief
+     and the spec name them (Pull requests write is dropped only if a later test shows
+     `gh pr merge` does not need it); Pull requests read for `pr view` and `pr list`; Actions read for `run list` and `run view`;
      Issues read for `issue list`;
   2. runs gh, only at the root-owned path GH_PATH (decision 2 A), never through PATH, with
      GH_TOKEN set only in that child's environment, never on a command line or in a file; the
@@ -111,49 +126,84 @@ but could not be revoked, whatever gh's result (it stays valid until it expires,
 hour: the agent reports it to the operator); 64 usage.
 """
 import datetime
-import importlib.machinery
 import importlib.util
 import os
+import pwd
+import re
 import stat
 import subprocess
 import sys
 import tempfile
 
-HERE = os.path.dirname(os.path.realpath(__file__))
+
+class Refused(Exception):
+    """The command is refused before anything is sent."""
 
 
-def load_module(name, candidates):
-    """Load a module from the first of `candidates` (file names in this file's own folder) that
-    exists, by path, never through sys.path."""
+def module_dir():
+    """Return the installed modules' folder, ~/.local/lib/rl-agent-gh, with the home folder
+    from the password database, never from HOME, which the caller sets."""
+    return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "lib", "rl-agent-gh")
+
+
+def check_module(path):
+    """Raise Refused unless `path` and its folder are owned by the user or root, are not
+    symbolic links, and have no write bit set, as setup-ubuntu.sh installs them."""
+    for item, kind in ((os.path.dirname(path), stat.S_ISDIR), (path, stat.S_ISREG)):
+        try:
+            info = os.lstat(item)
+        except OSError:
+            raise Refused(f"{item} is not installed (rerun setup-ubuntu.sh)") from None
+        if not kind(info.st_mode) or info.st_uid not in (0, os.getuid()) \
+                or info.st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH):
+            raise Refused(f"{item} is not as setup-ubuntu.sh installs it (a read-only "
+                          "file or folder of the user's or root's, not a link)")
+
+
+def load_module(name, folder=None):
+    """Load `name` from `<folder>/<name>.py` (the installed modules' folder by default), checked
+    by check_module() and compiled from its source, never from a bytecode cache, a clone or
+    sys.path. A module already loaded in this process (the tests' own) is reused."""
     if name in sys.modules:
         return sys.modules[name]
-    for candidate in candidates:
-        path = os.path.join(HERE, candidate)
-        if os.path.isfile(path):
-            loader = importlib.machinery.SourceFileLoader(name, path)
-            spec = importlib.util.spec_from_loader(name, loader)
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[name] = module
-            loader.exec_module(module)
-            return module
-    raise ImportError(f"{name} is not beside {os.path.basename(__file__)} ({', '.join(candidates)})")
+    path = os.path.join(folder or module_dir(), name + ".py")
+    check_module(path)
+    with open(path, "rb") as source:
+        code = compile(source.read(), path, "exec", dont_inherit=True)
+    spec = importlib.util.spec_from_loader(name, loader=None, origin=path)
+    module = importlib.util.module_from_spec(spec)
+    module.__file__ = path
+    sys.modules[name] = module
+    try:
+        exec(code, module.__dict__)  # noqa: S102 -- the checked, installed source
+    except BaseException:
+        del sys.modules[name]
+        raise
+    return module
 
 
-apt = load_module("agent_push_token", ("agent_push_token.py",))
-ap = load_module("agent_push", ("agent_push.py", "rl-agent-push"))
+try:
+    apt = load_module("agent_push_token")
+    ap = load_module("agent_push")
+except Refused as error:
+    if __name__ != "__main__":
+        raise
+    print(f"rl-agent-gh: refused: {error}", file=sys.stderr)
+    sys.exit(2)
 
 OWNER = ap.OWNER
 # The permissions each command's token asks for, and nothing else: the five commands of the
 # agent-merge-gate spec's Approach (d), as the operator answered decision 4 (B, 2026-12-30), and
-# the reads of decision 10 (A, 2026-12-30), each read-only. The merge token holds Contents write
-# only; Pull requests write is added to it only if the build's test shows `gh pr merge` needs
-# it. Never Checks or Commit statuses write.
+# the reads of decision 10 (A, 2026-12-30), each read-only. The merge token holds Pull requests
+# write and Contents write, as decision 4's brief and the spec name them; Pull requests write is
+# dropped only if a later test shows `gh pr merge` does not need it. Never Checks or Commit
+# statuses write.
 PERMISSIONS = {
     "pr create": {"pull_requests": "write"},
     "pr edit": {"pull_requests": "write"},
     "pr comment": {"pull_requests": "write"},
     "pr checks": {"pull_requests": "read", "checks": "read", "statuses": "read"},
-    "pr merge": {"contents": "write"},
+    "pr merge": {"pull_requests": "write", "contents": "write"},
     "pr view": {"pull_requests": "read"},
     "pr list": {"pull_requests": "read"},
     "run list": {"actions": "read"},
@@ -176,6 +226,16 @@ REQUIRED_BY_COMMAND = {
     "pr comment": ({"-F", "--body-file"},),
     "pr merge": ({"-s", "--squash"},),
 }
+# The commands whose first word after the command is a pull request's or run's number, and the
+# form it takes: a bare number, never a URL or a branch, which gh would resolve against another
+# host or repository than GH_REPO and send the token there.
+NUMBERED = {"pr view", "pr edit", "pr comment", "pr checks", "pr merge", "run view"}
+NUMBER = re.compile(r"[1-9][0-9]*")
+# Marks of a URL, a host path, an `owner/repo#n` reference or a user before a host, refused in
+# every word but a title's or subject's value.
+URL_MARKS = ("://", ".com/", "@", "#")
+TEXT_VALUE_FLAGS = {"pr create": {"-t", "--title"}, "pr edit": {"-t", "--title"},
+                    "pr merge": {"-t", "--subject"}}
 
 EXIT_FAILED, EXIT_REFUSED, EXIT_NOT_REVOKED, EXIT_USAGE = 1, 2, 3, 64
 USAGE = ("Usage: rl-agent-gh pr create --title <title> --body-file <file> [flags]\n"
@@ -183,15 +243,11 @@ USAGE = ("Usage: rl-agent-gh pr create --title <title> --body-file <file> [flags
          "       rl-agent-gh pr comment <number> --body-file <file>\n"
          "       rl-agent-gh pr checks <number> [flags]\n"
          "       rl-agent-gh pr merge <number> --squash [flags]\n"
-         "       rl-agent-gh pr view [<number>] [flags]\n"
+         "       rl-agent-gh pr view <number> [flags]\n"
          "       rl-agent-gh pr list [flags]\n"
          "       rl-agent-gh run list [flags]\n"
          "       rl-agent-gh run view <run-id> [--log-failed] [flags]\n"
          "       rl-agent-gh issue list [flags]")
-
-
-class Refused(Exception):
-    """The command is refused before anything is sent."""
 
 
 def check_args(args):
@@ -200,9 +256,19 @@ def check_args(args):
     if len(args) < 2 or command not in PERMISSIONS:
         raise Refused("only " + ", ".join(f"`{name}`" for name in PERMISSIONS) + " are run")
     subcommand, words = command, args[2:]
+    if subcommand in NUMBERED and not (words and NUMBER.fullmatch(words[0])):
+        raise Refused(f"`{subcommand}` takes a bare number first (such as `{subcommand} 12`), "
+                      "never a URL or a branch")
+    text_flags = TEXT_VALUE_FLAGS.get(subcommand, set())
     flags = set()
+    previous = None
     for word in words:
         name = word.split("=", 1)[0] if word.startswith("--") else word
+        text_value = previous in text_flags or (name in text_flags and "=" in word)
+        previous = word
+        if not text_value and any(mark in word for mark in URL_MARKS):
+            raise Refused(f"{word!r}: no word may hold {', '.join(URL_MARKS)} (a URL or another "
+                          "host or repository)")
         if name in REFUSED_ALWAYS or word.startswith(REFUSED_PREFIXES) \
                 or (word.startswith("-R") and not word.startswith("--")):
             raise Refused(f"{word!r}: the repository is the clone's own, and no browser is opened")

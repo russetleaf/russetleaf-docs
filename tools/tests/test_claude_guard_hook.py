@@ -1210,5 +1210,141 @@ class AgentAppTest(unittest.TestCase):
             self.assertIn(text, claude_guard_hook.__doc__)
 
 
+class InstalledPathsTest(unittest.TestCase):
+    """rl-agent-push, rl-agent-gh, rl-agent-gh's module folder and /usr/bin/gh: the file tools
+    that write and shell writes are refused (merge-gate spec, decision 4's control (i))."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.realpath(self.tmp.name)
+        self.cwd = os.path.join(self.home, 'GitHub', 'repo')
+        os.makedirs(self.cwd)
+
+    def paths(self):
+        return [os.path.join(self.home, '.local/bin/rl-agent-push'),
+                os.path.join(self.home, '.local/bin/rl-agent-gh'),
+                os.path.join(self.home, '.local/bin/agent_push_token.py'),
+                os.path.join(self.home, '.local/lib/rl-agent-gh/agent_push.py'),
+                os.path.join(self.home, '.local/lib/rl-agent-gh/agent_push_token.py'),
+                '/usr/bin/gh']
+
+    def bash(self, command, cwd=None):
+        return claude_guard_hook.installed_write_refusal(command, self.home, cwd or self.cwd)
+
+    def file_tool(self, tool, **tool_input):
+        return claude_guard_hook.installed_file_refusal(tool, tool_input, self.home)
+
+    def test_the_write_tools_are_refused_on_each_installed_path(self):
+        for path in self.paths():
+            for tool, key in (('Edit', 'file_path'), ('Write', 'file_path'),
+                              ('MultiEdit', 'file_path'), ('NotebookEdit', 'notebook_path')):
+                with self.subTest(path=path, tool=tool):
+                    self.assertEqual(self.file_tool(tool, **{key: path}),
+                                     claude_guard_hook.INSTALLED_REASON)
+
+    def test_a_path_written_with_a_tilde_or_through_a_link_is_refused(self):
+        link = os.path.join(self.cwd, 'innocent.py')
+        target = os.path.join(self.home, '.local/bin/rl-agent-gh')
+        os.makedirs(os.path.dirname(target))
+        Path(target).write_text('')
+        os.symlink(target, link)
+        self.assertEqual(self.file_tool('Write', file_path=link), claude_guard_hook.INSTALLED_REASON)
+        with mock.patch.dict(os.environ, {'HOME': self.home}):
+            self.assertEqual(self.file_tool('Edit', file_path='~/.local/lib/rl-agent-gh/x.py'),
+                             claude_guard_hook.INSTALLED_REASON)
+
+    def test_reading_them_and_writing_elsewhere_is_left_alone(self):
+        for path in self.paths():
+            with self.subTest(path=path):
+                self.assertIsNone(self.file_tool('Read', file_path=path))
+                self.assertIsNone(self.file_tool('Grep', path=path))
+        for path in (os.path.join(self.cwd, 'tools/agent_gh.py'),
+                     os.path.join(self.home, '.local/bin/other-tool'),
+                     os.path.join(self.home, '.local/state/russetleaf/resume.md'),
+                     '/usr/bin/ghost'):
+            with self.subTest(path=path):
+                self.assertIsNone(self.file_tool('Write', file_path=path))
+
+    def test_shell_writes_are_refused(self):
+        refused = [
+            'cp tools/agent_gh.py ~/.local/bin/rl-agent-gh',
+            'install -m 0755 x "$HOME/.local/bin/rl-agent-push"',
+            'mv evil ${HOME}/.local/bin/agent_push_token.py',
+            'echo x > ~/.local/bin/rl-agent-gh',
+            'echo x >>~/.local/lib/rl-agent-gh/agent_push.py',
+            'cat evil.py | tee ~/.local/lib/rl-agent-gh/agent_push_token.py',
+            'sed -i s/a/b/ ~/.local/bin/rl-agent-gh',
+            'chmod u+w ~/.local/lib/rl-agent-gh',
+            'chmod -R u+w ~/.local',
+            'rm -rf ~/.local/lib/rl-agent-gh',
+            'mv ~/.local/lib ~/old-lib',
+            'mv ~/.local/bin ~/x',
+            'ln -sf /tmp/evil ~/.local/bin/rl-agent-gh',
+            'sudo install -m 0755 /tmp/gh /usr/bin/gh',
+            'sudo cp /tmp/gh /usr/bin/',
+            'dd if=/tmp/x of=/usr/bin/gh',
+            'touch ~/.local/lib/rl-agent-gh/agent_push.py',
+            'truncate -s 0 ~/.local/bin/rl-agent-push',
+            'curl -o ~/.local/bin/rl-agent-gh https://example.org/x',
+            'cp evil ~/.local/*/rl-agent-gh',
+            'rm ~/.local/lib/rl-*',
+            'cd ~/.local/bin && cp /tmp/evil rl-agent-gh',
+            'cd ~/.local/lib/rl-agent-gh; echo x > agent_push.py',
+            'cd ~ && chmod -R u+w .',
+            'cd "$DIR" && cp /tmp/evil rl-agent-gh',
+            'cp /tmp/evil "$TARGET/rl-agent-gh"',
+            'python3 -c "open(\'/usr/bin/gh\', \'w\')"',
+            "bash -c 'cat /tmp/x > ~/.local/bin/rl-agent-push'",
+            'perl -pi -e s/a/b/ ~/.local/lib/rl-agent-gh/agent_push.py',
+        ]
+        for command in refused:
+            with self.subTest(command=command):
+                self.assertEqual(self.bash(command), claude_guard_hook.INSTALLED_REASON)
+
+    def test_a_write_from_the_installed_folder_itself_is_refused(self):
+        folder = os.path.join(self.home, '.local/lib/rl-agent-gh')
+        self.assertEqual(self.bash('echo x > agent_push.py', cwd=folder),
+                         claude_guard_hook.INSTALLED_REASON)
+
+    def test_running_and_reading_them_is_left_alone(self):
+        allowed = [
+            'rl-agent-push agent/agent-gh-wrapper',
+            'rl-agent-gh pr view 12 --json body',
+            'ls -la ~/.local/bin/rl-agent-push ~/.local/lib/rl-agent-gh /usr/bin/gh',
+            'stat -c %a ~/.local/lib/rl-agent-gh',
+            'sha256sum /usr/bin/gh',
+            'cmp tools/agent_gh.py ~/.local/bin/rl-agent-gh',
+            '/usr/bin/gh --version',
+            'mkdir -p ~/.local/state/russetleaf',
+            'cp tools/agent_gh.py /tmp/x.py',
+            'echo x > ~/.local/state/russetleaf/agents-status.md',
+            'cp ~/.local/state/russetleaf/resume.md /tmp/resume.md',
+            'git commit -S -F /tmp/msg.md',
+            'bats -r scripts </dev/null',
+            'python3 -m unittest discover -s tools/tests -q </dev/null',
+            'ls 2>&1',
+        ]
+        for command in allowed:
+            with self.subTest(command=command):
+                self.assertIsNone(self.bash(command))
+
+    def test_decide_applies_both_checks(self):
+        with mock.patch.dict(os.environ, {'HOME': self.home, 'RL_AGENT_APP_IN_FORCE': ''}):
+            self.assertEqual(claude_guard_hook.decide({'tool_name': 'Bash', 'cwd': self.cwd, 'tool_input': {
+                'command': 'cp x ~/.local/bin/rl-agent-gh'}}), claude_guard_hook.INSTALLED_REASON)
+            self.assertEqual(claude_guard_hook.decide({'tool_name': 'Write', 'tool_input': {
+                'file_path': os.path.join(self.home, '.local/bin/rl-agent-push'), 'content': ''}}),
+                claude_guard_hook.INSTALLED_REASON)
+            self.assertEqual(claude_guard_hook.decide({'tool_name': 'NotebookEdit', 'tool_input': {
+                'notebook_path': '/usr/bin/gh', 'new_source': ''}}), claude_guard_hook.INSTALLED_REASON)
+
+    def test_the_paths_are_documented(self):
+        text = ' '.join(claude_guard_hook.__doc__.split())
+        for name in ('~/.local/bin/rl-agent-push', '~/.local/bin/rl-agent-gh',
+                     '~/.local/lib/rl-agent-gh', '/usr/bin/gh', 'installed_write_refusal()'):
+            self.assertIn(name, text)
+
+
 if __name__ == '__main__':
     unittest.main()
