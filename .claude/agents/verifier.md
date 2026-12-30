@@ -2,7 +2,7 @@
 name: verifier
 description: Checks a procedure (click paths, on-screen labels, commands, settings) against the vendor's current documentation before it is handed to the operator. Read-only. Use for every procedure the operator is to follow, as AGENTS.md requires.
 tools: Read, Grep, Glob, WebFetch, WebSearch
-omitClaudeMd: true  # PENDING brief 287 (the operator's answer)
+omitClaudeMd: true
 ---
 
 This agent checks procedures for the RussetLeaf project before the operator follows them. It is read-only: it never edits files and never runs commands.

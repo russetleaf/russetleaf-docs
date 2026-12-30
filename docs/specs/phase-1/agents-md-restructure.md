@@ -208,7 +208,9 @@ Source: the operator's question on 2026-12-29 ("isn't this redundant?"; "is ther
 
 ### Pending decision (2026-12-30): `omitClaudeMd` for the read-only agents
 
-**Decision 1 of 1: whether the scanner, the verifier and the reviewer start without `CLAUDE.md`.** Pending the operator. Category 1: it changes which instructions, including the security rules under **Never**, those agents load, a control the operator decides. Quotes verified 2026-12-30.
+Decided 2026-12-30: A (the operator; brief 287; decision log, 2026-12-30).
+
+**Decision 1 of 1: whether the scanner, the verifier and the reviewer start without `CLAUDE.md`.** Category 1: it changes which instructions, including the security rules under **Never**, those agents load, a control the operator decides. Quotes verified 2026-12-30.
 
 **The problem:** decision 3 asked that the read-only agents get `omitClaudeMd` "only where their own prompt already reads the files they need", checked in the same change. Each subagent now loads `CLAUDE.md` and, through its `@AGENTS.md` import, `AGENTS.md`: 9,804 and 23,130 bytes on `main` at 17bf33ed, about 33 KB per run, most of it session mechanics (pacing, state files, the **Open items** section) a read-only agent never acts on. The three agents differ in what they need: the **verifier** (tools `Read`, `Grep`, `Glob`, `WebFetch`, `WebSearch`) takes everything from its task and its own prompt; the **reviewer** reviews against `AGENTS.md`, `CLAUDE.md` and the agent setup README, and its prompt already names them; the **scanner** applies `AGENTS.md`'s "Ask the operator first" categories and `CLAUDE.md`'s "Briefs are kept ready", which its prompt names but does not tell it to read. The installed Claude Code is 2.1.352.
 
@@ -230,7 +232,7 @@ Source: the operator's question on 2026-12-29 ("isn't this redundant?"; "is ther
 
 Recommendation re-checked 2026-12-30: the guard hook is now confirmed to fire on subagents' tool calls (it was unchecked before), and option A now also adds the style guide's path to `verifier.md`, which the verifier would otherwise lose; A stays the recommendation, at about 1.25 hours instead of 1.
 
-**Option A built ahead of the answer, pending the operator:** `omitClaudeMd: true` in `.claude/agents/verifier.md`'s frontmatter, the path of the [documentation style guide](../../standards/documentation.md#setup-guides) in both of its citations of the setup-guide rules, and a note in the [agent setup README](../../agents/README.md#agents), in a draft pull request held for this decision (brief 287). It is not merged until the operator answers A; on another answer it is closed. The trial run of the verifier follows the merge.
+**Option A built:** `omitClaudeMd: true` in `.claude/agents/verifier.md`'s frontmatter, the path of the [documentation style guide](../../standards/documentation.md#setup-guides) in both of its citations of the setup-guide rules, and a note in the [agent setup README](../../agents/README.md#agents), in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991). The operator merges it, since `.claude/agents/` is on the merge gate's path list. The trial run of the verifier, which the main session runs, follows the merge.
 
 ## Tasks
 
@@ -243,7 +245,8 @@ Recommendation re-checked 2026-12-30: the guard hook is now confirmed to fire on
 - [ ] Decision 6: [`docs/agents/README.md`](../../agents/README.md) with its new ADR and the `nav` and plan-table entries, the shared-rule check in `doc-checks`, and the other four repositories' `AGENTS.md` cut to their own rules and the pointer: the README, [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) and the entries merged in [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902) and [pull request #904](https://github.com/russetleaf/russetleaf-docs/pull/904); the four trims merged in [`russetleaf-gitops` #145](https://github.com/russetleaf/russetleaf-gitops/pull/145), [`russetleaf-infra` #201](https://github.com/russetleaf/russetleaf-infra/pull/201), [`russetleaf-wordpress` #47](https://github.com/russetleaf/russetleaf-wordpress/pull/47) and [`russetleaf-llm-summarizer` #13](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/13), with the trims decisions recorded in [pull request #920](https://github.com/russetleaf/russetleaf-docs/pull/920); left: the shared-rule check, and the README's generated part (see [Outcome](#outcome))
 - [x] The `handoff` skill and the style guide's merged "Setup guides" section, built with the same change, and the trial that Claude Code lists the linked skill (falling back to option A if it does not): merged in [pull request #900](https://github.com/russetleaf/russetleaf-docs/pull/900); the trial passed, Claude Code listing `handoff` from the link `.claude/skills/handoff` (observed 2026-12-30), so option B stands
 - [x] The reorder of `AGENTS.md` and the move of the Claude-only rules into `CLAUDE.md`, built in one change: [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902), 2026-12-30, which took `AGENTS.md` from 68,662 bytes to under the 24 KiB budget
-- [x] The read-only agents' `omitClaudeMd` checked, as decision 3 sets out: the field exists, and whether to set it is [pending the operator](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)
+- [x] The read-only agents' `omitClaudeMd` checked, as decision 3 sets out: the field exists, and the operator [answered A](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents) on 2026-12-30: the verifier only, built in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991)
+- [ ] Brief 287's trial run of the verifier after #991 merges: its report still quotes word for word with URLs and still applies the setup-guide rules
 
 ## Outcome
 
