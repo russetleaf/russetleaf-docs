@@ -231,7 +231,7 @@ Source: the operator's question on 2026-12-29 ("isn't this redundant?"; "is ther
 
 **Decided 2026-12-30: E (the operator).** The sharper **Never** rule of option B and the wider read-only Markdown allowance of option C, built together in [pull request #992](https://github.com/russetleaf/russetleaf-docs/pull/992): the bullet "Never route around a refusal" in `AGENTS.md` now names the forbidden forms and the tools to use, and the guard hook's `markdown_read()` accepts pipes of listed readers and filters and `sed -n` with regular-expression addresses, fail-closed, with risk R18 and the statement of applicability updated (decision log, 2026-12-30). The brief is kept below as put to the operator.
 
-**Decision 1 of 1 (brief 286): agents that work around the guard hook's Markdown rule.** Put to the operator (a security control: the guard hook, risk R18; and a change to `AGENTS.md`'s **Never** list). Added 2026-12-30. Quotes verified 2026-12-30.
+**Decision 1 of 1 (brief 286): agents that work around the guard hook's Markdown rule.** Answered E by the operator on 2026-12-30 (a security control: the guard hook, risk R18; and a change to `AGENTS.md`'s **Never** list). Added 2026-12-30. Quotes verified 2026-12-30.
 
 Source: `AGENTS.md` and `CLAUDE.md` on main at 708d3037, `tools/claude_guard_hook.py` on main (guard hook v3.1, [pull request #492](https://github.com/russetleaf/russetleaf-docs/pull/492), and the merge check of [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905)), the overnight incidents of 2026-12-29/30 as reported by the coding agent.
 
@@ -290,6 +290,8 @@ Combining options: B and C combine well (option E), because they address differe
 **Recommendation: E (B and C together).** The memory page says instructions are "context, not enforced configuration" and that "the more specific and concise your instructions, the more consistently Claude follows them", so the existing rule is made specific (B) rather than duplicated. The permissions page calls argument-matching patterns "fragile" and advises routing work to a dedicated tool instead, and OWASP LLM06's complete mediation puts the decision in the downstream control rather than in the model, so the guard hook stays a fail-closed allowlist and is not extended into a denylist of evasion forms (against A). C widens only reads, of files the Read and Grep tools can already reach, so under AC-6 no process gains access beyond what its task needs; and by removing the refused reads that started most incidents, it reduces the number of times an agent meets a refusal at all, which keeps unattended work from pausing on repeated classifier blocks. If the operator prefers not to loosen the hook now, B alone is the fallback, with C recorded as an improvement.
 
 Reply: **Hook workarounds: <letter>**
+
+Answer: **Hook workarounds: E** (the operator, 2026-12-30).
 
 ## Tasks
 
