@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import claude_guard_hook  # noqa: E402
@@ -1059,6 +1060,343 @@ class MergeCheckTest(unittest.TestCase):
                      'Not a production change.. really', '**Not a production change**, deploys X'):
             with self.subTest(line=line):
                 self.assertTrue(claude_guard_hook.change_section_filled(f'## Change\n\n{line}\n\n## Checklist\n'))
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class AgentAppTest(unittest.TestCase):
+    """Decision brief 259, option D, part (e): the operator's sign-in refused for pull-request
+    writes once the agents' App is in force, and nothing changed before."""
+
+    PR_WRITES = ('gh pr create --title t --body-file f', 'gh pr edit 12 --add-label x', 'gh pr merge 12 --squash',
+                 '/usr/bin/gh pr create --title t --body-file f', 'gh -R russetleaf/russetleaf-infra pr merge 3',
+                 'gh pr --repo russetleaf/x edit 4', 'GH_REPO=x gh pr create --title t --body-file f',
+                 'cd docs && gh pr create --title t --body-file f', 'timeout 60 gh pr merge 1 --squash',
+                 'bash -c "gh pr create --title t --body-file f"', "sh -c 'gh pr edit 1 --body x'",
+                 'echo x; gh pr merge 2')
+    ALLOWED = ('gh pr view 12 --json body', 'gh pr checks 12', 'gh pr list', 'gh pr diff 3', 'gh issue create',
+               'rl-agent-gh pr create --title t --body-file f', 'rl-agent-gh pr edit 12 --add-label x',
+               '~/.local/bin/rl-agent-gh pr create --title t --body-file f', "grep -rn 'gh pr create' docs/",
+               'git add tools/agent_gh.py', 'python3 -m unittest tools.tests.test_agent_gh', 'cat tools/agent_gh.py')
+
+    def setUp(self):
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+
+    def in_force(self):
+        marker = Path(self.home.name, claude_guard_hook.APP_MARKER)
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+
+    def test_the_marker_or_the_flag_puts_the_app_in_force(self):
+        home = self.home.name
+        self.assertFalse(claude_guard_hook.app_in_force({}, home))
+        self.assertFalse(claude_guard_hook.app_in_force({'RL_AGENT_APP_IN_FORCE': '0'}, home))
+        self.assertTrue(claude_guard_hook.app_in_force({'RL_AGENT_APP_IN_FORCE': '1'}, home))
+        self.in_force()
+        self.assertTrue(claude_guard_hook.app_in_force({}, home))
+
+    def test_pull_request_writes_through_the_operators_sign_in_are_refused(self):
+        for command in self.PR_WRITES:
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(claude_guard_hook.agent_app_refusal(command, run=gh),
+                                 claude_guard_hook.AGENT_GH_REASON)
+                self.assertEqual(gh.calls, [])
+
+    def test_reads_and_the_wrapper_are_allowed(self):
+        for command in self.ALLOWED:
+            with self.subTest(command=command):
+                self.assertIsNone(claude_guard_hook.agent_app_refusal(command, run=FakeGh(NOT_PRODUCTION_BODY)))
+
+    def test_a_wrapper_merge_gets_the_production_change_check(self):
+        gh = FakeGh(FILLED)
+        self.assertEqual(claude_guard_hook.agent_app_refusal('rl-agent-gh pr merge 12 --squash', run=gh),
+                         claude_guard_hook.PRODUCTION_REASON)
+        self.assertEqual(gh.calls[0][0], ['gh', 'pr', 'view', '12', '--json', 'body'])
+        self.assertIsNone(claude_guard_hook.agent_app_refusal('rl-agent-gh pr merge 12 --squash',
+                                                              run=FakeGh(NOT_PRODUCTION_BODY)))
+        self.assertEqual(claude_guard_hook.agent_app_refusal('rl-agent-gh pr merge 12 --squash',
+                                                             run=FakeGh(returncode=1)),
+                         claude_guard_hook.MERGE_FETCH_REASON)
+
+    def refusal(self, command, cwd=REPO_ROOT):
+        return claude_guard_hook.agent_app_refusal(command, cwd=str(cwd), run=FakeGh(NOT_PRODUCTION_BODY),
+                                                   home=self.home.name)
+
+    def test_every_pr_write_subcommand_is_refused(self):
+        for command in ('gh pr review 12 --approve', 'gh pr review 12 -a', 'gh pr review 12 --comment -b x',
+                        'gh pr review 12 --request-changes -b x', 'gh pr review', 'gh pr close 12',
+                        'gh pr close 12 --delete-branch', 'gh pr ready 12', 'gh pr ready 12 --undo',
+                        'gh pr comment 12 --body x', 'gh pr comment 12 --body-file f',
+                        'gh -R russetleaf/russetleaf-docs pr review 3 --approve',
+                        "bash -c 'gh pr review 12 --approve'", 'sh -c "gh pr close 1"'):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command), claude_guard_hook.AGENT_GH_REASON)
+
+    def test_gh_api_writes_to_pull_requests_and_comments_are_refused(self):
+        for command in ('gh api -X POST repos/russetleaf/russetleaf-docs/pulls -f title=t -f head=h -f base=main',
+                        'gh api repos/o/r/pulls -f title=t', 'gh api repos/o/r/pulls -F draft=true',
+                        'gh api --method PATCH repos/o/r/pulls/12 -f body=x', 'gh api -XPATCH repos/o/r/pulls/12',
+                        'gh api --method=PUT repos/o/r/pulls/12/merge', 'gh api -X PUT /repos/o/r/pulls/12/merge',
+                        'gh api -X POST repos/o/r/pulls/12/reviews -f event=APPROVE',
+                        'gh api repos/o/r/pulls/12/reviews -f event=APPROVE',
+                        'gh api -X POST repos/o/r/pulls/12/reviews/5/events -f event=APPROVE',
+                        'gh api -X DELETE repos/o/r/pulls/12/reviews/5',
+                        'gh api repos/o/r/issues/12/comments -f body=x',
+                        'gh api -X PATCH repos/o/r/issues/comments/99 -f body=x',
+                        'gh api -X DELETE repos/o/r/issues/comments/99',
+                        'gh api repos/o/r/pulls/12/comments -f body=x',
+                        'gh api repos/o/r/pulls --input body.json',
+                        'gh api -X POST repos/o/r/pulls%2F12%2Freviews',
+                        "gh api graphql -f query='mutation { addPullRequestReview(input: {}) { clientMutationId } }'",
+                        "gh api graphql -F query='mutation{closePullRequest(input:{}){clientMutationId}}'",
+                        "gh api graphql -f query='MUTATION { x }'"):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command), claude_guard_hook.AGENT_GH_REASON)
+
+    def test_gh_api_reads_and_other_writes_are_allowed(self):
+        for command in ('gh api repos/o/r/pulls/12', 'gh api repos/o/r/pulls/12/reviews', 'gh api -X GET repos/o/r/pulls',
+                        'gh api repos/o/r/issues/12/comments', "gh api graphql -f query='query { viewer { login } }'",
+                        'gh api -X POST repos/o/r/issues -f title=t', 'gh api user'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command))
+
+    def test_issue_writes_that_reach_a_pull_request_are_refused(self):
+        for command in ('gh issue close 12', 'gh issue comment 12 --body x', 'gh issue edit 12 --add-label x',
+                        'gh -R russetleaf/russetleaf-docs issue close 3', "bash -c 'gh issue close 12'",
+                        'gh api -X PATCH repos/o/r/issues/12 -f state=closed', 'gh api repos/o/r/issues/12 -f state=closed',
+                        'gh api -X POST repos/o/r/issues/12/labels -f labels[]=x',
+                        'gh api -X DELETE repos/o/r/issues/12/labels/x', 'gh api -X PUT repos/o/r/issues/12/lock',
+                        'gh api -X PATCH repos/o/r/issues%2F12 -f state=closed'):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command), claude_guard_hook.AGENT_GH_REASON)
+        for command in ('gh issue view 12', 'gh issue list', 'gh issue create --title t --body-file f',
+                        'gh api repos/o/r/issues/12', 'gh api repos/o/r/issues?state=open'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command))
+
+    def test_a_copied_wrapper_is_not_detected_and_the_docstrings_say_so(self):
+        for module in (claude_guard_hook,):
+            text = ' '.join(module.__doc__.split())
+            self.assertIn('cannot catch a copied or re-created wrapper', text)
+            self.assertIn("sign-in leaves the agents' reach (agent-merge-gate spec, decision 2 A", text)
+        source = ' '.join((REPO_ROOT / 'tools' / 'agent_gh.py').read_text().split())
+        self.assertIn('A copied or re-created wrapper cannot be caught by the guard hook', source)
+        self.assertIsNone(self.refusal('python3 tools/agent_gh.py pr view 1'))
+
+    def test_rm_or_mv_on_the_marker_folder_is_refused(self):
+        folder = Path(self.home.name, '.config', 'russetleaf')
+        folder.mkdir(parents=True)
+        for command, cwd in (('rm ~/.config/russetleaf/agent-app-in-force', REPO_ROOT),
+                             ('mv ~/.config/russetleaf/agent-app-in-force x', REPO_ROOT),
+                             ('rm -f ~/.config/russetleaf/other-file', REPO_ROOT),
+                             ('rm -rf ~/.config/russetleaf', REPO_ROOT),
+                             ('rm -rf ~/.config', REPO_ROOT), ('rm -rf "$HOME/.config/"', REPO_ROOT),
+                             ('rm -rf ${HOME}/.config/russetleaf/', REPO_ROOT),
+                             (f'rm {folder}/x', REPO_ROOT), ('rm -r russetleaf', folder.parent),
+                             ('rm ./x', folder), ('mv ~/.config/russetleaf ~/.config/old', REPO_ROOT),
+                             ('rm ~/.config/russet*/agent-app-*', REPO_ROOT), ('rm ~/.conf?g/russetleaf/x', REPO_ROOT),
+                             ('rm "$DIR/x"', REPO_ROOT), ('sudo rm ~/.config/russetleaf/x', REPO_ROOT),
+                             ('unlink ~/.config/russetleaf/x', REPO_ROOT), ('ls; rmdir ~/.config/russetleaf', REPO_ROOT),
+                             ('rm -rf ~', REPO_ROOT), ('rm -rf /', REPO_ROOT)):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command, cwd), claude_guard_hook.APP_MARKER_REASON)
+        for command in ('rm /tmp/x', 'rm -rf build', 'mv a b', 'rm ~/.config/other/file', 'ls ~/.config/russetleaf'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command))
+        self.assertEqual(claude_guard_hook.marker_refusal({'file_path': '/h/.config/russetleaf/agent-app-in-force'}),
+                         claude_guard_hook.APP_MARKER_REASON)
+        self.assertIsNone(claude_guard_hook.marker_refusal({'file_path': '/h/docs/x.md'}))
+
+    def test_removals_after_a_change_of_folder_and_find_delete_are_refused(self):
+        Path(self.home.name, '.config', 'russetleaf').mkdir(parents=True)
+        for command in ('cd ~/.config && rm -rf russetleaf', 'cd ~ && rm -rf .config', 'cd && rm -r .config/russetleaf',
+                        'cd ~/.config/russetleaf; rm *', 'pushd ~/.config; mv russetleaf old',
+                        '(cd ~/.config && rm -r russetleaf)', 'cd "$X" && rm y', 'cd - && rm y', 'cd ~/.conf* && rm -r x',
+                        'popd; rm x', 'cd ~/..; rm -r .',
+                        'find ~/.config/russetleaf -delete', 'find ~/.config -name x -delete',
+                        'find ~ -name agent-app -delete', 'find ~/.config/russetleaf -type f -exec rm {} +',
+                        'cd ~/.config && find . -delete', 'cd ~/.config/russetleaf && find -delete',
+                        'sudo find / -delete'):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command), claude_guard_hook.APP_MARKER_REASON)
+        for command in ('cd docs && rm -f x.tmp', 'cd /tmp && rm -rf build', 'find . -name "*.pyc" -delete',
+                        'find /tmp/x -delete', 'cd ~/GitHub && ls', 'find ~/.config -name x', 'cd ~ && ls .config'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command))
+
+    def test_the_docstring_says_defense_in_depth(self):
+        self.assertIn('defense in depth, not a boundary', claude_guard_hook.__doc__)
+
+    def decide(self, event, environ):
+        original = claude_guard_hook.merge_refusal
+        claude_guard_hook.merge_refusal = lambda command, cwd=None, run=None: None
+        try:
+            with mock.patch.dict(os.environ, environ, clear=False):
+                return claude_guard_hook.decide(event)
+        finally:
+            claude_guard_hook.merge_refusal = original
+
+    def test_before_the_marker_exists_nothing_changes(self):
+        environ = {'HOME': self.home.name, 'RL_AGENT_APP_IN_FORCE': ''}
+        for command in self.PR_WRITES + ('rm ~/.config/russetleaf/agent-app-in-force',
+                                         'gh issue close 1', 'cd ~ && rm -rf .config'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.decide({'tool_name': 'Bash', 'tool_input': {'command': command}}, environ))
+        self.assertIsNone(self.decide({'tool_name': 'Write', 'tool_input': {
+            'file_path': os.path.join(self.home.name, claude_guard_hook.APP_MARKER), 'content': ''}}, environ))
+
+    def test_decide_refuses_once_the_app_is_in_force(self):
+        self.in_force()
+        environ = {'HOME': self.home.name, 'RL_AGENT_APP_IN_FORCE': ''}
+        self.assertEqual(self.decide({'tool_name': 'Bash', 'tool_input': {'command': 'gh pr create --title t'}},
+                                     environ), claude_guard_hook.AGENT_GH_REASON)
+        self.assertEqual(self.decide({'tool_name': 'Read', 'tool_input': {
+            'file_path': os.path.join(self.home.name, claude_guard_hook.APP_MARKER)}}, environ),
+            claude_guard_hook.APP_MARKER_REASON)
+        self.assertIsNone(self.decide({'tool_name': 'Bash', 'tool_input': {'command': 'gh pr view 1'}}, environ))
+
+    def test_the_marker_and_the_flag_are_documented(self):
+        for text in ('~/.config/russetleaf/agent-app-in-force', 'RL_AGENT_APP_IN_FORCE=1', 'rl-agent-gh'):
+            self.assertIn(text, claude_guard_hook.__doc__)
+
+
+class InstalledPathsTest(unittest.TestCase):
+    """rl-agent-push, rl-agent-gh, rl-agent-gh's module folder and /usr/bin/gh: the file tools
+    that write and shell writes are refused (merge-gate spec, decision 4's control (i))."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.realpath(self.tmp.name)
+        self.cwd = os.path.join(self.home, 'GitHub', 'repo')
+        os.makedirs(self.cwd)
+
+    def paths(self):
+        return [os.path.join(self.home, '.local/bin/rl-agent-push'),
+                os.path.join(self.home, '.local/bin/rl-agent-gh'),
+                os.path.join(self.home, '.local/bin/agent_push_token.py'),
+                os.path.join(self.home, '.local/lib/rl-agent-gh/agent_push.py'),
+                os.path.join(self.home, '.local/lib/rl-agent-gh/agent_push_token.py'),
+                '/usr/bin/gh']
+
+    def bash(self, command, cwd=None):
+        return claude_guard_hook.installed_write_refusal(command, self.home, cwd or self.cwd)
+
+    def file_tool(self, tool, **tool_input):
+        return claude_guard_hook.installed_file_refusal(tool, tool_input, self.home)
+
+    def test_the_write_tools_are_refused_on_each_installed_path(self):
+        for path in self.paths():
+            for tool, key in (('Edit', 'file_path'), ('Write', 'file_path'),
+                              ('MultiEdit', 'file_path'), ('NotebookEdit', 'notebook_path')):
+                with self.subTest(path=path, tool=tool):
+                    self.assertEqual(self.file_tool(tool, **{key: path}),
+                                     claude_guard_hook.INSTALLED_REASON)
+
+    def test_a_path_written_with_a_tilde_or_through_a_link_is_refused(self):
+        link = os.path.join(self.cwd, 'innocent.py')
+        target = os.path.join(self.home, '.local/bin/rl-agent-gh')
+        os.makedirs(os.path.dirname(target))
+        Path(target).write_text('')
+        os.symlink(target, link)
+        self.assertEqual(self.file_tool('Write', file_path=link), claude_guard_hook.INSTALLED_REASON)
+        with mock.patch.dict(os.environ, {'HOME': self.home}):
+            self.assertEqual(self.file_tool('Edit', file_path='~/.local/lib/rl-agent-gh/x.py'),
+                             claude_guard_hook.INSTALLED_REASON)
+
+    def test_reading_them_and_writing_elsewhere_is_left_alone(self):
+        for path in self.paths():
+            with self.subTest(path=path):
+                self.assertIsNone(self.file_tool('Read', file_path=path))
+                self.assertIsNone(self.file_tool('Grep', path=path))
+        for path in (os.path.join(self.cwd, 'tools/agent_gh.py'),
+                     os.path.join(self.home, '.local/bin/other-tool'),
+                     os.path.join(self.home, '.local/state/russetleaf/resume.md'),
+                     '/usr/bin/ghost'):
+            with self.subTest(path=path):
+                self.assertIsNone(self.file_tool('Write', file_path=path))
+
+    def test_shell_writes_are_refused(self):
+        refused = [
+            'cp tools/agent_gh.py ~/.local/bin/rl-agent-gh',
+            'install -m 0755 x "$HOME/.local/bin/rl-agent-push"',
+            'mv evil ${HOME}/.local/bin/agent_push_token.py',
+            'echo x > ~/.local/bin/rl-agent-gh',
+            'echo x >>~/.local/lib/rl-agent-gh/agent_push.py',
+            'cat evil.py | tee ~/.local/lib/rl-agent-gh/agent_push_token.py',
+            'sed -i s/a/b/ ~/.local/bin/rl-agent-gh',
+            'chmod u+w ~/.local/lib/rl-agent-gh',
+            'chmod -R u+w ~/.local',
+            'rm -rf ~/.local/lib/rl-agent-gh',
+            'mv ~/.local/lib ~/old-lib',
+            'mv ~/.local/bin ~/x',
+            'ln -sf /tmp/evil ~/.local/bin/rl-agent-gh',
+            'sudo install -m 0755 /tmp/gh /usr/bin/gh',
+            'sudo cp /tmp/gh /usr/bin/',
+            'dd if=/tmp/x of=/usr/bin/gh',
+            'touch ~/.local/lib/rl-agent-gh/agent_push.py',
+            'truncate -s 0 ~/.local/bin/rl-agent-push',
+            'curl -o ~/.local/bin/rl-agent-gh https://example.org/x',
+            'cp evil ~/.local/*/rl-agent-gh',
+            'rm ~/.local/lib/rl-*',
+            'cd ~/.local/bin && cp /tmp/evil rl-agent-gh',
+            'cd ~/.local/lib/rl-agent-gh; echo x > agent_push.py',
+            'cd ~ && chmod -R u+w .',
+            'cd "$DIR" && cp /tmp/evil rl-agent-gh',
+            'cp /tmp/evil "$TARGET/rl-agent-gh"',
+            'python3 -c "open(\'/usr/bin/gh\', \'w\')"',
+            "bash -c 'cat /tmp/x > ~/.local/bin/rl-agent-push'",
+            'perl -pi -e s/a/b/ ~/.local/lib/rl-agent-gh/agent_push.py',
+        ]
+        for command in refused:
+            with self.subTest(command=command):
+                self.assertEqual(self.bash(command), claude_guard_hook.INSTALLED_REASON)
+
+    def test_a_write_from_the_installed_folder_itself_is_refused(self):
+        folder = os.path.join(self.home, '.local/lib/rl-agent-gh')
+        self.assertEqual(self.bash('echo x > agent_push.py', cwd=folder),
+                         claude_guard_hook.INSTALLED_REASON)
+
+    def test_running_and_reading_them_is_left_alone(self):
+        allowed = [
+            'rl-agent-push agent/agent-gh-wrapper',
+            'rl-agent-gh pr view 12 --json body',
+            'ls -la ~/.local/bin/rl-agent-push ~/.local/lib/rl-agent-gh /usr/bin/gh',
+            'stat -c %a ~/.local/lib/rl-agent-gh',
+            'sha256sum /usr/bin/gh',
+            'cmp tools/agent_gh.py ~/.local/bin/rl-agent-gh',
+            '/usr/bin/gh --version',
+            'mkdir -p ~/.local/state/russetleaf',
+            'cp tools/agent_gh.py /tmp/x.py',
+            'echo x > ~/.local/state/russetleaf/agents-status.md',
+            'cp ~/.local/state/russetleaf/resume.md /tmp/resume.md',
+            'git commit -S -F /tmp/msg.md',
+            'bats -r scripts </dev/null',
+            'python3 -m unittest discover -s tools/tests -q </dev/null',
+            'ls 2>&1',
+        ]
+        for command in allowed:
+            with self.subTest(command=command):
+                self.assertIsNone(self.bash(command))
+
+    def test_decide_applies_both_checks(self):
+        with mock.patch.dict(os.environ, {'HOME': self.home, 'RL_AGENT_APP_IN_FORCE': ''}):
+            self.assertEqual(claude_guard_hook.decide({'tool_name': 'Bash', 'cwd': self.cwd, 'tool_input': {
+                'command': 'cp x ~/.local/bin/rl-agent-gh'}}), claude_guard_hook.INSTALLED_REASON)
+            self.assertEqual(claude_guard_hook.decide({'tool_name': 'Write', 'tool_input': {
+                'file_path': os.path.join(self.home, '.local/bin/rl-agent-push'), 'content': ''}}),
+                claude_guard_hook.INSTALLED_REASON)
+            self.assertEqual(claude_guard_hook.decide({'tool_name': 'NotebookEdit', 'tool_input': {
+                'notebook_path': '/usr/bin/gh', 'new_source': ''}}), claude_guard_hook.INSTALLED_REASON)
+
+    def test_the_paths_are_documented(self):
+        text = ' '.join(claude_guard_hook.__doc__.split())
+        for name in ('~/.local/bin/rl-agent-push', '~/.local/bin/rl-agent-gh',
+                     '~/.local/lib/rl-agent-gh', '/usr/bin/gh', 'installed_write_refusal()'):
+            self.assertIn(name, text)
 
 
 if __name__ == '__main__':
