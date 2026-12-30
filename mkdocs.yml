@@ -131,6 +131,7 @@ nav:
           - Google for Dex (OAuth client, service account and groups): phase-1-russetleaf-dev/setup/google-dex.md
           - On-demand staging: phase-1-russetleaf-dev/setup/on-demand-staging.md
           - Portal app for Backstage (step 8.3): phase-1-russetleaf-dev/setup/github-portal-app.md
+          - AWS Well-Architected review (draft): phase-1-russetleaf-dev/setup/well-architected-review.md
       - Decisions:
           - "1001 No service mesh (Istio not used)": phase-1-russetleaf-dev/adr/1001-no-service-mesh.md
           - "1002 Media on S3, code in the image (not EFS)": phase-1-russetleaf-dev/adr/1002-s3-media-not-efs.md
