@@ -125,8 +125,14 @@ class AgentGhTest(unittest.TestCase):
         cases = {("pr", "create", "--title", "t", "--body-file", "b"): {"pull_requests": "write"},
                  ("pr", "edit", "12", "--add-label", "x"): {"pull_requests": "write"},
                  ("pr", "comment", "12", "--body-file", "b"): {"pull_requests": "write"},
-                 ("pr", "checks", "12"): {"pull_requests": "read", "checks": "read"},
-                 ("pr", "merge", "12", "--squash"): {"contents": "write"}}
+                 ("pr", "checks", "12"): {"pull_requests": "read", "checks": "read",
+                                          "statuses": "read"},
+                 ("pr", "merge", "12", "--squash"): {"contents": "write"},
+                 ("pr", "view", "12", "--json", "body"): {"pull_requests": "read"},
+                 ("pr", "list", "--state", "open"): {"pull_requests": "read"},
+                 ("run", "list", "--branch", "agent/x"): {"actions": "read"},
+                 ("run", "view", "123", "--log-failed"): {"actions": "read"},
+                 ("issue", "list", "--label", "x"): {"issues": "read"}}
         for args, permissions in cases.items():
             with self.subTest(args=args):
                 code, _, _, run, api = self.main(list(args))
@@ -135,8 +141,20 @@ class AgentGhTest(unittest.TestCase):
                 self.assertEqual(api.revoked, [api.token])
                 self.assertEqual(run.gh_calls()[0][0], [GH, *args])
 
-    def test_only_the_five_commands_of_approach_d_are_run(self):
-        self.assertEqual(set(ag.PERMISSIONS), {"create", "edit", "comment", "checks", "merge"})
+    def test_only_approach_d_and_the_reads_of_decision_10_are_run(self):
+        self.assertEqual(set(ag.PERMISSIONS), {
+            "pr create", "pr edit", "pr comment", "pr checks", "pr merge",
+            "pr view", "pr list", "run list", "run view", "issue list"})
+
+    def test_the_reads_of_decision_10_are_read_only(self):
+        for command in ("pr view", "pr list", "pr checks", "run list", "run view", "issue list"):
+            with self.subTest(command=command):
+                self.assertEqual(set(ag.PERMISSIONS[command].values()), {"read"})
+
+    def test_each_run_logs_its_own_command(self):
+        self.main(["run", "view", "123", "--log-failed"])
+        line = self.log().strip().split("\t")
+        self.assertEqual(line[1:], ["russetleaf-docs", "run view", "123", "done"])
 
     def test_every_permission_set_is_one_mint_accepts(self):
         for permissions in ag.PERMISSIONS.values():
@@ -146,7 +164,7 @@ class AgentGhTest(unittest.TestCase):
         # Decision 4 B: never Checks or Commit statuses write, so the App cannot pass its own gate.
         for permissions in ag.PERMISSIONS.values():
             self.assertNotEqual(permissions.get("checks"), "write")
-            self.assertNotIn("statuses", permissions)
+            self.assertNotEqual(permissions.get("statuses"), "write")
 
     def test_the_token_is_only_in_ghs_environment(self):
         code, out, err, run, api = self.main(CREATE)
@@ -207,8 +225,14 @@ class AgentGhTest(unittest.TestCase):
     def test_refused_words_mint_nothing(self):
         refused = [
             ["pr", "checkout", "12"], ["api", "repos"], ["pr"], ["repo", "view"],
-            ["pr", "view", "12"], ["pr", "list"], ["pr", "review", "12", "--approve"],
-            ["pr", "close", "12"],
+            ["pr", "review", "12", "--approve"], ["pr", "close", "12"],
+            ["run", "rerun", "123"], ["run", "cancel", "123"], ["run", "delete", "123"],
+            ["run", "download", "123"], ["run", "watch", "123"], ["workflow", "run", "x"],
+            ["issue", "create", "--title", "t"], ["issue", "close", "12"],
+            ["issue", "comment", "12"], ["issue", "view", "12"], ["run"], ["issue"],
+            ["pr", "view", "12", "--web"], ["pr", "list", "-R", "russetleaf/russetleaf-infra"],
+            ["run", "view", "123", "--repo=russetleaf/russetleaf-infra"],
+            ["issue", "list", "-w"],
             ["pr", "checks", "12", "-R", "russetleaf/russetleaf-infra"],
             ["pr", "checks", "12", "--repo=russetleaf/russetleaf-infra"],
             ["pr", "checks", "12", "-Rrusset/x"], ["pr", "checks", "12", "--web"],
@@ -313,17 +337,17 @@ class AgentGhTest(unittest.TestCase):
         self.main(MERGE, run=run)
         self.assertEqual((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)), before)
 
-    def test_decisions_2_to_4_are_answered_and_10_stays_pending(self):
+    def test_decisions_2_3_4_and_10_are_answered(self):
         sources = [Path(module.__file__).read_text() for module in (ag, apt)]
         for source in sources:
             text = " ".join(source.split())
-            for number in (2, 3, 4):
+            for number in (2, 3, 4, 10):
                 self.assertNotIn(f"PENDING merge-gate decision {number}", text)
         text = " ".join(ag.__doc__.split())
         self.assertIn("decision 2 A", text)
         self.assertIn("decision 3 A", text)
         self.assertIn("decision 4 B", text)
-        self.assertIn("PENDING merge-gate decision 10 (agents' read permissions)", text)
+        self.assertIn("decision 10's answer A", text)
         self.assertIn("threat model", text)
         self.assertNotIn("brief 259 sub-decision", Path(ag.__file__).read_text())
         self.assertNotIn("brief 259 sub-decision", Path(apt.__file__).read_text())
@@ -366,8 +390,9 @@ class MintPermissionsTest(unittest.TestCase):
 
     def test_a_set_outside_the_allowlist_sends_nothing(self):
         for permissions in ({}, {"administration": "write"}, {"workflows": "write"},
-                            {"pull_requests": "admin"}, {"contents": "write", "actions": "read"},
-                            {"checks": "write"}, {"statuses": "write"}):
+                            {"pull_requests": "admin"}, {"contents": "write", "secrets": "read"},
+                            {"checks": "write"}, {"statuses": "write"}, {"actions": "write"},
+                            {"issues": "write"}, {"organization_projects": "read"}):
             with self.subTest(permissions=permissions):
                 calls = []
                 with self.assertRaises(apt.TokenError):

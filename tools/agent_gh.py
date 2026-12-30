@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""rl-agent-gh: run one `gh pr` command as the GitHub App russetleaf-agent-push.
+"""rl-agent-gh: run one `gh pr`, `gh run` or `gh issue` command as the App russetleaf-agent-push.
 
 Decision brief 259, option D (the operator's answer of 2026-12-30): agents open, edit and merge
 pull requests as a GitHub App, never through the operator's own `gh` sign-in, so the operator is
@@ -29,13 +29,20 @@ clone of one of the App's five repositories:
   rl-agent-gh pr comment <number> --body-file <file>
   rl-agent-gh pr checks <number> [gh pr checks flags]
   rl-agent-gh pr merge <number> --squash [--auto] [--subject <s>] [--body-file <file>]
+  rl-agent-gh pr view [<number>] [gh pr view flags]
+  rl-agent-gh pr list [gh pr list flags]
+  rl-agent-gh run list [gh run list flags]
+  rl-agent-gh run view <run-id> [--log-failed] [gh run view flags]
+  rl-agent-gh issue list [gh issue list flags]
 
-These are the five commands the agent-merge-gate spec's Approach (d) names; any other subcommand
-is refused, `pr view` and `pr list` included. PENDING merge-gate decision 10 (agents' read
-permissions): whether agents run `pr view` and `pr list` here, with a `pull_requests: read`
-token, now that decision 2's answer A takes the operator's sign-in out of their session.
+The first five are the commands the agent-merge-gate spec's Approach (d) names; the reads after
+them are decision 10's answer A (2026-12-30): agents' reads, which decision 2's answer A takes
+out of the operator's sign-in, run here with read-only tokens minted per call. Any other
+command is refused. The organization-level read for tools/plan_to_issues.py's dry run
+(organization_projects read) is not covered: that tool calls GitHub itself, not through gh pr,
+run or issue, and an organization token is outside this wrapper's per-repository tokens.
 
-It refuses, minting nothing, unless the command is one of those five; the clone's `origin` is
+It refuses, minting nothing, unless the command is one of those ten; the clone's `origin` is
 the SSH address of one of the five repositories and its own Git configuration holds only
 rl-agent-push's allowlisted settings (gh runs Git, and the token is in Git's environment, so no
 setting may run a program); and no word names another repository (-R/--repo), opens a browser
@@ -46,19 +53,23 @@ commits (--fill, -f and the like: the pull-request template is the body) or has 
 squash (--merge, --rebase), or names no --squash. Then it:
 
   1. mints an installation token for that one repository with only the permissions the command
-     needs (PERMISSIONS, decision 4 B): Pull requests write for `pr create`, `pr edit` and `pr comment`; Pull requests read and Checks
-     read for `pr checks`; Contents write for `pr merge`, with Pull requests write added only if
-     the build's test of a merge with a Contents-only token shows `gh pr merge` needs it;
+     needs (PERMISSIONS, decisions 4 B and 10 A): Pull requests write for `pr create`,
+     `pr edit` and `pr comment`; Pull requests read, Checks read and Commit statuses read for
+     `pr checks`; Contents write for `pr merge`, with Pull requests write added only if the
+     build's test of a merge with a Contents-only token shows `gh pr merge` needs it; Pull
+     requests read for `pr view` and `pr list`; Actions read for `run list` and `run view`;
+     Issues read for `issue list`;
   2. runs gh, only at the root-owned path GH_PATH (decision 2 A), never through PATH, with
-     GH_TOKEN set only in that child's environment, never on a command line or in a file; the environment is
-     rl-agent-push's allowlist (an empty temporary HOME, PATH=/usr/bin:/bin, the C.UTF-8 locale,
-     no system Git configuration, no terminal prompt) plus GH_CONFIG_DIR in that empty home (so
+     GH_TOKEN set only in that child's environment, never on a command line or in a file; the
+     environment is rl-agent-push's allowlist (an empty temporary HOME, PATH=/usr/bin:/bin, the
+     C.UTF-8 locale, no system Git configuration, no terminal prompt) plus GH_CONFIG_DIR in that
+     empty home (so
      no alias, extension or stored sign-in of the operator's is read), GH_HOST=github.com,
      GH_REPO=russetleaf/<repository>, GH_PROMPT_DISABLED, the update notifiers off and NO_COLOR;
      nothing else from the caller passes;
   3. revokes the token (DELETE /installation/token), whatever gh's result;
   4. appends one line to ~/.local/state/russetleaf/agent-gh.log: the time (UTC), the
-     repository, the command (`pr <subcommand>`), its first operand and the result, never the
+     repository, the command (such as `pr merge` or `run view`), its first operand and the result, never the
      token.
 
 GitHub, "Permissions required for GitHub Apps"
@@ -133,16 +144,21 @@ ap = load_module("agent_push", ("agent_push.py", "rl-agent-push"))
 
 OWNER = ap.OWNER
 # The permissions each command's token asks for, and nothing else: the five commands of the
-# agent-merge-gate spec's Approach (d), as the operator answered decision 4 (B, 2026-12-30). The
-# merge token holds Contents write only; Pull requests write is added to it only if the build's
-# test shows `gh pr merge` needs it. Never Checks or Commit statuses write. PENDING merge-gate
-# decision 10 (agents' read permissions): `pr view` and `pr list` with Pull requests read.
+# agent-merge-gate spec's Approach (d), as the operator answered decision 4 (B, 2026-12-30), and
+# the reads of decision 10 (A, 2026-12-30), each read-only. The merge token holds Contents write
+# only; Pull requests write is added to it only if the build's test shows `gh pr merge` needs
+# it. Never Checks or Commit statuses write.
 PERMISSIONS = {
-    "create": {"pull_requests": "write"},
-    "edit": {"pull_requests": "write"},
-    "comment": {"pull_requests": "write"},
-    "checks": {"pull_requests": "read", "checks": "read"},
-    "merge": {"contents": "write"},
+    "pr create": {"pull_requests": "write"},
+    "pr edit": {"pull_requests": "write"},
+    "pr comment": {"pull_requests": "write"},
+    "pr checks": {"pull_requests": "read", "checks": "read", "statuses": "read"},
+    "pr merge": {"contents": "write"},
+    "pr view": {"pull_requests": "read"},
+    "pr list": {"pull_requests": "read"},
+    "run list": {"actions": "read"},
+    "run view": {"actions": "read"},
+    "issue list": {"issues": "read"},
 }
 # gh only at the root-owned path setup-ubuntu.sh installs from GitHub's package repository,
 # never found through PATH and never under the home folder (decision 2 A).
@@ -152,13 +168,13 @@ GH_TIMEOUT = 300  # seconds
 REFUSED_ALWAYS = {"-R", "--repo", "-w", "--web"}
 REFUSED_PREFIXES = ("--repo=", "--web=")
 REFUSED_BY_COMMAND = {
-    "create": {"-f", "--fill", "--fill-first", "--fill-verbose"},
-    "merge": {"--admin", "-d", "--delete-branch", "-m", "--merge", "-r", "--rebase"},
+    "pr create": {"-f", "--fill", "--fill-first", "--fill-verbose"},
+    "pr merge": {"--admin", "-d", "--delete-branch", "-m", "--merge", "-r", "--rebase"},
 }
 REQUIRED_BY_COMMAND = {
-    "create": ({"-t", "--title"}, {"-F", "--body-file"}),
-    "comment": ({"-F", "--body-file"},),
-    "merge": ({"-s", "--squash"},),
+    "pr create": ({"-t", "--title"}, {"-F", "--body-file"}),
+    "pr comment": ({"-F", "--body-file"},),
+    "pr merge": ({"-s", "--squash"},),
 }
 
 EXIT_FAILED, EXIT_REFUSED, EXIT_NOT_REVOKED, EXIT_USAGE = 1, 2, 3, 64
@@ -166,7 +182,12 @@ USAGE = ("Usage: rl-agent-gh pr create --title <title> --body-file <file> [flags
          "       rl-agent-gh pr edit <number> [flags]\n"
          "       rl-agent-gh pr comment <number> --body-file <file>\n"
          "       rl-agent-gh pr checks <number> [flags]\n"
-         "       rl-agent-gh pr merge <number> --squash [flags]")
+         "       rl-agent-gh pr merge <number> --squash [flags]\n"
+         "       rl-agent-gh pr view [<number>] [flags]\n"
+         "       rl-agent-gh pr list [flags]\n"
+         "       rl-agent-gh run list [flags]\n"
+         "       rl-agent-gh run view <run-id> [--log-failed] [flags]\n"
+         "       rl-agent-gh issue list [flags]")
 
 
 class Refused(Exception):
@@ -174,11 +195,11 @@ class Refused(Exception):
 
 
 def check_args(args):
-    """Check a `pr` command's words; return its subcommand. Raises Refused."""
-    if len(args) < 2 or args[0] != "pr" or args[1] not in PERMISSIONS:
-        raise Refused("only `pr create`, `pr edit`, `pr comment`, `pr checks` and "
-                      "`pr merge --squash` are run")
-    subcommand, words = args[1], args[2:]
+    """Check a command's words; return its command, such as `pr merge`. Raises Refused."""
+    command = " ".join(args[:2])
+    if len(args) < 2 or command not in PERMISSIONS:
+        raise Refused("only " + ", ".join(f"`{name}`" for name in PERMISSIONS) + " are run")
+    subcommand, words = command, args[2:]
     flags = set()
     for word in words:
         name = word.split("=", 1)[0] if word.startswith("--") else word
@@ -188,11 +209,11 @@ def check_args(args):
         if len(word) > 2 and word[0] == "-" and word[1] != "-":
             raise Refused(f"{word!r}: give each short flag and its value as separate words")
         if name in REFUSED_BY_COMMAND.get(subcommand, ()):
-            raise Refused(f"{word!r} is not used with `pr {subcommand}`")
+            raise Refused(f"{word!r} is not used with `{subcommand}`")
         flags.add(name)
     for required in REQUIRED_BY_COMMAND.get(subcommand, ()):
         if not flags & required:
-            raise Refused(f"`pr {subcommand}` needs {' or '.join(sorted(required))}")
+            raise Refused(f"`{subcommand}` needs {' or '.join(sorted(required))}")
     return subcommand
 
 
@@ -317,7 +338,7 @@ def run_command(args, subcommand, gh, log_path, run, token_api):
             code, out, err, result, revoked = gh_with_token(gh, args, subcommand, home, repository,
                                                             token_api, run)
         finally:
-            ap.append_log(log_path, repository, f"pr {subcommand}", first_operand(args), result,
+            ap.append_log(log_path, repository, subcommand, first_operand(args), result,
                           now=datetime.datetime.now(datetime.timezone.utc))
     if out:
         sys.stdout.write(out if out.endswith("\n") else out + "\n")
