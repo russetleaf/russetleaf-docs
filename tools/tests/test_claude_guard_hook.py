@@ -735,7 +735,7 @@ class MergeCheckTest(unittest.TestCase):
                      TEMPLATE.replace('## Change\n', '## Change\n\nRouter setting changed.\n', 1)):
             for command in ('gh pr merge 12 --squash', 'gh pr merge --squash',
                             'gh pr merge https://github.com/russetleaf/russetleaf-docs/pull/12 --squash',
-                            'gh pr merge agent/x --squash --delete-branch', 'gh pr checks 12 && gh pr merge 12 --squash'):
+                            'gh pr merge agent/x --squash --delete-branch', 'gh pr merge 12 --squash\n'):
                 with self.subTest(command=command, body=body[:40]):
                     reason = self.refusal(command, FakeGh(body))
                     self.assertEqual(reason, claude_guard_hook.PRODUCTION_REASON)
@@ -789,11 +789,44 @@ class MergeCheckTest(unittest.TestCase):
                 self.assertIsNotNone(self.refusal(command, gh))
                 self.assertEqual(gh.calls, [])
 
-    def test_a_url_merge_after_a_folder_change_is_checked(self):
+    def test_a_merge_must_be_the_only_command_on_the_line(self):
+        for command in ('cd /tmp && gh pr merge https://github.com/russetleaf/russetleaf-infra/pull/3 --squash',
+                        'gh pr checks 12 && gh pr merge 12 --squash', 'export GH_REPO=o/r; gh pr merge 1',
+                        'GH_HOST=x; gh pr merge 1', 'export GH_TOKEN=t && gh pr merge 1',
+                        'git switch other && gh pr merge', 'git checkout other; gh pr merge --squash',
+                        'gh pr checkout 3 && gh pr merge', 'true\ngh pr merge 1', 'gh pr merge 1 && git pull',
+                        'gh pr merge 1; echo done', 'gh pr merge 1 | cat', 'gh pr merge 1 &', '(gh pr merge 1)'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                reason = self.refusal(command, gh)
+                self.assertEqual(reason, claude_guard_hook.MERGE_FORM_REASON)
+                self.assertIn('only command on the line', reason)
+                self.assertEqual(gh.calls, [])
         gh = FakeGh(NOT_PRODUCTION_BODY)
         self.assertIsNone(self.refusal(
-            'cd /tmp && gh pr merge https://github.com/russetleaf/russetleaf-infra/pull/3 --squash', gh))
+            '  gh pr merge https://github.com/russetleaf/russetleaf-infra/pull/3 --squash  ', gh))
         self.assertEqual(len(gh.calls), 1)
+
+    def test_api_hosts_with_a_trailing_dot_or_a_port_are_matched(self):
+        for command in ('curl -X PUT https://api.github.com./repos/o/r/pulls/1/merge',
+                        'curl -X PUT https://api.github.com:443/repos/o/r/pulls/1/merge',
+                        'wget --method=PUT https://api.github.com.:443/repos/o/r/pulls/1/merge',
+                        'http POST https://api.github.com.:443/graphql', 'curl https://api.github.com./graphql',
+                        'curl -X PUT https://api.github.com:443/repos/o/r/pulls/1/%6Derge'):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command, FakeGh(NOT_PRODUCTION_BODY)),
+                                 claude_guard_hook.MERGE_ELSEWHERE_REASON)
+
+    def test_api_calls_with_ansi_c_or_locale_quoting_are_refused(self):
+        for command in ("gh api -X PUT $'repos/o/r/pulls/1/\\x6derge'", 'gh api -X PUT $"repos/o/r/pulls/1/merge"',
+                        "curl -X PUT $'https://api.github.com/repos/o/r/pulls/1/\\x6derge'",
+                        "wget $'https://api.github.com/x'", "http PUT $'https://api.github.com/x'",
+                        "gh -R o/r api $'repos/o/r/pulls/1'"):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        self.assertIsNone(self.refusal("echo $'a\\tb'", FakeGh(FILLED)))
 
     def test_a_command_without_a_merge_is_untouched(self):
         for command in ('gh pr view 12', 'gh pr checks 12', 'gh pr create --title t --body-file f', 'git merge main',
