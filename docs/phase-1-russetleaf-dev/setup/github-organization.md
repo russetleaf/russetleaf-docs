@@ -91,6 +91,16 @@ Every change reaches `main` through a pull request whose checks pass; nobody, th
 
 Each repo gets one ruleset, named `main`, made with the GitHub CLI from the workstation; GitHub shows it under the repo's **Settings → Rules → Rulesets**.
 
+**PENDING merge-gate decisions 5 to 9: the merge gate.** Under the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md) (decision brief 259, answered D on 2026-12-30), coding agents merge as a GitHub App, and a production change needs the operator's approving review of its head commit. Once its decisions are answered, this part changes in `rulesets.tf`, never in the settings page, drafted in [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202) and applied in a maintenance window as a high-risk change ([ADR 1063](../adr/1063-change-management.md), whose Update of 2026-12-30 records it):
+
+- **The required check `merge-gate`,** from a workflow of that name in each repo, is added to the `main` ruleset's required checks with `integration_id` `15368` (GitHub Actions), so no other App or token can satisfy it; the `main` ruleset keeps no bypass actors.
+- **The agents' App on `main-updates`:** `exempt`, beside the operator and `russetleaf-renovate`, so it merges a pull request once every required check passes, `merge-gate` included (decision 5, recommended A).
+- **The operator's own production pull requests:** recommended, they pass `merge-gate` through the check itself, as pull requests the operator opened from a branch outside `agent/`, with no bypass (decision 8, option A); under option B or C, `merge-gate` moves to a ruleset of its own, also named `merge-gate`, with the operator (`OrganizationAdmin`) as its only bypass actor, **For pull requests only** (B) or `exempt` (C), and the `main` ruleset's other required checks keep no bypass list.
+- **The approver:** the operator's numeric user ID in the organization Actions variable `OPERATOR_GITHUB_USER_ID` (decision 7, recommended A).
+- **`russetleaf-llm-summarizer`:** the ruleset `main` and `merge-gate` both (decision 9, recommended A).
+
+A pull request still needs no approval in the `main` ruleset itself (`required_approving_review_count: 0`), since GitHub does not let an author approve their own pull request; the approval the gate needs is read by `merge-gate`.
+
 1. Allow squash merges only, and delete a pull request's branch once it is merged:
 
     ```bash
