@@ -99,6 +99,9 @@ nav:
       - Naming: standards/naming.md
   - Reviews:
       - "Project review, 2026-12-27": reviews/project-review-2026-12-27.md
+  - Strategy:
+      - Technical roadmap: strategy/roadmap.md
+      - Build-versus-buy analysis: strategy/build-vs-buy.md
   - "Phase 1: russetleaf.dev":
       - Design: phase-1-russetleaf-dev/design.md
       - Plan: phase-1-russetleaf-dev/plan.md
