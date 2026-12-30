@@ -199,6 +199,7 @@ With firmware 2.4.10, the names of IP address entries, IP groups and access-cont
 - **systemd user units:** `rl-<purpose>.service` and `.timer`; reminders `rl-reminder-<subject>`.
 - **WireGuard connections:** `rl-<site>-vpn`, the profile file `~/.config/wireguard/rl-<site>-vpn.conf` (`rl-onprem-vpn`).
 - **Scripts** follow the [bash script standard](bash.md); **SSH keys** carry the year ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md)); **YubiKeys** are `yubikey-primary` and `yubikey-backup`.
+- **Second user accounts (pending the operator):** a workstation user account that holds one role apart from the operator's daily account is `rl-<role>`, such as `rl-operator`, the account where the operator runs rare by-hand GitHub CLI jobs out of agents' reach, signed in only for each job; proposed with the [agent merge gate spec](../specs/phase-1/agent-merge-gate.md#decisions)'s decision 2 (answered A, 2026-12-30), put to the operator as that spec's decision 17, and not a rule until the operator approves it.
 
 ## Documents and tracking
 

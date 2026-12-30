@@ -618,7 +618,8 @@ russetleaf-docs/
   .vale.ini                 # Vale: the prose rules of the documentation style guide (Google package + project rules)
   .vale/styles/             # the project vocabulary (product and tool names); `vale sync` adds the Google package
   .pre-commit-config.yaml   # shellcheck, shfmt, the bash standard, Vale and the doc checks on every commit
-  .github/workflows/docs.yml  # markdownlint, Vale, the doc checks and a strict build on pull requests; publish to GitHub Pages on main
+  .github/workflows/docs.yml  # markdownlint, Vale, the doc checks and a strict build on pull requests and on main
+  .github/workflows/docs-deploy.yml  # on main only: a strict build and the publish to GitHub Pages
   .github/workflows/bash-checks.yml  # reusable: the bash standard's checks, called by every repo
   .github/workflows/bash.yml         # this repo's bash checks (calls bash-checks.yml)
   .github/workflows/workstation-scripts.yml  # the setup script end to end on a fresh Ubuntu (weekly)
@@ -732,6 +733,7 @@ Every decision, in number order. Each lives in the `adr/` folder of the phase th
 | [1065](phase-1-russetleaf-dev/adr/1065-naming-standard.md) | One naming standard for the whole project | 1 |
 | [1066](phase-1-russetleaf-dev/adr/1066-critical-alerts-on-slack-free.md) | Critical alerts through Slack's free plan, with a one-minute daily gap | 1 |
 | [1067](phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md) | Talos Secure Boot with images signed by Sidero Labs | 1 |
+| [1068](phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) | Agent instruction layers and size budget | 1 |
 | [2001](phase-2-ai-mlops/adr/2001-mlops-lifecycle.md) | Full MLOps lifecycle: tracking and registry, guardrails, online evaluation, data versioning and feedback | 2 |
 | [2002](phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md) | Summary pipeline: event-driven summarizer behind an LLM gateway | 2 |
 | [2003](phase-2-ai-mlops/adr/2003-self-hosted-model-on-cp02.md) | Self-hosted model on rl-onprem-cp02 (CPU llama.cpp), dedicated by taint | 2 |
