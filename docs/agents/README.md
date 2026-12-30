@@ -43,37 +43,55 @@ Each rule lives in one layer, chosen by who needs it and when (`AGENTS.md`, "Sen
 
 ## Agents
 
-The four agents defined in `.claude/agents/` in `russetleaf-docs`:
+The four agents defined in `.claude/agents/` in `russetleaf-docs`. The `prep` agent writes, in its own worktree; the `reviewer`, `scanner` and `verifier` are read-only, and the reviewer's report is evidence, never an approval. The table is generated from each file's frontmatter by `tools/gen_agents_readme.py`, which pre-commit and CI run with `--check`, so it cannot drift from the files:
 
-| Agent | Writes | What it does |
+<!-- BEGIN GENERATED agents: tools/gen_agents_readme.py; do not edit -->
+
+| Agent | Tools | Description |
 |---|---|---|
-| `prep` | Yes, in its own worktree | Builds one plan step's work that needs neither the operator nor the cluster |
-| `reviewer` | No | Reads every prep branch and agent pull request against `AGENTS.md`, the standards and the spec, and runs the checks; its report is evidence, never an approval |
-| `scanner` | No | Lists every open task in the five repos that needs neither the operator's decision, the operator's hands nor the cluster |
-| `verifier` | No | Checks every procedure for the operator against the vendor's documentation, and supplies the quoted passage of every standard a decision rests on |
+| `prep` | Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch | Builds one plan step's work that needs neither the operator nor the cluster (code, manifests, policies, tests, runbook drafts) in an isolated worktree, ahead of time. Started for any step inside the approved plan that needs no decision the operator reserves, or that an answered decision unblocks; many may run in parallel, each in its own worktree. Its branch goes to the reviewer before it becomes a pull request, as AGENTS.md requires. |
+| `reviewer` | Read, Grep, Glob, Bash | Reviews a branch or pull request made by an agent (a prep branch, a spec, a fix) before the operator sees it, against AGENTS.md, the project's standards and the step's spec, and runs the repository's checks. Read-only. Use on every prep branch and every agent-made pull request, as AGENTS.md requires. |
+| `scanner` | Read, Grep, Glob, Bash | Scans the project's five working repos for open work that needs neither the operator's decision nor the operator's hands nor the cluster, and returns the list. Read-only. Run at the start of every session, after every batch of merges, and whenever the Stop hook's floor of running agents calls for more and the saved list is older than 60 minutes or holds fewer tasks than the floor, as AGENTS.md requires. |
+| `verifier` | Read, Grep, Glob, WebFetch, WebSearch | Checks a procedure (click paths, on-screen labels, commands, settings) against the vendor's current documentation before it is handed to the operator. Read-only. Use for every procedure the operator is to follow, as AGENTS.md requires. |
+
+<!-- END GENERATED agents -->
 
 Claude Code's built-in `web-fetch` agent stands in for a missing web-fetch tool and only reads pages.
 
 ## Hooks
 
-Configured in `.claude/settings.json`; each module's docstring and its tests in `tools/tests/` describe exactly what it checks:
+Configured in `.claude/settings.json`; each module's docstring and its tests in `tools/tests/` describe exactly what it checks. In short: `tools/claude_guard_hook.py` enforces Git over SSH, the credential files, credential text on command lines and no merge of a production change; `tools/claude_open_items_hook.py` enforces the **Open items** section, the background count and pacing floor, the usage stop, the hand-off copy and logging rules, and the decision-brief form; `tools/claude_usage.py` saves the usage figures, shows the pacing segment and computes the stop. The table is generated from `.claude/settings.json` and the first line of each module's docstring by `tools/gen_agents_readme.py`:
 
-| Hook | Event | What it enforces |
-|---|---|---|
-| `tools/claude_activity_hook.py` | Tool calls | Records activity for time tracking |
-| `tools/claude_agents_inhibit.py` | `SessionStart` | Keeps the workstation awake while agents run |
-| `tools/claude_bash_hook.py` | After a shell file is edited | The bash script standard's checks |
-| `tools/claude_doc_hook.py` | After a Markdown file is edited | The documentation style guide's checks |
-| `tools/claude_guard_hook.py` | `PreToolUse` on Bash and the file tools | Git over SSH, credential files, credential text on command lines (and, once its pull request is merged, no merge of a production change) |
-| `tools/claude_open_items_hook.py` | `Stop` | The **Open items** section, the background count and pacing floor, the usage stop, the hand-off copy and logging rules, and the decision-brief form |
-| `tools/claude_timew_hook.py` | Session events | Timewarrior tags |
-| `tools/claude_usage.py` | Status line and `UserPromptSubmit` | Saves usage figures, shows the pacing segment, computes the stop |
+<!-- BEGIN GENERATED hooks: tools/gen_agents_readme.py; do not edit -->
+
+| Event | Matcher | Command | What the module says it does |
+|---|---|---|---|
+| `SessionStart` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_agents_inhibit.py"` | Claude Code hook: keep the workstation awake while Claude Code runs. |
+| `UserPromptSubmit` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_timew_hook.py"` | Claude Code hook (UserPromptSubmit): tell Claude what Timewarrior is tracking. |
+| `UserPromptSubmit` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py" busy` | Claude Code hook: record when Claude is working, for the Timewarrior idle job. |
+| `UserPromptSubmit` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_usage.py" prompt` | Claude Code status line and hook: record the subscription's usage so the coding agent can act on it. |
+| `PreToolUse` | `Bash`, `Read`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Grep`, `Glob` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_guard_hook.py"` | Claude Code PreToolUse hook: refuse shell commands and file edits that work around a security control. |
+| `PreToolUse` | `*` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py" busy` | Claude Code hook: record when Claude is working, for the Timewarrior idle job. |
+| `PostToolUse` | `Write`, `Edit` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_bash_hook.py"` | Claude Code PostToolUse hook: check a shell file right after Claude writes or edits it. |
+| `PostToolUse` | `Write`, `Edit` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_doc_hook.py"` | Claude Code PostToolUse hook: check a Markdown file right after Claude writes or edits it. |
+| `PostToolUse` | `*` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py" busy` | Claude Code hook: record when Claude is working, for the Timewarrior idle job. |
+| `Stop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py" done` | Claude Code hook: record when Claude is working, for the Timewarrior idle job. |
+| `Stop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_open_items_hook.py"` | Claude Code Stop hook: send a reply back if it breaks the reply and hand-off rules. |
+| `statusLine` | None | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_usage.py" statusline` | Claude Code status line and hook: record the subscription's usage so the coding agent can act on it. |
+
+<!-- END GENERATED hooks -->
 
 ## Skills
 
+Generated from each skill's frontmatter by `tools/gen_agents_readme.py`:
+
+<!-- BEGIN GENERATED skills: tools/gen_agents_readme.py; do not edit -->
+
 | Skill | Where | Used when |
 |---|---|---|
-| `handoff` | `.agents/skills/handoff/SKILL.md`, linked as `.claude/skills/handoff` | Giving the operator steps, commands, a hand-off or a clipboard copy |
+| `handoff` | `.agents/skills/handoff/SKILL.md`, linked as `.claude/skills/handoff` | Use whenever giving the operator steps, commands, a hand-off or a clipboard copy in a chat session, that is, any step the operator is asked to carry out. Sets out how each step is written, copied to the clipboard, checked, logged and answered. |
+
+<!-- END GENERATED skills -->
 
 ## State files
 

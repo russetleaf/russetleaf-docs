@@ -42,6 +42,12 @@ repos:
         pass_filenames: false
         verbose: true
         files: ^(AGENTS\.md|tools/check_agents_size\.py)$
+      - id: agents-readme
+        name: agent setup README's generated sections are current (docs/agents/README.md)
+        entry: python3 tools/gen_agents_readme.py --check
+        language: unsupported
+        pass_filenames: false
+        files: ^(docs/agents/README\.md|\.claude/agents/[^/]+\.md|\.claude/settings\.json|\.agents/skills/[^/]+/SKILL\.md|tools/claude_[^/]+\.py|tools/gen_agents_readme\.py)$
       - id: improvement-ids
         name: improvement IDs are unique (docs/phase-*/improvements.md)
         entry: python3 tools/check_improvement_ids.py
