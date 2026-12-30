@@ -56,6 +56,7 @@ For a newcomer, read in this order:
 - [`docs/index.md`](docs/index.md): start here
 - [`docs/overview.md`](docs/overview.md): the phases, shared design, security, compliance, effort, repositories and the index of all ADRs
 - [`docs/runbooks.md`](docs/runbooks.md): the index of every runbook ([on the site](https://docs.russetleaf.dev/runbooks/))
+- `docs/strategy/`: the strategy documents (Phase 1 step 8.7), drafts: the [technical roadmap](docs/strategy/roadmap.md) and the [build-versus-buy analysis](docs/strategy/build-vs-buy.md); the capacity and cost plan and the migration plan follow once the step's decisions are answered
 - `docs/phase-1-russetleaf-dev/`, `docs/phase-2-ai-mlops/`, `docs/phase-3-aws-russetleaf-dev/`: each phase's `design.md`, `plan.md`, roadmap and `adr/`
 - [`docs/specs/TEMPLATE.md`](docs/specs/TEMPLATE.md): the short spec written before each build step
 - [`tools/plan_to_issues.py`](tools/plan_to_issues.py): creates the GitHub milestones and one issue per step from a phase's plan and roadmap
