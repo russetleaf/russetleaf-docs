@@ -11,7 +11,7 @@ set -Eeuo pipefail
 # checked), kind's file-watch limits, no copies of printed documents
 # kept by CUPS, ClamAV (Downloads scanned on access, the home folder weekly),
 # Claude Code (from Anthropic's repository), mise and direnv with their shell hooks, the Bitwarden CLI and
-# desktop app, the GitHub CLI and Opengrep, the Python tools installed with uv, and
+# desktop app, the GitHub CLI, Opengrep and age, the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
 # reminders kept in reminders/, and rl-agent-push, the background agents' push
@@ -58,6 +58,9 @@ function init_script() {
   # Pinned to a tested release; mise's aqua registry installs the 2.x release
   # files since 2026-12-28 (improvement I1-9, done)
   readonly OPENGREP_VERSION="2.2.0"
+  # age 1.4.0 makes post-quantum keys the default, for the break-glass kit's backup
+  # key (decision log, 2026-12-20); Ubuntu 24.04's package, 1.1.1, has none
+  readonly AGE_VERSION="1.4.0"
   # The primary-key fingerprints of the apt repositories' signing keys. A
   # downloaded key with any other fingerprint is removed, and the script stops.
   # Anthropic's, as published in its setup documentation (code.claude.com/docs/en/setup)
@@ -164,8 +167,8 @@ Usage: ${SCRIPT_NAME} [-h|--help] [-n|--no-color] [-v|--verbose]
 
 Sets up an Ubuntu 24.04 workstation for RussetLeaf: base packages, the firewall
 (ufw), a locked screen-lock policy, Docker Engine, kind's file-watch limits, no copies of printed documents kept by CUPS, mise and
-direnv, the Bitwarden CLI (bw) and desktop app (snap), the GitHub CLI (gh) and
-Opengrep, and the Python tools (with uv).
+direnv, the Bitwarden CLI (bw) and desktop app (snap), the GitHub CLI (gh),
+Opengrep and age, and the Python tools (with uv).
 Run it as a normal user; it uses sudo where needed. Safe to run again.
 
 Available options:
@@ -569,6 +572,19 @@ function install_opengrep() {
 }
 
 ########################################
+# Install age (the encryption tool of the break-glass kit's backup key) globally
+# with mise, at the pinned version
+# Globals:
+#   AGE_VERSION (read)
+# Arguments:
+#   None
+########################################
+function install_age() {
+  log_step "age ${AGE_VERSION}"
+  mise use --global "age@${AGE_VERSION}"
+}
+
+########################################
 # Create Timewarrior's database, and show in the shell prompt which plan step it is
 # tracking ("[no timew]" when nothing is), so project time is never left untracked
 # Globals:
@@ -960,6 +976,7 @@ function main() {
   install_bitwarden_desktop
   install_github_cli
   install_opengrep
+  install_age
   install_vale
   install_python_tools
   install_update_timers
