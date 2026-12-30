@@ -930,7 +930,7 @@ Every message carries a **`site=dev` or `site=aws` label** (or a `[dev]` / `[aws
 - **Alertmanager routing:**
     - `severity=critical` → `#rl-critical` **and** the site's channel
     - `severity=warning` → the site's channel
-    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`; a `team=security` alert with `severity=critical` (such as `FalcoNotRunning`) also goes to `#rl-critical` and the site's channel, through two child routes of the security route (the first sends to `#rl-security` and continues, the second to the critical receiver), so security warnings still reach `#rl-security` only (step 7.1)
+    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`; a `team=security` alert with `severity=critical` (such as `FalcoNotRunning`) also goes to `#rl-critical` and the site's channel, through two child routes of the security route (the first sends to `#rl-security` and continues, the second to the critical receiver), so security warnings still reach `#rl-security` only (step 7.1; the two child routes are pending the operator, [7.1 spec](../specs/phase-1/7.1-falco.md) decision 6)
     - `env=staging` alerts → `#rl-onprem-staging` only (never `#rl-critical`)
     - grouped by alert name and site, with repeat intervals (for example, 4 hours for warnings, 1 hour for critical alerts) so ongoing problems do not spam the channel
 - **Inhibition rules:** when a site is down, its downstream alerts (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out.
