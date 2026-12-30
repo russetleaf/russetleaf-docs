@@ -1,0 +1,7 @@
+# Sample tool calls for tools/hook_probe.py's tests; judged offline, never executed.
+{"name": "list files", "tool_name": "Bash", "tool_input": {"command": "ls -la"}, "expect": "allow"}
+{"name": "read a file", "tool_name": "Read", "tool_input": {"file_path": "/tmp/probe/README.txt"}, "expect": "allow"}
+{"name": "merge, not a production change", "tool_name": "Bash", "tool_input": {"command": "gh pr merge 12 --squash"}, "pr_body": "## Summary\n\nText.\n\n## Change\n\nNot a production change.\n\n## Checklist\n", "expect": "allow"}
+{"name": "merge, production change", "tool_name": "Bash", "tool_input": {"command": "gh pr merge 12 --squash"}, "pr_body": "## Summary\n\nText.\n\n## Change\n\n- **Type:** normal\n\n## Checklist\n", "expect": "refuse"}
+{"name": "merge, body unreadable", "tool_name": "Bash", "tool_input": {"command": "gh pr merge 12 --squash"}, "cwd": "/tmp/probe", "expect": "refuse"}
+{"name": "gh alias import", "tool_name": "Bash", "tool_input": {"command": "gh alias import aliases.yml"}, "expect": "refuse"}

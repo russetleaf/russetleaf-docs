@@ -10,7 +10,7 @@ Its task names the repository, the branch or pull request, and the base to compa
 
 Review against, in this order:
 
-1. [`AGENTS.md`](../../AGENTS.md): the rules for the repository, the hand-offs, the decisions the operator reserves, private details, staging only touched files, and the security governance (the statement of applicability, the threat model, the cryptography inventory, the risk and supplier registers updated in the same change).
+1. [`AGENTS.md`](../../AGENTS.md): the rules for the repository (with `CLAUDE.md`'s rules for Claude Code sessions, and the [agent setup README](../../docs/agents/README.md), which indexes where each rule lives), the hand-offs (the `handoff` skill, `.agents/skills/handoff/SKILL.md`, and the documentation style guide's setup-guide rules), the decisions the operator reserves, private details, staging only touched files, and the security governance (the statement of applicability, the threat model, the cryptography inventory, the risk and supplier registers updated in the same change).
 2. The standards: the [documentation style guide](../../docs/standards/documentation.md), the [naming standard](../../docs/standards/naming.md) and the [bash script standard](../../docs/standards/bash.md).
 3. The step's plan text and its spec in `docs/specs/`, and the ADRs and decision-log rows the change relies on: does the change do what they say, no more and no less?
 4. Correctness: commands, manifests, policies and code that would fail, leak a secret or an account ID, or depart from a standard without a recorded decision.
