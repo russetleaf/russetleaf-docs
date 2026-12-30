@@ -42,7 +42,7 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | OpenTofu state passphrase | Bitwarden item `OpenTofu russetleaf - state passphrase`; the Secrets Manager secret `rl/org/opentofu/state-passphrase` in russetleaf-shared-services, read by CI and each folder's `.envrc`; the break-glass kit | Decrypting the OpenTofu state, which holds resource attributes and secrets ([ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md)) | Yearly, and at once after a suspected leak | OpenTofu plans and applies, during the rotation |
 | Renovate app private key | Bitwarden item `GitHub russetleaf-renovate - app private key`; the `RENOVATE_APP_PRIVATE_KEY` secret of the `renovate` environment in `russetleaf-docs` | Acting as the `russetleaf-renovate` app on the four repos: contents, pull requests, issues and workflows | Yearly | Renovate's runs, until the new key is saved |
 | Slack bot token | Bitwarden item `Slack russetleaf - bot token`; the Secrets Manager secrets `rl/onprem/argocd/slack-bot-token` and, once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, `rl/onprem/monitoring/slack-bot-token` in russetleaf-onprem, from which External Secrets writes the Secrets; the Secrets `argocd-notifications-secret` (key `slack-token`) in `argocd` and `monitoring-slack-token` (key `token`) in `monitoring` on `rl-onprem` | Posting to the Slack channels the bot was invited to | On events | Argo CD's notifications to `#rl-deploys` and Alertmanager's alerts to Slack (the heartbeat and Better Stack still alert); revoking the token also removes the bot's webhooks |
-| Slack incoming webhook for `#rl-security` | Bitwarden item `Slack russetleaf #rl-security - incoming webhook`; the `SLACK_WEBHOOK_URL` secret of the `slack-security` environment in `russetleaf-docs`; the Secrets Manager secret `rl/org/slack/security-webhook` in russetleaf-shared-services, read by the `opentofu-drift` workflow in `russetleaf-infra` with its plan role | Posting to `#rl-security` | On events | The security advisory feed's posts, and `opentofu-drift`'s drift and failure reports to `#rl-security` (GitHub still emails the operator about a failed run), until the new URL is saved in both places |
+| Slack incoming webhook for `#rl-security` | Bitwarden item `Slack russetleaf #rl-security - incoming webhook`; the `SLACK_WEBHOOK_URL` secret of the `slack-security` environment in `russetleaf-docs`; the Secrets Manager secret `rl/org/slack/security-webhook` in russetleaf-shared-services, read by the `opentofu-drift` workflow in `russetleaf-infra` with its plan role; *once [`russetleaf-infra` #189](https://github.com/russetleaf/russetleaf-infra/pull/189) is applied ([improvement I1-201](../phase-1-russetleaf-dev/improvements.md), pending step 7.9 decisions 1, 3 and 5):* the Secrets Manager secret `rl/onprem/crowdsec/slack-webhook` in russetleaf-onprem, from which External Secrets writes the Secret `crowdsec-slack-webhook` (key `url`) in `crowdsec` on `rl-onprem`, which CrowdSec's Local API reads as `SLACK_WEBHOOK_URL` when it starts | Posting to `#rl-security` | On events | The security advisory feed's posts, `opentofu-drift`'s drift and failure reports to `#rl-security` (GitHub still emails the operator about a failed run) and, once #189 is applied, CrowdSec's posts of its bans (the bans themselves still apply), until the new URL is saved in every place |
 | SSH keys (`ed25519-sk`) | The key handles on the workstation (`~/.ssh/`); the keys themselves on `yubikey-primary` and `yubikey-backup` | Git over SSH to GitHub and GitLab, with a touch of the YubiKey | Yearly | Nothing, while the other YubiKey's key is still registered |
 | Talos client credentials: the `os:admin` talosconfig and the break-glass kubeconfig | The workstation (`~/.talos/config`, `~/.kube/config`); Bitwarden items `rl-onprem - talosconfig` and `rl-onprem - break-glass kubeconfig` | The Talos API and the Kubernetes API of `rl-onprem` as administrator | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2) | The cluster's API clients, during the CA rotation |
 | Talos secrets bundle | Bitwarden items `rl-onprem - Talos secrets bundle, part <n> of <total>`; the OpenTofu state of `envs/onprem` | Every CA of `rl-onprem`: anyone holding it can create administrator credentials | **Cannot be revoked:** replaced only by rotating the cluster's CAs (step 7.2), or by rebuilding the cluster with new secrets | The cluster, during the rotation or the rebuild |
@@ -57,7 +57,11 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 | *From step 4.3:* the tunnel's token | The OpenTofu state of `envs/onprem`; the Secrets Manager secret `rl/onprem/cloudflared/tunnel-token` in russetleaf-onprem, which OpenTofu writes and, once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, External Secrets copies into the Secret; the Secret `cloudflared-tunnel-token` in `cloudflared` | Running a connector for the tunnel `rl-onprem`, and so receiving russetleaf.dev's traffic | On events | The site, while cloudflared restarts with the new token |
 | Grafana admin password (from step 4.4, until Dex in step 4.7) | Bitwarden item `rl-onprem - Grafana admin login`; once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, the Secrets Manager secret `rl/onprem/monitoring/grafana-admin` in russetleaf-onprem, from which External Secrets writes the Secret; the Secret `monitoring-grafana-admin` (keys `admin-user` and `admin-password`) in `monitoring` on `rl-onprem` | Grafana at `monitoring.russetleaf.dev` as its administrator, behind Cloudflare Access's one-time PIN: the dashboards, and queries to Prometheus and Alertmanager | On events | Nothing: Grafana keeps no volume, so it takes the new password when it restarts |
 | Heartbeat URL (from step 4.4) | Bitwarden item `Healthchecks.io russetleaf - rl-onprem alertmanager ping URL`; once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, the Secrets Manager secret `rl/onprem/monitoring/heartbeat-url` in russetleaf-onprem, from which External Secrets writes the Secret; the Secret `monitoring-heartbeat-url` (key `url`) in `monitoring` on `rl-onprem` | Reporting the cluster alive to the healthchecks.io check `rl-onprem alertmanager`, which hides an outage while someone else pings it | On events | The dead man's switch, which alerts until the new URL is in use |
-| *From step 4.5:* MariaDB and Valkey passwords; WordPress keys and salts | The cluster | The databases; WordPress's sessions | Quarterly ([ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)) | Revoked by running the rotation job by hand |
+| *From step 4.5:* the database backup key, of the IAM user `rl-onprem-db-backup` | The Secrets Manager secret `rl/onprem/wordpress/db-backup-access-key` in russetleaf-onprem; the Secret `mariadb-backup-s3` in `wordpress` on `rl-onprem` (from External Secrets, refreshed hourly); the OpenTofu state of `envs/onprem` | Listing the backup bucket and writing to it, with the backup KMS key; not reading or deleting | Every 90 days, until step 9.1 | The 6-hourly backup, if it runs between the old key's end and the Secret's refresh (`MariaDBBackupTooOld` catches a missed one) |
+| *From step 4.5:* the database restore key, of the IAM user `rl-onprem-db-restore` | The Secrets Manager secret `rl/onprem/wordpress/db-restore-access-key` in russetleaf-onprem; the Secret `mariadb-restore-s3` in `wordpress` only while a restore test or a restore runs; the OpenTofu state of `envs/onprem` | Listing and reading the backups, with the backup KMS key | Every 90 days, until step 9.1 | Nothing, outside a restore |
+| *From step 4.5:* the MariaDB passwords: the users `wordpress_a` and `wordpress_b`, root, and the operator's replication and monitoring users | The Secrets `mariadb-wordpress-a` and `mariadb-wordpress-b` (External Secrets' generator), `wordpress-db-active` (a copy of the active user's), `mariadb-root` and the operator's own generated Secrets, in `wordpress` on `rl-onprem` | The database: WordPress's data with the `wordpress` users; everything with root, which the backup Job also uses | Quarterly, by the CronJob `secret-rotation` (the `wordpress` users and root; [ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)); the replication and monitoring users' on events only ([improvement I1-37](../phase-1-russetleaf-dev/improvements.md)) | Nothing for the `wordpress` users (two alternating users); root's change restarts the members one at a time. Revoked by running the rotation job by hand ([`platform/secret-rotation/README.md`](https://github.com/russetleaf/russetleaf-gitops/blob/main/platform/secret-rotation/README.md)) |
+| *From step 4.5:* the Valkey ACL users' passwords (`wordpress`, `exporter`, `admin`) | The Secret `valkey-users` in `wordpress` on `rl-onprem` (External Secrets' generator) | The object cache, each user within its ACL | Quarterly, by the CronJob `secret-rotation` | WordPress runs without its cache between Valkey's restart and its own; revoked by running the rotation job by hand |
+| *From step 5.2:* WordPress keys and salts | Secrets Manager, synced into the cluster | WordPress's sessions | Quarterly ([ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)) | Signed-in sessions end |
 | *From steps 4.7 and 5.8:* Google OAuth client secrets | Secrets Manager | Google sign-in for Dex and WordPress | Yearly | Google sign-in, until the new secret is synced |
 | *From step 5.5:* the self-hosted runners' GitHub App key | Secrets Manager and the cluster | Registering runners for the organization's repos | On events | CI jobs on the self-hosted runners |
 | *From steps 6.1 and 7.1:* Policy Reporter's and Falcosidekick's webhooks | Secrets Manager | Posting to their Slack channels | On events | Their alerts |
@@ -150,7 +154,7 @@ In the operator's own terminal, signed in to AWS: if `aws sts get-caller-identit
 
 Each fix revokes the old credential first and then replaces it. A Secret in the cluster is replaced with `kubectl replace`, never with a client-side `kubectl apply`, which would also copy the value into the Secret's `kubectl.kubernetes.io/last-applied-configuration` annotation.
 
-**A Secret that an `ExternalSecret` writes is never replaced in the cluster:** its `ExternalSecret` rewrites it from the Secrets Manager entry at its next refresh, within the hour, so a new value written there by hand is undone and the old, leaked value comes back. The new value goes into the Secrets Manager entry instead, and the `ExternalSecret` is then synced at once with the `force-sync` annotation, as the External Secrets bootstrap key's fix does. Once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, this covers the tunnel's token, the Slack bot token's two copies, Grafana's admin password and the heartbeat URL, whose fixes below give both ways: each first checks whether the `ExternalSecret` exists (`kubectl -n <namespace> get externalsecret <name> -o name`) and follows the Secrets Manager way if it does, or the `kubectl replace` way if it does not. Writing to Secrets Manager needs an AWS session with the profile `rl-onprem-admin`: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set. Each value is piped into `aws secretsmanager put-secret-value --secret-string file:///dev/stdin`, so it never reaches a command line.
+**A Secret that an `ExternalSecret` writes is never replaced in the cluster:** its `ExternalSecret` rewrites it from the Secrets Manager entry at its next refresh, within the hour, so a new value written there by hand is undone and the old, leaked value comes back. The new value goes into the Secrets Manager entry instead, and the `ExternalSecret` is then synced at once with the `force-sync` annotation, as the External Secrets bootstrap key's fix does. Once [improvement I1-106](../phase-1-russetleaf-dev/improvements.md) is applied, this covers the tunnel's token, the Slack bot token's two copies, Grafana's admin password and the heartbeat URL, whose fixes below give both ways (CrowdSec's copy of the `#rl-security` webhook, once [`russetleaf-infra` #189](https://github.com/russetleaf/russetleaf-infra/pull/189) is applied, has only the Secrets Manager way): each first checks whether the `ExternalSecret` exists (`kubectl -n <namespace> get externalsecret <name> -o name`) and follows the Secrets Manager way if it does, or the `kubectl replace` way if it does not. Writing to Secrets Manager needs an AWS session with the profile `rl-onprem-admin`: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set. Each value is piped into `aws secretsmanager put-secret-value --secret-string file:///dev/stdin`, so it never reaches a command line.
 
 After any fix that changes a Bitwarden item, refresh the break-glass kit ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#keeping-the-kit-current)).
 
@@ -574,6 +578,116 @@ In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onpr
     The loop covers only `us-east-1` and `us-west-2`, because the `RestrictRegions` SCP denies `cloudtrail:LookupEvents`, like every action not on its list, in every other Region, the operator's roles included. A call the leaked key made in another Region was refused by the same SCP, and is recorded in that Region's event history and in the organization trail `rl-org-trail`. Then search the organization trail's logs, for every Region, with `start` still set from this step, as [searching the organization trail in every Region](#searching-the-organization-trail-in-every-region) sets out, whose block already names `rl-onprem-external-secrets` and `rl-onprem-admin`.
 7. **Move the reminder:** set `rl-reminder-rotate-iam-keys` to two weeks before the next due date, 90 days from today, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
 
+### Database backup and restore keys
+
+The keys of the IAM users `rl-onprem-db-backup` (lists and writes the backup bucket, never reads or deletes) and `rl-onprem-db-restore` (lists and reads it), in russetleaf-onprem. Both can use the backup KMS key, so a leaked restore key exposes the dumps, which hold commenters' email addresses and the users' password hashes; a leaked backup key can only add objects. Each is created by OpenTofu (`aws_iam_access_key.cluster["db-backup"]` and `["db-restore"]` in `russetleaf-infra/envs/onprem`), which writes it to the Secrets Manager secret `rl/onprem/wordpress/db-backup-access-key` or `rl/onprem/wordpress/db-restore-access-key` (`aws_secretsmanager_secret_version.db_keys`); the cluster reads the backup key through the `ExternalSecret` `mariadb-backup-s3` in `wordpress`, refreshed hourly, and the restore key only during a restore, through `mariadb-restore-s3`. After a leak the key is deactivated at once; on the 90-day schedule ([ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md)), step 2 is skipped. The steps name the key in the shell variable `job`, set in step 1 to `db-backup` or `db-restore`.
+
+In the operator's own terminal, with the tunnel up (`nmcli connection up rl-onprem-vpn`), the operator's kubeconfig and an AWS sign-in: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set.
+
+1. **Choose the key and check first** (read-only). Set `job` to the key being replaced, `db-backup` or `db-restore`, on a line of its own, then run the checks:
+
+    ```bash
+    job=db-backup
+    ```
+
+    ```bash
+    aws sts get-caller-identity --profile rl-onprem-admin --query Arn --output text | sed -E 's/::[0-9]{12}:/::<account>:/'
+    aws iam list-access-keys --profile rl-onprem-admin --user-name "rl-onprem-${job}" \
+      --query 'AccessKeyMetadata[].[Status,CreateDate]' --output text
+    kubectl -n wordpress get externalsecrets
+    git -C ~/GitHub/russetleaf-infra branch --show-current
+    direnv exec ~/GitHub/russetleaf-infra/envs/onprem sh -c '[ -n "${TF_VAR_state_passphrase}" ]' && echo "Passphrase set" || echo "Passphrase NOT set"
+    ```
+
+    Expected: the `admin` role's ARN; one key, `Active`, with its creation date; `mariadb-backup-s3` `SecretSynced` (and no `mariadb-restore-s3` outside a restore); `main` (if not, commit or set aside the work in that clone, `git -C ~/GitHub/russetleaf-infra switch main` and `git -C ~/GitHub/russetleaf-infra pull`, then this step again); `Passphrase set`. With two keys in IAM, a replacement was left half done: stop, and decide in the session which key is in use.
+
+2. **Revoke:** deactivate the user's one key, read from IAM, and check that IAM shows it inactive:
+
+    ```bash
+    old_id="$(aws iam list-access-keys --profile rl-onprem-admin --user-name "rl-onprem-${job}" --query 'AccessKeyMetadata[0].AccessKeyId' --output text)"
+    [ -n "${old_id}" ] && aws iam update-access-key --profile rl-onprem-admin --user-name "rl-onprem-${job}" \
+      --access-key-id "${old_id}" --status Inactive && echo "Key deactivated" || echo "Key NOT deactivated"
+    unset old_id
+    aws iam list-access-keys --profile rl-onprem-admin --user-name "rl-onprem-${job}" --query 'AccessKeyMetadata[].Status' --output text
+    ```
+
+    Expected: `Key deactivated`, then `Inactive`. From here a backup (or restore) with the old key fails; `MariaDBBackupTooOld` fires if one is missed for 7 hours.
+
+3. **Replace** the key with OpenTofu, in `russetleaf-infra/envs/onprem`. Change to the folder, on a line of its own, so that direnv loads its `.envrc` when the prompt returns:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra/envs/onprem
+    ```
+
+    Then check whether the Bitwarden CLI is already unlocked in this terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+    ```
+
+    Unlock it only if it prints `Bitwarden LOCKED`, in a block of its own, since `bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory:
+
+    ```bash
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then load the Cloudflare token, the Cloudflare account's and zone's IDs, the operator's address, the Google OAuth client and the Slack webhook, without showing them, and initialize:
+
+    ```bash
+    bw sync
+    cf_item='Cloudflare russetleaf - rl-onprem-opentofu API token'
+    export CLOUDFLARE_API_TOKEN="$(bw get password "${cf_item}")"
+    export TF_VAR_cloudflare_account_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Account ID") | .value')"
+    export TF_VAR_cloudflare_zone_id="$(bw get item "${cf_item}" | jq -r '.fields[]? | select(.name == "Zone ID") | .value')"
+    export TF_VAR_operator_email="$(bw get username 'Google Workspace russetleaf - operator login')"
+    export TF_VAR_google_oauth_client_id="$(bw get username 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_google_oauth_client_secret="$(bw get password 'Google Workspace russetleaf - rl-onprem-access OAuth client')"
+    export TF_VAR_slack_onprem_alerts_webhook_url="$(bw get notes 'Slack russetleaf #rl-onprem-alerts - incoming webhook')"
+    unset cf_item
+    for v in TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url; do
+      [ -n "${!v}" ] && echo "${v} set" || echo "${v} EMPTY"
+    done
+    ls onprem.auto.tfvars
+    tofu init
+    ```
+
+    Expected: each of the eight names followed by `set`; `onprem.auto.tfvars`; and `OpenTofu has been successfully initialized!`. Then plan the key's replacement, save the plan as text for review, and check it with `tools/check_plan.py`, whose JSON input holds sensitive values in clear, so it is written to memory, never shown, and deleted at once:
+
+    ```bash
+    tofu plan -replace="aws_iam_access_key.cluster[\"${job}\"]" -out=onprem.tfplan
+    tofu show -no-color onprem.tfplan > /dev/shm/onprem-plan.txt
+    tofu show -json onprem.tfplan > /dev/shm/onprem-plan.json
+    AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
+    ```
+
+    Expected: in the saved plan, two resources replaced and nothing else: `aws_iam_access_key.cluster["<job>"]` and `aws_secretsmanager_secret_version.db_keys["<job>"]` (the old version stays as `AWSPREVIOUS`); then `0 problem(s)`. Then apply it, check IAM, lock Bitwarden and clear the shell:
+
+    ```bash
+    tofu apply onprem.tfplan
+    rm onprem.tfplan /dev/shm/onprem-plan.txt
+    aws iam list-access-keys --profile rl-onprem-admin --user-name "rl-onprem-${job}" \
+      --query 'AccessKeyMetadata[].[Status,CreateDate]' --output text
+    bw lock
+    unset BW_SESSION TF_VAR_state_passphrase CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+    ```
+
+    Expected: `Apply complete! Resources: 2 added, 0 changed, 2 destroyed.`; one key, `Active`, created today; `Your vault is locked.`
+
+4. **The cluster takes the new key:** for `db-backup`, sync `mariadb-backup-s3` now rather than at its hourly refresh, then run a backup by hand; for `db-restore`, nothing in the cluster holds the key outside a restore:
+
+    ```bash
+    [ "${job}" = db-backup ] && kubectl -n wordpress annotate externalsecret mariadb-backup-s3 force-sync="$(date +%s)" --overwrite
+    [ "${job}" = db-backup ] && b="wordpress-6h-manual-$(date -u +%Y%m%d%H%M)" \
+      && kubectl -n wordpress create job --from=cronjob/wordpress-6h "${b}" \
+      && kubectl -n wordpress wait "job/${b}" --for=condition=Complete --timeout=600s
+    unset b job
+    ```
+
+    Expected, for `db-backup`: `annotated`, the Job `created`, and `condition met`; for `db-restore`, no output. A Job that fails is examined with [`MariaDBBackupTooOld`'s runbook](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/MariaDBBackupTooOld.md).
+
+5. **Then investigate** as [Checks](#checks) step 4 says, with the External Secrets key's CloudTrail search (its step 6) and the user name `rl-onprem-db-backup` or `rl-onprem-db-restore`. For the restore key, `GetObject` calls from any address but the on-premises network's mean the dumps were read: follow the personal-data breach runbook.
+
 ### Grafana admin password
 
 The password is behind Cloudflare Access, so using it also needs a one-time PIN sent to the operator's address; replacing it is enough.
@@ -863,6 +977,19 @@ The root cannot be revoked: internal clients trust it until their bundle no long
 
     **Expected:** `Your vault is locked.`
 
+### MariaDB and Valkey passwords
+
+The passwords the cluster generates for itself: the MariaDB users `wordpress_a` and `wordpress_b`, root (which the backup Job also uses), and Valkey's ACL users ([ADR 1047](../phase-1-russetleaf-dev/adr/1047-in-cluster-credentials-and-rotation.md)). Nothing outside the cluster holds them, so a leak means a copy left the cluster: through a pod, a log, or someone who could read Secrets in `wordpress`. The fix is the rotation job, run by hand, which replaces all of them without downtime ([`platform/secret-rotation/README.md`](https://github.com/russetleaf/russetleaf-gitops/blob/main/platform/secret-rotation/README.md)). With the tunnel up (`nmcli connection up rl-onprem-vpn`) and the operator's kubeconfig:
+
+```bash
+kubectl -n wordpress get cronjob secret-rotation
+job="secret-rotation-manual-$(date -u +%Y%m%d%H%M)"
+kubectl -n wordpress create job --from=cronjob/secret-rotation "${job}"
+kubectl -n wordpress logs -f --pod-running-timeout=2m "job/${job}"
+```
+
+Expected: the CronJob listed with `SUSPEND` `False`; the Job `created`; a log ending with `Rotated: wordpress users (wordpress_<a or b> now active) root valkey`. If it fails, follow [`SecretRotationFailed`'s runbook](https://github.com/russetleaf/russetleaf-gitops/blob/main/docs/runbooks/SecretRotationFailed.md). Then find how the copy left the cluster (the Kubernetes audit log's Secret reads, step 4.6). The operator's replication and monitoring users are not rotated by the job; their replacement is not yet a written procedure ([improvement I1-37](../phase-1-russetleaf-dev/improvements.md)), and after a leak it is planned in the incident's session.
+
 ### OpenTofu GitHub apps' private keys
 
 For one app after a leak, or both on the yearly schedule. Run the terminal steps in one terminal, signed in to AWS (`aws sts get-caller-identity --profile rl-shared-admin` succeeds) with the Bitwarden CLI unlocked (`bw status | jq -r .status` prints `unlocked`).
@@ -975,6 +1102,8 @@ Create a new webhook and replace the Bitwarden item, as in the [Slack and monito
 
 ### Slack incoming webhook for `#rl-security`
 
+The URL has two copies in Secrets Manager, and a rotation updates both: `rl/org/slack/security-webhook` in russetleaf-shared-services, for `opentofu-drift` (steps 2 and 3), and, once [`russetleaf-infra` #189](https://github.com/russetleaf/russetleaf-infra/pull/189) is applied, `rl/onprem/crowdsec/slack-webhook` in russetleaf-onprem, for CrowdSec's Local API (step 4). The old URL is removed only after both hold the new one (step 5).
+
 1. **Replace the webhook in Slack, Bitwarden and the workflow's environment:** create a new webhook and save it in the item and in the `slack-security` environment, as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security) (Part 5, steps 4 and 5); step 5 checks the item and that the new URL **works** with a test message ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)).
 2. **Put the new URL in Secrets Manager** for `opentofu-drift`, piped from the item so it is never shown or on a command line. In the same terminal, with the Bitwarden CLI still unlocked, signed in to AWS: if `aws sts get-caller-identity --profile rl-shared-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set, the one session the secret's key lets put a value:
 
@@ -1002,7 +1131,48 @@ Create a new webhook and replace the Bitwarden item, as in the [Slack and monito
     ```
 
     Expected: `opentofu-drift passed`, then `success`: the plan role read the new value. The workflow posts to the webhook only when it finds drift or fails, so the URL itself was checked by the test message in step 1.
-4. **Remove the old URL,** as in the guide's paragraph on a leaked webhook. A note keeps no history, so the old URL cannot be tried from the item; once it is removed, the **Incoming Webhooks** page lists only the new URL under **Webhook URLs for Your Workspace**, which shows the old one is refused. <!-- style: allow -->
+4. **Put the new URL in CrowdSec's copy,** `rl/onprem/crowdsec/slack-webhook` in russetleaf-onprem. *This step applies once [`russetleaf-infra` #189](https://github.com/russetleaf/russetleaf-infra/pull/189) is applied ([improvement I1-201](../phase-1-russetleaf-dev/improvements.md), pending step 7.9 decisions 1, 3 and 5);* until then the entry does not exist and the step is skipped. Its `ExternalSecret` `crowdsec-slack-webhook` writes the Secret of the same name, so the Secret is never replaced in the cluster (the introduction to these fixes): the value goes into Secrets Manager, piped from the item so it is never shown or on a command line, the `ExternalSecret` is synced at once, and the Local API, which reads `SLACK_WEBHOOK_URL` only when it starts, is restarted. In the same terminal, with the Bitwarden CLI still unlocked, signed in to AWS: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set. First check, read-only, that the entry and the `ExternalSecret` exist:
+
+    ```bash
+    aws secretsmanager describe-secret --profile rl-onprem-admin --region us-east-1 \
+      --secret-id rl/onprem/crowdsec/slack-webhook --query Name --output text 2>&1 | tail -n 1
+    kubectl -n crowdsec get externalsecret crowdsec-slack-webhook -o name 2>/dev/null || echo "No ExternalSecret in crowdsec"
+    ```
+
+    Expected: `rl/onprem/crowdsec/slack-webhook`, then `externalsecret.external-secrets.io/crowdsec-slack-webhook`. An error containing `ResourceNotFoundException` together with `No ExternalSecret in crowdsec` means #189 and CrowdSec are not applied yet: skip to step 5. An `ExpiredToken` or `Error when retrieving token from sso` error means the sign-in above is needed first. The entry without the `ExternalSecret` (#189 applied, CrowdSec not yet synced) still takes the new URL, so a later sync never brings back the leaked one: run only the block's lines from `export` to `unset url`, and skip the check. The `ExternalSecret` without the entry cannot sync, so it holds no URL: skip to step 5. Otherwise write the value, sync the `ExternalSecret` and restart the Local API:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw sync
+    url="$(bw get notes 'Slack russetleaf #rl-security - incoming webhook')" && [ -n "${url}" ] \
+      && printf '%s' "${url}" | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+        --secret-id rl/onprem/crowdsec/slack-webhook --secret-string file:///dev/stdin --query Name --output text \
+      || echo "rl/onprem/crowdsec/slack-webhook NOT saved"
+    unset url
+    kubectl -n crowdsec annotate externalsecret crowdsec-slack-webhook force-sync="$(date +%s)" --overwrite
+    sleep 15
+    date -u +%Y-%m-%dT%H:%M:%SZ
+    kubectl -n crowdsec get externalsecret crowdsec-slack-webhook -o jsonpath='{.status.refreshTime}{" "}{.status.conditions[?(@.type=="Ready")].status}{"\n"}'
+    kubectl -n crowdsec rollout restart deployment crowdsec-lapi
+    kubectl -n crowdsec rollout status deployment crowdsec-lapi --timeout=300s
+    ```
+
+    Expected: `Syncing complete.`, then `rl/onprem/crowdsec/slack-webhook` and no `NOT saved`; `externalsecret.external-secrets.io/crowdsec-slack-webhook annotated`; the current time, then a refresh time less than a minute before it and `True`; `deployment.apps/crowdsec-lapi restarted`, then `deployment "crowdsec-lapi" successfully rolled out`. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the Secret holds the item's URL byte for byte, and that URL **works**, with one test message posted with the URL read from the Secret, passed to `curl` on its standard input, never on a command line:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    cmp -s <(bw get notes 'Slack russetleaf #rl-security - incoming webhook' | tr -d '\n') \
+      <(kubectl -n crowdsec get secret crowdsec-slack-webhook -o jsonpath='{.data.url}' | base64 -d | tr -d '\n') \
+      && echo "Secret matches item" || echo "Secret DIFFERS"
+    url="$(kubectl -n crowdsec get secret crowdsec-slack-webhook -o jsonpath='{.data.url}' | base64 -d)" && [ -n "${url}" ] \
+      && printf 'url = "%s"\n' "${url}" \
+      | curl -s -K - -X POST -H 'Content-type: application/json' --data '{"text":"[test] CrowdSec webhook rotation check"}'
+    echo
+    unset url
+    ```
+
+    Expected: `Secret matches item`, then `ok`, and the test message in `#rl-security`. On `Secret DIFFERS`, run the write block again: the `ExternalSecret` has not yet read the new value.
+5. **Remove the old URL,** as in the guide's paragraph on a leaked webhook. A note keeps no history, so the old URL cannot be tried from the item; once it is removed, the **Incoming Webhooks** page lists only the new URL under **Webhook URLs for Your Workspace**, which shows the old one is refused. <!-- style: allow -->
 
 ### SSH keys
 

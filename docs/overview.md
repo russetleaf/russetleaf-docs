@@ -90,7 +90,7 @@ The two sites are **fully independent**: each has its own URL, database, cache, 
 | Availability | **Highly available design within one region while running** (EKS control plane, nodes across zones, RDS Multi-AZ, ElastiCache replica, multi-zone ALB, CloudFront, a NAT Gateway in each zone), with no demo cut; runs **only during demos** | **Highly available for a single node failure**: three control-plane nodes, replicated MariaDB with automatic failover, WordPress and cloudflared spread across nodes, the gateway on every node; still **one site power supply and internet connection** |
 | Recovery targets | While running: seconds to minutes for a node, zone or database failure; between demos: content kept in the final snapshot | Node failure: seconds of data at most (replication lag), about a minute to recover (failover); disaster (on-premises lost): ≤ 6 hours of data (backup interval), 1–2 days with new hardware; damage found late: up to a month, from the monthly copies kept 12 months |
 | AWS account | **russetleaf-aws** (Workloads OU) | **russetleaf-onprem** (Workloads OU), used for S3, SQS, Bedrock, Secrets Manager and SES |
-| Monthly cost | ~$2–4 always on (the edge, and $1–$3 for the secrets key `alias/rl-aws-secrets`, by Phase 3 [step 1.6](specs/phase-3/1.6-database-and-cache.md#decisions)'s decision 7), plus ~$0.90 an hour during demos (~$18 for 20 demo hours); from February 2027, AWS WAF's new pricing bills the ALB's web ACL $0.01 an hour plus $0.60 per million requests, about $0.20 less at 20 demo hours, within the rounding, and the edge's web ACL stays in the CloudFront Free plan at $0 ([design](phase-3-aws-russetleaf-dev/design.md#estimated-monthly-aws-costs)) | ~$38–59 (including the organization-wide security services, the GitHub Team plan, the three Google Workspace licenses, the domain's renewal and `rl-onprem-cp03`'s electricity), under the project's $85 monthly ceiling across all suppliers with 20 demo hours; pending and not yet counted: about $1.04 for CloudWatch reads if Phase 2 [step 2.5](specs/phase-2/2.5-llm-monitoring.md#decisions)'s decision 2 is answered A |
+| Monthly cost | ~$3–5 always on (the edge, $1–$3 for the secrets key `alias/rl-aws-secrets`, by Phase 3 [step 1.6](specs/phase-3/1.6-database-and-cache.md#decisions)'s decision 7, and ~$1 of Cost Explorer requests for the daily demo cost report, by Phase 3 [step 4.2](specs/phase-3/4.2-cost-review.md#decisions), pending its decisions 1 and 2), plus ~$0.90 an hour during demos (~$18 for 20 demo hours); from February 2027, AWS WAF's new pricing bills the ALB's web ACL $0.01 an hour plus $0.60 per million requests, about $0.20 less at 20 demo hours, within the rounding, and the edge's web ACL stays in the CloudFront Free plan at $0 ([design](phase-3-aws-russetleaf-dev/design.md#estimated-monthly-aws-costs)) | ~$38–59 (including the organization-wide security services, the GitHub Team plan, the three Google Workspace licenses, the domain's renewal and `rl-onprem-cp03`'s electricity), under the project's $85 monthly ceiling across all suppliers with 20 demo hours; pending and not yet counted: about $1.04 for CloudWatch reads if Phase 2 [step 2.5](specs/phase-2/2.5-llm-monitoring.md#decisions)'s decision 2 is answered A |
 
 Running MariaDB and Valkey inside the on-premises cluster, instead of RDS and ElastiCache, is the biggest saving in the on-premises environment: those two managed services alone would cost about $130/month at the AWS design's sizes. Both sites use the **MariaDB** engine (in-cluster on premises, RDS for MariaDB on AWS), so database backups move between them without conversion.
 
@@ -183,7 +183,7 @@ The platform's own security (supply chain, registry, observability, mesh, PKI, m
 | **Supply chain security** | Signed images with SBOM and SLSA provenance, verified at admission and pinned by digest; signed charts; mirrored upstream images; Renovate, Scorecard, zizmor, gitleaks, Checkov; accepted vulnerabilities as signed **OpenVEX** statements. See [Supply chain and policy](phase-1-russetleaf-dev/design.md#supply-chain-and-policy). |
 | **Image repository** | GHCR, each package linked to its repo with write access only from that repo's Actions; images pinned by digest; a monthly **cleanup workflow** that never deletes a digest referenced in `russetleaf-gitops` in the last 90 days or one of the last 10 releases. |
 | **Observability** | Grafana through Cloudflare Access and Dex SSO; **two Loki tenants**, with the audit log and runtime-security events in a **Security** Grafana organization visible only to platform admins; Loki, Prometheus, Tempo and Alertmanager reachable only by Grafana, Alloy and Prometheus (network policies are their access control; none is exposed); token masking in logs. |
-| **Service mesh** | Not used ([ADR 1001](phase-1-russetleaf-dev/adr/1001-no-service-mesh.md)); its features are covered by Cilium (WireGuard, layer-7 policies, Hubble) and Argo Rollouts; Istio ambient tried as an experiment. |
+| **Service mesh** | Not used ([ADR 1001](phase-1-russetleaf-dev/adr/1001-no-service-mesh.md)); its features are covered by Cilium (WireGuard, layer-7 policies, Hubble) and Argo Rollouts; Istio ambient mode an optional experiment (Phase 1 step 6.4, Phase 3 step 4.3). |
 | **Kubernetes PKI** | Talos manages the cluster CAs and rotates leaf certificates; **kubelet serving certificates signed by the cluster CA** (no `--kubelet-insecure-tls` anywhere); certificate expiry alerts; a rehearsed **CA rotation runbook**; yearly talosconfig renewal; the internal CA for applications ([ADR 1028](phase-1-russetleaf-dev/adr/1028-internal-pki.md)). On EKS, AWS runs the cluster PKI. |
 | **Mutual TLS** | etcd mTLS; WireGuard between nodes; TLS on every sensitive connection with the internal CA. Per-service cryptographic identity is not used ([ADR 1001](phase-1-russetleaf-dev/adr/1001-no-service-mesh.md)): identity is enforced by Cilium policies. |
 | **Admission controllers** | Kyverno with **three admission replicas** across nodes, **fail-closed** security policies with short timeouts, recovery exclusions and runbook; **ValidatingAdmissionPolicy backstops** (allowed registries, no `cluster-admin` bindings, no token Secrets) that hold even if Kyverno is down; Pod Security Admission; enabled admission plugins checked on both clusters. |
@@ -279,19 +279,19 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 
 | Plan | Core | Extended | Advanced | Total |
 |---|---|---|---|---|
-| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~463–725 | ~231–384 | ~147–233 | **~841–1,342** |
+| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~467–729 | ~231–384 | ~147–233 | **~845–1,346** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
 | [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~78–129 | ~14–22 | ~16–25 | **~108–176** |
-| **Whole project** | ~591–940 | ~278–460 | ~227–362 | **~1,096–1,762** |
+| **Whole project** | ~595–944 | ~278–460 | ~227–362 | **~1,100–1,766** |
 
 **Calendar time at about 58 hours a week** (the operator's pace since 2026-12-28; raw estimates):
 
 | Scope | Hours | Calendar |
 |---|---|---|
-| Phase 1, Core tier | ~463–725 | 7–12 weeks (2–3 months) |
-| Phase 1, everything | ~841–1,342 | 14–23 weeks (3–5 months) |
-| Phases 1 and 2 | ~988–1,586 | 17–27 weeks (4–6 months) |
-| All three phases | ~1,096–1,762 | 18–30 weeks (4–7 months; 25–41 months at 10 hours a week) |
+| Phase 1, Core tier | ~467–729 | 8–12 weeks (2–3 months) |
+| Phase 1, everything | ~845–1,346 | 14–23 weeks (3–5 months) |
+| Phases 1 and 2 | ~992–1,590 | 17–27 weeks (4–6 months) |
+| All three phases | ~1,100–1,766 | 18–30 weeks (4–7 months; 25–41 months at 10 hours a week) |
 
 Phase 1's [roadmap](phase-1-russetleaf-dev/roadmap.md) applies the performance factor measured since its 2026-12-01 baseline (0.64 on 2026-12-28) to the remaining steps: the Core tier is forecast for late January 2027 and all of Phase 1 for March 2027 ([decision log](phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-28).
 

@@ -303,7 +303,8 @@ Each demo creates a new RDS instance, so content needs a plan:
 | S3 (offline page + aws.russetleaf.dev media) | <$0.50 |
 | ACM certificates | $0 |
 | RDS final snapshot storage | <$0.25 |
-| **Total** | **~$1 / month** |
+| Cost Explorer requests (the daily `demo-cost-report` workflow, a few `GetCostAndUsage` requests a run at $0.01 each; Phase 3 [step 4.2](../specs/phase-3/4.2-cost-review.md#decisions), pending its decisions 1 and 2) | ~$1 |
+| **Total** | **~$2 / month** (the edge ~$1, the cost report ~$1) |
 
 ### Short AWS demos
 
@@ -315,7 +316,7 @@ The full AWS design costs roughly **$0.90 an hour** while running (about $0.10 o
 | 10 hours | ~$9 |
 | 20 hours | ~$18 |
 
-Together with the on-premises environment (about $38–59 a month always on, of which the $4 GitHub Team plan, the $21 of Google Workspace licenses and the domain's ~$1 are outside the AWS budget), the total is about **$57–78 a month** at 20 demo hours, under the project's $85 monthly ceiling across all suppliers ([ADR 3006](adr/3006-on-demand-demo-stack.md)'s Update of 2026-12-29). If the AWS accounts are new, their free-tier credits can cover some of this.
+Together with the on-premises environment (about $38–59 a month always on, of which the $4 GitHub Team plan, the $21 of Google Workspace licenses and the domain's ~$1 are outside the AWS budget), the total is about **$58–79 a month** at 20 demo hours, with the cost report's ~$1 of Cost Explorer requests (Phase 3 step 4.2, pending), under the project's $85 monthly ceiling across all suppliers ([ADR 3006](adr/3006-on-demand-demo-stack.md)'s Update of 2026-12-29). If the AWS accounts are new, their free-tier credits can cover some of this.
 
 > [!NOTE]
 > Set an AWS Budget with an email alert (for example, at $25) so a forgotten `tofu destroy` does not run up a bill. NAT Gateways and RDS are the most expensive items to leave running.
