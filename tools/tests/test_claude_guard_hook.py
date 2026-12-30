@@ -1110,45 +1110,28 @@ class AgentAppTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(self.refusal(command))
 
-    def test_any_copy_of_the_wrapper_run_through_an_interpreter_is_refused(self):
-        source = REPO_ROOT / 'tools' / 'agent_gh.py'
-        copies = Path(self.home.name, 'copies')
-        copies.mkdir()
-        renamed = copies / 'notes.txt'
-        renamed.write_bytes(source.read_bytes())
-        (copies / 'link').symlink_to(source)
-        for command, cwd in (('python3 tools/agent_gh.py pr merge 12 --squash', REPO_ROOT),
-                             ('./tools/agent_gh.py pr create', REPO_ROOT),
-                             ('python3 -I "tools/agent_gh.py" pr edit 1', REPO_ROOT),
-                             (f'python3 {renamed} pr merge 1 --squash', REPO_ROOT),
-                             ('python3 notes.txt pr merge 1 --squash', copies),
-                             ('/usr/bin/python3.12 -I link pr review 1', copies),
-                             ('env python3 notes.txt pr close 1', copies),
-                             (f'{renamed} pr merge 1', REPO_ROOT),
-                             ('cd /tmp; python3 ~/copies/notes.txt pr merge 1', REPO_ROOT)):
+    def test_issue_writes_that_reach_a_pull_request_are_refused(self):
+        for command in ('gh issue close 12', 'gh issue comment 12 --body x', 'gh issue edit 12 --add-label x',
+                        'gh -R russetleaf/russetleaf-docs issue close 3', "bash -c 'gh issue close 12'",
+                        'gh api -X PATCH repos/o/r/issues/12 -f state=closed', 'gh api repos/o/r/issues/12 -f state=closed',
+                        'gh api -X POST repos/o/r/issues/12/labels -f labels[]=x',
+                        'gh api -X DELETE repos/o/r/issues/12/labels/x', 'gh api -X PUT repos/o/r/issues/12/lock',
+                        'gh api -X PATCH repos/o/r/issues%2F12 -f state=closed'):
             with self.subTest(command=command):
-                self.assertEqual(self.refusal(command, cwd), claude_guard_hook.AGENT_GH_SOURCE_REASON)
-        for command in ('cat tools/agent_gh.py', 'git add tools/agent_gh.py', 'grep -n MODULE tools/agent_gh.py',
-                        'pre-commit run --files tools/agent_gh.py', 'python3 tools/plan_to_issues.py --help'):
+                self.assertEqual(self.refusal(command), claude_guard_hook.AGENT_GH_REASON)
+        for command in ('gh issue view 12', 'gh issue list', 'gh issue create --title t --body-file f',
+                        'gh api repos/o/r/issues/12', 'gh api repos/o/r/issues?state=open'):
             with self.subTest(command=command):
                 self.assertIsNone(self.refusal(command))
 
-    def test_the_installed_wrapper_runs_only_by_its_own_name(self):
-        installed = Path(self.home.name, claude_guard_hook.AGENT_GH_INSTALLED)
-        installed.parent.mkdir(parents=True)
-        installed.write_bytes((REPO_ROOT / 'tools' / 'agent_gh.py').read_bytes())
-        self.assertIsNone(self.refusal('~/.local/bin/rl-agent-gh pr create --title t --body-file f'))
-        self.assertIsNone(self.refusal(f'{installed} pr view 1'))
-        self.assertEqual(self.refusal('python3 ~/.local/bin/rl-agent-gh pr merge 1 --squash'),
-                         claude_guard_hook.AGENT_GH_SOURCE_REASON)
-
-    def test_the_module_marker_is_the_wrappers_and_not_in_the_hook(self):
-        spec = importlib.util.spec_from_file_location('agent_gh_for_hook_test', REPO_ROOT / 'tools' / 'agent_gh.py')
-        source = (REPO_ROOT / 'tools' / 'agent_gh.py').read_bytes()
-        self.assertIn(claude_guard_hook.AGENT_GH_MODULE_MARKER, source)
-        self.assertNotIn(claude_guard_hook.AGENT_GH_MODULE_MARKER,
-                         Path(claude_guard_hook.__file__).read_bytes())
-        self.assertIsNotNone(spec)
+    def test_a_copied_wrapper_is_not_detected_and_the_docstrings_say_so(self):
+        for module in (claude_guard_hook,):
+            text = ' '.join(module.__doc__.split())
+            self.assertIn('cannot catch a copied or re-created wrapper', text)
+            self.assertIn("sign-in must leave the agents' reach", text)
+        source = ' '.join((REPO_ROOT / 'tools' / 'agent_gh.py').read_text().split())
+        self.assertIn('A copied or re-created wrapper cannot be caught by the guard hook', source)
+        self.assertIsNone(self.refusal('python3 tools/agent_gh.py pr view 1'))
 
     def test_rm_or_mv_on_the_marker_folder_is_refused(self):
         folder = Path(self.home.name, '.config', 'russetleaf')
@@ -1174,6 +1157,23 @@ class AgentAppTest(unittest.TestCase):
                          claude_guard_hook.APP_MARKER_REASON)
         self.assertIsNone(claude_guard_hook.marker_refusal({'file_path': '/h/docs/x.md'}))
 
+    def test_removals_after_a_change_of_folder_and_find_delete_are_refused(self):
+        Path(self.home.name, '.config', 'russetleaf').mkdir(parents=True)
+        for command in ('cd ~/.config && rm -rf russetleaf', 'cd ~ && rm -rf .config', 'cd && rm -r .config/russetleaf',
+                        'cd ~/.config/russetleaf; rm *', 'pushd ~/.config; mv russetleaf old',
+                        '(cd ~/.config && rm -r russetleaf)', 'cd "$X" && rm y', 'cd - && rm y', 'cd ~/.conf* && rm -r x',
+                        'popd; rm x', 'cd ~/..; rm -r .',
+                        'find ~/.config/russetleaf -delete', 'find ~/.config -name x -delete',
+                        'find ~ -name agent-app -delete', 'find ~/.config/russetleaf -type f -exec rm {} +',
+                        'cd ~/.config && find . -delete', 'cd ~/.config/russetleaf && find -delete',
+                        'sudo find / -delete'):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command), claude_guard_hook.APP_MARKER_REASON)
+        for command in ('cd docs && rm -f x.tmp', 'cd /tmp && rm -rf build', 'find . -name "*.pyc" -delete',
+                        'find /tmp/x -delete', 'cd ~/GitHub && ls', 'find ~/.config -name x', 'cd ~ && ls .config'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command))
+
     def test_the_docstring_says_defense_in_depth(self):
         self.assertIn('defense in depth, not a boundary', claude_guard_hook.__doc__)
 
@@ -1189,7 +1189,7 @@ class AgentAppTest(unittest.TestCase):
     def test_before_the_marker_exists_nothing_changes(self):
         environ = {'HOME': self.home.name, 'RL_AGENT_APP_IN_FORCE': ''}
         for command in self.PR_WRITES + ('rm ~/.config/russetleaf/agent-app-in-force',
-                                         'python3 tools/agent_gh.py pr merge 1 --squash'):
+                                         'gh issue close 1', 'cd ~ && rm -rf .config'):
             with self.subTest(command=command):
                 self.assertIsNone(self.decide({'tool_name': 'Bash', 'tool_input': {'command': command}}, environ))
         self.assertIsNone(self.decide({'tool_name': 'Write', 'tool_input': {
