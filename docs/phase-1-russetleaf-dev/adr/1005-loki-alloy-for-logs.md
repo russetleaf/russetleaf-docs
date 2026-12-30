@@ -61,7 +61,7 @@ Constraints: `rl-onprem-cp01` of the on-premises environment has 8 GB of RAM and
 - Grafana Labs: ["Storage"](https://grafana.com/docs/loki/latest/configure/storage/), checked 2026-12-27
 - Grafana Labs: ["Label best practices"](https://grafana.com/docs/loki/latest/get-started/labels/bp-labels/), checked 2026-12-27
 - Grafana Labs: ["Promtail agent"](https://grafana.com/docs/loki/latest/send-data/promtail/), checked 2026-12-27
-- Sidero Labs: ["Logging"](https://docs.siderolabs.com/talos/v1.11/configure-your-talos-cluster/logging-and-telemetry/logging), checked 2026-12-27
+- Sidero Labs: ["Logging"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/logging-and-telemetry/logging), checked 2026-12-29
 - AWS: ["Send control plane logs to CloudWatch Logs"](https://docs.aws.amazon.com/eks/latest/userguide/control-plane-logs.html), checked 2026-12-27
 - AWS: ["Amazon CloudWatch Pricing"](https://aws.amazon.com/cloudwatch/pricing/), checked 2026-12-27
 - AWS: ["Amazon OpenSearch Service Pricing"](https://aws.amazon.com/opensearch-service/pricing/), checked 2026-12-27

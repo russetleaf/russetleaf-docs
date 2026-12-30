@@ -1,5 +1,7 @@
 Actuals
+[Aa]djustability
 Advisera(?:'s)?
+[Aa]gentless
 AICPA(?:'s)?
 ALBs?
 Alertmanager
@@ -14,6 +16,7 @@ Bitwarden
 blackbox
 Bottlerocket
 Buildx
+burndown
 [Cc]anarying
 CAs
 Ceph
@@ -27,9 +30,11 @@ Compucycle
 comrak
 cookieless
 Crossplane
+cryptoperiods?
 Danby
 Deepfence
 Dex
+DoiT(?:'s)?
 DORA(?:'s)?
 EFS
 EKS
@@ -40,8 +45,10 @@ Erecycler(?:'s)?
 etcd
 Falco
 Falcosidekick
+Fastmail(?:'s)?
 Firefox
 Firehose
+Flexsave
 fmt
 Forgejo
 forma
@@ -50,6 +57,7 @@ Fulcio
 Galera
 GDPR
 gitleaks
+Gloo
 GRUB
 Grype
 gVisor
@@ -57,6 +65,7 @@ hadolint
 HCL
 HPAs?
 HTTPRoutes?
+[Hh]ugepages
 IEEE(?:'s)?
 Infracost
 Inkscape
@@ -65,6 +74,7 @@ Instatus
 JMeter
 JFrog
 kagent
+khook
 Kargo
 Karpenter
 Kasten
@@ -88,6 +98,7 @@ Luhn
 Macie
 Mattermost
 Midjourney
+Migadu(?:'s)?
 mise
 MLflow
 MLOps
@@ -122,6 +133,7 @@ Rekor
 Reloader
 Renovate
 [Rr]eplatform(?:ing)?
+Robusta
 Rootly
 schedulable
 scriptable
@@ -143,6 +155,8 @@ Suricata
 Syft
 Talos
 talosconfigs?
+tc
+tcpdump
 teardowns?
 Tekton
 Tetragon
@@ -165,6 +179,7 @@ VLANs?
 WAFs?
 waypoints?
 WCUs?
+ztunnel
 Wolfi
 Wordfence
 wordmark
@@ -175,6 +190,7 @@ ZAP
 Zeek
 Zensical
 zizmor
+Zoho(?:'s)?
 Zulip
 OpenTofu
 GitHub
@@ -214,6 +230,7 @@ HashiCorp Vault
 Helm
 Hubble
 Identity Center
+IPsec
 Istio
 kube-bench
 Loki
@@ -221,6 +238,7 @@ Longhorn
 Microsoft
 Phase (?:\d|N)
 Predis
+Prisma
 Prometheus
 Prowler
 RDS Proxy
@@ -281,6 +299,7 @@ EDPB
 Isovalent
 Nygard
 Akismet
+Akuity
 Automattic
 Lindqvist
 Soriano
@@ -300,3 +319,11 @@ conntrack
 [Ss]calers?
 Uvicorn
 botocore
+[Dd]esync
+CUDA(?:'s)?
+DVC(?:'s)?
+Evidently's
+[Dd]escriptor(?:'s)?
+Radeon
+ROCm(?:'s)?
+SSM(?:'s)?

@@ -1,6 +1,6 @@
 # Setup guide: the GitHub organization
 
-The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, and the public Projects board that tracks the plan. The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The workflow token, allowed Actions and rulesets are code in `russetleaf-infra/envs/github/` from step 2.4; the organization's own settings, base permissions among them, are set by hand (Part 14), and the organization's plan is GitHub Team (Part 15) until improvement I1-32 puts them in OpenTofu.
+The step-by-step procedure for the project's **GitHub organization**, `russetleaf`, which holds every RussetLeaf repo (Phase 1 [step 1.1](../plan.md#step-11-create-the-repos)): creating it, requiring security-key-grade two-factor authentication, verifying russetleaf.dev for the organization and for GitHub Pages, and publishing the docs site from `russetleaf-docs` at `docs.russetleaf.dev`, turning on GitHub's secret scanning for each public repo, protecting `main` in each repo with a ruleset, limiting the actions workflows can use, the public Projects board that tracks the plan, and the visibility and repository link of the mirrored images' packages (Part 17, step 6.1). The reasoning is in [ADR 1060](../adr/1060-github-organization-and-gitlab-group.md). The workflow token, allowed Actions and rulesets are code in `russetleaf-infra/envs/github/` from step 2.4; the organization's own settings, base permissions among them, are set by hand (Part 14), and the organization's plan is GitHub Team (Part 15) until improvement I1-32 puts them in OpenTofu.
 
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
@@ -507,6 +507,93 @@ The organization is on the **GitHub Team** plan, one seat at $4 a month, because
 4. Click **Upgrade to Team**, enter the payment details if asked, keep one seat, and confirm the purchase with the final button on the page that follows (its label was not recorded on 2026-12-28; it is the one button that completes the purchase, beside the order's total of $4 a month). Expected: the **Licensing** page names the Team plan as the current plan.
 5. **Check the change:** run the command of step 1 again. Expected: `team`.
 
+## Part 16: The audit roles' ARNs as repository secrets (step 7.5)
+
+> [!IMPORTANT]
+> This part was added on 2026-12-29 for the `prowler` workflow ([step 7.5 spec](../../specs/phase-1/7.5-aws-account-posture.md)). The verifier checked it the same day, and its corrections are applied: the empty-value guard, the silent `gh secret set` in a logged block, the sign-in check before and after `aws sso login`, the undocumented approval button, and bash for step 3.
+
+The `prowler` workflow in `russetleaf-infra` signs in to each member account with that account's audit role, `rl-<code>-github-audit` (step 2.1), and reads the role's ARN from the repository's Actions secret `AWS_ROLE_AUDIT_<CODE>`, so the public workflow holds no account ID. The six secrets are `AWS_ROLE_AUDIT_BACKUP`, `AWS_ROLE_AUDIT_LOGS`, `AWS_ROLE_AUDIT_ONPREM`, `AWS_ROLE_AUDIT_POLICYTEST`, `AWS_ROLE_AUDIT_SECURITY` and `AWS_ROLE_AUDIT_SHARED`. Each value comes from the `bootstrap/` root module's output `audit_roles` and is piped from OpenTofu to `gh secret set`, so no ARN, and so no account ID, is shown, copied or put on a command line. Run every step in one terminal, from the clone `~/GitHub/russetleaf-infra`, where `direnv allow` has been given for `bootstrap/` ([step 2.1](../plan.md#step-21-bootstrap-state-bucket-and-ci-roles)).
+
+1. **Sign in to AWS.** The profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set; the `bootstrap/` folder's `.envrc` reads the OpenTofu state passphrase with it. First check whether a session is already open (read-only):
+
+    ```bash
+    aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text | cut -d/ -f2
+    ```
+
+    Expected: a role name beginning with `AWSReservedSSO_admin_`; if so, go on to step 2. If the command prints an error instead (no session, or an expired one), sign in, then run the same check:
+
+    ```bash
+    aws sso login --sso-session russetleaf
+    aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text | cut -d/ -f2
+    ```
+
+    `aws sso login` opens the AWS access portal in the browser. The portal asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both read in the Bitwarden app from the item `AWS Identity Center russetleaf - operator login` (which also holds the portal's address), then for a YubiKey touch (no PIN), then for approval on a screen for the client whose name begins with `botocore-client-`. The approval button's label is not documented: select the one button on that screen that allows the access, and note its text here when this guide is next corrected. Expected: the browser says the request was approved, the command prints that it signed in successfully, and the check prints a role name beginning with `AWSReservedSSO_admin_`.
+
+2. **Check first** (read-only): the GitHub CLI's sign-in, the state passphrase loaded for `bootstrap/`, the six audit roles in the output, each value of the expected form (only `ok` or `UNEXPECTED` is printed, never the ARN), and the audit secrets the repository already has (names only):
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra
+    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+    direnv exec bootstrap sh -c '[ -n "${TF_VAR_state_passphrase}" ]' && echo "passphrase set" || echo "passphrase NOT set"
+    direnv exec bootstrap tofu -chdir=bootstrap init -input=false -no-color >/dev/null && echo "init done"
+    direnv exec bootstrap tofu -chdir=bootstrap output -no-color -json audit_roles \
+      | jq -r 'to_entries[] | .key as $k
+          | "\($k): \(if (.value | test("^arn:aws:iam::[0-9]{12}:role/rl-\($k)-github-audit$")) then "ok" else "UNEXPECTED" end)"'
+    gh secret list --repo russetleaf/russetleaf-infra --json name --jq '.[].name | select(startswith("AWS_ROLE_AUDIT_"))'
+    ```
+
+    Expected: signed in to GitHub as the operator, with `repo` among the token's scopes (if not, `gh auth refresh -s repo`); `passphrase set`; `init done`; six lines, `backup: ok`, `logs: ok`, `onprem: ok`, `policytest: ok`, `security: ok` and `shared: ok`; then the names of any `AWS_ROLE_AUDIT_` secrets that already exist (none, or some of the six). If the passphrase is not set, `direnv` prints the `.envrc`'s own error: sign in again (step 1). If a line says `UNEXPECTED`, or a code is missing, stop: the output does not hold the six audit roles, and `bootstrap/` needs its apply first (step 2.1). A secret that already exists is replaced by step 3 with the value from the output.
+
+3. **Set the six secrets,** in bash (the block uses bash's `${c^^}` for the upper-case name). Each value is read from the output and piped into `gh secret set`, which reads the value from standard input when no `--body` is given. A missing or empty value is never set: `jq -e` fails on a missing code, and the value is checked as not empty before it is piped:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra
+    for c in backup logs onprem policytest security shared; do
+      v="$(direnv exec bootstrap tofu -chdir=bootstrap output -no-color -json audit_roles | jq -er --arg c "${c}" '.[$c]')" \
+        && [ -n "${v}" ] \
+        && printf '%s' "${v}" | gh secret set "AWS_ROLE_AUDIT_${c^^}" --repo russetleaf/russetleaf-infra \
+        || echo "FAILED ${c}"
+    done
+    unset v
+    ```
+
+    Expected: no output and no error. `gh secret set` prints its confirmation only when its output is a terminal, so in a logged block it prints nothing. A line `FAILED <code>` means that secret was not set: run step 2 again to find why, then this block. Step 4 checks the result.
+
+4. **Check the secrets** (names and dates only; GitHub never returns a secret's value):
+
+    ```bash
+    gh secret list --repo russetleaf/russetleaf-infra --json name,updatedAt \
+      --jq '.[] | select(.name | startswith("AWS_ROLE_AUDIT_")) | "\(.name) \(.updatedAt)"'
+    ```
+
+    Expected: six lines, `AWS_ROLE_AUDIT_BACKUP`, `AWS_ROLE_AUDIT_LOGS`, `AWS_ROLE_AUDIT_ONPREM`, `AWS_ROLE_AUDIT_POLICYTEST`, `AWS_ROLE_AUDIT_SECURITY` and `AWS_ROLE_AUDIT_SHARED`, each updated within the last few minutes. That each value works is shown by the first manual run of `prowler` on `main` in step 7.5's tests: each of its six jobs prints only its session's role name, `rl-<code>-github-audit`.
+
+## Part 17: The mirrored images' packages (step 6.1)
+
+> [!IMPORTANT]
+> This part was added on 2026-12-28 from GitHub's ["Configuring a package's access control and visibility"](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) and ["Connecting a repository to a package"](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package), read the same day, but it has not yet been through the verifier. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed. It applies only once [step 6.1](../../specs/phase-1/6.1-kyverno.md#decisions)'s decision 23 has made the copies public, and its names follow decision 24: if that decision renames the copies, the names below change with it.
+
+The `mirror-images` workflow in `russetleaf-gitops` copies the upstream images whose publishers do not sign them into `ghcr.io/russetleaf` ([step 6.1 spec](../../specs/phase-1/6.1-kyverno.md#approach)). Each copy is a new package, and GitHub makes it private: "When you first publish a package, the default visibility is private and only you can see the package". The copy keeps its upstream image's labels, including any `org.opencontainers.image.source` label pointing to the upstream repository, so GitHub does not link the package to `russetleaf-gitops` by itself: "When you publish a package that is scoped to a personal account or an organization, the package is not linked to a repository by default". This part links each package to `russetleaf-gitops`, so its page shows where the copy comes from, checks that the workflow can still write to it, and makes it public, so the nodes and `russetleaf-wordpress`'s CI pull it without credentials. It is done once for each package, after the workflow's first run that publishes it: `certgen`, `hubble-ui`, `hubble-ui-backend`, `playwright` and `redis`.
+
+1. **Check first** (read-only), on the workstation:
+
+    ```bash
+    for name in certgen hubble-ui hubble-ui-backend playwright redis; do
+      token="$(curl -s "https://ghcr.io/token?scope=repository:russetleaf/${name}:pull" | jq -r .token)"
+      code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" "https://ghcr.io/v2/russetleaf/${name}/tags/list")"
+      echo "${name} ${code}"
+    done
+    ```
+
+    Expected: one line per package. `200` means anyone can already read the package, so only step 5 (making it public) is done for it; steps 2 to 4, the repository link and the workflow's **Write** access, are still done for every package, public or not. Any other code means it is private or not yet published. GitHub's documentation says only that, in the Container registry, "public packages allow anonymous access and can be pulled without authentication" (["About permissions for GitHub Packages"](https://docs.github.com/en/packages/learn-github-packages/about-permissions-for-github-packages)); it does not document the anonymous token endpoint `ghcr.io/token`. Tried on 2026-12-28, a public package gets a token and answers `200`, and a package that does not exist gets no token (`{"errors":[{"code":"DENIED","message":"requested access to the resource is denied"}]}`, HTTP `403`) and then answers `404`; what a private package answers was not tried, so this follows the screen: any code other than `200` is treated as not public. The check asks GHCR anonymously, as a node does; `gh api` cannot be used instead, since GitHub's packages API needs a token with the `read:packages` scope, which `gh` is not given. A package not yet published (the workflow's run has not finished) is left until it has.
+
+2. Go to `https://github.com/russetleaf` (the organization's main page; GitHub asks to sign in first: the personal account's password from the Bitwarden item `GitHub personal - operator login`, then a touch of either YubiKey). Under the organization name, click the **Packages** tab, search for the package's name (`redis`, for example), and click it. Expected: the package's landing page, with the version the list names (`8.6.4-alpine` for `redis`) under its versions.
+3. **Link the repository:** under the package's versions, click **Connect repository**, select `russetleaf-gitops`, then click **Connect repository**. Expected: the landing page shows `russetleaf-gitops` as its repository. If no **Connect repository** button is shown, the package is already linked: check that the repository named is `russetleaf-gitops`. The copy keeps its upstream image's `org.opencontainers.image.source` label, which can name a repository outside the organization (Cilium's, for `hubble-ui`); GitHub's pages do not say whether such a label links the package to that repository or hides **Connect repository**, so this follows the screen: if the button is missing and the landing page names a repository other than `russetleaf-gitops`, or none, leave the link as it is, note the package's name and what the page shows for the step's spec, and go on to step 4, whose access setting does not depend on the link.
+4. **Check the workflow's access:** on the landing page, on the right-hand side, click **Package settings**. Under "Manage Actions access", `russetleaf-gitops` is listed with the role **Write**, which the workflow's later runs need to push signatures, attestations and repaired copies. If it is not listed, click **Add repository**, search for `russetleaf-gitops`, select it, and use the **Role** drop-down menu to select **Write**. Expected: `russetleaf-gitops` listed with **Write**.
+5. **Make it public** (only for a package that step 1 did not show as `200`): on the same settings page, at the bottom, under "Danger Zone", click **Change visibility** and click **Public**. GitHub warns: "Once you make a package public, you cannot make it private again". GitHub documents the confirmation dialog only for a personal account's packages ("type the name of the package, then click **I understand the consequences, change package visibility**"); for an organization's package the dialog is not documented. If it asks for the package's name, type it (`redis`, for example), then click the confirming button, likely labeled as on a personal account's package ("**I understand the consequences, change package visibility**"). GitHub may ask to confirm access with a touch of either YubiKey. Expected: back on the settings page, the visibility shown is public.
+6. Repeat steps 2 to 4 for every package, and step 5 for each package that step 1 did not show as `200`. Expected: each of `certgen`, `hubble-ui`, `hubble-ui-backend`, `playwright` and `redis` has its landing page naming `russetleaf-gitops` (or its note from step 3), lists `russetleaf-gitops` with **Write** under "Manage Actions access", and shows public as its visibility on its settings page.
+7. **Check the change:** run the command of step 1 again. Expected: `200` on every line.
+
 ## Checks
 
 The organization's part of the step 1.1 test:
@@ -527,6 +614,8 @@ The organization's part of the step 1.1 test:
 - [ ] **Member privileges** shows **Base permissions** set to **Read** (Part 14).
 - [ ] `gh api orgs/russetleaf --jq .plan.name` prints `team` (Part 15, from step 5.5).
 - [ ] Both OpenTofu apps are installed on the organization with exactly their permissions, their keys are in Bitwarden (each item found, and a token minted with it) and in Secrets Manager, and no `.pem` file is left in `~/Downloads` (Part 13).
+- [ ] `gh secret list --repo russetleaf/russetleaf-infra` lists the six `AWS_ROLE_AUDIT_<CODE>` secrets, and a manual run of `prowler` on `main` signs in to each member account with its audit role (Part 16, from step 7.5).
+- [ ] Once step 6.1's mirror has published its copies and its decision 23 has made them public, each mirrored package answers an anonymous read with `200`, is linked to `russetleaf-gitops`, and lists `russetleaf-gitops` with **Write** under "Manage Actions access" (Part 17).
 
 ## If something goes wrong
 
@@ -542,7 +631,10 @@ The organization's part of the step 1.1 test:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub CLI: ["gh secret set"](https://cli.github.com/manual/gh_secret_set) (the value read from standard input) and ["gh secret list"](https://cli.github.com/manual/gh_secret_list); GitHub: ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets); OpenTofu: ["Command: output"](https://opentofu.org/docs/cli/commands/output/) ("If `NAME` is specified, only the output specified will be returned"); and the GitHub CLI's source, [`pkg/cmd/secret/set/set.go`](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/secret/set/set.go) (the confirmation printed only when the output is a terminal), for Part 16, checked 2026-12-29 by the verifier
+
 - GitHub: ["Upgrading your account's plan"](https://docs.github.com/en/billing/how-tos/manage-plan-and-licenses/upgrade-plan) and ["GitHub's plans"](https://docs.github.com/en/get-started/learning-about-github/githubs-plans), checked 2026-12-28; the real path went through **Licensing**, which the documentation did not name
+- GitHub: ["Configuring a package's access control and visibility"](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) and ["Connecting a repository to a package"](https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package) (**Connect repository**, "Manage Actions access", **Change visibility**), and ["About permissions for GitHub Packages"](https://docs.github.com/en/packages/learn-github-packages/about-permissions-for-github-packages) (anonymous access to public packages), for Part 17, checked 2026-12-28
 - GitHub: ["Setting base permissions for an organization"](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/setting-base-permissions-for-an-organization), checked 2026-12-27
 - GitHub: ["Get an organization"](https://docs.github.com/en/rest/orgs/orgs#get-an-organization) ("To see the full details about an organization, the authenticated user must be an organization owner"), checked 2026-12-27
 - GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), ["Deployments and environments"](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments), ["REST API endpoints for deployment environments"](https://docs.github.com/en/rest/deployments/environments) and ["REST API endpoints for deployment branch policies"](https://docs.github.com/en/rest/deployments/branch-policies), checked 2026-12-20

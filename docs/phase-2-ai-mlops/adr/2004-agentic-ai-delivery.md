@@ -19,6 +19,8 @@
 
 > **Update ([project review](../../reviews/project-review-2026-12-27.md), 2026-12-27, decisions pending):** two statements below do not yet hold as built or planned. **GitHub:** the official Claude GitHub App has "Contents | Read and write", and GitHub's merge endpoint needs only Contents write access, while the code repositories' rulesets require zero approving reviews, so the Action's app could merge (finding `14b`; decided in [Phase 2 step 1.1b](../plan.md#step-11b-agent-workspace-and-guardrails)). **AWS:** a plan-only role cannot run `tofu plan` without the OpenTofu state passphrase, a secret, and without writing the state's lock object (finding `14e`; decided in [Phase 3 step 0.3](../../phase-3-aws-russetleaf-dev/plan.md#step-03-agent-workspace-and-aws-access)).
 
+> **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-29, the operator's decision):** this supersedes the deletion of `CLAUDE.md` planned in the Update of 2026-12-27. **`CLAUDE.md` is kept in every repository:** Claude Code reads `CLAUDE.md`, which is why the import exists, and Anthropic's page says to "Add any Claude-specific instructions below the import" ([Claude Code's memory documentation](https://code.claude.com/docs/en/memory)). In `russetleaf-docs`, the rules only Claude Code can follow move from `AGENTS.md` to `CLAUDE.md`, below `@AGENTS.md`, under a `## Claude Code` heading, so `AGENTS.md` holds only what every tool and person can follow ([`AGENTS.md` restructure spec](../../specs/phase-1/agents-md-restructure.md#decision-3-of-5-move-the-claude-only-session-mechanics-out-of-agentsmd-and-reorder-what-is-left), decision 3: A; [I1-56](../../phase-1-russetleaf-dev/improvements.md#the-list)). The decision below stands: the instructions every tool reads live in `AGENTS.md`.
+
 ## Context
 
 Phase 1 is built with supervised AI assistance (Claude edits the repos through Claude Code, and the operator reviews every change and does all work on hardware and accounts), not with autonomous agents. Phases 2 and 3 are built with **AI coding agents** (for example Claude Code): agents that read the repo, edit files, run tools and tests, and iterate on their own until a task's checks pass.
@@ -58,17 +60,18 @@ Agents speed up work that has fast, objective checks (code, OpenTofu, manifests,
 
 - Review findings stay high for a kind of work: stop using agents for it, or tighten its spec and checks.
 - Agent tooling gains reliable, auditable permission controls for live environments: consider letting agents run read-only diagnostics on the cluster during incidents.
+- NIST publishes the final version of the draft Super Intelligence Risk Management Framework (SI RMF) 2.0, released on December 9, 2026 as the first update to the 2023 AI RMF ([NIST AI RMF Core](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/), [draft](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.2400-101.ipd.pdf)): check this ADR's controls, and the GOVERN 3.2 and MANAGE 2.4 passages its pending decision quotes, against the final text.
 
 ## Open items
 
-- Phase 2 step 1.1b: also install the Claude Code GitHub Action in the Phase 2 repos, with the same read-only defaults and pull-request-only output.
-- Phase 2 step 1.1b: agent workspace, identities and `AGENTS.md`; step 5.3: the write-up.
-- Phase 3 step 0.3: the plan-only AWS role for agents.
+- Phase 2 step 1.1b: also install the Claude Code GitHub Action in `russetleaf-llm-summarizer` and `russetleaf-gitops`, pinned by commit SHA, with job-level permissions limited to `contents`, `pull-requests` and `issues` write, branches under `agent/claude/`, and pull-request-only output. Which GitHub App it runs as, and what stops it merging, is decision 1 of the [step 1.1b spec](../../specs/phase-2/1.1b-agent-workspace.md#decisions) ([project review](../../reviews/project-review-2026-12-27.md) finding `14b`), pending the operator; "it can never merge" holds only once that is answered.
+- Phase 2 step 1.1b: agent workspace, identities and `AGENTS.md`, each repository keeping its `CLAUDE.md` import (the Update of 2026-12-29); step 5.3: the write-up.
+- Phase 3 step 0.3: how agents see an OpenTofu plan without holding the state passphrase or writing the state's lock, which may replace the plan-only AWS role (decision 1 of the [step 0.3 spec](../../specs/phase-3/0.3-agent-workspace-and-aws-access.md#decisions), [project review](../../reviews/project-review-2026-12-27.md) finding `14e`), and whether agents read the EKS cluster (its decision 2); both pending the operator.
 - The wording "one step at a time" in the plans and this ADR: a decision pending the operator, below ([project review](../../reviews/project-review-2026-12-27.md) finding `13b`).
 
 ### Pending decision: agents working in parallel
 
-The decision the operator has not answered yet, from the [project review](../../reviews/project-review-2026-12-27.md)'s finding `13b` (2026-12-28). The quotes were read on 2026-12-28.
+The decision the operator has not answered yet, from the [project review](../../reviews/project-review-2026-12-27.md)'s finding `13b` (2026-12-28). The quotes were read on 2026-12-28, and the OWASP and NIST pages again on 2026-12-29.
 
 1. **Decision 1 of 1: whether the plans and this ADR describe agents working in parallel** (pending).
 
@@ -81,14 +84,22 @@ The decision the operator has not answered yet, from the [project review](../../
 
     **The standard:**
 
-    - OWASP Top 10 for LLM Applications 2025, LLM06:2025 Excessive Agency ([page](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/)): "Excessive Agency is the vulnerability that enables damaging actions to be performed in response to unexpected, ambiguous or manipulated outputs from an LLM", whose root cause "is typically one or more of: excessive functionality; excessive permissions; excessive autonomy." Its prevention list includes "Limit the permissions that LLM extensions are granted to other systems to the minimum necessary" and "Utilise human-in-the-loop control to require a human to approve high-impact actions before they are taken."
-    - NIST AI Risk Management Framework (AI 100-1), core ([page](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/)), GOVERN 3.2: "Policies and procedures are in place to define and differentiate roles and responsibilities for human-AI configurations and oversight of AI systems."; MANAGE 2.4: "Mechanisms are in place and applied, and responsibilities are assigned and understood, to supersede, disengage, or deactivate AI systems that demonstrate performance or outcomes inconsistent with intended use."
+    - OWASP Top 10 for LLM Applications 2025, LLM06:2025 Excessive Agency ([page](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/)): "Excessive Agency is the vulnerability that enables damaging actions to be performed in response to unexpected, ambiguous or manipulated outputs from an LLM". Its root causes, as the page lists them:
+
+        > The root cause of Excessive Agency is typically one or more of:
+        >
+        > - excessive functionality;
+        > - excessive permissions;
+        > - excessive autonomy.
+
+        Its prevention list includes "Limit the permissions that LLM extensions are granted to other systems to the minimum necessary" and "Utilise human-in-the-loop control to require a human to approve high-impact actions before they are taken."
+    - NIST AI Risk Management Framework (AI 100-1), core ([page](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/)), GOVERN 3.2: "Policies and procedures are in place to define and differentiate roles and responsibilities for human-AI configurations and oversight of AI systems."; MANAGE 2.4: "Mechanisms are in place and applied, and responsibilities are assigned and understood, to supersede, disengage, or deactivate AI systems that demonstrate performance or outcomes inconsistent with intended use." The same page's notice states: "On December 9, 2026, NIST released the draft Super Intelligence Risk Management Framework (SI RMF) 2.0, the first update to the 2023 AI RMF." ([draft](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.2400-101.ipd.pdf)); this brief rests on AI 100-1, and the draft is a revisit trigger under "When to revisit", above.
     - Neither source limits how many agents run at once. Both place the control on what an agent may do, who approves high-impact actions, and written roles and a way to stop an agent.
 
     **Options:**
 
     - **A. Update this ADR and the plans to the current practice.** The plans' bullet becomes one rule with a single reading: each step is built, tested, fixed and committed before it closes, and a step that depends on another starts only once that step's test passes; independent steps may be built in parallel, each in its own worktree, with the operator keeping the decisions `AGENTS.md` reserves. The Phase 1 plan's "Claude does not work through a step on its own" names the prep agent's batches; this ADR's Decision reads "one step per agent session, with several sessions on independent steps in parallel", and its 2026-12-01 Update is marked as replaced by the Updates of 2026-12-28. Cost: about 1 hour, no money. Risk: low; the text follows what `AGENTS.md` and the decision log already require. Work left for later: none; Phase 2 step 1.1b applies it to the Phase 2 agents' identities. Departure: none; it removes the disagreement between the documents.
-    - **B. Return to one step at a time.** Only one step is under way at any moment, and the prep agent builds one step when the operator asks; `AGENTS.md`'s agents rule, `.claude/agents/prep.md` and the "Background capacity is kept full" rule are reverted, and the decision log records the reversal. Cost: about 2 hours to revert, and a schedule cost: the roadmap of 2026-12-28 dates the remaining steps at about 58 hours a week, part of which is agent work in parallel, so the milestones would move later and need a re-baseline. Risk: low for security; the operator again waits on agent work. Work left for later: the re-baseline. Departure: reverses the operator's decisions of 2026-12-28.
+    - **B. Return to one step at a time.** Only one step is under way at any moment, and the prep agent builds one step when the operator asks; `AGENTS.md`'s agents rule, `.claude/agents/prep.md` and the "Background work is paced to the usage windows" rule (named "Background capacity is kept full" until 2026-12-29) are reverted, and the decision log records the reversal. Cost: about 2 hours to revert, and a schedule cost: the roadmap of 2026-12-28 dates the remaining steps at about 58 hours a week, part of which is agent work in parallel, so the milestones would move later and need a re-baseline. Risk: low for security; the operator again waits on agent work. Work left for later: the re-baseline. Departure: reverses the operator's decisions of 2026-12-28.
     - **C. Record the practice as a departure, and leave the text.** A decision-log row states that Phase 1's practice departs from the plans' "one step at a time" and this ADR's Decision, which stay as written. Cost: about 0.5 hours. Risk: the two readings remain, so a later session or a person following the plan can stop parallel work, or run dependent steps together, depending on which reading it takes. Work left for later: the same question again at Phase 2 step 1.1b. Departure: from the plans and this ADR, recorded.
 
     **Recommendation: A.** The quoted sources set the control on approval of high-impact actions and on written roles ("define and differentiate roles and responsibilities for human-AI configurations"), not on the number of agents, and the project already has that control in `AGENTS.md`'s reserved decisions, the read-only reviewer and the rule that agents never merge a production change. Writing it once in the plans and this ADR gives GOVERN 3.2's roles a single statement, and keeps the part of "one step at a time" that still matters: a step's test passes before anything that depends on it starts.
@@ -99,5 +110,5 @@ The decision the operator has not answered yet, from the [project review](../../
 - Anthropic: ["Claude Code GitHub Actions"](https://code.claude.com/docs/en/github-actions), checked 2026-12-27
 - Anthropic: ["Configure permissions"](https://code.claude.com/docs/en/permissions), checked 2026-12-27
 - Anthropic: ["How Claude remembers your project"](https://code.claude.com/docs/en/memory), checked 2026-12-27 <!-- style: allow -->
-- NIST: ["AI RMF Core"](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/) (AI 100-1, GOVERN 3.2 and MANAGE 2.4), checked 2026-12-28
-- OWASP: ["LLM06:2025 Excessive Agency"](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/), checked 2026-12-28
+- NIST: ["AI RMF Core"](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/) (AI 100-1, GOVERN 3.2 and MANAGE 2.4; the notice of the draft SI RMF 2.0 of December 9, 2026), checked 2026-12-29
+- OWASP: ["LLM06:2025 Excessive Agency"](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/), checked 2026-12-29

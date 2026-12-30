@@ -1,13 +1,17 @@
 # ADR 1014: Availability levels: on-premises environment without HA; AWS designed for HA but run as a demo
 
-- **Status:** Accepted; updated by [ADR 1020](1020-three-node-ha-onprem-cluster.md); the AWS management account's loss added 2026-12-20
+- **Status:** Accepted; updated by [ADR 1020](1020-three-node-ha-onprem-cluster.md); the AWS management account's loss added 2026-12-20; the demo's NAT cut removed 2026-12-29
 - **Date:** 2026-11-01
 - **Applies to:** both sites
 - **Phase:** 1 (the on-premises cluster). Later: Phase 3 adds aws.russetleaf.dev's availability while running.
 
 > **Update ([ADR 1020](1020-three-node-ha-onprem-cluster.md), 2026-11-01):** The on-premises environment now has **three control-plane nodes** with a virtual IP, replicated MariaDB with automatic failover, and spread workloads, so it **survives any single node failure** (recovery point: seconds; recovery time: about a minute). Power and internet remain single points of failure; a UPS is recommended. The "Future changes" items 1, 3 and 4 for the on-premises environment are now done; the table below describes the original two-node state.
 
+> **Update ([Phase 3 decision log](../../phase-3-aws-russetleaf-dev/plan.md#decision-log), 2026-12-29):** **the demo now runs the production NAT design.** The operator chose three zonal NAT gateways, one per availability zone, for the demo VPC ([Phase 3 step 1.3 spec](../../specs/phase-3/1.3-network.md#decisions), decision 1: B; the [step 0.2 spec](../../specs/phase-3/0.2-decisions.md#decisions)'s decision 4), so the single NAT Gateway is **no longer a demo cut**, and aws.russetleaf.dev has no deliberate cut to high availability while it runs: an availability zone's outage during a demo no longer cuts the other zones' internet egress. AWS's guidance is met: "To improve resiliency, create a NAT gateway in each Availability Zone, and configure your routing to ensure that resources use the NAT gateway in the same Availability Zone" ([NAT gateway basics](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html)). The two extra gateways and their addresses add about $0.10 to the demo hour, now about $0.80. The table's "Deliberate demo cuts" row, the decision's "one deliberate demo cut", future change 1 for AWS and the alternative "Removing the demo cut" are struck through below. Whether the production design documented here moves to a regional NAT gateway is decision 8 of the step 0.2 spec, pending the operator.
+
 > **Update ([decision log](../plan.md#decision-log), 2026-12-20):** **Losing the AWS management account for good** (risk R21 in the [risk register](../../security/risk-register.md)) loses every member account with it, and is now a recovery target of its own (below). The site is whole again within about an hour, since it serves from the cluster and its media are served from their copy in Cloudflare R2; the rebuild of the AWS side takes 1–3 days, up to 12 or more, and that time affects only the backups, the logs and the security accounts. The time is partly AWS's account quota for a new Organization, and partly the choice of AWS's free Basic support plan over a paid one, made for its cost.
+
+> **Update (2026-12-29, ADR review):** the **When to revisit** trigger "A third on-premises node (with spare disks and memory) becomes available" is met in part: `rl-onprem-cp03` exists ([ADR 1020](1020-three-node-ha-onprem-cluster.md)), with 16 GB and one 256 GB disk, so the third node is there but the spare disks are not. Whether the decision stands is pending the operator, as the brief under [Pending revisit (2026-12-29)](#pending-revisit-2026-12-29) sets out; until it is answered, the decision below stands.
 
 ## Context
 
@@ -23,14 +27,14 @@ High availability (HA) means a site keeps working when a single component (a nod
 | Cache | Single Valkey | ElastiCache primary + replica in different zones |
 | Storage | Local disks, no replication ([ADR 1010](1010-local-storage-no-ceph.md)) | EBS and S3 (replicated by AWS) |
 | Network path | One site internet connection and power supply; cloudflared has 2 replicas, but on the same box | CloudFront and a multi-zone ALB |
-| Deliberate demo cuts | — | **One NAT Gateway** instead of three |
+| Deliberate demo cuts | — | ~~**One NAT Gateway** instead of three~~ None since 2026-12-29: three NAT Gateways, one per zone (Update above) |
 | Availability over time | Up 24/7, with single points of failure everywhere | **Only during demos**; the always-on edge serves an offline page otherwise |
 | Region | One on-premises | One AWS region (`us-east-1`) |
 
 ## Decision
 
 - ~~**russetleaf.dev: no high availability.**~~ **Superseded by [ADR 1020](1020-three-node-ha-onprem-cluster.md)** (highly available for a single node failure; the rest of this bullet describes the original on-premises environment). Single points of failure were accepted because the hardware (two 8 GB nodes) and the budget do not allow redundancy. Protection comes from **recovery**, not redundancy: everything is rebuilt from Git (OpenTofu, Argo CD), and the database is restored from S3 backups.
-- **aws.russetleaf.dev: a highly available design, run in demo mode.** It is HA *within one region while running* (EKS control plane, nodes across zones, RDS Multi-AZ, ElastiCache replica, multi-zone ALB, CloudFront), with one deliberate demo cut (one NAT Gateway), and it is not always running.
+- **aws.russetleaf.dev: a highly available design, run in demo mode.** It is HA *within one region while running* (EKS control plane, nodes across zones, RDS Multi-AZ, ElastiCache replica, multi-zone ALB, CloudFront), ~~with one deliberate demo cut (one NAT Gateway),~~ with a NAT Gateway in each zone since 2026-12-29 (Update above), and it is not always running.
 - **Recovery targets** (recovery point = how much data can be lost; recovery time = how long until the site is back):
 
 | | Recovery point | Recovery time |
@@ -65,7 +69,7 @@ High availability (HA) means a site keeps working when a single component (a nod
 
 **AWS (aws.russetleaf.dev):**
 
-1. **Three NAT Gateways** (one per zone): about **+$65/month** if running 24/7.
+1. ~~**Three NAT Gateways** (one per zone): about **+$65/month** if running 24/7.~~ **Done (2026-12-29, Update above):** the demo runs three, about $0.10 more per demo hour.
 2. **Always-on operation:** the full **~$515–575/month** in the Phase 3 design's cost table.
 3. **Multi-region disaster recovery:** cross-region copies of RDS snapshots and S3 data (backup-and-restore costs little more than storage), or a warm standby in a second region with **Route 53 failover** (roughly doubles the cost).
 
@@ -75,7 +79,7 @@ High availability (HA) means a site keeps working when a single component (a nod
 - **A standby AWS Organization**, kept empty with its quota already raised: improvement I1-26 in the [improvements list](../improvements.md), deferred to Phase 3.
 - **Building HA on premises now:** needs a third node, more memory and replicated storage; not affordable with the current hardware, and recovery from Git plus backups is adequate for a small site with no paying users.
 - **Running aws.russetleaf.dev always-on with full HA:** about $515–575/month, far over the project's $85/month ceiling across all suppliers.
-- **Removing the demo cut (three NAT Gateways) during demos:** adds cost for every demo hour, for resilience that a demo rarely needs; documented as "production would use three" instead.
+- ~~**Removing the demo cut (three NAT Gateways) during demos:** adds cost for every demo hour, for resilience that a demo rarely needs; documented as "production would use three" instead.~~ Chosen on 2026-12-29 (Update above).
 
 ## Consequences
 
@@ -92,6 +96,24 @@ High availability (HA) means a site keeps working when a single component (a nod
 - A requirement for regional disaster recovery appears.
 - aws.russetleaf.dev serves real users from AWS (Phase 3), so losing the management account stops a site: a paid AWS Support plan and the standby Organization (improvement I1-26) are reconsidered.
 
+## Pending revisit (2026-12-29)
+
+**Decision 1 of 1: do the on-premises availability levels stand now that the third node exists?** (pending the operator; in the decision-brief form of AGENTS.md)
+
+**The problem.** The trigger "A third on-premises node (with spare disks and memory) becomes available" is met for the node: `rl-onprem-cp03` (Intel Core i5-8500T, 16 GB, one 256 GB NVMe disk) joined as the third control-plane node ([ADR 1020](1020-three-node-ha-onprem-cluster.md)), which already moved the on-premises site to surviving any single node failure. What the trigger named beyond that, future change 2 (replicated storage once three nodes "with spare disks and memory exist"), is not met: each node has one disk, used by Talos, and the design's memory budget for `rl-onprem-cp03` is about 11–14 GB of its 16 GB. Judging that a met trigger leaves the decision unchanged is the operator's.
+
+**The standard:**
+
+- NIST SP 800-53 Rev. 5, CP-10 System Recovery and Reconstitution ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/cp/cp-10/), read 2026-12-29): "Provide for the recovery and reconstitution of the system to a known state within [Assignment: organization-defined time period consistent with recovery time and recovery point objectives] after a disruption, compromise, or failure." The control leaves the objectives to the organization; this ADR's recovery-targets table sets them.
+- Ceph, [Minimum Hardware per Daemon](https://docs.ceph.com/en/latest/start/minimum-hardware/), read 2026-12-29: `ceph-osd` ">= 4 GiB per OSD", `ceph-mon` ">= 5 GB per daemon (large / production clusters need more)".
+
+**Options:**
+
+- **A: the levels stand as [ADR 1020](1020-three-node-ha-onprem-cluster.md) updated them;** the trigger is recorded as met for the node and not for spare disks, and future change 2 stays with [ADR 1010](1010-local-storage-no-ceph.md)'s own revisit brief. What gets built: this ADR's trigger reworded to "spare disks on all three nodes". Cost: about 0.25 hours, $0. Risk: none new; the recovery targets (seconds of data, about a minute) already meet CP-10 as the table sets them. Work later: none. Departure: none.
+- **B: plan replicated storage now,** buying a second disk for each node and adding a step for Longhorn or Rook-Ceph. What gets built: a new plan step (about 12–20 hours), three disks bought, and [ADR 1010](1010-local-storage-no-ceph.md) reversed. Cost: the disks (a purchase) and the hours. Risk: storage daemons take memory that `rl-onprem-cp03` does not have to spare (Ceph alone asks at least 4 GiB per OSD and 5 GB per monitor). Work later: a storage system to run and upgrade. Departure: from the plan (new scope) and [ADR 1010](1010-local-storage-no-ceph.md).
+
+**Recommendation: A.** CP-10 asks for recovery within the organization's own objectives, and MariaDB's replication already meets this ADR's (seconds and about a minute) for a node or disk loss; replicated storage would protect state that the design keeps out of the cluster on purpose, at a memory cost the third node cannot carry.
+
 ## Open items
 
 - Phase 1 step 2.2: rehearse a full rebuild of the cluster from Git and record the actual recovery time.
@@ -106,3 +128,5 @@ High availability (HA) means a site keeps working when a single component (a nod
 - AWS: ["AWS Support Plan Pricing"](https://aws.amazon.com/premiumsupport/pricing/), checked 2026-12-27
 - AWS: ["Case management"](https://docs.aws.amazon.com/awssupport/latest/user/case-management.html), checked 2026-12-27
 - AWS: ["Disaster recovery options in the cloud"](https://docs.aws.amazon.com/whitepapers/latest/disaster-recovery-workloads-on-aws/disaster-recovery-options-in-the-cloud.html), checked 2026-12-27
+- Ceph: ["Minimum Hardware per Daemon"](https://docs.ceph.com/en/latest/start/minimum-hardware/), checked 2026-12-29
+- NIST: ["CP-10: System Recovery and Reconstitution"](https://csf.tools/reference/nist-sp-800-53/r5/cp/cp-10/) (NIST SP 800-53 Rev. 5), checked 2026-12-29
