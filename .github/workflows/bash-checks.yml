@@ -14,6 +14,7 @@ name: bash-checks
 # (scripts/lib/common.sh, scripts/lib/bats-helpers.bash, scripts/lib/tests/common.bats,
 # tools/check_bash_style.py, tools/claude_bash_hook.py, tools/claude_guard_hook.py) differ from the ones here, or
 # if the repo lacks the guard hook or its PreToolUse entry in .claude/settings.json.
+# When the calling repo has a tools/tests directory, it also runs its Python tools' tests.
 on:
   workflow_call:
     inputs:
@@ -74,3 +75,16 @@ jobs:
           fi
       - name: bats tests
         run: git ls-files -z '*.bats' | xargs -0 -r bats
+      # The calling repo's Python tools' tests, when it has a tools/tests directory; a repo
+      # without one skips this step. russetleaf-docs runs its own in ci.yml's python-tools job.
+      # The system Python and Ubuntu's python3-cryptography, as in that job, so the tools are
+      # tested with the packages they run with on the workstation.
+      - name: Python tools' tests
+        if: github.repository != 'russetleaf/russetleaf-docs'
+        run: |
+          if [[ ! -d tools/tests ]]; then
+            echo "No tools/tests directory; skipping the Python tools' tests"
+            exit 0
+          fi
+          sudo apt-get install -y -q python3-cryptography
+          /usr/bin/python3 -m unittest discover -s tools/tests
