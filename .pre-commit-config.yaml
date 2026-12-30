@@ -34,6 +34,20 @@ repos:
         entry: python3 tools/check_doc_links.py
         language: unsupported
         files: \.md$
+      # Warn-only until AGENTS.md is under its budget; then the entry adds --fail (ADR 1068)
+      - id: agents-size
+        name: AGENTS.md within its 24 KiB budget (ADR 1068)
+        entry: python3 tools/check_agents_size.py
+        language: unsupported
+        pass_filenames: false
+        verbose: true
+        files: ^(AGENTS\.md|tools/check_agents_size\.py)$
+      - id: agents-readme
+        name: agent setup README's generated sections are current (docs/agents/README.md)
+        entry: python3 tools/gen_agents_readme.py --check
+        language: unsupported
+        pass_filenames: false
+        files: ^(docs/agents/README\.md|\.claude/agents/[^/]+\.md|\.claude/settings\.json|\.agents/skills/[^/]+/SKILL\.md|tools/claude_[^/]+\.py|tools/gen_agents_readme\.py)$
       - id: improvement-ids
         name: improvement IDs are unique (docs/phase-*/improvements.md)
         entry: python3 tools/check_improvement_ids.py

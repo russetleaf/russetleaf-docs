@@ -135,18 +135,18 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
 
     Expected: `Connection successfully activated` and three replies.
 2. **Reserve the nodes' addresses before they start,** with the MAC addresses from Part 1's table, so that each node gets its address the first time: import them into the router as in the server network guide's [Part 2, step 4](server-network.md#part-2-wan-lan-and-addresses), then check **Network → LAN → Address Reservation** lists `rl-onprem-cp01`, `rl-onprem-cp02` and `rl-onprem-cp03` at `10.10.0.11`, `10.10.0.12` and `10.10.0.13`, each **Enabled**.
-3. **Get the Secure Boot ISO** for the project's schematic, with the extensions `siderolabs/gvisor` and `siderolabs/intel-ucode` (the [step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md#approach)). On the workstation, ask Image Factory for the schematic's ID, then download the ISO for Talos 1.14.8:
+3. **Get the Secure Boot ISO** for the project's schematic, with the extensions `siderolabs/gvisor` and `siderolabs/intel-ucode` (the [step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md#approach)). On the workstation, ask Image Factory for the schematic's ID, then download the ISO for Talos 1.14.9:
 
     ```bash
-    mkdir -p ~/Downloads/talos-1.14.8 && cd ~/Downloads/talos-1.14.8
-    printf 'customization:\n  systemExtensions:\n    officialExtensions:\n      - siderolabs/gvisor\n      - siderolabs/intel-ucode\n' > schematic.yaml
+    mkdir -p ~/Downloads/talos-1.14.9 && cd ~/Downloads/talos-1.14.9
+    printf 'customization:\n  extraKernelArgs:\n    - security=apparmor\n    - -selinux\n    - selinux=0\n  systemExtensions:\n    officialExtensions:\n      - siderolabs/gvisor\n      - siderolabs/intel-ucode\n' > schematic.yaml
     SCHEMATIC_ID="$(curl --fail --silent --show-error -X POST --data-binary @schematic.yaml https://factory.talos.dev/schematics | jq -r .id)"
     echo "${SCHEMATIC_ID}"
-    curl --fail --location --output metal-amd64-secureboot.iso "https://factory.talos.dev/image/${SCHEMATIC_ID}/v1.14.8/metal-amd64-secureboot.iso"
+    curl --fail --location --output metal-amd64-secureboot.iso "https://factory.talos.dev/image/${SCHEMATIC_ID}/v1.14.9/metal-amd64-secureboot.iso"
     ```
 
     Expected: a 64-character hexadecimal ID (the form of every ID in Image Factory's documentation), and an ISO of a few hundred MB. OpenTofu's `talos_image_factory_schematic` in `envs/onprem` creates the same schematic and gets the same ID.
-4. Write the ISO to the second USB stick with **Disks**, as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick), selecting `~/Downloads/talos-1.14.8/metal-amd64-secureboot.iso` as the image (step 3 downloads it to that fixed folder, since a hand-off logs step 3's block in a child shell and its `cd` does not last).
+4. Write the ISO to the second USB stick with **Disks**, as in the [workstation install guide](workstation-install.md#part-2-write-the-image-to-the-usb-stick), selecting `~/Downloads/talos-1.14.9/metal-amd64-secureboot.iso` as the image (step 3 downloads it to that fixed folder, since a hand-off logs step 3's block in a child shell and its `cd` does not last).
 5. Plug it into the node, start it with the **one-time boot menu**, choose **UEFI: 0000…**, and enter the administrator password, as in Part 4. Press `Esc` to bring up the boot loader's menu (Sidero Labs: "On bare-metal, hit Esc to bring up the boot menu and select the `Enroll Secure Boot keys: auto` option to enroll the keys"); if the menu has already opened by itself, go on. While the firmware is in setup mode, **Enroll Secure Boot keys: auto** is among its entries. Choose it, press `Enter` once, and then **press nothing**: the boot loader shows a warning that counts down, and any key pressed before it ends aborts the enrollment and returns to the menu, which leaves the firmware in setup mode. When the countdown ends, it confirms the enrollment and the node restarts.
 6. Start it from the USB stick again, with the password, and choose the normal Talos entry; **Enroll Secure Boot keys** is no longer offered once the keys are in. Talos starts in **maintenance mode**, waiting for its configuration, and its console shows a dashboard with its address: the reserved one (`10.10.0.11`, `10.10.0.12` or `10.10.0.13`). If it shows another address, check the reservation's MAC address against the node's, then restart the node from the stick.
 7. **Record the node's network interface and disk** from the workstation, over WireGuard, with the node's address:

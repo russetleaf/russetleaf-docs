@@ -23,9 +23,9 @@ Scan, in each repo where the source exists:
     - **Answered decisions not yet built:** each decision a spec or the decision log records as answered whose work no merged change and no open branch has built, a task for `prep`.
     - **Deferred rows whose blocker is gone:** each **Deferred** row of an improvements list whose named blocker (a step, a pull request, a decision, a date) is now done, merged, answered or past.
     - **Drafts failing CI:** each draft pull request with a failing check, a fix for the agent that owns its branch or for `prep`.
-    - **Fewer than 8 ready briefs:** when the session's scratch folder holds fewer than eight ranked decision briefs written out in full (AGENTS.md, "Briefs are kept ready ahead of the operator"), a task to write the next ones, one per pending decision, for the general-purpose agent.
+    - **Fewer than 8 ready briefs:** when the session's scratch folder holds fewer than eight ranked decision briefs written out in full (`CLAUDE.md`, "Briefs are kept ready"), a task to write the next ones, one per pending decision, for the general-purpose agent.
 
-For each item, decide whether it needs any of the following, checking AGENTS.md's "The operator decides" with its five categories, including the cases most easily missed (what is published, a "when to revisit" trigger judged as met, a departure from a vendor's "must", making work block go-live or moving a milestone):
+For each item, decide whether it needs any of the following, checking AGENTS.md's "Ask the operator first" with its five categories, including the cases most easily missed (what is published, a "when to revisit" trigger judged as met, a departure from a vendor's "must", making work block go-live or moving a milestone):
 
 - **the operator's decision:** a pending brief, or a choice in one of the five categories;
 - **the operator's hands:** a hand-off, a console behind a sign-in, a credential, a purchase, a machine's screen, an SSH touch;
