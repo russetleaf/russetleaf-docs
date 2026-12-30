@@ -49,6 +49,7 @@ The flows that cross each boundary, as source to destination, with the protocol 
 - The operator's browser to Argo CD, Grafana and the Hubble UI (`deploy`, `monitoring`, `network`), HTTPS through the edge and the tunnel: a Cloudflare Access one-time PIN, then each application's own sign-in.
 - The operator's workstation to the Kubernetes API (6443) and the Talos API (50000), over WireGuard, mutual TLS with client certificates: administration; from step 4.7, sign-in through Dex and Google (OIDC) in place of the administrator certificate.
 - The administrator's browser to WordPress's sign-in, HTTPS through the edge (planned, step 5.8): Google sign-in (OIDC).
+- WordPress's pods to Google's OIDC endpoints (`accounts.google.com`, `oauth2.googleapis.com`, `openidconnect.googleapis.com` and `www.googleapis.com`), HTTPS on 443, opened outward and allowed by the WordPress CiliumNetworkPolicy only when the chart value `oidc.enabled` is true (planned, pending step 5.8; [step 5.8 spec](../specs/phase-1/5.8-google-sign-in.md), approach item 4; [`russetleaf-wordpress` pull request #35](https://github.com/russetleaf/russetleaf-wordpress/pull/35), merged into the branch of [#40](https://github.com/russetleaf/russetleaf-wordpress/pull/40)): the authorization code and the client secret to the token endpoint, and back the ID token, the user's claims and Google's signing keys.
 
 ### B4: workloads inside the cluster
 
