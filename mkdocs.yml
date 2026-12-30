@@ -5,8 +5,11 @@ repo_url: https://github.com/russetleaf/russetleaf-docs
 repo_name: russetleaf/russetleaf-docs
 edit_uri: edit/main/docs/
 # Dot-folders are left out of the site by default; .well-known holds security.txt (RFC 9116).
+# Drafts whose name or place waits on a pending decision are listed by exact path, so they stay
+# out of the site (and are linked by their full GitHub URL) until the decision is answered.
 exclude_docs: |
   !.well-known/
+  phase-1-russetleaf-dev/setup/well-architected-review.md
 copyright: 'Copyright &copy; 2026 Steven Scully &middot; Licensed under the <a href="https://github.com/russetleaf/russetleaf-docs/blob/main/LICENSE">GNU GPL v3.0</a>, except the RussetLeaf name and logo, which are reserved'
 
 theme:
@@ -132,7 +135,6 @@ nav:
           - Google for Dex (OAuth client, service account and groups): phase-1-russetleaf-dev/setup/google-dex.md
           - On-demand staging: phase-1-russetleaf-dev/setup/on-demand-staging.md
           - Portal app for Backstage (step 8.3): phase-1-russetleaf-dev/setup/github-portal-app.md
-          - AWS Well-Architected review (draft): phase-1-russetleaf-dev/setup/well-architected-review.md
       - Decisions:
           - "1001 No service mesh (Istio not used)": phase-1-russetleaf-dev/adr/1001-no-service-mesh.md
           - "1002 Media on S3, code in the image (not EFS)": phase-1-russetleaf-dev/adr/1002-s3-media-not-efs.md
