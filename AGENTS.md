@@ -15,7 +15,7 @@ The rules for coding agents in later phases are in [ADR 2004](docs/phase-2-ai-ml
 Run these before finishing, and fix anything they report:
 
 ```bash
-pre-commit run --all-files                    # shellcheck, shfmt, bash standard, doc links and style, Vale, AGENTS.md size
+pre-commit run --all-files                    # shellcheck, shfmt, bash standard, doc links and style, Vale, AGENTS.md size and shared list
 bats -r scripts </dev/null                    # the scripts' tests
 python3 -m unittest discover -s tools/tests   # the tools' and hooks' tests
 zensical build --strict                       # broken links and anchors (in a venv with requirements-docs.txt)
@@ -24,7 +24,7 @@ zensical build --strict                       # broken links and anchors (in a v
 - **Once per clone:** `pre-commit install` and `vale sync`; the tools come from `scripts/workstation/setup-ubuntu.sh`.
 - **markdownlint** runs in CI (`.markdownlint-cli2.yaml`); locally it needs Docker through `sudo` (`sudo docker run --rm -v "$PWD":/workdir davidanson/markdownlint-cli2:v0.14.0`), so a coding agent, which never runs `sudo`, relies on CI's job (decision log, 2026-12-27).
 - **After editing a plan:** `tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo <owner>/russetleaf-docs` as a dry run, since it builds the GitHub issues from the plan.
-- **Size of this file:** `tools/check_agents_size.py` reports it against the 24 KiB budget ([ADR 1068](docs/phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)).
+- **Size of this file:** `tools/check_agents_size.py` reports it against the 24 KiB budget ([ADR 1068](docs/phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)); `tools/check_agents_shared.py` checks that it holds every shared rule the [agent setup README](docs/agents/README.md#shared-rules-for-the-other-repos) lists, and that the other repos' files repeat none.
 
 ## Never
 
