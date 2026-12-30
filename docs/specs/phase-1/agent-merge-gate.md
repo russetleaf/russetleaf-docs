@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened when the operator answers the pending decisions below
 - **Plan:** outside the plan steps; the operator's answer D to decision brief 259 ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-30), raised by [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905)'s open question
 - **Tier / estimate:** project work (`pm`) / 10–14 hours (decision 1's option D), plus the pending decisions' own estimates below
-- **Status:** In progress; decision 1 answered D by the operator on 2026-12-30; decisions 2 to 9 pending the operator. The quoted passages were read on 2026-12-30 with WebFetch by the agent that wrote this spec
+- **Status:** In progress; decision 1 answered D, decision 2 A, decision 3 A and decision 4 B by the operator on 2026-12-30; decisions 5 to 9 pending the operator. The quoted passages were read on 2026-12-30 with WebFetch by the agent that wrote this spec
 - **Dates:** started 2026-12-30
 
 ## Goal
@@ -48,7 +48,7 @@ Option D of decision 1, as the operator answered it. The parts below follow the 
 
 ## Decisions
 
-Nine decisions. Decision 1 is brief 259, answered D on 2026-12-30. Decisions 2 to 9 are pending the operator, in the order the build needs them, decision 2 first because without it an agent can approve its own pull request as the operator; each is the operator's under `AGENTS.md`'s "Ask the operator first" (category 1: a control, a credential or its permissions; category 2 where it changes an earlier answer).
+Nine decisions. Decision 1 is brief 259, answered D on 2026-12-30; decisions 2, 3 and 4 were answered A, A and B the same day. Decisions 5 to 9 are pending the operator. The decisions are given in the order the build needs them, decision 2 first because without it an agent can approve its own pull request as the operator; each is the operator's under `AGENTS.md`'s "Ask the operator first" (category 1: a control, a credential or its permissions; category 2 where it changes an earlier answer).
 
 ### Decision 1 of 9: require an approving review on `main` for production changes, or accept the guard hook as the only technical stop (answered D)
 
@@ -139,7 +139,9 @@ Was pending the operator (category 1: a credential and its permissions). Estimat
 
 Quotes verified 2026-12-30.
 
-Pending the operator (category 1: a credential's permissions; category 2: it changes the answer to decision 2 of the [agent push credential spec](agent-push-credential.md), Contents and Metadata only). Estimate: the operator's 5 minutes to answer and 5 minutes to accept the permissions; unblocks the build's 10–14 hours.
+**Decided 2026-12-30: B (the operator)** ("Merge gate D4: B"): the App `russetleaf-agent-push` gains **Pull requests: Read and write** and **Checks: Read-only**, never **Checks** or **Commit statuses** write; each token is minted for one call with only the permissions that call needs, and a push token keeps **Contents** alone. The residual risk's control is (i), the root-owned `gh` at `/usr/bin/gh`, already settled by decision 2's answer A. The [agent push credential spec](agent-push-credential.md)'s decision 2 carries an Update. The brief follows as it was put.
+
+Was pending the operator (category 1: a credential's permissions; category 2: it changes the answer to decision 2 of the [agent push credential spec](agent-push-credential.md), Contents and Metadata only). Estimate: the operator's 5 minutes to answer and 5 minutes to accept the permissions; unblocks the build's 10–14 hours.
 
 **The problem:** opening and editing a pull request needs **Pull requests** write; viewing and listing pull requests and their reviews needs **Pull requests** read; merging needs **Contents** write, under which GitHub's table lists the merge endpoint, and the wrapper built in [pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926) mints its merge token with **Pull requests** write as well as **Contents** write, but whether `gh pr merge` needs **Pull requests** write is unknown: the permissions page lists the merge endpoint under **Contents** only, and `gh` may merge through GraphQL, whose permissions that table does not give, so the build tests a merge with a **Contents**-only token and drops **Pull requests** write from the merge token if that test passes; waiting for a pull request's checks before merging needs to read them. The App holds **Contents: Read and write** and **Metadata: Read-only** only, the minimum the operator chose on 2026-12-29 for pushes. The required check must keep a source the App cannot imitate, so the App must never hold **Checks** or **Commit statuses** write.
 
