@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** the orphaned-resource warnings are shown in the Argo CD UI only; their route to `#rl-security` through Argo CD Notifications was never built and is recorded as deferred work (I1-62), so the Decision below is corrected to match.
 
+> **Update (2026-12-29, improvement I1-62):** the route is built in `russetleaf-gitops` #104, not yet merged: Argo CD Notifications' trigger `on-orphaned-resources`, true while an Application has the condition `OrphanedResourceWarning` and sent again whenever the count of orphaned resources changes, the template `app-orphaned-resources` and a global subscription to `#rl-security` for that trigger alone. Merging it is a production change, made by the operator; until it is merged and a test orphan's message is seen in `#rl-security`, the warnings stay in the Argo CD UI only. The bot `russetleaf-bot` is already a member of `#rl-security`, which is private ([Slack and outside monitoring](../setup/slack-and-monitoring.md), Part 2).
+
 ## Context
 
 The design was checked against the common Kubernetes threat model, which groups threats into eight areas: trust boundaries and data flow, persistence, denial of service, malicious code execution, compromised applications in containers, attacker on the network, access to sensitive data, and privilege escalation.

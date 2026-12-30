@@ -1,7 +1,7 @@
 # Spec: Naming rules across providers
 
 > [!IMPORTANT]
-> Drafted on 2026-12-29 without the operator, from the scan of the [naming standard](../../standards/naming.md) made with step 4.7 decision 20 (improvements I1-134 to I1-141). Every decision below is pending. The vendor passages were read on 2026-12-29; the briefs have not yet been through the verifier.
+> Drafted on 2026-12-29 without the operator, from the scan of the [naming standard](../../standards/naming.md) made with step 4.7 decision 20 (improvements I1-134 to I1-141). Every decision below is pending. The vendor passages were read on 2026-12-29, and the verifier checked the quoted passages the same day.
 
 - **Issue:** none (work outside a plan step, recorded as improvements I1-134 to I1-141 in the [Phase 1 improvements list](../../phase-1-russetleaf-dev/improvements.md))
 - **Plan:** the naming standard's rule that "a rule for a kind of thing names every provider it applies to"
@@ -61,6 +61,7 @@ All eight are pending.
 
 **The standard:**
 
+- No industry standard found for the form of tag and label keys: searched NIST SP 800-53 Rev. 5 (IA-4, AC-2), the CIS Controls and the AWS Security Reference Architecture (sources under Context).
 - Google Cloud, [labels overview](https://docs.cloud.google.com/resource-manager/docs/labels-overview): "Keys and values can contain only lowercase letters, numeric characters, underscores, and dashes"; "Keys must start with a lowercase letter or international character"; "Keys have a minimum length of 1 character and a maximum length of 63 characters, and cannot be empty"; "Values can be empty, and have a maximum length of 63 characters"; "Labels can be used as queryable annotations for resources, but can't be used to set conditions on policies"; "Tags provide a way to conditionally allow or deny policies based on whether a resource has a specific tag".
 - Google Cloud, [troubleshoot organization policy errors for service accounts](https://docs.cloud.google.com/iam/docs/troubleshoot-org-policies): "We recommend creating a tag with the key `disableServiceAccountKeyCreation` and the values `enforced` and `not_enforced`."
 - Google Cloud, [creating and managing tags](https://docs.cloud.google.com/resource-manager/docs/tags/tags-creating-and-managing): "After the `shortName` has been created, it cannot be changed, and it must be unique within the same namespace."
@@ -98,9 +99,10 @@ All eight are pending.
 
 **The standard:**
 
+- No industry standard found for the form of a token's name: searched NIST SP 800-53 Rev. 5 (IA-4, AC-2), the CIS Controls and the AWS Security Reference Architecture (sources under Context).
 - Cloudflare, [create an API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/): "Add a token name to describe why or how the token is used."
 - GitHub, [managing personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens): for a fine-grained token, "Under Token name, enter a name for the token."; for a classic token, the name goes in the **Note** field, as "a descriptive name".
-- GitLab, [fine-grained access tokens](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens/), the kind the mirrors use: "Complete the **Name** and **Description** fields." No vendor guidance found on the name's form on that page.
+- GitLab, [Fine-grained personal access tokens](https://docs.gitlab.com/auth/tokens/fine_grained_access_tokens/), the kind the mirrors use: "Complete the **Name** and **Description** fields." No vendor guidance found on the name's form on that page.
 - Length: no vendor documents a limit on a token's name (GitHub limits only the `name` parameter of a pre-filled creation link to 40 characters).
 
 **Options:**
@@ -116,6 +118,7 @@ All eight are pending.
 
 **The standard:**
 
+- NIST SP 800-53 Rev. 5, IA-4 (quoted under Context): "Selecting an identifier that identifies an individual, group, role, service, or device". It sets no format; no industry standard found for the form of a role's name (sources searched under Context).
 - Google Workspace, [create, edit, and delete custom administrator roles](https://knowledge.workspace.google.com/admin/users/create-edit-and-delete-custom-admin-roles): "Enter a name and, optionally, a description for the role and click **Continue**." No vendor guidance found on the name's form on that page.
 - Google Cloud, [enterprise foundations blueprint](https://docs.cloud.google.com/architecture/security-foundations/summary), naming conventions, for Google Cloud IAM custom roles: `rl-description`, example `rl-customcomputeadmin` (Google's `rl` means "role", not the project code).
 - Kubernetes, [using RBAC authorization](https://kubernetes.io/docs/reference/access-authn-authz/rbac/): "The name of a Role or a ClusterRole object must be a valid path segment name"; its examples are `pod-reader` and `secret-reader`.
@@ -134,6 +137,7 @@ All eight are pending.
 
 **The standard:**
 
+- No industry standard found for the form of a policy's name: searched NIST SP 800-53 Rev. 5 (IA-4, AC-2), the CIS Controls and the AWS Security Reference Architecture (sources under Context).
 - AWS, [CreatePolicy](https://docs.aws.amazon.com/organizations/latest/APIReference/API_CreatePolicy.html): "The friendly name to assign to the policy", "Maximum length of 128"; its examples are named `AllowAllS3Actions` and `EnforceSSL`.
 - Google Cloud, [organization policy overview](https://docs.cloud.google.com/organization-policy/overview): a policy "enforces exactly one constraint", its name the resource followed by `/policies/` and the constraint (`organizations/1234567890123/policies/iam.managed.disableServiceAccountCreation`).
 - Cloudflare, [Access policies](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/): no vendor guidance found on policy names on that page.
@@ -151,6 +155,7 @@ All eight are pending.
 
 **The standard:**
 
+- No industry standard found for the form of a secret's name: searched NIST SP 800-53 Rev. 5 (IA-4, AC-2), the CIS Controls and the AWS Security Reference Architecture (sources under Context).
 - GitLab, [CI/CD variables](https://docs.gitlab.com/ci/variables/): a key "Must be one line, with no spaces, using only letters, numbers, or `_`"; "You should avoid overriding predefined variables in most cases".
 - GitHub, [secrets](https://docs.github.com/en/actions/reference/security/secrets): names "Can only contain alphanumeric characters [...] or underscores", "Must not start with the `GITHUB_` prefix", "Must not start with a number".
 - AWS, [CreateSecret](https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_CreateSecret.html): "The secret name can contain ASCII letters, numbers, and the following characters: /_+=.@-"; "Do not end your secret name with a hyphen followed by six characters."
@@ -168,6 +173,7 @@ All eight are pending.
 
 **The standard:**
 
+- No industry standard found for the form of an account's or project's name: searched NIST SP 800-53 Rev. 5 (IA-4, AC-2), the CIS Controls and the AWS Security Reference Architecture (sources under Context).
 - Google Cloud, [creating and managing projects](https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects): a project ID "must be 6 to 30 characters in length", "can only contain lowercase letters, numbers, and hyphens", and "After project creation, the project ID is permanent"; "It cannot be in use or previously used; this includes deleted projects."; "The project ID appears in the name of many other Google Cloud resources."
 - Google Cloud, [enterprise foundations blueprint](https://docs.cloud.google.com/architecture/security-foundations/summary), naming conventions: project ID `prj-environmentcode-description-randomid`, example `prj-c-logging-a1b2`.
 

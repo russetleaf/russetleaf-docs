@@ -237,7 +237,7 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
     kubectl -n kube-system rollout status deployment/coredns --timeout=300s
     ```
 
-    Expected: `Phase: Succeeded`, the rollout status reporting `deployment "coredns" successfully rolled out`, and the `coredns` Application `Synced` and `Healthy`. If the refresh or the sync fails with an error that names `github.com` or `argocd-repo-server`, Argo CD cannot resolve names: use Fix 2.
+    **Expected:** `Phase: Succeeded`, the rollout status reporting `deployment "coredns" successfully rolled out`, and the `coredns` Application `Synced` and `Healthy`. If the refresh or the sync fails with an error that names `github.com` or `argocd-repo-server`, Argo CD cannot resolve names: use Fix 2.
 
 3. **If the change was to the Corefile,** restart the pods so each one starts with the restored Corefile rather than waiting for the `reload` plugin:
 
@@ -254,6 +254,8 @@ Argo CD's own rollback (`argocd app rollback coredns <id>`) is also available, s
 
 ### Fix 2: roll back from the workstation (Argo CD cannot sync)
 
+Fix 2 changes the cluster outside GitOps, which is allowed only in a SEV1 ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md); decision log, 2026-12-28). Before step 1, declare a SEV1 in `#rl-critical`, or raise a SEV2 to a SEV1, and post each command in the incident thread. If names still resolve and Argo CD can sync, use Fix 1 instead.
+
 1. **A change to the pod template** (a new image, resources, probes, affinity): roll the Deployment back to its previous revision:
 
     ```bash
@@ -261,7 +263,7 @@ Argo CD's own rollback (`argocd app rollback coredns <id>`) is also available, s
     kubectl -n kube-system rollout status deployment/coredns --timeout=300s
     ```
 
-    Expected: `deployment.apps/coredns rolled back`, then `deployment "coredns" successfully rolled out`. With `maxSurge: 0`, the Deployment replaces one pod at a time, each on its own node. `rollout undo` restores only the pod template: Kubernetes states that "when you roll back to an earlier revision, only the Deployment's Pod template part is rolled back". A change to the ConfigMap, the PodDisruptionBudget, the Service or the replica count stays; for those, go on to step 2.
+    **Expected:** `deployment.apps/coredns rolled back`, then `deployment "coredns" successfully rolled out`. With `maxSurge: 0`, the Deployment replaces one pod at a time, each on its own node. `rollout undo` restores only the pod template: Kubernetes states that "when you roll back to an earlier revision, only the Deployment's Pod template part is rolled back". A change to the ConfigMap, the PodDisruptionBudget, the Service or the replica count stays; for those, go on to step 2.
 
 2. **A change to the Corefile, a deleted object, or anything else:** apply the last good commit's manifests directly, from a temporary worktree at a fixed path, `/tmp/rl-coredns-good`. The workstation resolves names through its own resolver, so `git fetch` works while the cluster's DNS is down; it asks for a touch of the YubiKey plugged in (the SSH key, no PIN). First see what the apply would change:
 
@@ -299,7 +301,7 @@ Argo CD's own rollback (`argocd app rollback coredns <id>`) is also available, s
 ### Fix 3: return to Talos's own CoreDNS (last resort)
 
 > [!WARNING]
-> An outline, **not rehearsed**, for when Fix 1 and Fix 2 both fail (the workstation's clone or GitHub unavailable as well, for example). It changes the Talos machine configuration, so declare an incident in `#rl-critical` first and follow `docs/runbooks/emergency-change.md` (planned, step 7.14). The rehearsal confirms each step before this is relied on.
+> An outline, **not rehearsed**, for when Fix 1 and Fix 2 both fail (the workstation's clone or GitHub unavailable as well, for example). It changes the Talos machine configuration, so declare a SEV1 in `#rl-critical` first (changes outside GitOps are allowed only in a SEV1: [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md); decision log, 2026-12-28) and follow `docs/runbooks/emergency-change.md` (planned, step 7.14). The rehearsal confirms each step before this is relied on.
 
 Talos's manifest controller creates an object only when it is missing and not listed in Talos's inventory, the ConfigMap `kube-system/talos-bootstrap-manifests-inventory` (Talos 1.14's source, `manifest_apply.go`: "check if the resource is already in the inventory, if so, skip applying it"), and it never changes an existing one. Turning Talos's CoreDNS back on therefore re-creates the CoreDNS objects only because the hand-over removed them from the inventory, and only once broken objects of the same names are deleted. For every object that exists, it backfills the inventory instead ("backfill the inventory if the resource is missing"), so turning the inline manifests back on also puts Cilium's, Argo CD's and the root Application's objects, and CoreDNS's Service, ServiceAccount and RBAC, back into the inventory; the hand-back in step 6 removes all of them.
 
@@ -317,7 +319,7 @@ Talos's manifest controller creates an object only when it is missing and not li
     kubectl -n kube-system delete configmap coredns
     ```
 
-    **Expected:** `deployment.apps "coredns" deleted from kube-system namespace` and `configmap "coredns" deleted from kube-system namespace`.
+    **Expected:** `deployment.apps "coredns" deleted from kube-system namespace` and `configmap "coredns" deleted from kube-system namespace` (the wording is to be confirmed on screen, since it has not been rehearsed: an older `kubectl` prints `deployment.apps "coredns" deleted` and `configmap "coredns" deleted`, without the namespace; either form means the object is gone).
 3. **Sign in and load the credentials** for `envs/onprem` in `russetleaf-infra`. First the AWS sessions:
 
     ```bash
@@ -411,16 +413,17 @@ Talos's manifest controller creates an object only when it is missing and not li
     tofu apply -no-color coredns-handback.tfplan 2>&1 | grep -E '^Apply complete|Error'; rm coredns-handback.tfplan
     ```
 
-    **Expected:** an `Apply complete!` line with the same counts as the plan. Lock Bitwarden and clear the variables with step 5's second block. Then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed:
+    **Expected:** an `Apply complete!` line with the same counts as the plan. Lock Bitwarden and clear the variables with step 5's second block. Then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed. The dry run targets the version the cluster already runs, read from `kubectl version` rather than written into the block, so it upgrades nothing and stays right after the next Kubernetes upgrade:
 
     ```bash
-    talosctl -n 10.10.0.13 -e 10.10.0.13 upgrade-k8s --to 1.36.8 --dry-run > /dev/shm/upgrade-k8s-dry-run.txt 2>&1
+    k8s="$(kubectl version -o json | jq -r '.serverVersion.gitVersion')"; echo "Kubernetes ${k8s}"
+    [ -n "${k8s}" ] && [ "${k8s}" != null ] && talosctl -n 10.10.0.13 -e 10.10.0.13 upgrade-k8s --to "${k8s#v}" --dry-run > /dev/shm/upgrade-k8s-dry-run.txt 2>&1
     grep -c '< Pruned' /dev/shm/upgrade-k8s-dry-run.txt
     python3 ~/GitHub/russetleaf-gitops/tools/talos_handover.py /dev/shm/upgrade-k8s-dry-run.txt
     python3 ~/GitHub/russetleaf-gitops/tools/talos_handover.py /dev/shm/upgrade-k8s-dry-run.txt --apply
     ```
 
-    **Expected:** a count of the objects Talos would prune (Cilium's, Argo CD's, the root Application's and CoreDNS's); the tool listing each inventory entry, then removing it. Then sync the four Applications, so Argo CD owns what Talos no longer does:
+    **Expected:** `Kubernetes v<version>`, the version the cluster runs (an empty version or `null` means the API server did not answer: the dry run is skipped, and `grep` reports the file missing); a count of the objects Talos would prune (Cilium's, Argo CD's, the root Application's and CoreDNS's); the tool listing each inventory entry, then removing it. Then sync the four Applications, so Argo CD owns what Talos no longer does:
 
     ```bash
     for app in argocd cilium coredns root; do
@@ -431,11 +434,12 @@ Talos's manifest controller creates an object only when it is missing and not li
     **Expected:** `argocd: synced`, `cilium: synced`, `coredns: synced`, `root: synced`. A `NOT synced` line: read `argocd app get <name> --core` and fix the cause before going on. Then check that a dry run prunes nothing:
 
     ```bash
-    talosctl -n 10.10.0.13 -e 10.10.0.13 upgrade-k8s --to 1.36.8 --dry-run > /dev/shm/upgrade-k8s-dry-run.txt 2>&1
+    k8s="$(kubectl version -o json | jq -r '.serverVersion.gitVersion')"; echo "Kubernetes ${k8s}"
+    [ -n "${k8s}" ] && [ "${k8s}" != null ] && talosctl -n 10.10.0.13 -e 10.10.0.13 upgrade-k8s --to "${k8s#v}" --dry-run > /dev/shm/upgrade-k8s-dry-run.txt 2>&1
     grep -c '< Pruned' /dev/shm/upgrade-k8s-dry-run.txt
     ```
 
-    **Expected:** `0`. A larger count: run the block of four lines above again (dry run, count, the tool, the tool with `--apply`), then the sync block, then this block, until it prints `0`. Then delete the dry run's output, which holds Secrets:
+    **Expected:** `Kubernetes v<version>`, then `0`. A larger count: run the first block above again (the version, the dry run, the count, the tool, the tool with `--apply`), then the sync block, then this block, until it prints `0`. Then delete the dry run's output, which holds Secrets:
 
     ```bash
     shred -u /dev/shm/upgrade-k8s-dry-run.txt && echo "dry run deleted"
@@ -452,7 +456,7 @@ Talos's manifest controller creates an object only when it is missing and not li
     kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
     ```
 
-    Expected: the Deployment `3/3`; three pods `Running` and `Ready`, on `rl-onprem-cp01`, `rl-onprem-cp02` and `rl-onprem-cp03`, one each; the PodDisruptionBudget's `ALLOWED DISRUPTIONS` `1`. A pod `Pending` while its node is down is expected, and it starts when the node returns.
+    **Expected:** the Deployment `3/3`; three pods `Running` and `Ready`, on `rl-onprem-cp01`, `rl-onprem-cp02` and `rl-onprem-cp03`, one each; the PodDisruptionBudget's `ALLOWED DISRUPTIONS` `1`. A pod `Pending` while its node is down is expected, and it starts when the node returns.
 
 2. **Names resolve,** from a test pod created and deleted here:
 

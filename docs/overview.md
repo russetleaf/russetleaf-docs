@@ -87,10 +87,10 @@ The two sites are **fully independent**: each has its own URL, database, cache, 
 | GitOps overlay (`russetleaf-gitops`) | `overlays/aws` | `overlays/onprem` |
 | Alerts (Slack) | `#rl-aws-alerts` (+ `#rl-critical` for critical alerts) | `#rl-onprem-alerts` (+ `#rl-critical` for critical alerts) |
 | Environments | prod only (demo); versions arrive after passing on-premises staging and russetleaf.dev | local → ci → staging (on demand) → prod |
-| Availability | **Highly available design within one region while running** (EKS control plane, nodes across zones, RDS Multi-AZ, ElastiCache replica, multi-zone ALB, CloudFront), with one demo cut (one NAT Gateway); runs **only during demos** | **Highly available for a single node failure**: three control-plane nodes, replicated MariaDB with automatic failover, WordPress and cloudflared spread across nodes, the gateway on every node; still **one site power supply and internet connection** |
+| Availability | **Highly available design within one region while running** (EKS control plane, nodes across zones, RDS Multi-AZ, ElastiCache replica, multi-zone ALB, CloudFront, a NAT Gateway in each zone), with no demo cut; runs **only during demos** | **Highly available for a single node failure**: three control-plane nodes, replicated MariaDB with automatic failover, WordPress and cloudflared spread across nodes, the gateway on every node; still **one site power supply and internet connection** |
 | Recovery targets | While running: seconds to minutes for a node, zone or database failure; between demos: content kept in the final snapshot | Node failure: seconds of data at most (replication lag), about a minute to recover (failover); disaster (on-premises lost): ≤ 6 hours of data (backup interval), 1–2 days with new hardware; damage found late: up to a month, from the monthly copies kept 12 months |
 | AWS account | **russetleaf-aws** (Workloads OU) | **russetleaf-onprem** (Workloads OU), used for S3, SQS, Bedrock, Secrets Manager and SES |
-| Monthly cost | ~$1 always on, plus ~$0.70 an hour during demos | ~$38–59 (including the organization-wide security services, the GitHub Team plan, the three Google Workspace licenses, the domain's renewal and `rl-onprem-cp03`'s electricity), under the project's $85 monthly ceiling across all suppliers with 20 demo hours |
+| Monthly cost | ~$2–4 always on (the edge, and $1–$3 for the secrets key `alias/rl-aws-secrets`, by Phase 3 [step 1.6](specs/phase-3/1.6-database-and-cache.md#decisions)'s decision 7), plus ~$0.80 an hour during demos (~$16 for 20 demo hours); from February 2027, AWS WAF's new pricing bills the ALB's web ACL $0.01 an hour plus $0.60 per million requests, about $0.20 less at 20 demo hours, within the rounding, and the edge's web ACL stays in the CloudFront Free plan at $0 ([design](phase-3-aws-russetleaf-dev/design.md#estimated-monthly-aws-costs)) | ~$38–59 (including the organization-wide security services, the GitHub Team plan, the three Google Workspace licenses, the domain's renewal and `rl-onprem-cp03`'s electricity), under the project's $85 monthly ceiling across all suppliers with 20 demo hours; pending and not yet counted: about $1.04 for CloudWatch reads if Phase 2 [step 2.5](specs/phase-2/2.5-llm-monitoring.md#decisions)'s decision 2 is answered A |
 
 Running MariaDB and Valkey inside the on-premises cluster, instead of RDS and ElastiCache, is the biggest saving in the on-premises environment: those two managed services alone would cost about $130/month at the AWS design's sizes. Both sites use the **MariaDB** engine (in-cluster on premises, RDS for MariaDB on AWS), so database backups move between them without conversion.
 
@@ -281,8 +281,8 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 |---|---|---|---|---|
 | [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~463–725 | ~231–384 | ~147–233 | **~841–1,342** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
-| [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~74–123 | ~14–22 | ~16–25 | **~104–170** |
-| **Whole project** | ~587–934 | ~278–460 | ~227–362 | **~1,092–1,756** |
+| [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~76–126 | ~14–22 | ~16–25 | **~106–173** |
+| **Whole project** | ~589–937 | ~278–460 | ~227–362 | **~1,094–1,759** |
 
 **Calendar time at about 58 hours a week** (the operator's pace since 2026-12-28; raw estimates):
 
@@ -291,7 +291,7 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 | Phase 1, Core tier | ~463–725 | 7–12 weeks (2–3 months) |
 | Phase 1, everything | ~841–1,342 | 14–23 weeks (3–5 months) |
 | Phases 1 and 2 | ~988–1,586 | 17–27 weeks (4–6 months) |
-| All three phases | ~1,092–1,756 | 18–30 weeks (4–7 months; 25–41 months at 10 hours a week) |
+| All three phases | ~1,094–1,759 | 18–30 weeks (4–7 months; 25–41 months at 10 hours a week) |
 
 Phase 1's [roadmap](phase-1-russetleaf-dev/roadmap.md) applies the performance factor measured since its 2026-12-01 baseline (0.64 on 2026-12-28) to the remaining steps: the Core tier is forecast for late January 2027 and all of Phase 1 for March 2027 ([decision log](phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-28).
 
@@ -476,11 +476,11 @@ russetleaf-infra/
                             #   replication roles, the write-only repo-mirror role and the read-only freshness-
                             #   check role; plus replication rules on the source buckets in russetleaf-onprem,
                             #   russetleaf-aws and russetleaf-infra
-    aws-edge/               # aws.russetleaf.dev, ALWAYS ON (~$1/month): Route 53 hosted zone (DNSSEC signing with a KMS key), ACM certificates
+    aws-edge/               # aws.russetleaf.dev, ALWAYS ON (~$2–4/month): Route 53 hosted zone (DNSSEC signing with a KMS key), ACM certificates
                             #   (us-east-1 for CloudFront; the ALB's region for origin.aws.russetleaf.dev), CloudFront
                             #   distribution with the offline-page fallback, offline-page bucket, media bucket,
                             #   SES domain identity,
-                            #   CloudFront-to-ALB secret header
+                            #   CloudFront-to-ALB secret header, the demo stack's secrets key
     aws/                    # aws.russetleaf.dev DEMO STACK: VPC, EKS (small managed node group for Karpenter),
                             #   Karpenter IAM + interruption queue, RDS (restored from the latest snapshot;
                             #   master password managed by RDS), RDS Proxy (IAM auth + TLS required),

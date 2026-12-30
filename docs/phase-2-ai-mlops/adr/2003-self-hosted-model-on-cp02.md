@@ -5,7 +5,7 @@
 - **Applies to:** the on-premises cluster's `rl-onprem-cp02`, the LLM gateway, the model mirror bucket
 - **Phase:** 2
 
-> **Update ([decision log](../plan.md#decision-log), 2026-12-29):** the self-hosted model runs under an OSI-approved license, since [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s rule now covers downloaded model weights; the Decision's examples (Qwen2.5-3B, under a research-only license, and Llama 3.2 3B, under Meta's community license) are replaced. The starting model is **SmolLM3-3B** (Apache-2.0), with **Qwen3-4B-Instruct-2507** and **Granite 3.3 2B Instruct** (both Apache-2.0) as the alternatives, among which the agent may switch on step 3.1's or step 4.1's measurements, recording each switch in the decision log. Whether the model fits `rl-onprem-cp02`, and with which KV cache, is still decided by the Phase 2 step 1.3 spec (pull request #499): at a 4k context with an f16 KV cache, SmolLM3-3B needs about 2.07 GiB against that spec's 1.8 GiB budget ([step 1.1 spec](../../specs/phase-2/1.1-summarizer-repo.md#decisions), decision 2).
+> **Update ([decision log](../plan.md#decision-log), 2026-12-29):** the self-hosted model runs under an OSI-approved license, since [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s rule now covers downloaded model weights; the Decision's examples (Qwen2.5-3B, under a research-only license, and Llama 3.2 3B, under Meta's community license) are replaced. The starting model is **SmolLM3-3B** (Apache-2.0), with **Qwen3-4B-Instruct-2507** and **Granite 3.3 2B Instruct** (both Apache-2.0) as the alternatives, among which the agent may switch on step 3.1's or step 4.1's measurements, recording each switch in the decision log. Whether the model fits `rl-onprem-cp02`, and with which KV cache, is still decided by the [Phase 2 step 1.3 spec](../../specs/phase-2/1.3-memory-fit.md#decisions): at a 4k context with an f16 KV cache, SmolLM3-3B needs about 2.07 GiB against that spec's 1.8 GiB budget ([step 1.1 spec](../../specs/phase-2/1.1-summarizer-repo.md#decisions), decision 2).
 
 ## Context
 
@@ -39,7 +39,7 @@ The gateway ([ADR 2002](2002-summary-pipeline-architecture.md)) needs a fallback
 
 ## Open items
 
-- Phase 2 step 1.3: label and taint `rl-onprem-cp02`; step 3.1: deploy llama.cpp and record time per summary and memory use; step 3.2: gateway routing.
+- Phase 2 step 1.3: label and taint `rl-onprem-cp02`, and measure its memory once it is dedicated, which settles whether the model fits (decision 1 of the [step 1.3 spec](../../specs/phase-2/1.3-memory-fit.md#decisions), pending the operator); step 3.1: deploy llama.cpp and record time per summary and memory use, with what is done if the model does not fit and llama.cpp's CPU limit (decisions 2 and 3 of the [step 3.1 spec](../../specs/phase-2/3.1-llama-cpp.md#decisions), pending the operator); step 3.2: gateway routing.
 
 ## References
 
@@ -47,4 +47,5 @@ The gateway ([ADR 2002](2002-summary-pipeline-architecture.md)) needs a fallback
 - Intel: ["Intel Core i5-6500T Processor (6M Cache, up to 3.10 GHz) - Product Specifications"](https://www.intel.com/content/www/us/en/products/sku/88183/intel-core-i56500t-processor-6m-cache-up-to-3-10-ghz/specifications.html) (4 cores, 4 threads), checked 2026-12-27
 - Qwen: ["`Qwen/Qwen2.5-3B-Instruct`"](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct) (3.09B parameters; license `qwen-research`), checked 2026-12-27
 - Meta: ["`meta-llama/Llama-3.2-3B-Instruct`"](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct) (3.21B parameters; the Llama 3.2 Community License), checked 2026-12-27
+- Hugging Face: ["`HuggingFaceTB/SmolLM3-3B`"](https://huggingface.co/HuggingFaceTB/SmolLM3-3B) (3B parameters; license `apache-2.0`), ["`Qwen/Qwen3-4B-Instruct-2507`"](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) (4.0B parameters; license `apache-2.0`) and ["`ibm-granite/granite-3.3-2b-instruct`"](https://huggingface.co/ibm-granite/granite-3.3-2b-instruct) (the page shows <!-- vale Google.Units = NO -->"3B params"<!-- vale Google.Units = YES --> under "Model size", though the model's name says 2B; license `apache-2.0`), the models of the Update of 2026-12-29 ([step 1.1 spec](../../specs/phase-2/1.1-summarizer-repo.md#context)), checked 2026-12-29
 - Kubernetes: ["Taints and Tolerations"](https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/) (dedicated nodes: a `dedicated=groupName:NoSchedule` taint and a matching label), checked 2026-12-27

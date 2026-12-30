@@ -7,6 +7,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** removing an inline manifest no longer leaves its resources in place through the next Kubernetes upgrade. Talos itself "never edits or deletes resources, even if they are modified or removed from the machine configuration" ([Talos: inline and extra manifests](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/inlinemanifests)), but since Talos 1.13 `talosctl upgrade-k8s` prunes them: "If any services were deleted or disabled, the resources associated with them will be pruned", and "Pruning can be disabled by passing the `--manifests-no-prune` flag" ([Talos: Upgrading Kubernetes](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/upgrading-kubernetes)). The hand-off below, followed by a plain `upgrade-k8s`, would therefore delete Cilium and Argo CD. The [step 3.1 spec](../../specs/phase-1/3.1-gitops-argocd.md) (decision 4) takes this into account with Talos's documented hand-over procedure; the decision to hand off to Argo CD is unchanged.
 
+> **Update (2026-12-29, pending the operator):** Talos v1.15.0 was released on 2026-12-23, and this ADR's references cite the v1.14 documentation. Its release notes name no change to inline manifests, `KubeInlineManifestConfig` or the pruning by `talosctl upgrade-k8s`, but the **When to revisit** trigger "Talos changes how inline manifests are reconciled on upgrade" calls for a look at each release. Whether the trigger is met, and what check the upgrade to 1.15 needs, is a decision for the operator, in [Pending decisions](#pending-decisions-2026-12-29-talos-115) below; until it is answered, this ADR's decision stands unchanged.
+
 ## Context
 
 A new Talos cluster has no network plugin (Talos's default Flannel and kube-proxy are turned off for Cilium, [ADR 1027](1027-cilium-cni.md)), so nothing can run until Cilium is installed, including Argo CD, which is meant to manage everything afterwards. The plan installed Cilium with OpenTofu's Helm provider right after bootstrap, then Argo CD with Helm by hand, and only then handed both to GitOps. That is three tools and a manual step before the cluster is usable.
@@ -42,6 +44,21 @@ Talos images cannot contain Kubernetes applications: Image Factory only adds sys
 ## Open items
 
 - Phase 1 step 2.2: render the inline manifests and bootstrap; step 3.1: the hand-off and its check.
+
+## Pending decisions (2026-12-29): Talos 1.15
+
+1. **Decision 1 of 1: whether Talos 1.15 meets the trigger on inline manifests.**
+
+    **The problem.** Talos v1.15.0 (2026-12-23) is the first release since this ADR's hand-off was planned against Talos 1.13's pruning. Its release notes have no section on inline manifests or `upgrade-k8s`; the only manifest change is to extra manifests: "Credentials in the URLs of extra manifests (`KubeExternalManifestConfig`," … "are now redacted for `os:reader` clients and in the logs: the user info is replaced whole," ([Talos: Release v1.15.0](https://github.com/siderolabs/talos/releases/tag/v1.15.0)). The project uses inline manifests, not extra manifests from URLs. Silence in the notes is not proof that reconciliation is unchanged, and judging that a met trigger leaves the decision unchanged is the operator's.
+
+    **The standard.** NIST SP 800-53 Rev. 5 ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-53r5.pdf)), CM-4 (page 101): "Analyze changes to the system to determine potential security and privacy impacts prior to change implementation." CM-2 b. (page 97): "Review and update the baseline configuration of the system: … 3. When system components are installed or upgraded." Sidero Labs, for the behavior this ADR depends on: "If any services were deleted or disabled, the resources associated with them will be pruned" ([Talos: Upgrading Kubernetes](https://docs.siderolabs.com/kubernetes-guides/advanced-guides/upgrading-kubernetes), quoted in the Update of 2026-12-27).
+
+    **Options:**
+
+    - **A: the trigger is not met; nothing more is done before the upgrade.** What gets built: a decision-log row and this ADR's Update closed. Cost: about 0.25 hours, $0. Risk: an undocumented change to reconciliation would be found only on the cluster, during the first `upgrade-k8s` on 1.15. Work later: none. Departure: none.
+    - **B: the trigger is not met, and the hand-off is rehearsed on 1.15 before the cluster moves to it:** in a local Talos-in-Docker cluster (`rl-local`) on 1.15, the bootstrap with inline manifests, the hand-off of the [step 3.1 spec](../../specs/phase-1/3.1-gitops-argocd.md) (decision 4) and a `talosctl upgrade-k8s`, checking that Cilium and Argo CD stay in place. What gets built: the rehearsal and its record in the upgrade's pull request. Cost: about 2–3 hours, $0. Risk: none to production. Work later: the same rehearsal at each minor Talos release, in the upgrade runbook of step 7.8. Departure: none; it is the check this ADR's Decision already asks for before relying on the hand-off.
+
+    **Recommendation: B.** CM-4 asks for the impact to be analyzed before the change, and release notes that say nothing are not an analysis; the rehearsal is the check the Decision already names, and CM-2 b. 3. ties it to the upgrade.
 
 ## References
 
