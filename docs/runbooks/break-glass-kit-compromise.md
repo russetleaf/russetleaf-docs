@@ -386,7 +386,7 @@ The thief holds the secret key (on the USB stick and the `paperkey` page) and it
 
 - **An account cannot be secured,** because the thief changed its password or second factor first: use the provider's account recovery, as described in each guide's "If something goes wrong" section ([account sign-in](../phase-1-russetleaf-dev/setup/account-sign-in.md#if-something-goes-wrong), [Google Workspace](../phase-1-russetleaf-dev/setup/google-workspace.md#if-something-goes-wrong), [AWS management account](../phase-1-russetleaf-dev/setup/aws-management-account.md#if-something-goes-wrong)), and contact the provider's support.
 - **An account shows activity the operator did not perform:** the incident is an account takeover as well as an exposure; follow the [credential leak runbook](credential-leak.md) for what that account could reach, and the [disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#scenarios) for AWS.
-- **Personal data may have been reached** (once the site holds any): the planned `docs/runbooks/personal-data-breach.md`, which has a 72-hour notification deadline.
+- **Personal data may have been reached** (once the site holds any): the [personal data breach runbook](personal-data-breach.md), which has a 72-hour notification deadline.
 
 ## Related
 

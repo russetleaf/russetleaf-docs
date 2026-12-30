@@ -70,6 +70,7 @@ Infracost
 Inkscape
 inodes?
 Instatus
+iTeh
 JMeter
 JFrog
 kagent
@@ -313,6 +314,7 @@ IOChaos
 [Ll]ockdown
 vCluster
 conntrack
+Uncertify
 [Ss]calers?
 Uvicorn
 botocore
