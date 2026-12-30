@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""Claude Code Stop hook: send a reply back if it breaks AGENTS.md's hand-off rules.
+"""Claude Code Stop hook: send a reply back if it breaks the reply and hand-off rules.
 
-AGENTS.md (hand-offs), checked on every reply:
+The rules live in CLAUDE.md ("Claude Code": "Pacing and usage", "Replies to the operator")
+and in the hand-off skill, .agents/skills/handoff/SKILL.md ("Hand-off protocol": "Copy and
+check", "Writing each step"); checked on every reply:
 
 - **Open items:** the reply to the operator ends with an **Open items** section (decision
   log, 2026-12-18, 2026-12-28), which holds the next one to three action items for the
@@ -70,7 +72,7 @@ AGENTS.md (hand-offs), checked on every reply:
   line that points to another reply ("the rest", "as in my earlier reply") instead of
   naming the file is sent back (decision log, 2026-12-28). Whether the items
   are ranked (decisions first, by what they unblock) is not checked; the rule is in
-  AGENTS.md.
+  CLAUDE.md ("Claude Code", "State files").
 - **The SSH connection:** a reply that asks for `ssh -T git@github.com` gives it as the
   last line of a code block, never only in prose (decision log, 2026-12-21).
 - **Copied one step at a time:** a reply with a block for the operator to run (a ``` or
@@ -83,7 +85,7 @@ AGENTS.md (hand-offs), checked on every reply:
   `wl-paste -n | cmp -s - <file> && echo <word>`, with no `||` on its line, so a failed
   check cannot be covered by a fallback. Only commands count, never words inside quotes
   or a grep pattern. When a reply lists several steps' blocks for review, the copy must
-  match one of them (AGENTS.md copies the first step and lists the rest). The whole line
+  match one of them (the hand-off skill copies the first step and lists the rest). The whole line
   before a block that is not to be run is "Example:", "Output:" or "Expected:", or ends
   with "(not to be run)"; a block in another language (text, python) is not checked. A
   reply that gives a step ends with the next reply written out (`Reply: ...`). (Decision
@@ -184,7 +186,7 @@ PRE_OPEN = re.compile(r'^(?:[ \t]*>)*[ \t]*<pre\b[^>]*>', re.IGNORECASE)
 RUN_LANGS = SHELL_LANGS | {''}
 FENCE_OPEN = re.compile(r'^(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})(?P<info>.*)$')
 # A block that is not for the operator to run: the whole line before it is one of the labels
-# AGENTS.md names, "Example:", "Output:" or "Expected:" (bold or as a list item allowed), or
+# the hand-off skill names, "Example:", "Output:" or "Expected:" (bold or as a list item allowed), or
 # ends with "(not to be run)". Anything else in a shell language, or untagged, is to be run.
 EXAMPLE_LABEL = re.compile(r'(example|output|expected):|.*\(not to be run\):?', re.IGNORECASE)
 # The tokens that end one simple shell command and start the next, and those that chain two.
