@@ -34,8 +34,8 @@ passed on as words (a quoted here-document body given to cat, tee, git or gh; th
 commit or pull-request message option; a sed, grep or rg pattern) in a command that runs no
 code (`RUNS_CODE`): to see what a tool recorded there, list file names or JSON keys only.
 
-The credential-text rule (AGENTS.md, "Text that names a credential goes in a Markdown file,
-passed by path"): the Bash check reads the whole of every command, and Write, Edit,
+The credential-text rule (AGENTS.md, Never: "Never put text that names a credential on a
+command line"): the Bash check reads the whole of every command, and Write, Edit,
 MultiEdit and NotebookEdit refuse new text that names a credential file, the GitHub CLI's
 token, Git's credential helper or an HTTPS address for Git, unless the target is a Markdown
 document outside code, hook and configuration folders (`documentation_file()`): its path,

@@ -26,7 +26,7 @@ Two modes:
               how old they are, and the stop rule, which applies to each window reported (a
               plan with only a weekly limit reports only the seven-day window), so the agent
               stops its agents when it is due and schedules their restart for one minute after the reset
-              (AGENTS.md, "Work resumes by itself after a usage limit").
+              (CLAUDE.md, "Work stops before a usage limit and resumes by itself").
 
 The stop is projected (decision log, 2026-12-29): a window calls for it when its used share plus
 ten minutes at the last fifteen minutes' burn rate (burn_rate()) would reach 98 per cent before
@@ -250,7 +250,7 @@ def load():
 def pace_windows(record, now):
     """[(name, used per cent, elapsed per cent, target per cent)] for each window with a usage
     figure and a reset still to come. Elapsed is 1 - (reset - now) / length, kept within 0 to
-    1; the target is elapsed x 0.95 x 100 (AGENTS.md, "Background work is paced to the usage
+    1; the target is elapsed x 0.95 x 100 (CLAUDE.md, "Background work is paced to the usage
     windows"; decision log, 2026-12-29)."""
     paces = []
     if not isinstance(record, dict):

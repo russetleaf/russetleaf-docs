@@ -34,7 +34,7 @@ The operator answered decision 4 of the [`AGENTS.md` restructure](../../specs/ph
 | The Claude-only file | `CLAUDE.md`, below `@AGENTS.md`, under `## Claude Code` (decision 3) | only Claude Code can follow it |
 | An agent's memory | the tool's private memory | only the exceptions the rule lists (session state, one tool's chat habits, rules a program already enforces, personal matters, anything the operator says is for memory only), and never as the only place a rule exists |
 
-The agent-setup README, `docs/agents/README.md` (decision 6), holds the layers, the size budget, the list of exceptions kept in memory (moved out of `AGENTS.md`) and the index of every rule with the layer it lives in.
+The [agent setup README](../../agents/README.md) (decision 6), holds the layers, the size budget, the list of exceptions kept in memory (moved out of `AGENTS.md`) and the index of every rule with the layer it lives in.
 
 **`AGENTS.md` has a budget of 24 KiB (24,576 bytes).** It leaves room under Codex's 32 KiB for nested `AGENTS.md` files and the user's own instructions, and keeps the file well under the 40,000 characters at which Claude Code warns. `tools/check_agents_size.py` prints the file's size and runs in pre-commit and in the shared `doc-checks` workflow, so all five working repositories get it. Until decisions 1 to 3 of the restructure bring the file under the budget, the check only warns; the change that brings it under adds `--fail`, after which a file over the budget fails the check.
 
