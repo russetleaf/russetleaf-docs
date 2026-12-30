@@ -6,7 +6,7 @@ repo_name: russetleaf/russetleaf-docs
 edit_uri: edit/main/docs/
 # Dot-folders are left out of the site by default; .well-known holds security.txt (RFC 9116).
 # Drafts whose name or place waits on a pending decision are listed by exact path, so they stay
-# out of the site (and are referred to as plain paths, not links) until the decision is answered.
+# out of the site (and are linked by their full GitHub URL) until the decision is answered.
 exclude_docs: |
   !.well-known/
   reviews/aws-security-review-draft.md
