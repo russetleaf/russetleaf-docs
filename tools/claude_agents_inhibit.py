@@ -3,7 +3,8 @@
 """Claude Code hook: keep the workstation awake while Claude Code runs.
 
 Background agents keep working while the operator is away, and a suspended workstation
-stops them. At each session start (SessionStart: a new session, a resume, a `/clear` or
+stops them. The setup script, scripts/workstation/setup-ubuntu.sh, turns off the GNOME
+automatic suspend on AC power; on top of that, at each session start (SessionStart: a new session, a resume, a `/clear` or
 a compaction), this hook starts or refreshes a transient systemd user unit,
 `rl-agents-inhibit.service`, that holds a logind inhibitor lock:
 

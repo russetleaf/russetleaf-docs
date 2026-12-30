@@ -267,7 +267,7 @@ Each Kubernetes component has explicit controls and a repeatable check, recorded
 How **people** sign in and what they may do, recorded in [ADR 1033](adr/1033-identity-and-access.md):
 
 - **OIDC sign-in on the on-premises cluster:** **Dex** (OIDC provider, with a Google connector) issues short-lived tokens; the API server trusts Dex through Kubernetes' structured authentication configuration; people use **kubelogin**. On EKS, people sign in through **IAM Identity Center**, mapped to **access entries** with the EKS view, edit and cluster-admin access policies.
-- **Human roles:** `platform-admin`, `operator` (deploy, restart, view logs; no RBAC or Secret changes) and `read-only` ClusterRoles bound to Dex groups or users. **No day-to-day cluster-admin**; Argo CD's service account is the identity that changes production.
+- **Human roles:** `platform-admin`, `operator` (deploy, restart through Argo CD's restart action, view logs; no RBAC or Secret changes, no `patch` on workloads: [step 4.7 spec](../specs/phase-1/4.7-cluster-access.md#decisions), decision 16A) and `read-only` ClusterRoles bound to Dex groups or users. **No day-to-day cluster-admin**; Argo CD's service account is the identity that changes production.
 - **Break-glass:** the Talos-generated admin kubeconfig (a cluster-admin client certificate that cannot be revoked) lives only in the break-glass kit; **`KubeBreakGlassAdminUsed`** alerts `#rl-security` and `#rl-critical` whenever it is used. Day-to-day Talos API access uses the read-only **`os:reader`** role.
 - **SSO inside the admin tools:** Argo CD, Grafana and Backstage sign in through Dex with roles mapped from groups, behind Cloudflare Access as well.
 
@@ -444,13 +444,13 @@ Both images are built in **GitHub Actions** and only reach GHCR after passing co
     - a **shell started** in a WordPress pod (and, from Phase 2, a summarizer or gateway pod), which normally never happens
     - **any process not on a workload's allow-list** (for example, anything other than `apache2` and `php` in WordPress); see [Process allow-listing](#process-allow-listing)
     - **files written under `/usr/src/wordpress`**, since WordPress code is built into the image and `DISALLOW_FILE_MODS` is set
-- **Falcosidekick** sends Falco alerts to Alertmanager, Grafana and Slack (`#rl-security`). (On AWS, GuardDuty EKS Runtime Monitoring is the managed alternative; Falco runs the same on both clusters.)
+- **Falcosidekick** sends Falco events at `warning` and above to Alertmanager, labeled `team=security`, which posts them to Slack (`#rl-security`), and every event to Loki's `security` tenant, which Grafana reads. (On AWS, GuardDuty EKS Runtime Monitoring is the managed alternative; Falco runs the same on both clusters.)
 - **Falco runs continuously, not on a schedule:** it is a DaemonSet (one pod per node) watching system calls live, so alerts arrive within seconds. Because nothing re-runs it if it stops, **Falco's own health is monitored**: Falco's and Falcosidekick's metrics are scraped by Prometheus (ServiceMonitors), with these alerts (runbooks in `docs/runbooks/`):
 
 | Alert | Fires when | Goes to |
 |---|---|---|
 | `FalcoNotRunning` | The Falco DaemonSet has fewer ready pods than nodes for 10 minutes (from kube-state-metrics), that is, a node is unprotected | `#rl-security` + `#rl-critical` |
-| `FalcosidekickOutputErrors` | Falcosidekick fails to deliver alerts to Alertmanager or Slack | `#rl-security` |
+| `FalcosidekickOutputErrors` | Falcosidekick fails to deliver events to Alertmanager or Loki | `#rl-security` |
 | `FalcoEventsDropped` | Falco reports dropped system-call events (it cannot keep up, so detections may be missed) | `#rl-security` |
 
 - **API server authorization: only Node and RBAC; ABAC and `AlwaysAllow` off** on both clusters.
@@ -616,9 +616,9 @@ The project deliberately has **no service mesh**. The reasoning is recorded as a
 | Retries, timeouts, circuit breaking | The SQS queue with retries and a dead-letter queue; LiteLLM's retries and fallbacks |
 | Per-service request metrics | Hubble HTTP metrics, ingress/ALB metrics, and the apps' own OpenTelemetry metrics |
 
-**Why not:** about four services talk to each other (WordPress, summarizer, gateway, model server), so a mesh's benefits are small. Its costs are not: classic Istio adds a proxy to every pod (roughly 50–100 MB each) plus `istiod` (~300–500 MB), which would take a large share of the on-premises cluster's memory; even Istio's lighter **ambient mode** (no per-pod proxies) adds a few hundred MB, a second policy system overlapping Cilium's, and more to upgrade and debug.
+**Why not:** about four services talk to each other (WordPress, summarizer, gateway, model server), so a mesh's benefits are small. Its costs are not: classic Istio adds a proxy to every pod (roughly 50–100 MB each) plus `istiod` (whose chart requests 2 GiB by default), which would take a large share of the on-premises cluster's memory. Istio's lighter **ambient mode** (no per-pod proxies) uses little memory, but on `rl-onprem` it would need three changes to Cilium, one of them turning off the eBPF masquerading chosen in step 2.2, and it brings a second policy system: Cilium cannot see inside the mesh's encrypted tunnels, so Istio, not Cilium, would enforce the rules between mesh workloads. It is also more to upgrade and debug. The vendors' requirements and figures are quoted in [ADR 1001](adr/1001-no-service-mesh.md), reviewed against the built cluster in step 6.4.
 
-**When this would change** (also in the ADR): many more services calling each other, a requirement to verify service identity on every connection (for example, a compliance rule), or traffic between several clusters.
+**When this would change** (also in the ADR): many more services calling each other, a requirement to verify service identity on every connection (for example, a compliance rule), traffic between several clusters, more memory on the on-premises nodes, or a change to Cilium's masquerading or kube-proxy replacement settings.
 
 **Optional experiment:** try **Istio ambient mode** in a local kind cluster with Cilium (Phase 1 step 6.4), or on EKS during a demo where memory is not tight (Phase 3 step 4.3), and add the findings (memory used, setup issues with Cilium, what it added) to the ADR. Neither site depends on it.
 
@@ -690,14 +690,14 @@ What else is needed for this to work:
 
 The goal is that **no application holds a long-lived database password** where it can be avoided, and that any password that cannot be avoided is **generated by a machine, never seen by a person, and rotated**. On premises that means operator-generated passwords; aws.russetleaf.dev (Phase 3) goes further, with IAM authentication through RDS Proxy (see the Phase 3 design).
 
-### russetleaf.dev: operator-generated passwords
+### russetleaf.dev: passwords generated in the cluster
 
 IAM authentication does not exist for a self-hosted MariaDB, so the on-premises environment removes the *human* from the password instead:
 
-- **MariaDB Operator generates the passwords** (for the `wordpress` user, the backup user and the root user) into **Kubernetes Secrets**, using its `User` and `Grant` resources. They are random, never typed, never in Git and never in Secrets Manager. (Check the operator version supports generating the Secret; otherwise a small Job creates a random Secret before the `User` is applied.)
-- **WordPress reads the generated Secret directly** (same namespace), so there is no External Secrets step for the database.
-- **Rotation without downtime: two alternating users.** MariaDB has no way to give one user two valid passwords during a change, so WordPress has **two database users**, `wordpress_a` and `wordpress_b`, with identical grants and their own operator-generated Secrets. WordPress reads whichever is **active** from a `wordpress-db-active` Secret. Rotation gives the inactive user a new password, switches WordPress to it, and only then changes the old user's password, so a valid login exists at every moment. The **rotation job** (below) does this every quarter.
-- **TLS on every connection:** TLS turned on in MariaDB Operator (certificates from cert-manager's internal CA) and **required by the server** (`require_secure_transport = ON`, TLS 1.2 or later), so WordPress, replication, the backup user and the operator itself can only connect over TLS; `REQUIRE SSL` on the users as a second layer. Credentials and data never cross the network in clear text, even inside the cluster ([ADR 1043](adr/1043-database-encryption.md)).
+- **The passwords are generated in the cluster** into **Kubernetes Secrets**: root's by MariaDB Operator, the `wordpress` users' by External Secrets' **`Password` generator** (MariaDB Operator generates only root's; step 4.5, decision 4), each `ExternalSecret` with `refreshPolicy: OnChange`. The operator's `User` and `Grant` resources create the users from them. They are random, never typed, never in Git and never in Secrets Manager: a generator never touches Secrets Manager. There is no backup user: the operator's backup Job connects as root.
+- **WordPress reads the generated Secret directly** (same namespace, `wordpress`).
+- **Rotation without downtime: two alternating users.** MariaDB has no way to give one user two valid passwords during a change, so WordPress has **two database users**, `wordpress_a` and `wordpress_b`, with identical grants and their own generated Secrets. WordPress reads whichever is **active** from a `wordpress-db-active` Secret. Rotation gives the inactive user a new password, switches WordPress to it, and only then changes the old user's password, so a valid login exists at every moment. The **rotation job** (below) does this every quarter.
+- **TLS on every connection:** TLS turned on in MariaDB Operator (certificates from cert-manager's internal CA) and **required by the server** (`require_secure_transport = ON`, TLS 1.3 only, which MariaDB Operator writes whenever TLS is on), so WordPress, replication, the backup Job (which connects as root) and the operator itself can only connect over TLS; `REQUIRE SSL` on the users as a second layer. Credentials and data never cross the network in clear text, even inside the cluster ([ADR 1043](adr/1043-database-encryption.md)).
 - **Encrypted at rest:** the database volumes lie on Talos's TPM-sealed encrypted partition; backups use a customer-managed KMS key.
 - **Staging** has its own MariaDB with its own generated passwords; nothing is shared with production.
 - **Optional later:** fully passwordless on premises with **client certificates** (MariaDB's `REQUIRE X509`, certificates issued by cert-manager). Confirm MariaDB Operator supports certificate-based users before planning on it.
@@ -707,7 +707,7 @@ IAM authentication does not exist for a self-hosted MariaDB, so the on-premises 
 The on-premises Valkey is reachable only from WordPress (CiliumNetworkPolicy), but a policy mistake, or anything that gets past it, would otherwise give full read and write access to the cache, including the ability to rewrite cached posts and options. Valkey therefore also requires a password, as a second layer. The reasoning, for Valkey and the rotation job below, is recorded in [ADR 1047](adr/1047-in-cluster-credentials-and-rotation.md):
 
 - **ACL users, not one shared password:** the `default` user is **disabled**; **`wordpress`** may use the data commands the object-cache plugin needs, including `FLUSHDB` (for `wp cache flush`), but no administrative commands (`CONFIG`, `DEBUG`, `MODULE`, `ACL`, replication); **`exporter`** has only what `redis_exporter` reads (`INFO`, `PING`, `SLOWLOG`, `LATENCY`, `CLIENT LIST` and similar); **`admin`** has everything, and is used only for recovery and forensics (for example the `valkey-cli --rdb` cache dump in the compromised-container runbook).
-- **Generated in the cluster, never in AWS:** an `ExternalSecret` uses **External Secrets' `Password` generator** to create the three passwords, and renders Valkey's ACL file from them with a template. Nothing outside the cluster needs these passwords, so they are not in Secrets Manager or Git, and nobody types them. After a rebuild they are simply generated again. The `ExternalSecret` has `refreshInterval: 0` and `refreshPolicy: OnChange`, so `force-sync` regenerates the passwords and nothing else does: passwords change only when the rotation job asks. With the default `Periodic` policy, External Secrets ignores `force-sync` once `refreshInterval` is `0` ([ADR 1047](adr/1047-in-cluster-credentials-and-rotation.md)).
+- **Generated in the cluster, never in AWS:** an `ExternalSecret` uses **External Secrets' `Password` generator** to create the passwords, and the Valkey project's chart hashes them into Valkey's ACL file when the pod starts. Nothing outside the cluster needs these passwords, so they are not in Secrets Manager or Git, and nobody types them. After a rebuild they are simply generated again. The `ExternalSecret` has `refreshInterval: 0` and `refreshPolicy: OnChange`, so `force-sync` regenerates the passwords and nothing else does: passwords change only when the rotation job asks. With the default `Periodic` policy, External Secrets ignores `force-sync` once `refreshInterval` is `0` ([ADR 1047](adr/1047-in-cluster-credentials-and-rotation.md)).
 - **Each client gets only its own key:** WordPress reads only the `wordpress` password, and the exporter sidecar only the `exporter` one.
 - **If authentication fails,** the Redis Object Cache plugin's graceful mode (`WP_REDIS_GRACEFUL`, on by default) falls back to the database, so a password mismatch makes the site slower, not unavailable. The `wordpress_object_cache_hit_ratio` alert catches it.
 - **aws.russetleaf.dev** uses ElastiCache's AUTH token instead, regenerated on every `demo-up` (see the Phase 3 design).
@@ -716,12 +716,12 @@ The on-premises Valkey is reachable only from WordPress (CiliumNetworkPolicy), b
 
 A **`secret-rotation` CronJob** (`platform/secret-rotation/`) rotates the passwords that the cluster generates for itself, **quarterly and automatically**, so the schedule does not depend on anyone remembering it:
 
-1. **MariaDB `wordpress` user:** give the inactive user (say `wordpress_b`) a new password by deleting its generated Secret so the operator creates a new one (check that the operator version applies a changed password to the database; otherwise the job runs `ALTER USER` itself), and confirm a login with it works. Copy its credentials into `wordpress-db-active`, restart WordPress (its Rollout from step 6.2, a Deployment before that), and wait until it is healthy. Confirm no sessions remain for `wordpress_a`, then give `wordpress_a` a new password too, so the old one is useless wherever it may have been copied.
-2. **MariaDB backup user:** regenerate its Secret; the next scheduled backup uses the new password, and the backup-age alert catches a failure.
+1. **MariaDB `wordpress` user:** give the inactive user (say `wordpress_b`) a new password by writing a new value to its Secret, through its `ExternalSecret`'s `force-sync` annotation (External Secrets also replaces a Secret edited or deleted by hand, so the job never touches it), which MariaDB Operator applies with `ALTER USER`; then confirm a login with it works. Copy its credentials into `wordpress-db-active`, restart WordPress (its Rollout from step 6.2, a Deployment before that), and wait until it is healthy. Confirm no sessions remain for `wordpress_a`, then give `wordpress_a` a new password too, so the old one is useless wherever it may have been copied.
+2. **MariaDB root,** which the backup Job connects as: a new value in its Secret, which MariaDB Operator applies with `ALTER USER` on `root@localhost` and `root@%`, reverting a failed change; the next scheduled backup uses it, and the backup-age alert catches a failure.
 3. **Valkey:** trigger the `ExternalSecret` to regenerate (the `force-sync` annotation), restart Valkey (it starts empty, as after any restart), then restart WordPress so it picks up the new `wordpress` password. Between the two restarts, WordPress runs without the cache.
-4. **Report:** post the result to `#rl-deploys`. A failed run, or no successful run for 100 days, fires **`SecretRotationFailed`** in `#rl-security`.
+4. **Report:** the job posts nothing itself and holds no Slack token. From kube-state-metrics, Alertmanager posts a notice of each successful run, `SecretRotationSucceeded`, to `#rl-deploys`. A failed run, or no successful run for 100 days, fires **`SecretRotationFailed`** in `#rl-security` (decision log, 2026-12-26).
 
-The job's ServiceAccount may only read and update the named Secrets, annotate the one `ExternalSecret` and restart the named workloads; it is on the expected-readers list of the `KubeUnexpectedSecretRead` audit alert. Argo CD **ignores the restart annotations** (`ignoreDifferences` on `kubectl.kubernetes.io/restartedAt` and the Rollout's `restartAt`), so self-heal does not undo a rotation. Running the job by hand rotates everything at once, which is also the **first response to a leak** of any of these passwords (`credential-leak.md`). The MariaDB root password is managed by the operator and rotated only if the installed version supports it; record which in [ADR 1043](adr/1043-database-encryption.md).
+The job's ServiceAccount may only read and update the named Secrets, annotate the named `ExternalSecret`s and restart the named workloads; it is on the expected-readers list of the `KubeUnexpectedSecretRead` audit alert. Argo CD **ignores the restart annotations** (`ignoreDifferences` on `kubectl.kubernetes.io/restartedAt` and the Rollout's `restartAt`), so self-heal does not undo a rotation. Running the job by hand rotates everything at once, which is also the **first response to a leak** of any of these passwords (`credential-leak.md`). The operator applies changed passwords, re-applies them at every reconcile, and rotates root, as [ADR 1043](adr/1043-database-encryption.md) records.
 
 ## Admin sign-in with Google
 
@@ -917,7 +917,7 @@ One Slack workspace for the project. The free plan is enough: it keeps 90 days o
 |---|---|---|
 | `#rl-costs` | AWS Budgets, Cost Anomaly Detection, Bedrock budget, OpenCost-based alerts (`NamespaceDailyCostSpike`), the weekly OpenCost summary, the per-demo actual-cost report, the demo safety net | Amazon Q Developer in chat applications (formerly AWS Chatbot), Alertmanager, scheduled workflows |
 | `#rl-critical` | Critical alerts from **both** sites: site down, database down, backups failing, monitoring dead. The only channel with phone notifications on. | Alertmanager (both clusters), dead man's switch, external uptime checks |
-| `#rl-deploys` | Syncs, failed syncs, unhealthy apps, canary progress and automatic rollbacks, merged version-bump pull requests | Argo CD Notifications, Argo Rollouts notifications, GitHub |
+| `#rl-deploys` | Syncs, failed syncs, unhealthy apps, canary progress and automatic rollbacks, merged version-bump pull requests, the password rotation's successful runs | Argo CD Notifications, Argo Rollouts notifications, GitHub, Alertmanager (notices labeled `team=deploys`) |
 | `#rl-onprem-alerts` | All russetleaf.dev warning and critical alerts | Alertmanager (on-premises), Cloudflare notifications |
 | `#rl-onprem-staging` | Staging test runs: started, passed, failed (with results); staging alerts | `staging-test` workflow, Alertmanager (`env=staging`) |
 | `#rl-security` | Falco alerts, Kyverno policy violations, critical vulnerabilities in running images, Kubernetes API audit alerts, GuardDuty and Security Hub findings, DMARC failures and Google Workspace sign-in and admin alerts (step 7.16) | Falcosidekick, Policy Reporter (Kyverno's reporting add-on), Trivy Operator metrics → Alertmanager, Loki ruler, EventBridge → SNS → Amazon Q Developer |
@@ -930,7 +930,7 @@ Every message carries a **`site=dev` or `site=aws` label** (or a `[dev]` / `[aws
 - **Alertmanager routing:**
     - `severity=critical` → `#rl-critical` **and** the site's channel
     - `severity=warning` → the site's channel
-    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`
+    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`; a `team=security` alert with `severity=critical` (such as `FalcoNotRunning`) also goes to `#rl-critical` and the site's channel, through two child routes of the security route (the first sends to `#rl-security` and continues, the second to the critical receiver), so security warnings still reach `#rl-security` only (step 7.1; the two child routes are pending the operator, [7.1 spec](../specs/phase-1/7.1-falco.md) decision 6)
     - `env=staging` alerts → `#rl-onprem-staging` only (never `#rl-critical`)
     - grouped by alert name and site, with repeat intervals (for example, 4 hours for warnings, 1 hour for critical alerts) so ongoing problems do not spam the channel
 - **Inhibition rules:** when a site is down, its downstream alerts (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out.
@@ -1261,7 +1261,7 @@ One part of the AWS design deliberately does not run on premises: **Karpenter**,
 
 ### russetleaf.dev database backups
 
-The database is protected in two ways. Against a **node failure**, MariaDB Operator runs **primary–replica replication** (primary on `rl-onprem-cp03`, replica on `rl-onprem-cp01`) with **automatic failover**, so at most a few seconds of changes are lost. Against **disasters** (data deleted or corrupted, or the whole on-premises environment lost), these **backups** run **every 6 hours**, so at most 6 hours of posts and settings can be lost. Volumes are on local disks with no replicated storage (no Ceph or Longhorn; see [ADR 1010](adr/1010-local-storage-no-ceph.md)).
+The database is protected in two ways. Against a **node failure**, MariaDB Operator runs **primary–replica replication** (one member per node; the operator chooses which is primary, and the failover test measures where it runs) with **automatic failover** and lossless semi-synchronous acknowledgement, so no acknowledged change is lost. Against **disasters** (data deleted or corrupted, or the whole on-premises environment lost), these **backups** run **every 6 hours**, so at most 6 hours of posts and settings can be lost. Volumes are on local disks with no replicated storage (no Ceph or Longhorn; see [ADR 1010](adr/1010-local-storage-no-ceph.md)).
 
 **MariaDB Operator** (not Talos) backs up the russetleaf.dev database. Talos has its own snapshot feature, but it only covers the cluster's internal state (etcd), not application data. The operator's `Backup` resource, deployed by Argo CD from `russetleaf-gitops/platform/mariadb/`, runs a scheduled dump and uploads it to S3.
 
@@ -1269,31 +1269,33 @@ The database is protected in two ways. Against a **node failure**, MariaDB Opera
 |---|---|
 | Backup type | **Logical** (`mariadb-dump`, plain SQL, gzip-compressed). It can be restored into the on-premises MariaDB **and** into RDS for MariaDB. Physical backups (`mariadb-backup`) cannot be restored into RDS. |
 | Schedule | **Every 6 hours**, giving a recovery point of at most 6 hours of lost changes (the on-premises cluster has no replicated storage; see [ADR 1010](adr/1010-local-storage-no-ceph.md)) |
-| Retention | **About 60 days, by the bucket's lifecycle rule:** each dump is a current object for 30 days, then a noncurrent version for 30 more, since the bucket is versioned ([ADR 1042](adr/1042-s3-versioning-lifecycle-and-storage-classes.md)); no `maxRetention`, since the backup key may write but not delete ([step 4.5 spec](../specs/phase-1/4.5-database-and-cache.md#decisions), decision 6A) |
+| Retention | **About 60 days, by the bucket's lifecycle rule:** each dump is a current object for 30 days, then a noncurrent version for 30 more, since the bucket is versioned ([ADR 1042](adr/1042-s3-versioning-lifecycle-and-storage-classes.md)). The backup key may write but not delete, so a stolen key cannot erase the backups ([step 4.5 spec](../specs/phase-1/4.5-database-and-cache.md#decisions), decision 6A). The `Backup`'s `maxRetention` is 60 days, longer than any dump stays a current object, so the operator's own cleanup never tries a deletion the key would be refused (decision 6, amended 2026-12-26) |
 | Bucket | `rl-onprem-db-backups-<suffix>` ([ADR 1065](adr/1065-naming-standard.md); the suffix comes from OpenTofu's outputs), created in `russetleaf-infra/envs/onprem` with the `s3-bucket` module: versioning on, **SSE-KMS with a customer-managed key** (only the backup, restore and staging-data roles and replication may use it; [ADR 1043](adr/1043-database-encryption.md)), public access blocked, objects and old versions expire after 30 days |
-| Credentials | IAM key allowed only to write to and read from that bucket, kept in Secrets Manager and synced by External Secrets (or a keyless IAM role once keyless OIDC access (Phase 1 step 9.1) is done) |
+| Credentials | The IAM user `rl-onprem-db-backup`'s key, allowed only to list and write the bucket (no read, no delete), in Secrets Manager as `rl/onprem/wordpress/db-backup-access-key` and synced by External Secrets; restores use `rl-onprem-db-restore`'s key, which may list and read (a keyless IAM role once keyless OIDC access, Phase 1 step 9.1, is done). The Job signs in to the database as root, over TLS |
 | Monitoring | The `Backup` runs as a Kubernetes CronJob, so kube-state-metrics reports its last success. Alertmanager alerts if the last successful backup is more than 7 hours old. |
 | Restore test | Monthly: restore the latest backup into a scratch MariaDB instance in the cluster (the operator's `Restore` resource, or a new `MariaDB` that bootstraps from the backup), check the post count, then delete it |
 | Cost | Under $1/month (dumps of a small site are a few MB each, four a day, kept about 60 days) |
 
-Example `Backup` resource (outline; check field names against the installed operator version):
+The `Backup` resource, in outline (the full one, with its security contexts, is `platform/mariadb/base/backup.yaml` in `russetleaf-gitops`):
 
 ```yaml
 apiVersion: k8s.mariadb.com/v1alpha1
 kind: Backup
 metadata:
-  name: russetleaf-dev-6h
+  name: wordpress-6h
   namespace: wordpress
 spec:
   mariaDbRef:
     name: mariadb
   schedule:
     cron: "0 */6 * * *"         # every 6 hours
-  maxRetention: 336h            # 14 days
+  timeZone: Etc/UTC
   compression: gzip
+  databases: [wordpress]        # the site's data only, which also imports into RDS
+  maxRetention: 1440h           # longer than a dump stays current under the bucket's lifecycle rule, which deletes
   storage:
     s3:
-      bucket: rl-onprem-db-backups-<suffix>   # from envs/onprem's outputs
+      bucket: rl-onprem-db-backups-<suffix>   # the bucket envs/onprem created
       prefix: mariadb
       endpoint: s3.us-east-1.amazonaws.com
       region: us-east-1
@@ -1338,7 +1340,7 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Secrets | **Real AWS Secrets Manager** + External Secrets Operator | Same | ~$2 |
 | Container images | GHCR (free) | GHCR (optional ECR pull-through cache) | $0 |
 | Monitoring | `kube-prometheus-stack` (Prometheus, Grafana, Alertmanager) | Same, or Amazon Managed Prometheus | $0 |
-| Database backups | MariaDB Operator logical backups to **S3** every 6 hours (14-day retention) | RDS automated backups + final snapshot on destroy | <$1 |
+| Database backups | MariaDB Operator logical backups to **S3** every 6 hours (kept about 60 days by the bucket's lifecycle rule) | RDS automated backups + final snapshot on destroy | <$1 |
 | Progressive delivery | Argo Rollouts | Same | $0 |
 | Supply chain and policy | cosign, Syft, Trivy, Kyverno CLI in CI; Kyverno in the cluster | Same | $0 |
 | Networking and policies | Cilium (full CNI, no kube-proxy), CiliumNetworkPolicies, Hubble | Cilium (chaining with the VPC CNI), CiliumNetworkPolicies, Hubble | $0 |
@@ -1407,10 +1409,10 @@ The on-premises Argo CD becomes the **hub** for other clusters. In Phase 1 the s
 
 ADRs record decisions; these set direction:
 
-- **Technical roadmap** (`docs/strategy/roadmap.md`): what comes next, in what order, and why.
+- **Technical roadmap** ([`docs/strategy/roadmap.md`](../strategy/roadmap.md)): what comes next, in what order, and why.
 - **Capacity and cost plan** (`docs/strategy/capacity-plan.md`): **load tests on premises** (k6) showing how the HPA responds on fixed nodes, the limits found, and an estimated **cost per 1,000 visitors** on AWS at different traffic levels (replaced by EKS measurements in Phase 3).
 - **Migration plan** (`docs/strategy/migration-plan.md`): for example, moving russetleaf.dev fully into AWS, or going multi-region: phases, risks, rollback points.
-- **Build-vs-buy analysis** (`docs/strategy/build-vs-buy.md`): the self-hosted stack compared with managed alternatives (for example, Grafana Cloud, managed Argo CD, Kubecost, Security Hub-only), with costs and trade-offs.
+- **Build-vs-buy analysis** ([`docs/strategy/build-vs-buy.md`](../strategy/build-vs-buy.md)): the self-hosted stack compared with managed alternatives (for example, Grafana Cloud, managed Argo CD, Kubecost, Security Hub-only), with costs and trade-offs.
 
 ### Knowledge sharing
 

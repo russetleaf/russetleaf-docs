@@ -5,7 +5,11 @@
 - **Applies to:** every MariaDB database: russetleaf.dev production and staging (MariaDB Operator), MLflow's metadata (Phase 2), RDS for MariaDB and RDS Proxy (Phase 3), and the database backups
 - **Phase:** 1. Phase 2 applies it to MLflow's database; Phase 3 applies it to RDS.
 
+> **Update ([step 4.5 spec](../../specs/phase-1/4.5-database-and-cache.md), 2026-12-26):** MariaDB Operator 26.10.2, read in its documentation and source, meets this ADR on premises without an exception. It writes **`tls_version = TLSv1.3`** into the server's configuration **whenever `tls.enabled` is set**, so the server accepts TLS 1.3 only, stricter than "TLS 1.2 or later" below, and with `tls.required` also `require_secure_transport = true`; replication connects with `MASTER_SSL` and the server's certificate verified; the operator's own connections and its backup and restore Jobs use TLS with the server verified. There is **no backup user:** the operator's backup Job connects as **root**, with root's Secret, so "`REQUIRE SSL` on the backup user" below falls to root's connection, which `require_secure_transport` already forces onto TLS. What only the cluster can confirm is listed under "Open items".
+
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** once the replica-recovery change built on 2026-12-27 is applied, the database backup bucket also holds **physical backups** (`mariadb-backup`), used only to rebuild a broken replica (the template `mariadb-replica-bootstrap`; [ADR 1020](1020-three-node-ha-onprem-cluster.md)). They are copies of the whole data directory, every user's password hash included, so they sit under their own prefix, `mariadb-physical/`, written and read only by the IAM user `rl-onprem-db-physical-backup`; the backup, restore and staging users are scoped to `mariadb/` and cannot reach them. They are encrypted with the same customer-managed key (SSE-KMS, with the S3 Bucket Key), whose key policy now also names that user; the key policy cannot tell the two prefixes apart, so IAM is the boundary between them. The upload uses TLS, as the logical backups do.
+
+> **Update (2026-12-29):** Talos v1.15.0 was released on 2026-12-23 ([Talos: Release v1.15.0](https://github.com/siderolabs/talos/releases/tag/v1.15.0)); the "Disk Encryption" reference below cites the v1.14 documentation, and is read again against the v1.15 documentation when the nodes move to 1.15. Among its changes, the release makes the container runtime wait for the TPM lock ("CRI Waits for the TPM Lock"), which bears on the encrypted, TPM-sealed volume this ADR relies on.
 
 ## Context
 
@@ -70,8 +74,14 @@ Cilium's WireGuard encryption already protects pod traffic between on-premises n
 
 ## Open items
 
-- Phase 1 step 4.5: server-wide TLS, replication TLS, user requirements, the encrypted-volume check and the tests.
-- Phase 1 step 4.5: whether the installed MariaDB Operator applies a changed generated password to the database by itself (otherwise the rotation job runs `ALTER USER`), and whether it can rotate the root password; see the design's [rotation job](../design.md#russetleafdev-the-rotation-job).
+- Phase 1 step 4.5: **answered from MariaDB Operator 26.10.2's documentation and source** (step 4.5 spec, task notes), each still **to be confirmed in the cluster** by the step's acceptance tests ([`platform/mariadb/README.md`](https://github.com/russetleaf/russetleaf-gitops/blob/main/platform/mariadb/README.md)):
+    - **Server-wide TLS:** `tls.enabled` makes the operator write `tls_version = TLSv1.3`, and `tls.required` `require_secure_transport = true`; `myCnf` repeats `require_secure_transport = ON`. Cluster test: a connection with `--skip-ssl` is refused, and `require_secure_transport` is `ON`.
+    - **Replication and the operator's connections over TLS:** replication runs `CHANGE MASTER TO ... MASTER_SSL=1, MASTER_SSL_VERIFY_SERVER_CERT=1` with the operator's client certificate; the operator, the backup and the restore Jobs connect with `--ssl --ssl-verify-server-cert`. No exception is needed. Cluster test: `Master_SSL_Allowed` and `Master_SSL_Verify_Server_Cert` `Yes` on the replica, and a backup that succeeds while the server refuses connections without TLS.
+    - **User requirements:** `REQUIRE SSL` on `wordpress_a` and `wordpress_b`. There is **no backup user:** the backup Job connects as root, whose rotation covers it.
+    - **A changed password is applied by the operator:** a Secret labeled `k8s.mariadb.com/watch` triggers `ALTER USER` at once, and every reconcile of a `User` (every 10 hours by default) runs `ALTER USER` with the Secret's value.
+    - **Passwords after a restore:** the logical dump holds only the `wordpress` database, not the `mysql` schema, so a restore brings back no user or password; and the operator's periodic `ALTER USER` would re-apply the current passwords anyway. Cluster test: the restore drill.
+    - **Root can be rotated:** a new value in `mariadb-root` is applied with `ALTER USER` on `root@localhost` and `root@%`, reverted if it fails, and passed to the members' agents. Cluster test: the rotation run.
+    - **The encrypted volume:** `talosctl` shows the volume holding `/var/mnt/local-path-provisioner` as `luks2` with a TPM key, and the StatefulSet keeps its claims (`Retain`). Cluster test.
 - Phase 1 step 2.3: the customer-managed key for the database backup bucket.
 - Phase 2 step 4.4: TLS for MLflow's database.
 - Phase 3 step 1.6: the RDS key, the TLS settings and the tests.

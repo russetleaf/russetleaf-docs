@@ -9,6 +9,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-28):** the operator now works about 58 hours a week, and the roadmap was re-baselined with the performance factor measured since 2026-12-01: Phase 1 is about 841–1,342 hours (463–725 for the Core tier, step 4.5 raised by 8–12), its Core tier is forecast for late January 2027 and all of Phase 1 for March 2027. The reasons for three phases are unchanged.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-29):** step 4.7 was raised by 4 hours for the Talos alerts `TalosAdminRoleUsed` and `TalosLogsMissing` (its [spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 12B): Phase 1 is about 845–1,346 hours (467–729 for the Core tier). In the [roadmap](../roadmap.md), milestone M3's latest date moves by one day, and the Core tier and Phase 1 forecasts are unchanged.
+
 ## Context
 
 The project had grown to two sites and one design document: russetleaf.dev on premises and aws.russetleaf.dev on EKS, with AI post summaries and an MLOps lifecycle running through both. Effort was estimated at roughly 525–875 focused hours. Built in one go, that is a year or more of evenings with nothing finished in between, and much of it (the EKS demo stack, GPU fine-tuning) adds less to the core platform than the time it takes. The on-premises environment alone already shows most of the platform work: infrastructure as code, GitOps, security, observability, delivery and operations.
@@ -36,7 +38,7 @@ Build in **three phases**, each complete and usable on its own, with its own des
 
 ## Consequences
 
-- A complete, publishable project after Phase 1 (about 841–1,342 hours, or 463–725 for its Core tier, as re-estimated on 2026-12-01, raised for step 2.0 on 2026-12-07, for steps 6.1, 7.2 and 8.2 on 2026-12-27, and for step 4.5 on 2026-12-28).
+- A complete, publishable project after Phase 1 (about 845–1,346 hours, or 467–729 for its Core tier, as re-estimated on 2026-12-01, raised for step 2.0 on 2026-12-07, for steps 6.1, 7.2 and 8.2 on 2026-12-27, for step 4.5 on 2026-12-28, and for step 4.7 on 2026-12-29).
 - Phases 2 and 3 can be skipped, reordered or done years apart without leaving half-built work.
 - Some integration work is repeated per phase (policies, network rules, monitoring for new components), adding roughly 15–25 hours overall.
 - Phase 1's design mentions later phases only in short notes; the details live in their own design documents.

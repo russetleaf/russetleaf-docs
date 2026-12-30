@@ -5,6 +5,7 @@ import contextlib
 import io
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -233,7 +234,15 @@ class Refusals(Base):
             with self.subTest(branch=branch):
                 self.assert_refused([branch], reason="not a branch under agent/")
 
-    def test_a_repository_outside_the_five_or_another_owner_or_host_is_refused(self):
+    def test_an_agent_branch_is_pushed_in_russetleaf_llm_summarizer(self):
+        git = FakeGit(origin="git@github.com:russetleaf/russetleaf-llm-summarizer.git")
+        self.assertEqual(self.run_main(["agent/x"], git=git), ap.EXIT_PUSHED)
+        (args, _, _), = self.git.pushes()
+        self.assertTrue(args[4].endswith("/russetleaf/russetleaf-llm-summarizer.git"))
+        self.assertEqual(self.tokens.events[1],
+                         ("mint", "987654", "42", "russetleaf-llm-summarizer"))
+
+    def test_a_repository_outside_the_six_or_another_owner_or_host_is_refused(self):
         for origin in ("git@github.com:russetleaf/russetleaf-onprem-jobs.git",
                        "git@github.com:someone/russetleaf-docs.git",
                        "git@gitlab.com:russetleaf/russetleaf-docs.git"):
@@ -292,7 +301,7 @@ class Check(Base):
         self.assertIn("minted a token for russetleaf-docs", self.out)
         self.assertNotIn(self.tokens.value, self.out + self.err)
 
-    def test_check_outside_the_five_repositories_is_refused(self):
+    def test_check_outside_the_six_repositories_is_refused(self):
         code = self.run_main(["--check"], git=FakeGit(origin="git@github.com:someone/x.git"))
         self.assertEqual(code, ap.EXIT_REFUSED)
         self.assertEqual(self.tokens.events, [])
@@ -430,6 +439,71 @@ class RealGitPreflight(unittest.TestCase):
         self.git("add", "a.txt")
         with tempfile.TemporaryDirectory() as home, self.assertRaisesRegex(ap.Refused, "uncommitted"):
             ap.preflight("agent/x", home)
+
+
+class SignalGit(FakeGit):
+    """FakeGit that sends this process a signal while Git pushes."""
+
+    def __init__(self, signum):
+        super().__init__()
+        self.signum = signum
+
+    def __call__(self, args, env=None, **kwargs):
+        if args[1] == "push":
+            os.kill(os.getpid(), self.signum)
+        return super().__call__(args, env, **kwargs)
+
+
+class SignalTokens(FakeTokens):
+    """FakeTokens that sends this process a signal while minting or revoking."""
+
+    def __init__(self, during, signum=signal.SIGTERM, revoke_error=None):
+        super().__init__(revoke_error=revoke_error)
+        self.during, self.signum = during, signum
+
+    def mint(self, app_id, installation_id, repository):
+        token = super().mint(app_id, installation_id, repository)
+        if self.during == "mint":
+            os.kill(os.getpid(), self.signum)
+        return token
+
+    def revoke(self, token):
+        if self.during == "revoke":
+            os.kill(os.getpid(), self.signum)
+        super().revoke(token)
+
+
+class Signals(Base):
+    """SIGTERM and SIGHUP revoke the token before rl-agent-push exits."""
+
+    def test_a_signal_during_the_push_revokes_the_token_and_exits_1(self):
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signum=signum):
+                self.log.unlink(missing_ok=True)
+                self.assertEqual(self.run_main(["agent/x"], git=SignalGit(signum)), ap.EXIT_FAILED)
+                self.assertEqual(self.tokens.events[-1], ("revoke", True))
+                self.assertEqual(self.log_result(), f"failed: terminated by signal {signum}")
+
+    def test_a_signal_while_minting_revokes_before_any_push(self):
+        self.assertEqual(self.run_main(["agent/x"], tokens=SignalTokens("mint", signal.SIGHUP)), ap.EXIT_FAILED)
+        self.assertEqual(self.git.pushes(), [])
+        self.assertEqual(self.tokens.events[-1], ("revoke", True))
+        self.assertIn("terminated by signal", self.log_result())
+
+    def test_a_signal_while_revoking_does_not_cut_the_revocation_short(self):
+        self.assertEqual(self.run_main(["agent/x"], tokens=SignalTokens("revoke")), ap.EXIT_PUSHED)
+        self.assertEqual(self.tokens.events[-1], ("revoke", True))
+
+    def test_a_failed_revocation_after_a_signal_exits_3(self):
+        tokens = SignalTokens(None, revoke_error="HTTP 500")
+        self.assertEqual(self.run_main(["agent/x"], git=SignalGit(signal.SIGTERM), tokens=tokens),
+                         ap.EXIT_NOT_REVOKED)
+        self.assertIn("revoke failed", self.log_result())
+
+    def test_the_earlier_handlers_come_back(self):
+        before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP))
+        self.run_main(["agent/x"], git=SignalGit(signal.SIGTERM))
+        self.assertEqual((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)), before)
 
 
 if __name__ == "__main__":

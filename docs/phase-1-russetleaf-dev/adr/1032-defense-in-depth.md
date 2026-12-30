@@ -83,6 +83,6 @@ A review of the design against those paths, and against cloud provider, infrastr
 - NIST: ["The NIST Cybersecurity Framework (CSF) 2.0"](https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf) (CSWP 29, the Core Functions), checked 2026-12-27
 - OWASP: ["OWASP Application Security Verification Standard"](https://asvs.owasp.org/), checked 2026-12-27
 - OWASP: ["Threat Modeling Cheat Sheet"](https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html) (trust boundaries and STRIDE), checked 2026-12-27
-- Sidero Labs: ["SecureBoot"](https://docs.siderolabs.com/talos/v1.11/platform-specific-installations/bare-metal-platforms/secureboot) (Secure Boot with TPM-based disk encryption), checked 2026-12-27
+- Sidero Labs: ["SecureBoot"](https://docs.siderolabs.com/talos/v1.14/platform-specific-installations/bare-metal-platforms/secureboot) (Secure Boot with TPM-based disk encryption: "This means the disk will only unlock if SecureBoot remains enabled with the same key set"), checked 2026-12-29
 - Sigstore: ["Signing Other Types"](https://docs.sigstore.dev/cosign/signing/other_types/) ("Cosign can sign anything in a registry", Helm charts included), checked 2026-12-27
 - ZAP: ["ZAP - Baseline Scan"](https://www.zaproxy.org/docs/docker/baseline-scan/), checked 2026-12-27
