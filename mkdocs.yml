@@ -199,6 +199,7 @@ nav:
           - "1065 One naming standard for the whole project": phase-1-russetleaf-dev/adr/1065-naming-standard.md
           - "1066 Critical alerts through Slack's free plan, with a one-minute daily gap": phase-1-russetleaf-dev/adr/1066-critical-alerts-on-slack-free.md
           - "1067 Talos Secure Boot with images signed by Sidero Labs": phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md
+          - "1068 Agent instruction layers and size budget": phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md

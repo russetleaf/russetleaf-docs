@@ -416,6 +416,7 @@ ISP router ── powerline ── ER605 WAN (192.168.1.y) │ ER605 LAN (10.10.
 | [1065 One naming standard](adr/1065-naming-standard.md) | 0.1, 2.0, 2.1b, 2.1 | — | — |
 | [1066 Critical alerts on Slack free](adr/1066-critical-alerts-on-slack-free.md) | 0.1 | — | — |
 | [1067 Talos Secure Boot keys](adr/1067-talos-secure-boot-keys.md) | 2.2 | — | — |
+| [1068 Agent instruction layers and size budget](adr/1068-agent-instruction-layers.md) | 1.1 | — | — |
 | [2001 MLOps lifecycle](../phase-2-ai-mlops/adr/2001-mlops-lifecycle.md) | — | 4.4–4.10 | — |
 | [2002 Summary pipeline architecture](../phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md) | — | 2.1–2.5 | — |
 | [2003 Self-hosted model on `rl-onprem-cp02`](../phase-2-ai-mlops/adr/2003-self-hosted-model-on-cp02.md) | — | 1.3, 3.1, 3.2 | — |
