@@ -6,7 +6,8 @@ Claude Code gives the status line command the session's rate limits on standard 
 (`rate_limits.five_hour.used_percentage` and `.resets_at`, in Unix seconds, and the same for
 `seven_day`; https://code.claude.com/docs/en/statusline.md), for claude.ai subscribers and only
 after the session's first response. Nothing else that a script can read gives them without a
-credential, and asking Claude for them would itself spend usage.
+credential, and asking Claude for them would itself spend usage, so this script makes no
+Claude call and reads no credential: its only input is the status line's JSON.
 
 Two modes:
 
