@@ -4,9 +4,15 @@
 
 The token-minting core of the agent push credential (docs/specs/phase-1/agent-push-credential.md,
 option C; the operator's answers of 2026-12-29: decision 1 A, a GitHub App; decision 2 A, Contents
-write and Metadata on five repositories; decision 4 A, the App's private key in the GNOME keyring
+write and Metadata on five repositories, made six by the agent merge gate spec's decision 9 A of
+2026-12-30, which adds russetleaf-llm-summarizer; decision 4 A, the App's private key in the GNOME keyring
 through libsecret, a token minted per push; decision 5 A, one installed command, rl-agent-push,
-which is tools/agent_push.py and imports this module from beside it).
+which is tools/agent_push.py and imports this module from beside it). rl-agent-gh
+(tools/agent_gh.py, decision brief 259 option D) loads it the same way and asks mint() for the
+permission set of each `gh` command it runs, from the same App and keyring item (agent-merge-gate
+spec, decision 3 A, 2026-12-30); the sets beyond Contents write follow that spec's decisions 4 B
+and 10 A: Pull requests read or write, and Checks, Commit statuses, Actions and Issues read,
+never Checks or Commit statuses write.
 
 The keyring item is stored (by the setup guide, not by this module) as the spec's item 3 says:
 
@@ -93,14 +99,23 @@ SAFE_PATH = "/usr/bin:/bin"
 # needs to reach the session bus, where the GNOME keyring's secret service runs.
 SECRET_TOOL_PASS = ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR")
 ID_ATTRIBUTES = ("app-id", "installation-id")
-# The five repositories of decision 2 A; a token is minted for one of them at a time.
+# The five repositories of decision 2 A, and russetleaf-llm-summarizer, which the agent merge gate
+# spec's decision 9 A (2026-12-30) adds; a token is minted for one of them at a time.
 REPOSITORIES = frozenset({
     "russetleaf-agent-state", "russetleaf-docs", "russetleaf-gitops", "russetleaf-infra",
-    "russetleaf-wordpress"})
+    "russetleaf-llm-summarizer", "russetleaf-wordpress"})
 PERMISSIONS = {"contents": "write"}
-# What a granted token may hold: the permissions asked for, and Metadata read, which every App
-# with repository permissions holds (decision 2 A).
-ALLOWED_GRANT = {"contents": "write", "metadata": "read"}
+# A granted token may hold only the permissions asked for, and Metadata read, which every App
+# with repository permissions holds (decision 2 A); mint() revokes any other grant.
+# The permission sets a caller may ask mint() for: rl-agent-push's Contents write (decision 2 A),
+# and the sets rl-agent-gh (tools/agent_gh.py) asks for per command (agent-merge-gate spec,
+# decisions 4 B and 10 A, 2026-12-30: Pull requests read or write; Checks, Commit statuses,
+# Actions and Issues read; never Checks or Commit statuses write). Until the operator adds those
+# permissions to the App and accepts them for the installation, GitHub refuses a token that asks
+# for them, so those sets are inert.
+ALLOWED_PERMISSIONS = {"contents": ("read", "write"), "pull_requests": ("read", "write"),
+                       "checks": ("read",), "statuses": ("read",), "actions": ("read",),
+                       "issues": ("read",)}
 JWT_BACKDATE = 60      # seconds: GitHub's recommended iat, 60 seconds in the past
 JWT_LIFETIME = 540     # seconds after now: under GitHub's 10-minute limit, with a margin
 HTTP_TIMEOUT = 30      # seconds
@@ -285,8 +300,20 @@ def github_message(parsed):
     return ""
 
 
-def mint(app_id, installation_id, repository, private_key=None, request=http, now=None):
-    """Return an InstallationToken for one repository with Contents write only."""
+def check_permissions(permissions):
+    """Refuse a permission set that is empty or holds anything outside ALLOWED_PERMISSIONS."""
+    if not isinstance(permissions, dict) or not permissions or any(
+            level not in ALLOWED_PERMISSIONS.get(name, ()) for name, level in permissions.items()):
+        raise TokenError(f"the permissions {permissions!r} are not ones this App's tools ask for")
+
+
+def mint(app_id, installation_id, repository, private_key=None, request=http, now=None,
+         permissions=None):
+    """Return an InstallationToken for one repository with only the given permissions
+    (Contents write, rl-agent-push's set, by default). A grant that is not exactly those, with
+    Metadata read beside them, is revoked and refused."""
+    permissions = dict(PERMISSIONS if permissions is None else permissions)
+    check_permissions(permissions)
     if repository not in REPOSITORIES:
         raise TokenError(f"{repository!r} is not one of the App's repositories")
     if not str(installation_id).isdigit():
@@ -294,14 +321,16 @@ def mint(app_id, installation_id, repository, private_key=None, request=http, no
     key = private_key if private_key is not None else read_private_key()
     app_jwt = build_jwt(key, app_id, now=now)
     status, parsed = request("POST", f"{API}/app/installations/{installation_id}/access_tokens",
-                             app_jwt, {"repositories": [repository], "permissions": PERMISSIONS})
+                             app_jwt, {"repositories": [repository], "permissions": permissions})
     if status != 201 or not isinstance(parsed, dict) or not isinstance(parsed.get("token"), str):
         raise TokenError(f"GitHub refused the token: HTTP {status}{github_message(parsed)}")
     token = InstallationToken(parsed["token"], repository, parsed.get("expires_at"))
     granted = parsed.get("permissions")
     names = [item.get("name") for item in parsed.get("repositories") or [] if isinstance(item, dict)]
-    wider = (not isinstance(granted, dict) or granted.get("contents") != "write"
-             or any(ALLOWED_GRANT.get(name) != level for name, level in granted.items()))
+    allowed = {**permissions, "metadata": "read"}
+    wider = (not isinstance(granted, dict)
+             or any(granted.get(name) != level for name, level in permissions.items())
+             or any(allowed.get(name) != level for name, level in granted.items()))
     if wider or names != [repository]:
         problem = "GitHub granted a token wider than asked, or not for that repository"
         try:
