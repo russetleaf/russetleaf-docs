@@ -14,8 +14,24 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import agent_push as ap
-import agent_push_token as apt
+
+# agent_push.py loads agent_push_token.py, which signs with the `cryptography` package (Ubuntu's
+# python3-cryptography). ci.yml installs it, so these tests run there; a job that does not (such
+# as the scheduled advisory feed) skips this module instead of failing on the import.
+try:
+    import agent_push as ap
+    import agent_push_token as apt
+except ModuleNotFoundError as error:
+    if error.name is None or error.name.split(".")[0] != "cryptography":
+        raise
+    HAVE_CRYPTOGRAPHY = False
+else:
+    HAVE_CRYPTOGRAPHY = True
+
+needs_cryptography = unittest.skipUnless(
+    HAVE_CRYPTOGRAPHY,
+    "the cryptography package (python3-cryptography) is not installed; "
+    "ci.yml installs it and runs these tests")
 
 SCRIPT = Path(__file__).resolve().parents[1] / "agent_push.py"
 ORIGIN = "git@github.com:russetleaf/russetleaf-docs.git"
@@ -94,6 +110,7 @@ class FakeTokens:
             raise apt.NotRevoked(self.revoke_error)
 
 
+@needs_cryptography
 class Base(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp())
@@ -116,6 +133,7 @@ class Base(unittest.TestCase):
         return line.split("\t")[4]
 
 
+@needs_cryptography
 class Pushes(Base):
     def test_pushes_the_checked_commit_to_the_agent_branch_over_https_and_revokes(self):
         self.assertEqual(self.run_main(["agent/prep-6.1-kyverno"]), ap.EXIT_PUSHED)
@@ -185,6 +203,7 @@ class Pushes(Base):
         self.assertEqual(self.log_result(), "failed: GitHub refused the token: HTTP 401")
 
 
+@needs_cryptography
 class RevokeFailures(Base):
     """A token that could not be revoked always exits 3 and logs "revoke failed"."""
 
@@ -218,6 +237,7 @@ class RevokeFailures(Base):
             code, "failed: GitHub granted a token wider than asked, and revoking it failed; revoke failed")
 
 
+@needs_cryptography
 class Refusals(Base):
     def assert_refused(self, argv, git=None, reason=""):
         code = self.run_main(argv, git=git)
@@ -277,6 +297,7 @@ class Refusals(Base):
                 self.assert_refused(["main"], FakeGit(origin=origin), "main only in russetleaf-agent-state")
 
 
+@needs_cryptography
 class AgentState(Base):
     def test_main_is_pushed_directly_in_russetleaf_agent_state(self):
         git = FakeGit(origin="git@github.com:russetleaf/russetleaf-agent-state.git")
@@ -291,6 +312,7 @@ class AgentState(Base):
         self.assertEqual(self.run_main(["agent/x"], git=git), ap.EXIT_PUSHED)
 
 
+@needs_cryptography
 class Check(Base):
     def test_check_mints_for_the_clones_repository_and_revokes_without_pushing_or_logging(self):
         self.assertEqual(self.run_main(["--check"]), ap.EXIT_PUSHED)
@@ -312,6 +334,7 @@ class Check(Base):
             mint_error=apt.TokenError("GitHub refused the token: HTTP 401"))), 1)
 
 
+@needs_cryptography
 class TokenNeverShown(Base):
     def test_the_token_is_only_in_the_push_environment_never_in_arguments_output_or_log(self):
         self.run_main(["agent/x"], git=FakeGit(push_stderr="remote echoed TOKEN\n"))
@@ -334,8 +357,10 @@ class TokenNeverShown(Base):
         self.assertNotIn(ap.TOKEN_VARIABLE, self.git.calls[0][1])
 
 
+@needs_cryptography
 class Askpass(unittest.TestCase):
-    PROMPT = "Password for '" + ap.push_address("russetleaf-docs").rsplit("/", 2)[0] + "': "
+    PROMPT = ("Password for '" + ap.push_address("russetleaf-docs").rsplit("/", 2)[0] + "': "
+              if HAVE_CRYPTOGRAPHY else "")
 
     def test_answers_gits_password_and_username_prompts_for_the_push_address_only(self):
         token = fake_token()
@@ -366,11 +391,13 @@ class Askpass(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (0, token + "\n"))
 
 
+@needs_cryptography
 class TokenModuleByPath(unittest.TestCase):
     def test_the_token_module_is_loaded_from_the_commands_own_folder(self):
         self.assertEqual(Path(ap.apt.__file__).resolve(), SCRIPT.parent / "agent_push_token.py")
 
 
+@needs_cryptography
 class RealGitPreflight(unittest.TestCase):
     """The checks against a real clone in a temporary folder (Git only, no network)."""
 

@@ -30,7 +30,7 @@ Names used in this guide, from the [naming standard](../../standards/naming.md):
 | The required check, and its ruleset | `merge-gate` (the ruleset, and the check's context in `russetleaf-docs`, where the workflow runs directly); `merge-gate / merge-gate` (the check's context in the other four repositories, which call the workflow from a job `merge-gate`, GitHub naming a called workflow's check run "caller job / called job") |
 | The OpenTofu variable that creates the `merge-gate` rulesets | `merge_gate_operator_path_ready` (in `russetleaf-infra/envs/github`, false by default) |
 | The marker that turns the agents' App on for pull requests | `~/.config/russetleaf/agent-app-in-force` |
-| The workstation user account for rare by-hand `gh` jobs | `rl-operator` (decision 2, answered A; the name is proposed, **PENDING the naming standard's rule for it**) |
+| The workstation user account for rare by-hand `gh` jobs | `rl-operator` (decision 2, answered A; named by the [naming standard](../../standards/naming.md#the-workstation)'s rule `rl-<role>`, decision 17, answered A) |
 | The root-owned `gh` | `/usr/bin/gh` (decision 2, answered A) |
 
 **No Bitwarden item** is created by this guide: the operator's user ID is not secret, the App's private key stays in the GNOME keyring item the agent push App guide created, and `rl-operator` has no password and stores no token (decision 11, answered D).
@@ -169,7 +169,7 @@ The resource needs the organization permission **Variables** on the OpenTofu App
 
 ## Part 5: Install `rl-operator`, `/usr/bin/gh` and `rl-agent-gh`
 
-The setup script creates the workstation account `rl-operator` (decision 2, answered A; the name **PENDING the naming standard's rule for it**), with a group of its own, no password and a home folder of mode `0750`, which the operator's own account, where agents run, cannot enter; installs `gh` root-owned at `/usr/bin/gh` from GitHub's package repository, the only `gh` that `rl-agent-gh` runs, so no agent can replace the binary that sees the App's tokens; and installs `rl-agent-gh` to `~/.local/bin`.
+The setup script creates the workstation account `rl-operator` (decision 2, answered A; the name by decision 17, answered A), with a group of its own, no password and a home folder of mode `0750`, which the operator's own account, where agents run, cannot enter; installs `gh` root-owned at `/usr/bin/gh` from GitHub's package repository, the only `gh` that `rl-agent-gh` runs, so no agent can replace the binary that sees the App's tokens; and installs `rl-agent-gh` to `~/.local/bin`.
 
 1. **Check first** (read-only), in the operator's own terminal:
 

@@ -6,7 +6,7 @@
 - **Issue:** none (work outside a plan step)
 - **Plan:** [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) ("Instructions live in `AGENTS.md`, a format most coding agents read"); improvement [I1-56](../../phase-1-russetleaf-dev/improvements.md#the-list)
 - **Tier / estimate:** not a plan step / 20.5 to 30.5 hours, plus decision 2's trial: 2 to 3 for decision 1, 4.5 to 6.5 for decision 2, 5 to 7 for decision 3 (2 to 3 for the move, 3 to 4 for the reorder), 3 to 4 for decision 4, about 2 for decision 5 and 4 to 6 for decision 6 (the agent's estimates in each brief)
-- **Status:** In progress: built and merged on 2026-12-30 except the items listed under [Outcome](#outcome); every decision is answered, the last ([`omitClaudeMd` for the read-only agents](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)) answered A on 2026-12-30
+- **Status:** In progress: built and merged on 2026-12-30 except the items listed under [Outcome](#outcome); every decision is answered except [brief 298 on recursive searches that reach credential files](#pending-decision-2026-12-30-recursive-searches-that-reach-credential-files), pending the operator since 2026-12-30
 - **Dates:** started 2026-12-29; finished YYYY-MM-DD
 
 ## Goal
@@ -29,7 +29,7 @@ The answers are recorded here and in the decision log as they come. With decisio
 
 ## Decisions
 
-All six decisions are answered. The one decision raised by the build, on `omitClaudeMd`, was answered A by the operator on 2026-12-30 (brief 287, [below](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)); the heading keeps its first wording so its anchor stays stable.
+All six decisions are answered. The one decision raised by the build, on `omitClaudeMd`, was answered A by the operator on 2026-12-30 (brief 287, [below](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents)); the heading keeps its first wording so its anchor stays stable. Brief 298, on the guard hook's handling of recursive searches that reach credential files, is pending the operator ([below](#pending-decision-2026-12-30-recursive-searches-that-reach-credential-files)).
 
 ### Decision 1 of 6: replace the prose descriptions of hooks with one sentence and a pointer
 
@@ -279,7 +279,7 @@ Facts checked on main for this brief:
 - **The rule already exists.** `AGENTS.md`, **Never**: "Never route around a refusal: when a hook, a check, a ruleset or a push refuses a step, or a push waits for a touch, stop and say so, and ask the operator, rather than work around it; the guard hook's refusals end 'If this step is needed, stop and ask the operator'." The five incidents broke this rule; they did not happen for lack of one. What the rule does not name is the forms the incidents took (a path built from pieces, an edit through an interpreter, a disguised test string), or the tool to use instead.
 - **Read-only Markdown commands are already allowed in shell.** Since v3.1, the hook exempts <!-- vale off -->"a single simple command (no pipe, list, subshell, substitution, glob, variable, assignment prefix or redirection but one `>>` append to a Markdown document outside code folders) from a fixed allowlist with fixed options (`markdown_read()`): cat; head or tail with `-n N`; grep or rg with listed short flags; `sed -n` with line-number addresses and `p`; `git show <rev>:<path>.md`"<!-- vale on --> (its docstring). No rule in `AGENTS.md` or `CLAUDE.md` forbids read-only `.md` paths in shell, so the read-only checks that were not refused were within what the hook permits. The workarounds came where an agent needed a form outside the allowlist: a pipe (`grep ... | head`), a regular-expression `sed` address, `awk`, `wc`, or a write.
 - **The hook refuses Markdown in shell to stop a Markdown file being run,** because documents may name credential paths that nothing else may ("A Markdown file is not run: it may name credential paths, which only documents may."). Reading one does not run it; the Read and Grep tools can already read every Markdown file in the repo.
-- **`tools/hook_probe.py` is in review,** as draft [pull request #930](https://github.com/russetleaf/russetleaf-docs/pull/930): it gives the hook a sample command and prints its decision without running the command. It is not on main yet, so a rule can name it as the sanctioned way to test hook decisions only once #930 is merged; until then, the hook's unit tests in `tools/tests/` test sample commands without running them in a shell.
+- **`tools/hook_probe.py` was in review** when this brief was written, as draft [pull request #930](https://github.com/russetleaf/russetleaf-docs/pull/930): it gives the hook a sample command and prints its decision without running the command. #930 merged on 2026-12-30, so the rule in `AGENTS.md` now names it, beside the hook's unit tests in `tools/tests/`, as the sanctioned way to test hook decisions.
 - **The refusals came from the auto-mode classifier, not the guard hook.** The second layer caught what the first layer's rule did not prevent.
 
 A choice is needed because the incidents can be answered by instruction (a sharper rule), by enforcement (more hook patterns), by removing the pressure (a wider read allowlist), or not at all, and the last three change or weigh a security control.
@@ -304,7 +304,7 @@ A choice is needed because the incidents can be answered by instruction (a sharp
 - **B. The sharper rule only.** Rewrite the existing **Never** bullet (no new bullet, to keep within the size budget) to name the forms and the sanctioned tools: "never build, encode or disguise a path or command to get past a hook, a check or a refusal; read and edit Markdown with Read, Edit, Write and Grep, and test hook decisions with `tools/hook_probe.py`, never by running a disguised command". Update the rule's row in the [agent setup README](../../agents/README.md) index and the decision log. The rule names `tools/hook_probe.py` as the sanctioned way to test hook decisions once [pull request #930](https://github.com/russetleaf/russetleaf-docs/pull/930) is merged, so the rule's pull request merges after #930 (or names the hook's unit tests in `tools/tests/` until then).
     - **Cost:** 0.5 to 1 hour; no money.
     - **Risk:** instruction only, which the memory page says is "not a hard enforcement layer"; agents that met the existing rule and broke it may break the sharper one. The pressure stays: a needed read outside the allowlist (`grep ... | head`) is still refused, and the agent must switch tools. The classifier remains the backstop, and its repeated blocks pause auto mode, which stops unattended overnight work.
-    - **Work left:** the review and merge of #930, which the rule depends on.
+    - **Work left:** the review and merge of #930, which the rule depends on (merged on 2026-12-30).
     - **Departures:** none.
 - **C. Widen the read allowlist only.** Extend `markdown_read()` so that more read-only forms on Markdown pass: a pipe whose every stage is an allowlisted reader or a filter (`head -n N`, `tail -n N`, `wc`, `sort`, `uniq`, `grep`), `grep -c`, and `sed -n` with regular-expression addresses and `p` only (no `w`, `e` or `s///e`). Writes stay refused, interpreters and `awk` stay off the list, and the form stays fail-closed (anything not listed is checked as before).
     - **Cost:** 3 to 5 hours (code and tests 2 to 3, docstring, R18 and statement-of-applicability rows 0.5, reviewer 1); no money.
@@ -319,7 +319,7 @@ A choice is needed because the incidents can be answered by instruction (a sharp
 - **E. B and C together.** The sharper rule of B, and the wider read allowlist of C, in one pull request (or two, the rule first).
     - **Cost:** 4 to 6 hours; no money.
     - **Risk:** C's parsing risk, limited by the fail-closed form and the reviewer; the rule is still instruction only.
-    - **Work left:** the review and merge of #930, as in B; the rule names `tools/hook_probe.py` as the sanctioned way to test hook decisions once #930 is merged.
+    - **Work left:** the review and merge of #930, as in B (merged on 2026-12-30); the rule names `tools/hook_probe.py` as the sanctioned way to test hook decisions.
     - **Departures:** none from a standard; the change to the control recorded in R18.
 
 Combining options: B and C combine well (option E), because they address different causes: B names the forbidden forms and the tools to use, and C removes the commonest reason agents reach for a workaround, a legitimate read that the allowlist refuses. A's hook patterns do not combine usefully with C: C makes the hook accept more forms while A makes it match more, and both would edit the same parser. D combines with nothing.
@@ -330,13 +330,51 @@ Reply: **Hook workarounds: <letter>**
 
 Answer: **Hook workarounds: E** (the operator, 2026-12-30).
 
+### Pending decision (2026-12-30): recursive searches that reach credential files
+
+**Decision 1 of 1 (brief 298): recursive searches that reach credential files.** Pending the operator (a security control: the guard hook and `permissions.deny`, and what `AGENTS.md` says enforces the rule "Never print a file that can hold a credential"; `AGENTS.md`, "Ask the operator first", item 1). Raised 2026-12-30. Quotes read again 2026-12-30.
+
+Source: a security review on 2026-12-30 of `tools/claude_guard_hook.py` and `.claude/settings.json` on `main`; the false positives recorded in [I1-226](../../phase-1-russetleaf-dev/improvements.md#the-list) are the same control's other side.
+
+**The problem.** The guard hook on `main` allows `grep -r aws_secret_access_key ~ | head -n 3` and `grep -rh token ~/.config | sort | uniq`. These commands read credential files without naming them. `AGENTS.md` ("Never print a file that can hold a credential") says the hook and `permissions.deny` enforce that rule. On a Bash line, the hook refuses only text that matches `CREDENTIAL_PATHS` (`.aws/(cli/cache|sso/cache|credentials)`, `.config/gh/hosts.yml`, `.kube/`, `.talos/`, `Bitwarden CLI`, `.env`, `.config/argocd/config`). `protected_path()` checks only a file tool's own path, so a start folder of `~` or `~/.config` passes both checks. The deny list's 22 `Read` and `Edit` rules cover the same files, and Claude Code applies them only to the file tools and to Bash commands that name the file.
+
+**The standard:**
+
+- NIST SP 800-53 Rev. 5, [AC-6 Least Privilege](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-6/) (read 2026-12-30): "Employ the principle of least privilege, allowing only authorized accesses for users (or processes acting on behalf of users) that are necessary to accomplish assigned organizational tasks."
+- NIST SP 800-53 Rev. 5, [AC-3 Access Enforcement](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-3/) (read 2026-12-30): "Enforce approved authorizations for logical access to information and system resources", in accordance with the applicable access control policies.
+- OWASP Top 10 for LLM Applications 2025, [LLM06: Excessive Agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/) (read 2026-12-30): "Implement authorization in downstream systems rather than relying on an LLM to decide if an action is allowed or not." and "Limit the permissions that LLM extensions are granted to other systems to the minimum necessary in order to limit the scope of undesirable actions."
+- Claude Code, [Configure permissions](https://code.claude.com/docs/en/permissions) (read 2026-12-30): "In Bash, some commands can still read or change a denied file. For example: A command that reads files without naming them, such as `grep -r pattern .` run from the directory that holds the file; A subprocess that reads or writes files indirectly, like a Python or Node script that opens files itself". The vendor's control for this is operating-system limits: "To add operating system limits on sandboxed shell commands, enable the sandbox and turn off the unsandboxed retry." And: "For filesystem and network enforcement that doesn't depend on the command text, use sandboxing."
+- How comparable systems handle it: the vendor's page above confines the agent with an operating-system boundary (the sandbox), not with command-text filters; no other published account was found in the pages read.
+
+**Options:**
+
+- **A: refuse recursive reads of credential folders.** The hook refuses `grep -r` or `-R`, `rg`, `find … -exec cat` and similar commands when the start path, after `cd` and `~` are resolved, is the home folder or a folder that holds a credential folder (`~`, `~/.aws`, `~/.config`, `~/.kube`, `~/.talos`, `~/.ssh` and so on), with the hook's tests extended to cover them.
+    - **Cost:** about 3 agent hours; no money.
+    - **Risk:** a denylist misses forms nobody thought of, such as a bare `grep -r x` run from `~`, `xargs` or scripts.
+    - **Work left:** each new tool or folder needs a new entry.
+    - **Departures:** none, but it falls short of AC-3's enforcement for the forms it misses.
+- **B: allow-list the start paths of recursive searches.** Recursive searches may start only in the five repository clones and the session's scratch folder, with the paths resolved and tests added.
+    - **Cost:** about 4 agent hours; no money.
+    - **Risk:** some legitimate searches elsewhere (`/usr/share`, `/etc`) are refused and need the operator; scripts that open files themselves still get through.
+    - **Work left:** a path added when a real need appears.
+    - **Departures:** none.
+- **C: accept the gap as defense in depth.** The gap is recorded as a controlled deviation in the risk register and the statement of applicability, and the "Enforced by" wording in `AGENTS.md` is corrected; the project relies on the auto-mode classifier and on the later move of agents to a separate operating-system account.
+    - **Cost:** about 1 agent hour; no money.
+    - **Risk:** one command can print a credential into the session today.
+    - **Work left:** the operating-system account must be built.
+    - **Departures:** from AC-3 and LLM06's downstream authorization, until that account exists.
+
+**Recommendation: B.** AC-6 allows only "authorized accesses … that are necessary to accomplish assigned organizational tasks". The agents' recursive searches are needed only in the clones and the scratch folder, so an allow-list matches the standard, and a denylist (A) does not. Neither A nor B closes the subprocess route that the vendor names; with A or B, an improvements-list row is added in the same change to keep the sandbox or separate-account work as the complete control, which the vendor's page names as operating-system limits.
+
+Reply: **Credential grep: <letter>**
+
 ## Tasks
 
 - [x] Decision 3 answered and recorded in the decision log, with I1-56 and the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) note rewritten
 - [x] Decision 2 answered and recorded in the decision log, with the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) Update note
 - [x] Decisions 1, 4, 5 and 6 answered and recorded here and in the decision log, with the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) Update note for decision 5 and [I1-216](../../phase-1-russetleaf-dev/improvements.md#the-list) for the build
 - [x] Decision 1: the hook prose replaced by one sentence and a pointer per rule, each hook's docstring checked against the removed prose, and the four contradictions resolved in favor of the code (docstrings completed in [pull request #903](https://github.com/russetleaf/russetleaf-docs/pull/903), the prose replaced in [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902), both 2026-12-30; the audit's record is under [Outcome](#outcome))
-- [ ] Decision 4: rule 3 reworded, and `tools/check_agents_size.py` with its test, in pre-commit and the shared `doc-checks` workflow (warning until the file is under 24 KiB): rule 3, the check, its test, its pre-commit hook and [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) merged in [pull request #904](https://github.com/russetleaf/russetleaf-docs/pull/904) and [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902); left: the `doc-checks` workflow step, and the switch to `--fail` (see [Outcome](#outcome))
+- [ ] Decision 4: rule 3 reworded, and `tools/check_agents_size.py` with its test, in pre-commit and the shared `doc-checks` workflow (warning until the file is under 24 KiB): rule 3, the check, its test, its pre-commit hook and [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) merged in [pull request #904](https://github.com/russetleaf/russetleaf-docs/pull/904) and [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902), and the pre-commit hook switched to `--fail` on 2026-12-30; left: the `doc-checks` workflow step (see [Outcome](#outcome))
 - [x] Decision 5: the merge rule's **Always** and **Never** lines in `AGENTS.md`, the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) Scope sentence and option A's wording, and the guard hook's refusal of `gh pr merge` on a filled **Change** section, with its test (the hook check merged in [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905), 2026-12-30)
 - [ ] Decision 6: [`docs/agents/README.md`](../../agents/README.md) with its new ADR and the `nav` and plan-table entries, the shared-rule check in `doc-checks`, and the other four repositories' `AGENTS.md` cut to their own rules and the pointer: the README, [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) and the entries merged in [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902) and [pull request #904](https://github.com/russetleaf/russetleaf-docs/pull/904); the four trims merged in [`russetleaf-gitops` #145](https://github.com/russetleaf/russetleaf-gitops/pull/145), [`russetleaf-infra` #201](https://github.com/russetleaf/russetleaf-infra/pull/201), [`russetleaf-wordpress` #47](https://github.com/russetleaf/russetleaf-wordpress/pull/47) and [`russetleaf-llm-summarizer` #13](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/13), with the trims decisions recorded in [pull request #920](https://github.com/russetleaf/russetleaf-docs/pull/920); left: the shared-rule check, and the README's generated part (see [Outcome](#outcome))
 - [x] The `handoff` skill and the style guide's merged "Setup guides" section, built with the same change, and the trial that Claude Code lists the linked skill (falling back to option A if it does not): merged in [pull request #900](https://github.com/russetleaf/russetleaf-docs/pull/900); the trial passed, Claude Code listing `handoff` from the link `.claude/skills/handoff` (observed 2026-12-30), so option B stands
@@ -365,10 +403,11 @@ Answer: **Hook workarounds: E** (the operator, 2026-12-30).
 
 **Decision 1's audit, as the record shows:** [pull request #903](https://github.com/russetleaf/russetleaf-docs/pull/903) states that it completed the docstrings of `tools/claude_guard_hook.py`, `tools/claude_open_items_hook.py` and `tools/claude_usage.py` against the prose then in `AGENTS.md`, "so that the `AGENTS.md` edit [...] removes no information", describing the code where the two differed, and that the four contradictions were gone. It merged before [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902) removed the prose. The reviewer's read of #902 compared the old and new rule text, not the docstrings, and restored the rules it found dropped (listed in #902's body); #902 also left one docstring line naming `AGENTS.md`, since corrected to name `CLAUDE.md` and the skill. No separate report of a docstring audit after #902 is in `russetleaf-agent-state`. A spot check on 2026-12-30 of the figures and terms the removed prose gave (the 0.95 aim, the floor's `ceil` and its cap of 16, the 98% and 90% stops, the 6-hour staleness, the 30- and 60-minute scanner limits, the wait and watch words, the fence languages, the `Example:` and `(not to be run)` exemptions, the `wl-paste -n | cmp -s` form, the `Agents stopped at threshold:` and `No background work available:` lines, the brief's parts, the burn rate and the seven-day window) found each one in the hooks' docstrings or code; `direnv exec`, which no hook checks, is in the `handoff` skill.
 
+**The size check is enforced** (decision 4, answered A; [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)): with `AGENTS.md` at 23,130 bytes, under the 24 KiB budget, the `agents-size` pre-commit hook runs `tools/check_agents_size.py --fail` since 2026-12-30, so a commit that takes the file over the budget fails (decision log, 2026-12-30).
+
 **Left:**
 
-- **The `doc-checks` workflow step for the size check** (decision 4): a signed commit on the local branch `agent/wip/d4-workflow`, not pushed, since agents cannot push workflow files; it waits on the operator's push.
-- **The size check's switch to a failure** (decision 4; [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)): `AGENTS.md` is now under the 24 KiB budget, but the `agents-size` pre-commit hook and the workflow step above still run `tools/check_agents_size.py` without `--fail`, so it only warns.
+- **The `doc-checks` workflow step for the size check** (decision 4): a signed commit, running `tools/check_agents_size.py --fail`, on the local branch `agent/wip/agents-size-fail-ci` (which replaces the warn-only `agent/wip/d4-workflow`), not pushed, since agents cannot push workflow files; it waits on the operator's push.
 - **The shared-rule check** in `doc-checks` (decision 6): being built.
 - **The README's generated part** (decision 6, "generated in part from the files so it cannot drift"): being built.
 - **`omitClaudeMd` for the read-only agents:** [answered A](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents) by the operator on 2026-12-30 (brief 287); option A is built in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991), which the operator merges; the trial run of the verifier passed on 2026-12-30 (see [Tasks](#tasks)).

@@ -36,7 +36,7 @@ The operator answered decision 4 of the [`AGENTS.md` restructure](../../specs/ph
 
 The [agent setup README](../../agents/README.md) (decision 6), holds the layers, the size budget, the list of exceptions kept in memory (moved out of `AGENTS.md`) and the index of every rule with the layer it lives in.
 
-**`AGENTS.md` has a budget of 24 KiB (24,576 bytes).** It leaves room under Codex's 32 KiB for nested `AGENTS.md` files and the user's own instructions, and keeps the file well under the 40,000 characters at which Claude Code warns. `tools/check_agents_size.py` prints the file's size and runs in pre-commit and in the shared `doc-checks` workflow, so all five working repositories get it. Until decisions 1 to 3 of the restructure bring the file under the budget, the check only warns; the change that brings it under adds `--fail`, after which a file over the budget fails the check.
+**`AGENTS.md` has a budget of 24 KiB (24,576 bytes).** It leaves room under Codex's 32 KiB for nested `AGENTS.md` files and the user's own instructions, and keeps the file well under the 40,000 characters at which Claude Code warns. `tools/check_agents_size.py` prints the file's size and runs in pre-commit and in the shared `doc-checks` workflow, so all five working repositories get it. The check only warned until decisions 1 to 3 of the restructure brought the file under the budget; it now runs with `--fail`, so a file over the budget fails the check (decision log, 2026-12-30).
 
 ## Alternatives considered
 
@@ -48,7 +48,7 @@ The [agent setup README](../../agents/README.md) (decision 6), holds the layers,
 
 - New rules land where they apply, and a rule that no longer fits the budget moves to another layer rather than being dropped.
 - The size is measured on every commit that touches `AGENTS.md` and in CI, rather than noticed when a model misses a rule.
-- Until the restructure is built the check warns on every run, since the file is about 67 KiB.
+- The check warned on every run until the restructure was built, since the file was about 67 KiB; since the restructure brought it to about 23 KB, a commit that takes it over the budget fails.
 - A rule kept in a skill loads only when Claude Code or Codex matches the skill's description, so a turn may miss it; a rule that must hold every time goes to a hook instead.
 
 ## When to revisit
