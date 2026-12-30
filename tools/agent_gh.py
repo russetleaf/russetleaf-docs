@@ -1,0 +1,296 @@
+#!/usr/bin/python3 -I
+# This program is licensed under the terms of the GNU General Public License v3.0.
+"""rl-agent-gh: run one `gh pr` command as the GitHub App russetleaf-agent-push.
+
+Decision brief 259, option D (the operator's answer of 2026-12-30): agents open, edit and merge
+pull requests as a GitHub App, never through the operator's own `gh` sign-in, so the operator is
+no longer the author of an agent's pull request, can approve it, and GitHub itself can refuse an
+agent's merge of a production change (a required check and rulesets, built separately). This
+command is the brief's `gh` wrapper for agents, part (d); the guard hook's refusal of the
+operator's sign-in for the same commands is part (e) (tools/claude_guard_hook.py, once the App
+is in force).
+
+PENDING brief 259 sub-decision (agent-merge-gate spec): Pull requests write. The App holds
+Contents write and Metadata only (agent push credential spec, decision 2 A); the permission sets
+below that name `pull_requests` need the App's permissions widened, a category 1 decision the
+operator has not yet made. Until then GitHub refuses those tokens and this command fails before
+running gh.
+
+Modeled on tools/agent_push.py (rl-agent-push), whose code it shares rather than copies: it loads
+rl-agent-push's module (agent_push.py beside it in the repository, or the installed
+rl-agent-push) and agent_push_token.py from its own folder by path, never through sys.path, and
+uses their clone checks, isolated environment, token minting, revocation and log. Usage, inside a
+clone of one of the App's five repositories:
+
+  rl-agent-gh pr create --title <title> --body-file <file> [--draft] [--base <b>] [--head <h>]
+  rl-agent-gh pr edit <number> [gh pr edit flags]
+  rl-agent-gh pr merge <number> --squash [--auto] [--subject <s>] [--body-file <file>]
+  rl-agent-gh pr view <number> [--json <fields>]
+  rl-agent-gh pr list [gh pr list flags]
+
+It refuses, minting nothing, unless the command is one of those five; the clone's `origin` is
+the SSH address of one of the five repositories and its own Git configuration holds only
+rl-agent-push's allowlisted settings (gh runs Git, and the token is in Git's environment, so no
+setting may run a program); and no word names another repository (-R/--repo), opens a browser
+(-w/--web), groups short flags (`-sd`), or, by command: for `pr create`, fills the body from the
+commits (--fill, -f and the like: the pull-request template is the body) or has no --title and
+--body-file; for `pr merge`, bypasses the branch rules (--admin), deletes the branch (-d,
+--delete-branch: deleting agent branches is left to the operator) or uses another method than a
+squash (--merge, --rebase), or names no --squash. Then it:
+
+  1. mints an installation token for that one repository with only the permissions the command
+     needs (PERMISSIONS): Pull requests write for `pr create` and `pr edit`; Pull requests write
+     and Contents write for `pr merge`; Pull requests read for `pr view` and `pr list`;
+  2. runs gh, found only at a fixed path (GH_CANDIDATES), never through PATH, with GH_TOKEN set
+     only in that child's environment, never on a command line or in a file; the environment is
+     rl-agent-push's allowlist (an empty temporary HOME, PATH=/usr/bin:/bin, the C.UTF-8 locale,
+     no system Git configuration, no terminal prompt) plus GH_CONFIG_DIR in that empty home (so
+     no alias, extension or stored sign-in of the operator's is read), GH_HOST=github.com,
+     GH_REPO=russetleaf/<repository>, GH_PROMPT_DISABLED, the update notifiers off and NO_COLOR;
+     nothing else from the caller passes;
+  3. revokes the token (DELETE /installation/token), whatever gh's result;
+  4. appends one line to ~/.local/state/russetleaf/agent-gh.log: the time (UTC), the
+     repository, the command (`pr <subcommand>`), its first operand and the result, never the
+     token.
+
+GitHub, "Permissions required for GitHub Apps"
+(https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps), read
+2026-12-30: under "Repository permissions for 'Pull requests'", "`POST /repos/{owner}/{repo}/pulls`
+| write", "`PATCH /repos/{owner}/{repo}/pulls/{pull_number}` | write" and
+"`GET /repos/{owner}/{repo}/pulls` | read"; under "Repository permissions for 'Contents'",
+"`PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge` | write". The GitHub CLI manual
+(https://cli.github.com/manual/gh_help_environment), read 2026-12-30: GH_TOKEN, "an
+authentication token that will be used when a command targets `github.com`, a subdomain of
+`ghe.com`" and "takes precedence over previously stored credentials"; GH_REPO, "specify the
+GitHub repository in the `[HOST/]OWNER/REPO` format for commands that otherwise operate on a
+local repository."; GH_CONFIG_DIR, "the directory where gh will store configuration files.";
+GH_PROMPT_DISABLED, "set to any value to disable interactive prompting in the terminal."
+
+The workstation installs gh with mise, under the home folder, which an agent can write; a gh
+replaced there would see the token. The token is bounded by GitHub (one repository, the
+command's permissions, an hour at most, revoked after the run) and the App holds no bypass, so
+this is a residual risk recorded here, not a boundary this command claims.
+
+Exit codes: gh's own exit code once it ran and the token was revoked; 1 the token could not be
+minted; 2 refused before anything was sent; 3 a token was minted but could not be revoked,
+whatever gh's result (it stays valid until it expires, at most an hour: the agent reports it to
+the operator); 64 usage.
+"""
+import datetime
+import glob
+import importlib.machinery
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+def load_module(name, candidates):
+    """Load a module from the first of `candidates` (file names in this file's own folder) that
+    exists, by path, never through sys.path."""
+    if name in sys.modules:
+        return sys.modules[name]
+    for candidate in candidates:
+        path = os.path.join(HERE, candidate)
+        if os.path.isfile(path):
+            loader = importlib.machinery.SourceFileLoader(name, path)
+            spec = importlib.util.spec_from_loader(name, loader)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module
+            loader.exec_module(module)
+            return module
+    raise ImportError(f"{name} is not beside {os.path.basename(__file__)} ({', '.join(candidates)})")
+
+
+apt = load_module("agent_push_token", ("agent_push_token.py",))
+ap = load_module("agent_push", ("agent_push.py", "rl-agent-push"))
+
+OWNER = ap.OWNER
+# The permissions each command's token asks for, and nothing else. PENDING brief 259
+# sub-decision (agent-merge-gate spec): Pull requests write.
+PERMISSIONS = {
+    "create": {"pull_requests": "write"},
+    "edit": {"pull_requests": "write"},
+    "merge": {"pull_requests": "write", "contents": "write"},
+    "view": {"pull_requests": "read"},
+    "list": {"pull_requests": "read"},
+}
+# gh by fixed paths only, never found through PATH: the package's, then mise's current install.
+GH_CANDIDATES = ("/usr/bin/gh", "~/.local/share/mise/installs/gh/latest/bin/gh",
+                 "~/.local/share/mise/installs/gh/latest/*/bin/gh")
+GH_TIMEOUT = 300  # seconds
+# Words refused in every command, and the prefixes of their attached forms.
+REFUSED_ALWAYS = {"-R", "--repo", "-w", "--web"}
+REFUSED_PREFIXES = ("--repo=", "--web=")
+REFUSED_BY_COMMAND = {
+    "create": {"-f", "--fill", "--fill-first", "--fill-verbose"},
+    "merge": {"--admin", "-d", "--delete-branch", "-m", "--merge", "-r", "--rebase"},
+}
+REQUIRED_BY_COMMAND = {
+    "create": ({"-t", "--title"}, {"-F", "--body-file"}),
+    "merge": ({"-s", "--squash"},),
+}
+
+EXIT_FAILED, EXIT_REFUSED, EXIT_NOT_REVOKED, EXIT_USAGE = 1, 2, 3, 64
+USAGE = ("Usage: rl-agent-gh pr create --title <title> --body-file <file> [flags]\n"
+         "       rl-agent-gh pr edit <number> [flags]\n"
+         "       rl-agent-gh pr merge <number> --squash [flags]\n"
+         "       rl-agent-gh pr view <number> [flags]\n"
+         "       rl-agent-gh pr list [flags]")
+
+
+class Refused(Exception):
+    """The command is refused before anything is sent."""
+
+
+def check_args(args):
+    """Check a `pr` command's words; return its subcommand. Raises Refused."""
+    if len(args) < 2 or args[0] != "pr" or args[1] not in PERMISSIONS:
+        raise Refused("only `pr create`, `pr edit`, `pr merge`, `pr view` and `pr list` are run")
+    subcommand, words = args[1], args[2:]
+    flags = set()
+    for word in words:
+        name = word.split("=", 1)[0] if word.startswith("--") else word
+        if name in REFUSED_ALWAYS or word.startswith(REFUSED_PREFIXES) \
+                or (word.startswith("-R") and not word.startswith("--")):
+            raise Refused(f"{word!r}: the repository is the clone's own, and no browser is opened")
+        if len(word) > 2 and word[0] == "-" and word[1] != "-":
+            raise Refused(f"{word!r}: give each short flag and its value as separate words")
+        if name in REFUSED_BY_COMMAND.get(subcommand, ()):
+            raise Refused(f"{word!r} is not used with `pr {subcommand}`")
+        flags.add(name)
+    for required in REQUIRED_BY_COMMAND.get(subcommand, ()):
+        if not flags & required:
+            raise Refused(f"`pr {subcommand}` needs {' or '.join(sorted(required))}")
+    return subcommand
+
+
+def find_gh(home=None):
+    """Return the real path of gh from GH_CANDIDATES, or raise Refused."""
+    home = home or os.path.expanduser("~")
+    for candidate in GH_CANDIDATES:
+        pattern = os.path.join(home, candidate[2:]) if candidate.startswith("~/") else candidate
+        for path in sorted(glob.glob(pattern)):
+            real = os.path.realpath(path)
+            if os.path.isfile(real) and os.access(real, os.X_OK):
+                return real
+    raise Refused("gh is not installed at " + ", ".join(GH_CANDIDATES))
+
+
+def gh_env(home, repository, token):
+    """Return gh's environment: rl-agent-push's allowlist, gh's own settings in the empty home,
+    and the token, only here."""
+    env = ap.isolated_env(home)
+    env.update({"GH_CONFIG_DIR": os.path.join(home, "gh"), "GH_HOST": ap.PUSH_HOST,
+                "GH_REPO": f"{OWNER}/{repository}", "GH_PROMPT_DISABLED": "1",
+                "GH_NO_UPDATE_NOTIFIER": "1", "GH_NO_EXTENSION_UPDATE_NOTIFIER": "1",
+                "GH_SPINNER_DISABLED": "1", "NO_COLOR": "1", "GH_TOKEN": token})
+    return env
+
+
+def preflight(home, run=subprocess.run):
+    """Check the clone as rl-agent-push does (origin, allowlisted settings); return the
+    repository. Raises Refused."""
+    env = ap.isolated_env(home)
+    try:
+        repository = ap.origin_repository(env, run)
+        names = ap.git(["config", "--list", "--name-only", "-z"], env, run).split("\0")
+    except ap.Refused as error:
+        raise Refused(str(error)) from None
+    other = sorted({name for name in names if name and not ap.ALLOWED_SETTING.fullmatch(name.lower())})
+    if other:
+        raise Refused("the clone's Git configuration has settings outside the allowlist: "
+                      + ", ".join(other))
+    return repository
+
+
+def run_gh(gh, args, home, repository, token, run=subprocess.run):
+    """Run gh with the token in its environment only; return (code, stdout, stderr, result)."""
+    try:
+        result = run([gh, *args], env=gh_env(home, repository, token), stdin=subprocess.DEVNULL,
+                     capture_output=True, text=True, timeout=GH_TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return 124, "", "", "failed: gh timed out"
+    except OSError as error:
+        return 127, "", "", f"failed: gh did not run ({type(error).__name__})"
+    out, err = ap.scrub(result.stdout or "", token), ap.scrub(result.stderr or "", token)
+    return result.returncode, out, err, "done" if result.returncode == 0 else \
+        f"failed: gh exit {result.returncode}"
+
+
+def gh_with_token(gh, args, subcommand, home, repository, token_api, run):
+    """Mint a token with the command's permissions, run gh, and revoke it; return
+    (code, stdout, stderr, result, revoked)."""
+    try:
+        app_id, installation_id = token_api.read_app_ids()
+        token = token_api.mint(app_id, installation_id, repository,
+                               permissions=PERMISSIONS[subcommand])
+    except apt.NotRevoked as error:
+        return EXIT_FAILED, "", "", f"failed: {error}; {ap.REVOKE_FAILED}", False
+    except apt.TokenError as error:
+        return EXIT_FAILED, "", "", f"failed: {error}", True
+    code, out, err, result = EXIT_FAILED, "", "", "failed: gh did not run"
+    try:
+        code, out, err, result = run_gh(gh, args, home, repository, token.value, run)
+    finally:
+        try:
+            token_api.revoke(token)
+        except apt.TokenError as error:
+            err = (err + "\n" if err else "") + f"rl-agent-gh: {error}"
+            result, revoked = f"{result}; {ap.REVOKE_FAILED}", False
+        else:
+            revoked = True
+    return code, out, err, result, revoked
+
+
+def first_operand(args):
+    """Return the first word after the subcommand that is not a flag, for the log, or '-'."""
+    return next((word for word in args[2:] if not word.startswith("-")), "-")
+
+
+def main(argv=None, run=subprocess.run, token_api=None, environ=None, gh=None):
+    """Run rl-agent-gh; return the exit code."""
+    environ = os.environ if environ is None else environ
+    argv = sys.argv if argv is None else argv
+    token_api = apt if token_api is None else token_api
+    args = argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(USAGE, file=sys.stderr)
+        return EXIT_USAGE
+    user_home = environ.get("HOME") or os.path.expanduser("~")
+    log_path = os.path.join(user_home, ".local", "state", "russetleaf", "agent-gh.log")
+    try:
+        subcommand = check_args(args)
+        gh = gh or find_gh(user_home)
+    except Refused as error:
+        print(f"rl-agent-gh: refused: {error}", file=sys.stderr)
+        return EXIT_REFUSED
+    with tempfile.TemporaryDirectory(prefix="rl-agent-gh-") as home:
+        try:
+            repository = preflight(home, run)
+        except Refused as error:
+            print(f"rl-agent-gh: refused: {error}", file=sys.stderr)
+            return EXIT_REFUSED
+        code, out, err, result, revoked = EXIT_FAILED, "", "", "failed: not run", True
+        try:
+            code, out, err, result, revoked = gh_with_token(gh, args, subcommand, home, repository,
+                                                            token_api, run)
+        finally:
+            ap.append_log(log_path, repository, f"pr {subcommand}", first_operand(args), result,
+                          now=datetime.datetime.now(datetime.timezone.utc))
+    if out:
+        sys.stdout.write(out if out.endswith("\n") else out + "\n")
+    if err:
+        print(err.rstrip(), file=sys.stderr)
+    if not revoked:
+        print("rl-agent-gh: the token was NOT revoked: it stays valid until it expires (at most "
+              "an hour). Report this to the operator.", file=sys.stderr)
+        return EXIT_NOT_REVOKED
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

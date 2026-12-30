@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import claude_guard_hook  # noqa: E402
@@ -1006,6 +1007,109 @@ class MergeCheckTest(unittest.TestCase):
                      'Not a production change.. really', '**Not a production change**, deploys X'):
             with self.subTest(line=line):
                 self.assertTrue(claude_guard_hook.change_section_filled(f'## Change\n\n{line}\n\n## Checklist\n'))
+
+
+class AgentAppTest(unittest.TestCase):
+    """Decision brief 259, option D, part (e): the operator's sign-in refused for pull-request
+    writes once the agents' App is in force, and nothing changed before."""
+
+    PR_WRITES = ('gh pr create --title t --body-file f', 'gh pr edit 12 --add-label x', 'gh pr merge 12 --squash',
+                 '/usr/bin/gh pr create --title t --body-file f', 'gh -R russetleaf/russetleaf-infra pr merge 3',
+                 'gh pr --repo russetleaf/x edit 4', 'GH_REPO=x gh pr create --title t --body-file f',
+                 'cd docs && gh pr create --title t --body-file f', 'timeout 60 gh pr merge 1 --squash',
+                 'bash -c "gh pr create --title t --body-file f"', "sh -c 'gh pr edit 1 --body x'",
+                 'echo x; gh pr merge 2')
+    ALLOWED = ('gh pr view 12 --json body', 'gh pr checks 12', 'gh pr list', 'gh pr diff 3', 'gh issue create',
+               'rl-agent-gh pr create --title t --body-file f', 'rl-agent-gh pr edit 12 --add-label x',
+               '~/.local/bin/rl-agent-gh pr create --title t --body-file f', "grep -rn 'gh pr create' docs/",
+               'git add tools/agent_gh.py', 'python3 -m unittest tools.tests.test_agent_gh', 'cat tools/agent_gh.py')
+
+    def setUp(self):
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+
+    def in_force(self):
+        marker = Path(self.home.name, claude_guard_hook.APP_MARKER)
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+
+    def test_the_marker_or_the_flag_puts_the_app_in_force(self):
+        home = self.home.name
+        self.assertFalse(claude_guard_hook.app_in_force({}, home))
+        self.assertFalse(claude_guard_hook.app_in_force({'RL_AGENT_APP_IN_FORCE': '0'}, home))
+        self.assertTrue(claude_guard_hook.app_in_force({'RL_AGENT_APP_IN_FORCE': '1'}, home))
+        self.in_force()
+        self.assertTrue(claude_guard_hook.app_in_force({}, home))
+
+    def test_pull_request_writes_through_the_operators_sign_in_are_refused(self):
+        for command in self.PR_WRITES:
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(claude_guard_hook.agent_app_refusal(command, run=gh),
+                                 claude_guard_hook.AGENT_GH_REASON)
+                self.assertEqual(gh.calls, [])
+
+    def test_reads_and_the_wrapper_are_allowed(self):
+        for command in self.ALLOWED:
+            with self.subTest(command=command):
+                self.assertIsNone(claude_guard_hook.agent_app_refusal(command, run=FakeGh(NOT_PRODUCTION_BODY)))
+
+    def test_a_wrapper_merge_gets_the_production_change_check(self):
+        gh = FakeGh(FILLED)
+        self.assertEqual(claude_guard_hook.agent_app_refusal('rl-agent-gh pr merge 12 --squash', run=gh),
+                         claude_guard_hook.PRODUCTION_REASON)
+        self.assertEqual(gh.calls[0][0], ['gh', 'pr', 'view', '12', '--json', 'body'])
+        self.assertIsNone(claude_guard_hook.agent_app_refusal('rl-agent-gh pr merge 12 --squash',
+                                                              run=FakeGh(NOT_PRODUCTION_BODY)))
+        self.assertEqual(claude_guard_hook.agent_app_refusal('rl-agent-gh pr merge 12 --squash',
+                                                             run=FakeGh(returncode=1)),
+                         claude_guard_hook.MERGE_FETCH_REASON)
+
+    def test_the_source_copy_and_the_marker_are_refused(self):
+        for command in ('python3 tools/agent_gh.py pr merge 12 --squash', './tools/agent_gh.py pr create',
+                        'python3 -I "tools/agent_gh.py" pr edit 1'):
+            with self.subTest(command=command):
+                self.assertEqual(claude_guard_hook.agent_app_refusal(command, run=FakeGh(NOT_PRODUCTION_BODY)),
+                                 claude_guard_hook.AGENT_GH_SOURCE_REASON)
+        for command in ('rm ~/.config/russetleaf/agent-app-in-force', 'mv ~/.config/russetleaf/agent-app-in-force x'):
+            with self.subTest(command=command):
+                self.assertEqual(claude_guard_hook.agent_app_refusal(command),
+                                 claude_guard_hook.APP_MARKER_REASON)
+        self.assertEqual(claude_guard_hook.marker_refusal({'file_path': '/h/.config/russetleaf/agent-app-in-force'}),
+                         claude_guard_hook.APP_MARKER_REASON)
+        self.assertIsNone(claude_guard_hook.marker_refusal({'file_path': '/h/docs/x.md'}))
+
+    def decide(self, event, environ):
+        original = claude_guard_hook.merge_refusal
+        claude_guard_hook.merge_refusal = lambda command, cwd=None, run=None: None
+        try:
+            with mock.patch.dict(os.environ, environ, clear=False):
+                return claude_guard_hook.decide(event)
+        finally:
+            claude_guard_hook.merge_refusal = original
+
+    def test_before_the_marker_exists_nothing_changes(self):
+        environ = {'HOME': self.home.name, 'RL_AGENT_APP_IN_FORCE': ''}
+        for command in self.PR_WRITES + ('rm ~/.config/russetleaf/agent-app-in-force',
+                                         'python3 tools/agent_gh.py pr merge 1 --squash'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.decide({'tool_name': 'Bash', 'tool_input': {'command': command}}, environ))
+        self.assertIsNone(self.decide({'tool_name': 'Write', 'tool_input': {
+            'file_path': os.path.join(self.home.name, claude_guard_hook.APP_MARKER), 'content': ''}}, environ))
+
+    def test_decide_refuses_once_the_app_is_in_force(self):
+        self.in_force()
+        environ = {'HOME': self.home.name, 'RL_AGENT_APP_IN_FORCE': ''}
+        self.assertEqual(self.decide({'tool_name': 'Bash', 'tool_input': {'command': 'gh pr create --title t'}},
+                                     environ), claude_guard_hook.AGENT_GH_REASON)
+        self.assertEqual(self.decide({'tool_name': 'Read', 'tool_input': {
+            'file_path': os.path.join(self.home.name, claude_guard_hook.APP_MARKER)}}, environ),
+            claude_guard_hook.APP_MARKER_REASON)
+        self.assertIsNone(self.decide({'tool_name': 'Bash', 'tool_input': {'command': 'gh pr view 1'}}, environ))
+
+    def test_the_marker_and_the_flag_are_documented(self):
+        for text in ('~/.config/russetleaf/agent-app-in-force', 'RL_AGENT_APP_IN_FORCE=1', 'rl-agent-gh'):
+            self.assertIn(text, claude_guard_hook.__doc__)
 
 
 if __name__ == '__main__':

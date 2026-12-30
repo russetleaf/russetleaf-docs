@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+# This program is licensed under the terms of the GNU General Public License v3.0.
+"""Tests for agent_gh.py (rl-agent-gh): Git, gh and the token calls stubbed, no network, no key."""
+import contextlib
+import io
+import os
+import secrets
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import agent_gh as ag  # noqa: E402
+import agent_push as ap  # noqa: E402
+import agent_push_token as apt  # noqa: E402
+
+ORIGIN = "git@github.com:russetleaf/russetleaf-docs.git"
+ALLOWED = ["core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates",
+           "remote.origin.url", "remote.origin.fetch", "branch.main.remote", "branch.main.merge",
+           "user.name", "user.email", "user.signingkey", "commit.gpgsign", "gpg.format"]
+GH = "/opt/fake/gh"
+CREATE = ["pr", "create", "--title", "t", "--body-file", "body.md", "--draft"]
+MERGE = ["pr", "merge", "12", "--squash"]
+
+
+def fake_token():
+    return "ghs_" + secrets.token_urlsafe(27)
+
+
+class FakeRun:
+    """Stands in for subprocess.run: answers the Git commands and records the gh call."""
+
+    def __init__(self, origin=ORIGIN, names=None, gh_code=0, gh_out="https://github.com/x/pull/1\n",
+                 gh_err="", gh_raises=None):
+        self.origin = origin
+        self.names = "".join(name + "\0" for name in (ALLOWED if names is None else names))
+        self.gh_code, self.gh_out, self.gh_err, self.gh_raises = gh_code, gh_out, gh_err, gh_raises
+        self.calls = []
+
+    def __call__(self, args, env=None, **kwargs):
+        self.calls.append((list(args), dict(env or {}), kwargs))
+        if args[0] == ap.GIT:
+            if args[1:4] == ["config", "--get", "remote.origin.url"]:
+                return subprocess.CompletedProcess(args, 0, self.origin + "\n", "")
+            if args[1:3] == ["config", "--list"]:
+                return subprocess.CompletedProcess(args, 0, self.names, "")
+            return subprocess.CompletedProcess(args, 1, "", "")
+        if self.gh_raises:
+            raise self.gh_raises
+        return subprocess.CompletedProcess(args, self.gh_code, self.gh_out, self.gh_err)
+
+    def gh_calls(self):
+        return [call for call in self.calls if call[0][0] != ap.GIT]
+
+
+class FakeTokenApi:
+    """Stands in for agent_push_token: records the permissions asked for and the revocation."""
+
+    def __init__(self, mint_error=None, revoke_error=None):
+        self.token = apt.InstallationToken(fake_token(), "russetleaf-docs", "2027-01-15T09:00:00Z")
+        self.mint_error, self.revoke_error = mint_error, revoke_error
+        self.minted, self.revoked = [], []
+
+    def read_app_ids(self):
+        return "123", "456"
+
+    def mint(self, app_id, installation_id, repository, permissions=None):
+        self.minted.append((repository, permissions))
+        if self.mint_error:
+            raise self.mint_error
+        return self.token
+
+    def revoke(self, token):
+        self.revoked.append(token)
+        if self.revoke_error:
+            raise self.revoke_error
+
+
+class AgentGhTest(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.TemporaryDirectory()
+        self.addCleanup(self.home.cleanup)
+        self.environ = {"HOME": self.home.name, "GH_TOKEN": "operator", "GITHUB_TOKEN": "operator",
+                        "GH_CONFIG_DIR": "/home/operator/.config/gh", "LD_PRELOAD": "/tmp/x.so",
+                        "PATH": "/tmp/evil:/usr/bin"}
+
+    def main(self, args, run=None, api=None):
+        run = run or FakeRun()
+        api = api or FakeTokenApi()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ag.main(["rl-agent-gh", *args], run=run, token_api=api, environ=self.environ, gh=GH)
+        return code, out.getvalue(), err.getvalue(), run, api
+
+    def log(self):
+        path = Path(self.home.name, ".local", "state", "russetleaf", "agent-gh.log")
+        return path.read_text() if path.exists() else ""
+
+    def test_each_command_asks_only_for_its_own_permissions(self):
+        cases = {("pr", "create", "--title", "t", "--body-file", "b"): {"pull_requests": "write"},
+                 ("pr", "edit", "12", "--add-label", "x"): {"pull_requests": "write"},
+                 ("pr", "merge", "12", "--squash"): {"pull_requests": "write", "contents": "write"},
+                 ("pr", "view", "12", "--json", "body"): {"pull_requests": "read"},
+                 ("pr", "list",): {"pull_requests": "read"}}
+        for args, permissions in cases.items():
+            with self.subTest(args=args):
+                code, _, _, run, api = self.main(list(args))
+                self.assertEqual(code, 0)
+                self.assertEqual(api.minted, [("russetleaf-docs", permissions)])
+                self.assertEqual(api.revoked, [api.token])
+                self.assertEqual(run.gh_calls()[0][0], [GH, *args])
+
+    def test_every_permission_set_is_one_mint_accepts(self):
+        for permissions in ag.PERMISSIONS.values():
+            apt.check_permissions(permissions)
+
+    def test_the_token_is_only_in_ghs_environment(self):
+        code, out, err, run, api = self.main(CREATE)
+        self.assertEqual(code, 0)
+        (args, env, kwargs), = run.gh_calls()
+        self.assertEqual(env["GH_TOKEN"], api.token.value)
+        self.assertNotIn(api.token.value, " ".join(args))
+        self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+        for git_args, git_env, _ in run.calls:
+            if git_args[0] == ap.GIT:
+                self.assertNotIn("GH_TOKEN", git_env)
+        self.assertNotIn(api.token.value, out + err + self.log())
+
+    def test_nothing_from_the_callers_environment_passes(self):
+        _, _, _, run, _ = self.main(CREATE)
+        (_, env, _), = run.gh_calls()
+        self.assertNotIn("GITHUB_TOKEN", env)
+        self.assertNotIn("LD_PRELOAD", env)
+        self.assertEqual(env["PATH"], "/usr/bin:/bin")
+        self.assertNotEqual(env["HOME"], self.home.name)
+        self.assertEqual(env["GH_CONFIG_DIR"], os.path.join(env["HOME"], "gh"))
+        self.assertEqual(env["GH_REPO"], "russetleaf/russetleaf-docs")
+        self.assertEqual(env["GH_HOST"], "github.com")
+        self.assertEqual(env["GH_PROMPT_DISABLED"], "1")
+
+    def test_the_token_is_revoked_when_gh_fails_or_raises(self):
+        for run in (FakeRun(gh_code=1, gh_err="GraphQL: refused"),
+                    FakeRun(gh_raises=subprocess.TimeoutExpired("gh", 1)),
+                    FakeRun(gh_raises=FileNotFoundError())):
+            with self.subTest(run=run):
+                code, _, _, _, api = self.main(MERGE, run=run)
+                self.assertNotEqual(code, 0)
+                self.assertNotEqual(code, ag.EXIT_NOT_REVOKED)
+                self.assertEqual(api.revoked, [api.token])
+
+    def test_a_token_gh_repeats_is_masked(self):
+        api = FakeTokenApi()
+        run = FakeRun(gh_out=f"token {api.token.value}\n", gh_err=f"err {api.token.value}")
+        _, out, err, _, _ = self.main(CREATE, run=run, api=api)
+        self.assertNotIn(api.token.value, out + err)
+        self.assertIn("***", out)
+
+    def test_a_failed_revocation_exits_3_and_says_so(self):
+        api = FakeTokenApi(revoke_error=apt.NotRevoked("GitHub did not revoke the token: HTTP 500"))
+        code, _, err, _, _ = self.main(CREATE, api=api)
+        self.assertEqual(code, ag.EXIT_NOT_REVOKED)
+        self.assertIn("NOT revoked", err)
+        self.assertIn("revoke failed", self.log())
+
+    def test_a_mint_failure_runs_no_gh(self):
+        for error, expected in ((apt.TokenError("HTTP 422"), ag.EXIT_FAILED),
+                                (apt.NotRevoked("wider; not revoked"), ag.EXIT_NOT_REVOKED)):
+            with self.subTest(error=error):
+                code, _, _, run, _ = self.main(CREATE, api=FakeTokenApi(mint_error=error))
+                self.assertEqual(code, expected)
+                self.assertEqual(run.gh_calls(), [])
+
+    def test_refused_words_mint_nothing(self):
+        refused = [
+            ["pr", "checkout", "12"], ["api", "repos"], ["pr"], ["repo", "view"],
+            ["pr", "view", "12", "-R", "russetleaf/russetleaf-infra"],
+            ["pr", "view", "12", "--repo=russetleaf/russetleaf-infra"],
+            ["pr", "view", "12", "-Rrusset/x"], ["pr", "view", "12", "--web"], ["pr", "list", "-w"],
+            ["pr", "create", "--title", "t", "--body-file", "b", "--fill"],
+            ["pr", "create", "--title", "t", "-f"], ["pr", "create", "--title", "t"],
+            ["pr", "create", "--body-file", "b"],
+            ["pr", "merge", "12", "--squash", "--admin"], ["pr", "merge", "12", "--squash", "-d"],
+            ["pr", "merge", "12", "--squash", "--delete-branch=true"], ["pr", "merge", "12", "--rebase"],
+            ["pr", "merge", "12"], ["pr", "merge", "12", "-sd"], ["pr", "merge", "12", "--merge"],
+        ]
+        for args in refused:
+            with self.subTest(args=args):
+                code, _, err, run, api = self.main(args)
+                self.assertEqual(code, ag.EXIT_REFUSED)
+                self.assertIn("refused", err)
+                self.assertEqual(api.minted, [])
+                self.assertEqual(run.gh_calls(), [])
+
+    def test_a_clone_outside_the_five_or_with_other_settings_is_refused(self):
+        for run in (FakeRun(origin="git@github.com:someone/russetleaf-docs.git"),
+                    FakeRun(origin="https://github.com/russetleaf/russetleaf-docs.git"),
+                    FakeRun(names=ALLOWED + ["core.fsmonitor"]),
+                    FakeRun(names=ALLOWED + ["core.sshcommand"])):
+            with self.subTest(origin=run.origin):
+                code, _, _, _, api = self.main(CREATE, run=run)
+                self.assertEqual(code, ag.EXIT_REFUSED)
+                self.assertEqual(api.minted, [])
+
+    def test_usage(self):
+        for args in ([], ["--help"]):
+            code, _, err, _, _ = self.main(args)
+            self.assertEqual(code, ag.EXIT_USAGE)
+            self.assertIn("Usage", err)
+
+    def test_each_run_is_logged_without_the_token(self):
+        _, _, _, _, api = self.main(MERGE)
+        line = self.log().strip().split("\t")
+        self.assertEqual(line[1:], ["russetleaf-docs", "pr merge", "12", "done"])
+        self.assertNotIn(api.token.value, self.log())
+
+    def test_gh_is_found_at_fixed_paths_only(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home, ".local/share/mise/installs/gh/latest/gh_9_linux_amd64/bin")
+            folder.mkdir(parents=True)
+            gh = folder / "gh"
+            gh.write_text("#!/bin/sh\n")
+            gh.chmod(0o755)
+            original = ag.GH_CANDIDATES
+            try:
+                ag.GH_CANDIDATES = original[1:]
+                self.assertEqual(ag.find_gh(home), str(gh.resolve()))
+                ag.GH_CANDIDATES = ("/nonexistent/gh",)
+                with self.assertRaises(ag.Refused):
+                    ag.find_gh(home)
+            finally:
+                ag.GH_CANDIDATES = original
+
+    def test_the_pending_permission_is_marked(self):
+        self.assertIn("PENDING brief 259 sub-decision (agent-merge-gate spec): Pull requests write",
+                      ag.__doc__)
+        self.assertIn("PENDING brief 259 sub-decision", Path(ag.__file__).read_text())
+
+
+class MintPermissionsTest(unittest.TestCase):
+    """agent_push_token.mint() with a caller's permission set (shared with rl-agent-push)."""
+
+    def request(self, grant, calls):
+        def fake(method, url, bearer, body=None):
+            calls.append((method, body))
+            if method == "POST":
+                return 201, {"token": "ghs_x", "expires_at": "2027", "permissions": grant,
+                             "repositories": [{"name": "russetleaf-docs"}]}
+            return 204, None
+        return fake
+
+    def key(self):
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def test_asks_for_and_accepts_exactly_the_set(self):
+        calls, key = [], self.key()
+        permissions = {"pull_requests": "write", "contents": "write"}
+        token = apt.mint("1", "2", "russetleaf-docs", private_key=key, permissions=permissions,
+                         request=self.request({**permissions, "metadata": "read"}, calls))
+        self.assertEqual(token.value, "ghs_x")
+        self.assertEqual(calls[0][1]["permissions"], permissions)
+
+    def test_a_narrower_or_wider_grant_is_revoked(self):
+        key = self.key()
+        permissions = {"pull_requests": "write"}
+        for grant in ({"pull_requests": "read"}, {"pull_requests": "write", "contents": "write"}, {}):
+            with self.subTest(grant=grant):
+                calls = []
+                with self.assertRaisesRegex(apt.TokenError, "it was revoked"):
+                    apt.mint("1", "2", "russetleaf-docs", private_key=key, permissions=permissions,
+                             request=self.request(grant, calls))
+                self.assertEqual(calls[-1][0], "DELETE")
+
+    def test_a_set_outside_the_allowlist_sends_nothing(self):
+        for permissions in ({}, {"administration": "write"}, {"workflows": "write"},
+                            {"pull_requests": "admin"}, {"contents": "write", "actions": "read"}):
+            with self.subTest(permissions=permissions):
+                calls = []
+                with self.assertRaises(apt.TokenError):
+                    apt.mint("1", "2", "russetleaf-docs", private_key=self.key(),
+                             permissions=permissions, request=self.request({}, calls))
+                self.assertEqual(calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

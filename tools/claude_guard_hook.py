@@ -107,6 +107,23 @@ approval (`required_approving_review_count: 0`). The complete control is a separ
 for agents that cannot merge, or an approval rule on `main` (decision brief 259, the
 operator's decision).
 
+Agents' own GitHub identity (decision brief 259, option D, part (e)): once the App
+russetleaf-agent-push is in force for pull requests, agents open, edit and merge pull requests
+only with rl-agent-gh (tools/agent_gh.py), as the App, never through the operator's own `gh`
+sign-in. The App is in force when the marker file APP_MARKER
+(~/.config/russetleaf/agent-app-in-force, created by the operator once the App holds Pull
+requests write and its rulesets apply) exists, or when the hook's environment has
+RL_AGENT_APP_IN_FORCE=1 (`app_in_force()`). Before either exists, nothing here changes. Once
+it does, `agent_app_refusal()` refuses, before the merge check: a `gh pr create`, `gh pr edit`
+or `gh pr merge` at a command's place (read by `gh_command()`, so global flags such as -R are
+skipped, gh named by any path, with or without an assignment prefix), and the same words as
+text in a command that runs code; running the source copy tools/agent_gh.py rather than the
+installed rl-agent-gh; and any command, or file tool, that names the marker (a speed bump
+against removing it: an agent that removes the marker by other means is the residual risk,
+and the App's own limits on GitHub are the control). An `rl-agent-gh pr merge` gets the same
+production-change check as `gh pr merge` (`merge_refusal()`, read as if it were gh), so the
+operator still merges production changes while the required check of option D is built.
+
 Claude Code's own `permissions.deny` rules in the same settings file cover the file tools
 too; the hook is the second layer, and the only one for Bash command text ("To inspect the
 full command text with your own logic before it runs, use a PreToolUse hook", Claude Code's
@@ -769,7 +786,8 @@ def gh_command(command, position):
     that is quoted, holds a variable, glob or escape, or a flag gh would not take there),
     'refused' (not a built-in command, `gh alias import`, `gh extension exec`), 'bare' (no
     command, or `gh pr` with no subcommand), 'merge' (`gh pr merge`, end where its own words
-    start) or 'other'; repo is the -R/--repo value given before the subcommand."""
+    start), 'pr' (any other `gh pr` subcommand, whose name is returned in place of end) or
+    'other'; repo is the -R/--repo value given before the subcommand."""
     words = []
     while True:
         word = GH_WORD.match(command, position)
@@ -826,7 +844,7 @@ def gh_command(command, position):
         return 'unreadable', None, None
     if words[index][0] == 'merge':
         return 'merge', repo, words[index][1]
-    return 'other', repo, None
+    return 'pr', repo, words[index][0]
 
 
 def merge_target(tail):
@@ -924,6 +942,73 @@ def merge_refusal(command, cwd=None, run=subprocess.run):
     return PRODUCTION_REASON if change_section_filled(body) else None
 
 
+# Agents' own GitHub identity (decision brief 259, option D, part (e)). The marker the operator
+# creates once the App russetleaf-agent-push holds Pull requests write and its rulesets apply
+# (PENDING brief 259 sub-decision, agent-merge-gate spec: Pull requests write), and the
+# environment flag that does the same.
+APP_MARKER = '.config/russetleaf/agent-app-in-force'
+APP_FLAG = 'RL_AGENT_APP_IN_FORCE'
+APP_MARKER_NAME = re.compile(r'agent-app-in-force')
+# The gh pr subcommands that write as the signed-in account: agents run them with rl-agent-gh.
+PR_WRITES = frozenset({'create', 'edit', 'merge'})
+PR_WRITE_TEXT = re.compile(r'(?:^|[^\w./-])(?:\S*/)?gh\s[^;&|\n]*?\bpr\s+(?:create|edit|merge)(?![\w-])')
+# The source copy of rl-agent-gh, run by an interpreter or by its path.
+AGENT_GH_SOURCE = re.compile(r'(?:^|[^\w-])agent_gh\.py[\'"]?\s+[\'"]?pr(?![\w-])')
+# rl-agent-gh at a command's place, read as gh for the production-change check.
+AGENT_GH_AT_COMMAND = re.compile('(' + COMMAND_START + r')(?:[^\s;&|()`]*/)?rl-agent-gh(?=[\s;&|)`]|$)')
+
+AGENT_GH_REASON = ("The agents' GitHub App is in force: pull requests are opened, edited and "
+                   "merged with rl-agent-gh (tools/agent_gh.py, installed as rl-agent-gh), as the "
+                   "App, never through the operator's own gh sign-in (decision brief 259, option D).")
+AGENT_GH_SOURCE_REASON = ("The source copy tools/agent_gh.py is not run: agents use the installed "
+                          "rl-agent-gh, whose merges the production-change check reads.")
+APP_MARKER_REASON = ("The marker that puts the agents' GitHub App in force is created and removed "
+                     "only by the operator.")
+
+
+def app_in_force(environ=None, home=None):
+    """Return True when the agents' App is in force for pull requests: the marker file
+    ~/.config/russetleaf/agent-app-in-force exists, or RL_AGENT_APP_IN_FORCE=1 is set in the
+    hook's environment."""
+    environ = os.environ if environ is None else environ
+    if environ.get(APP_FLAG) == '1':
+        return True
+    home = home or environ.get('HOME') or os.path.expanduser('~')
+    return os.path.lexists(os.path.join(home, APP_MARKER))
+
+
+def agent_app_refusal(command, cwd=None, run=subprocess.run):
+    """Return the reason a Bash command is refused while the agents' App is in force, or None:
+    `gh pr create`, `gh pr edit` or `gh pr merge` through the operator's sign-in, at a command's
+    place or as text in a command that runs code; the source copy tools/agent_gh.py run; the
+    marker named; or an `rl-agent-gh pr merge` of a production change (merge_refusal(), with
+    rl-agent-gh read as gh). Called only when app_in_force() is true."""
+    if APP_MARKER_NAME.search(command):
+        return APP_MARKER_REASON
+    for match in GH_AT_COMMAND.finditer(command):
+        kind, _, detail = gh_command(command, match.end())
+        if kind == 'merge' or (kind == 'pr' and detail in PR_WRITES):
+            return AGENT_GH_REASON
+    unquoted = re.sub(r'[\'"\\]', '', command)
+    if PR_WRITE_TEXT.search(unquoted) and RUNS_CODE.search(command):
+        return AGENT_GH_REASON
+    if AGENT_GH_SOURCE.search(command):
+        return AGENT_GH_SOURCE_REASON
+    as_gh = AGENT_GH_AT_COMMAND.sub(lambda m: m.group(1) + 'gh', command)
+    if as_gh != command:
+        return merge_refusal(as_gh, cwd, run=run)
+    return None
+
+
+def marker_refusal(tool_input):
+    """Return the reason a file tool's call that names the App's marker is refused, or None."""
+    for key in ('file_path', 'notebook_path', 'path', 'glob', 'pattern'):
+        value = tool_input.get(key)
+        if isinstance(value, str) and APP_MARKER_NAME.search(value):
+            return APP_MARKER_REASON
+    return None
+
+
 def decide(event):
     """Return the reason a tool call is refused, or None if it is allowed."""
     tool = event.get('tool_name')
@@ -932,9 +1017,10 @@ def decide(event):
         return "The tool call's input could not be read, so the call is refused."
     if tool == 'Bash':
         command = tool_input.get('command') or ''
-        return check(command) or merge_refusal(command, event.get('cwd'))
+        return check(command) or (app_in_force() and agent_app_refusal(command, event.get('cwd'))) \
+            or merge_refusal(command, event.get('cwd'))
     if tool in FILE_TOOLS:
-        return check_file_tool(tool_input)
+        return check_file_tool(tool_input) or (app_in_force() and marker_refusal(tool_input)) or None
     return None
 
 
