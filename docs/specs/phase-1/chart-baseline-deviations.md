@@ -201,6 +201,8 @@ The values fixes listed as improvements I1-151 to I1-156 (Argo CD, Cilium, the t
     - The CIS items behind the checks are quoted by title in rows S1 to R2: 5.1.11, 5.1.6, 5.7.4 and 5.7.3.
     - How comparable systems handle it: Sidero Labs' [Deploy the Metrics Server](https://docs.siderolabs.com/kubernetes-guides/monitoring-and-observability/deploy-metrics-server), quoted in the [step 3.1 spec](3.1-gitops-argocd.md#pending-decisions-2026-12-29-i1-107-and-i1-63)'s decision 1, installs the same approver manifest and metrics-server unchanged, with the same RBAC.
 
+    Quotes verified 2026-12-30.
+
     **Options:**
 
     - **A: accept S1, S2, S3 and R2 as the rows state them, and keep R1 in the baseline until I1-156.** What gets built: nothing in #58. The decision log records the four accepted rows with their requirement, use and controls, and R1 waits on I1-156, whose Kind is the improvements decision above. Cost: about 0.5 hours, $0. Risk: S1's approval right and the tokens are held to their rows' controls. metrics-server runs without a memory limit and as UID 1000 until I1-156. Work later: I1-156. Departure: from CM-6's approved deviations for R1 until I1-156, since no requirement keeps it.
