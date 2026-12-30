@@ -34,6 +34,8 @@ All six are pending. Decision 6 was added on 2026-12-29 for the Falco rows of st
 
 ### Decision 1 of 6: network policies (9 rows, 27 findings)
 
+Quotes verified 2026-12-30.
+
 **The problem.** Checkov's `CKV2_K8S_6` fails for every pod that no Kubernetes `NetworkPolicy` selects. On `main`, no network policy of either kind selects the pods of Cilium, cert-manager, External Secrets, MariaDB Operator, the monitoring charts, trust-manager, Valkey, `cloudflared`, `smoke`, local-path-provisioner or the control-plane agent, so their traffic is not limited. CoreDNS (row N3) is added to this list by the operator's answer to the step 4.5 spec's CoreDNS decision (2026-12-29, option B), once [`russetleaf-gitops` pull request #64](https://github.com/russetleaf/russetleaf-gitops/pull/64) moves it to Argo CD; step 6.3's branch has its `CiliumNetworkPolicy` `coredns`, not merged. Trivy Operator (row Q2, step 7.2) joins the list once [`russetleaf-gitops` pull request #85](https://github.com/russetleaf/russetleaf-gitops/pull/85) merges, outside the counts in this decision's title; its pod needs the API server, `mirror.gcr.io` and Prometheus, and its scan Jobs the registries of the images they scan. Step 6.3 plans Cilium's policies (default-deny with least-privilege rules), which Checkov cannot see, because its check reads only Kubernetes `NetworkPolicy` objects.
 
 **The standard:**
