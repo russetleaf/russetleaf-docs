@@ -308,7 +308,7 @@ The cluster under audit-log monitoring: in the GuardDuty console, **Protection p
 
 ### Part C18: AWS WAF at the edge and the ALB
 
-The web ACLs are `rl-aws-edge` at the edge ([step 1.2 spec](../specs/phase-3/1.2-always-on-edge.md)) and `rl-aws-alb` on the ALB ([step 1.7 spec](../specs/phase-3/1.7-app-resources-and-permissions.md)) (names pending the naming standard); the rules are `rl-aws-wp-login-rate`, the rate-based rule on `/wp-login.php`, and `rl-aws-xmlrpc-block`, the block on `/xmlrpc.php` (names pending the naming standard).
+The web ACLs are `rl-aws-edge` at the edge ([step 1.2 spec](../specs/phase-3/1.2-always-on-edge.md)) and `rl-aws-alb` on the ALB ([step 1.7 spec](../specs/phase-3/1.7-app-resources-and-permissions.md)); the rules are `rl-aws-wp-login-rate`, the rate-based rule on `/wp-login.php`, and `rl-aws-xmlrpc-block`, the block on `/xmlrpc.php`. The names of the web ACLs and rules are pending the operator under the naming rule of the [step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions)'s decision 3.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://aws.russetleaf.dev/xmlrpc.php
@@ -405,7 +405,7 @@ gh run list -R russetleaf/russetleaf-infra --workflow <Prowler workflow file> --
 
 ### Part C26: Rehearsal of the emergency custom block rule at the edge
 
-Following the AWS WAF section of `emergency-vulnerability.md` (written in this step, checked by the verifier before the demo): a custom block rule `rl-aws-review-block` (name pending the naming standard) on the edge web ACL `rl-aws-edge` for a test path (`/rl-review-block-test`), made in the console as in an emergency and recorded in a test incident thread.
+Following the AWS WAF section of `emergency-vulnerability.md` (written in this step, checked by the verifier before the demo): a custom block rule `rl-aws-review-block` (its name, like the web ACL's, pending the operator under the [step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions)'s decision 3, the naming rule for WAF web ACLs and rules) on the edge web ACL `rl-aws-edge` for a test path (`/rl-review-block-test`), made in the console as in an emergency and recorded in a test incident thread.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://aws.russetleaf.dev/rl-review-block-test
