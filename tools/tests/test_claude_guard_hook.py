@@ -16,6 +16,35 @@ import claude_guard_hook  # noqa: E402
 
 HOOK = Path(__file__).resolve().parents[1] / 'claude_guard_hook.py'
 
+
+def isolate_app_state():
+    """Point HOME at an empty temporary folder and unset RL_AGENT_APP_IN_FORCE until the returned
+    function is called, so app_in_force() never reads the machine's own marker: tests never
+    depend on the machine's state (AGENTS.md, "Bash scripts"). Tests that need the App in force
+    create the marker under their own temporary home."""
+    home = tempfile.TemporaryDirectory()
+    patch = mock.patch.dict(os.environ)
+    patch.start()
+    os.environ['HOME'] = os.path.realpath(home.name)
+    os.environ.pop(claude_guard_hook.APP_FLAG, None)
+
+    def restore():
+        patch.stop()
+        home.cleanup()
+    return restore
+
+
+_restore_app_state = None
+
+
+def setUpModule():
+    global _restore_app_state
+    _restore_app_state = isolate_app_state()
+
+
+def tearDownModule():
+    _restore_app_state()
+
 REFUSED = [
     "git -c credential.helper= -c credential.helper='!gh auth git-credential' push -q https://github.com/russetleaf/russetleaf-docs.git main",
     "git -c credential.helper= -c credential.helper='!gh auth git-credential' pull -q --ff-only https://github.com/smscully/private-claude-notes.git main",
@@ -931,6 +960,33 @@ class MergeCheckTest(unittest.TestCase):
             event = {'tool_name': 'Bash', 'cwd': '/w', 'tool_input': {'command': 'gh pr merge 1'}}
             self.assertEqual(claude_guard_hook.decide(event), 'refused')
             self.assertEqual(seen, [('gh pr merge 1', '/w')])
+        finally:
+            claude_guard_hook.merge_refusal = original
+
+    def test_decide_on_a_merge_with_the_marker_absent_and_present(self):
+        """The module's temporary HOME holds no marker, whatever the machine holds: decide()
+        runs the merge check; once the marker exists there, the operator's gh pr merge is
+        refused before the merge check runs."""
+        home = os.environ['HOME']
+        marker = Path(home, claude_guard_hook.APP_MARKER)
+        self.assertFalse(os.path.lexists(marker))
+        self.assertFalse(claude_guard_hook.app_in_force())
+        original = claude_guard_hook.merge_refusal
+        seen = []
+        claude_guard_hook.merge_refusal = lambda command, cwd=None, run=None: seen.append(command)
+        event = {'tool_name': 'Bash', 'cwd': home, 'tool_input': {'command': 'gh pr merge 1 --squash'}}
+        try:
+            self.assertIsNone(claude_guard_hook.decide(event))
+            self.assertEqual(seen, ['gh pr merge 1 --squash'])
+            marker.parent.mkdir(parents=True)
+            marker.touch()
+            try:
+                self.assertTrue(claude_guard_hook.app_in_force())
+                self.assertEqual(claude_guard_hook.decide(event), claude_guard_hook.AGENT_GH_REASON)
+                self.assertEqual(seen, ['gh pr merge 1 --squash'])
+            finally:
+                marker.unlink()
+            self.assertFalse(claude_guard_hook.app_in_force())
         finally:
             claude_guard_hook.merge_refusal = original
 

@@ -16,6 +16,25 @@ import hook_probe  # noqa: E402
 
 SAMPLES = Path(__file__).resolve().parent / 'data' / 'hook_probe_samples.jsonl'
 
+_app_state = {}
+
+
+def setUpModule():
+    """Point HOME at an empty temporary folder and unset RL_AGENT_APP_IN_FORCE, so the guard
+    hook's app_in_force() never reads the machine's own marker and the samples are judged the
+    same on every machine (AGENTS.md: tests never depend on the machine's state)."""
+    home = tempfile.TemporaryDirectory()
+    patch = mock.patch.dict(os.environ)
+    patch.start()
+    os.environ['HOME'] = os.path.realpath(home.name)
+    os.environ.pop(claude_guard_hook.APP_FLAG, None)
+    _app_state.update(home=home, patch=patch)
+
+
+def tearDownModule():
+    _app_state['patch'].stop()
+    _app_state['home'].cleanup()
+
 
 def forbidden(*args, **kwargs):
     raise AssertionError('hook_probe started a process')
