@@ -139,6 +139,8 @@ Seven decisions, in the order the build needs them. Each is put to the operator 
 
     **Answer (the operator, 2026-12-29): A,** after the step 1.2 spec's decision 1 was answered A the same day: the `agent/` prefix with the pattern `agent/**/*`, and the four rulesets per repository (`agent-branches`, `agent-branch-rules`, `main-updates` with the operator's bypass **For pull requests only**, and `tags`), as in the Approach, item 2. The bypass mode on `main-updates` became `exempt` with decision 7b's answer.
 
+    **Update ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-30):** the [agent merge gate spec](agent-merge-gate.md#decisions)'s decision 5, answered A by the operator, adds the App `russetleaf-agent-push` to `main-updates`' bypass list, mode `exempt`, in the four public repositories, so the App can merge non-production pull requests. This answer's intent, that the App could not merge, no longer holds: the stop moves to the required check `merge-gate`, held by its own ruleset with no bypass actors, and the `main` ruleset's required checks with no bypass list, which still apply to the App's merges, so GitHub refuses a production change without the operator's approval. `agent-branches`, `agent-branch-rules` and `tags` are unchanged.
+
 4. **Decision 4 of 7: where the key is kept, and how a token reaches Git.**
 
     **The problem:** the App's private key must be readable, without the operator, by the program that mints tokens overnight. Whatever can read it can mint tokens until the key is deleted. Git's own helpers keep a password, not a key that signs, so a program has to mint a token and hand it to Git.
