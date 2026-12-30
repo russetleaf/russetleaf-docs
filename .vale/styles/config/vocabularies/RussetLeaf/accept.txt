@@ -151,6 +151,7 @@ sshd
 Stakater
 Statuspage
 substeps?
+superpowered
 Suricata
 Syft
 Talos
@@ -327,3 +328,4 @@ Evidently's
 Radeon
 ROCm(?:'s)?
 SSM(?:'s)?
+kubesec
