@@ -79,6 +79,7 @@ nav:
       - A personal data breach: runbooks/personal-data-breach.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
+      - Roll back Kyverno when it blocks deployments: runbooks/rollback-kyverno.md
       - Rollback drill on EKS: runbooks/rollback-drill-eks.md
       - Sign-in to the cluster is lost: runbooks/lost-access.md
   - Exercise program: exercises.md
