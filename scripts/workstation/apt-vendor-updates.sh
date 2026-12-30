@@ -5,7 +5,7 @@ set -Eeuo pipefail
 # apt-vendor-updates.sh
 #
 # Lists the packages from the vendors' apt repositories that setup-ubuntu.sh adds
-# (Claude Code, Docker and mise) that have a newer version waiting. Ubuntu's
+# (Claude Code, Docker, the GitHub CLI and mise) that have a newer version waiting. Ubuntu's
 # unattended upgrades install only Ubuntu's own updates, so these wait for a manual
 # `sudo apt upgrade`; this makes them visible instead of installing them, so code
 # from an outside vendor reaches the workstation only when the operator chooses. A
@@ -29,7 +29,7 @@ function init_script() {
   readonly SCRIPT_NAME="${0##*/}"
   # The packages setup-ubuntu.sh installs from vendors' repositories
   readonly VENDOR_PACKAGES=(claude-code containerd.io docker-buildx-plugin docker-ce docker-ce-cli
-    docker-compose-plugin mise)
+    docker-compose-plugin gh mise)
 
   # Exit codes (any other non-zero code is that of a failed command)
   readonly ERR_USAGE=64 # Invalid option or missing argument
@@ -85,7 +85,8 @@ function usage() {
   cat <<EOF
 Usage: ${SCRIPT_NAME} [-h|--help] [--notify] [-n|--no-color] [-v|--verbose]
 
-Lists the packages from the vendors' apt repositories (Claude Code, Docker, mise)
+Lists the packages from the vendors' apt repositories (Claude Code, Docker, the
+GitHub CLI, mise)
 that have a newer version waiting, which Ubuntu's unattended upgrades do not
 install. It changes nothing; install them with: sudo apt update && sudo apt upgrade
 
