@@ -182,7 +182,7 @@ Run these steps in one terminal.
 
     **Expected:** the prompt `Client secret:`; after the paste and Enter, an empty line and the shell's prompt again, with nothing of the secret shown and no error. Nothing here shows whether the value was read; step 6 does, since it prints `client secret item NOT created` when the variable is empty.
 
-6. **PENDING decision 5. Save the client secret in Bitwarden,** as a **Login** item named `GitHub russetleaf-portal - client secret`, with the Client ID as its **Username** and the client secret as its **Password**; the value goes from the variable to the item on standard input, never on a command line, and the variable is cleared after. This block is not logged either, since it clears the variable that step 5 set:
+6. **PENDING decision 5. Save the client secret in Bitwarden,** as a **Login** item named `GitHub russetleaf-portal - client secret`, with the Client ID as its **Username** and the client secret as its **Password**; the value goes from the variable to the item on standard input, never on a command line. This block is logged; a logged block runs in a child shell, which reads the variable that step 5 set but cannot clear it:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -192,11 +192,18 @@ Run these steps in one terminal.
         '.type = 1 | .name = $n | .notes = null | .secureNote = null | .fields = []
          | .login = {username: $cid, password: ($pw | rtrimstr("\n")), uris: []}' 3<<<"${rl_portal_client_secret}" \
       | bw encode | bw create item >/dev/null && echo "client secret item created" || echo "client secret item NOT created"
-    unset rl_portal_client_secret
     bw sync
     ```
 
     **Expected:** `client secret item created`, then `Syncing complete.` If it prints `client secret item NOT created`, run step 5 again, then this step.
+
+    Then clear the variable, in a block of its own, not logged, since `unset` must act on the terminal itself; run it whether or not the item was created:
+
+    ```bash
+    unset rl_portal_client_secret
+    ```
+
+    **Expected:** the shell's prompt again, with no output.
 
 7. **PENDING decision 5. Check the client secret's item:** it is **found** by its exact name, with its username and password filled, and it **works**: GitHub's **Check a token** endpoint, for which GitHub's page says "Use the application's `client_id` as the username and the `client_secret` as the password.", is called once with the secret from the item and once with a wrong secret, each with a token that does not exist ([OAuth authorizations, Check a token](https://docs.github.com/en/rest/apps/oauth-applications#check-a-token)). Only the status codes are printed:
 
@@ -285,13 +292,22 @@ Once `russetleaf-infra` has created the secret `rl/onprem/backstage/github-app` 
 
     **Expected:** `privateKey: match`, `clientSecret: match` (**PENDING decision 5**), and `["appId","clientId","clientSecret","privateKey"]` (its `clientSecret` **PENDING decision 5**). An `AccessDeniedException` means the `admin` permission set may not read the secret's value under its key policy; the value is then checked by the `ExternalSecret`'s sync in step 8.3 (its status `SecretSynced`) and by Backstage's first catalog read.
 
-4. **Lock the Bitwarden CLI,** in a block of its own, not logged, since `unset` must act on the terminal itself:
+4. **Lock the Bitwarden CLI** (logged):
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw lock
+    ```
+
+    **Expected:** `Your vault is locked.`
+
+    Then clear the session variable, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
     unset BW_SESSION
     ```
+
+    **Expected:** the shell's prompt again, with no output.
 
 ## Checks
 
@@ -308,8 +324,24 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
 ## If something goes wrong
 
 - **The key is lost or may have leaked** (the item deleted, the download copied elsewhere, the key shown on a screen or in a log), in this order, keeping the old key on GitHub until the new one is checked and in Secrets Manager. The old item is first renamed to `GitHub russetleaf-portal (retired v1) - app private key`, by the [naming standard](../../standards/naming.md)'s rule for retired keys, so that exactly one item has each name at every step. Run every block in one terminal:
-    1. **Check and unlock the Bitwarden CLI** by Part 5, steps 1 and 2, as written there.
-    2. **Rename the old item** to its retired name, its ID found by its exact current name in the same block, with the date it was retired and the date to delete it added after the key in its note; the block then prints how many items have each name, and the retired key's fingerprint:
+    1. **Check the Bitwarden CLI** (read-only):
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+        ```
+
+        **Expected:** `project vault: yes`, then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account ([workstation Bitwarden setup guide](workstation-bitwarden.md#part-2-the-cli)).
+
+        Only if it printed `Bitwarden LOCKED`, **unlock the Bitwarden CLI,** in a block of its own, not logged, since `bw unlock` asks `Master password:`: the Bitwarden master password of the project's account, typed from memory:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        export BW_SESSION="$(bw unlock --raw)"
+        ```
+
+        **Expected:** the prompt `Master password:`, then the shell's prompt again with no error; the check above, run again, prints `Bitwarden unlocked`.
+    2. **Rename the old item** to its retired name, its ID found by its exact current name in the same block, with the date it was retired and the date to delete it added after the key in its note; the block then prints how many items have each name, and the retired key's fingerprint, or `no retired item` when there is no retired key to read:
 
         ```bash
         export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -321,15 +353,120 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
           | bw encode | bw edit item "${id}" >/dev/null && echo "item renamed" || echo "item NOT renamed"
         bw sync
         for x in "${n}" "${r}"; do bw list items --search "${x}" | jq -r --arg x "${x}" '"\([.[] | select(.name == $x)] | length) item(s) named \($x)"'; done
-        printf 'retired fingerprint: SHA256:'; bw list items --search "${r}" | jq -r --arg r "${r}" '[.[] | select(.name == $r)][0].notes // empty' \
-          | sed -n '/^-----BEGIN/,/^-----END/p' | openssl rsa -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64
+        rk="$(bw list items --search "${r}" | jq -r --arg r "${r}" '[.[] | select(.name == $r)][0].notes // empty' | sed -n '/^-----BEGIN/,/^-----END/p')"
+        if [ -n "${rk}" ]; then
+          printf 'retired fingerprint: SHA256:'; openssl rsa -pubout -outform DER 2>/dev/null <<<"${rk}" | openssl sha256 -binary | openssl base64
+        else
+          echo "retired fingerprint: no retired item"
+        fi
         ```
 
-        **Expected:** `item renamed`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal - app private key`, `1 item(s) named GitHub russetleaf-portal (retired v1) - app private key`, and a `retired fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the old key; note which key on that page it matches, since step 6 deletes that one. If the item was lost, the block prints `item NOT renamed` and `0 item(s)` for both names: go on, and skip steps 7 and 8. If it prints `item NOT renamed` with `2 item(s)` or more for the current name, stop: the vault holds more than one item by that name, and the operator decides which one is the key in use before going on.
-    3. **Generate the new key** by Part 3, step 2, as written there, leaving the old key in place. GitHub requires this before the old key can be deleted: "If your GitHub App has only one key, you will need to generate a new key before deleting the old key."
-    4. **Save and check the new key** by Part 5, steps 3 and 4, as written there, then **delete the download** by Part 6. **Expected:** as in those steps, with `1 item(s) named GitHub russetleaf-portal - app private key`, and a fingerprint equal to the one the **Key pairs** page lists for the new key.
-    5. **Put the new key in Secrets Manager** by Part 7, as written there, so that Backstage has the new key before the old one is deleted. **Expected:** as in Part 7.
-    6. **Delete the old key on GitHub:** on the App's **Credentials** → **Key pairs** page (as in Part 3, step 1), next to the old key, the one whose fingerprint step 2 printed (or, when the item was lost, the one whose fingerprint differs from the one Part 5, step 4 printed), click **Delete** and confirm with **Delete**. GitHub's page does not show these buttons, so recognize them on the screen: a delete button beside the old key's fingerprint, then a confirming button in the dialog; the screen decides, and record its labels here if they differ. **Expected:** the page lists one key, the new one.
+        **Expected:** `item renamed`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal - app private key`, `1 item(s) named GitHub russetleaf-portal (retired v1) - app private key`, and a `retired fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the old key; note which key on that page it matches, since step 6 deletes that one. If the item was lost, the block prints `item NOT renamed`, `0 item(s)` for both names and `retired fingerprint: no retired item`, with no fingerprint: go on, skip steps 7 and 8, and finish with step 9. If it prints `item NOT renamed` with `2 item(s)` or more for the current name, stop: the vault holds more than one item by that name, and the operator decides which one is the key in use before going on.
+    3. **Generate the new key,** leaving the old key in place. GitHub requires this before the old key can be deleted: "If your GitHub App has only one key, you will need to generate a new key before deleting the old key." Go to `https://github.com`, click the profile picture → **Your organizations** → **Settings** to the right of `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-portal`; in the left sidebar, click **Credentials**, then **Key pairs**, then **New key**. **Expected:** the browser downloads a private key in PEM format to `~/Downloads`, named `russetleaf-portal.<date>.private-key.pem`; GitHub's page names no file, so check the name in the browser's downloads list, since step 4 finds the file by it. The page lists the new key with its SHA256 fingerprint beside the old one, which step 4 compares. The download is the only copy of the key: "GitHub only stores the public portion of the key". <!-- style: allow -->
+    4. **Save and check the new key, then delete the download.** First save the key in Bitwarden, as a **Note** item named `GitHub russetleaf-portal - app private key`, the key in the note and the custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API; the command stops if the file or an ID is missing:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        pem="$(ls -t ~/Downloads/russetleaf-portal.*.private-key.pem 2>/dev/null | head -n 1)"
+        ids="$(gh api apps/russetleaf-portal --jq '[.id, .client_id] | @tsv' 2>/dev/null)"
+        inst="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-portal") | .id' 2>/dev/null)"
+        [ -n "${pem}" ] && [ -n "${ids}" ] && [[ "${inst}" =~ ^[0-9]+$ ]] && bw get template item \
+          | jq --arg n "GitHub russetleaf-portal - app private key" --arg notes "$(cat "${pem}")" \
+               --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
+            '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
+             | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
+                          {name: "Installation ID", value: $iid, type: 0}]' \
+          | bw encode | bw create item >/dev/null && echo "key item created" || echo "key item NOT created"
+        bw sync
+        ```
+
+        **Expected:** `key item created`, then `Syncing complete.` If it prints `key item NOT created`, check step 3's download and Part 4's installation, then run this block again.
+
+        Then check the new item: it is **found** by its exact name, with its note and each field filled, and it **works**: its note matches the downloaded file byte for byte, its fingerprint is the one GitHub lists for the new key, and a short-lived installation token minted with the key from the item (signed in memory, never written to disk) has the App's permissions. Only the permissions are printed, never the key or the token, which is revoked at once ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)):
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+        n='GitHub russetleaf-portal - app private key'
+        pem="$(ls -t ~/Downloads/russetleaf-portal.*.private-key.pem 2>/dev/null | head -n 1)"
+        item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
+        jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
+        cmp -s <(jq -r '.[0].notes' <<<"${item}") "${pem}" && echo "note: matches the key file" || echo "note: DIFFERS from the key file"
+        printf 'fingerprint: SHA256:'; jq -r '.[0].notes' <<<"${item}" | openssl rsa -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64
+        cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+        iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+        now="$(date +%s)"
+        hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+        sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}") | b64url)"
+        resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+          | curl -s -X POST -H 'Accept: application/vnd.github+json' --header @- \
+            "https://api.github.com/app/installations/${iid}/access_tokens")"
+        jq -S -c '{token: (if (.token // "") == "" then "NONE" else "minted" end), permissions, repository_selection}' <<<"${resp}"
+        jq -r '.token // empty' <<<"${resp}" | sed 's/^/Authorization: Bearer /' \
+          | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+        ```
+
+        **Expected:** `1 item(s) named GitHub russetleaf-portal - app private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; `note: matches the key file`; a `fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the new key; a line with `"token":"minted"`, `"repository_selection":"all"` and the permissions that Part 4's check lists for the option chosen (**PENDING decision 5**); then `revoked: 204`. Anything else: keep the `.pem` file and fix the item or the App's permissions before going on.
+
+        Only once every check above has passed, delete the download:
+
+        ```bash
+        shred -u ~/Downloads/russetleaf-portal.*.private-key.pem
+        ls ~/Downloads/russetleaf-portal.*.private-key.pem 2>/dev/null || echo "no key file left in ~/Downloads"
+        ```
+
+        **Expected:** `no key file left in ~/Downloads`. On a solid-state disk the overwrite is not guaranteed to reach the same blocks, so the workstation's full-disk encryption protects any copy left on the disk.
+    5. **Put the new key in Secrets Manager,** so that Backstage has the new key before the old one is deleted, in the same terminal, with the Bitwarden CLI still unlocked. Sign in to AWS only if `aws sts get-caller-identity --profile rl-onprem-admin` fails, in a block of its own, since it opens the browser:
+
+        ```bash
+        aws sso login --sso-session russetleaf
+        ```
+
+        The AWS access portal opens (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`). It asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). The profile `rl-onprem-admin` is the account russetleaf-onprem with the permission set `admin`. **Expected:** `Successfully logged into Start URL:` and the portal's address.
+
+        Then check the secret exists and put the value, read from the two Bitwarden items and passed on standard input, never shown or on a command line:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        sid='rl/onprem/backstage/github-app'
+        key="$(bw list items --search 'GitHub russetleaf-portal - app private key' | jq -c '[.[] | select(.name == "GitHub russetleaf-portal - app private key")]')"
+        sec="$(bw list items --search 'GitHub russetleaf-portal - client secret' | jq -c '[.[] | select(.name == "GitHub russetleaf-portal - client secret")]')"
+        aws secretsmanager describe-secret --profile rl-onprem-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
+          && [ "$(jq length <<<"${key}")" = 1 ] && [ "$(jq length <<<"${sec}")" = 1 ] \
+          && jq -n -c --argjson k "${key}" --argjson s "${sec}" \
+            '{appId: ($k[0].fields[] | select(.name == "App ID") | .value),
+              clientId: ($k[0].fields[] | select(.name == "Client ID") | .value),
+              clientSecret: $s[0].login.password,
+              privateKey: $k[0].notes}' \
+          | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+              --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
+        unset key sec
+        ```
+
+        **Expected:** `rl/onprem/backstage/github-app` twice (from `describe-secret`, then `put-secret-value`). Nothing else is printed.
+
+        Then check the stored value against the items, printing only `match` or `differ`; the second comparison, of `clientSecret`, is **PENDING decision 5**:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        cmp -s \
+          <(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+              --secret-id rl/onprem/backstage/github-app --query SecretString --output text | jq -r .privateKey) \
+          <(bw list items --search 'GitHub russetleaf-portal - app private key' \
+              | jq -r '.[] | select(.name == "GitHub russetleaf-portal - app private key") | .notes') \
+          && echo "privateKey: match" || echo "privateKey: differ"
+        cmp -s \
+          <(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+              --secret-id rl/onprem/backstage/github-app --query SecretString --output text | jq -r .clientSecret) \
+          <(bw list items --search 'GitHub russetleaf-portal - client secret' \
+              | jq -r '.[] | select(.name == "GitHub russetleaf-portal - client secret") | .login.password') \
+          && echo "clientSecret: match" || echo "clientSecret: differ"
+        aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id rl/onprem/backstage/github-app --query SecretString --output text | jq -c 'keys'
+        ```
+
+        **Expected:** `privateKey: match`, `clientSecret: match` (**PENDING decision 5**), and `["appId","clientId","clientSecret","privateKey"]` (its `clientSecret` **PENDING decision 5**). An `AccessDeniedException` means the `admin` permission set may not read the secret's value under its key policy; the value is then checked by the `ExternalSecret`'s sync (its status `SecretSynced`) and by Backstage's next catalog read. The Bitwarden CLI stays unlocked: steps 7 and 8 read the vault, and step 9 locks it.
+    6. **Delete the old key on GitHub:** on the App's **Credentials** → **Key pairs** page (opened in step 3; reload it), next to the old key, the one whose fingerprint step 2 printed (or, when the item was lost, the one whose fingerprint differs from the one step 4 printed), click **Delete** and confirm with **Delete**. GitHub's page does not show these buttons, so recognize them on the screen: a delete button beside the old key's fingerprint, then a confirming button in the dialog; the screen decides, and record its labels here if they differ. **Expected:** the page lists one key, the new one.
     7. **Check that GitHub refuses the retired key:** a token is requested with the key from the retired item, as Part 5, step 4 does; only the status code is printed, and a token, if one is minted, is revoked at once:
 
         ```bash
@@ -368,8 +505,38 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
         ```
 
         **Expected:** `retired item deleted`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal (retired v1) - app private key` and `1 item(s) named GitHub russetleaf-portal - app private key`. `bw delete item` moves the item to Bitwarden's trash, which keeps it for 30 days.
+    9. **Lock the Bitwarden CLI,** last, once every step above that reads the vault has run (logged):
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw lock
+        ```
+
+        **Expected:** `Your vault is locked.` Then clear the session variable, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+        ```bash
+        unset BW_SESSION
+        ```
+
+        **Expected:** the shell's prompt again, with no output.
 - **The client secret may have leaked** (**PENDING decision 5**), in this order, keeping the old secret on GitHub until the new one is checked and in Secrets Manager. The old item is first renamed to `GitHub russetleaf-portal (retired v1) - client secret`, by the [naming standard](../../standards/naming.md)'s rule for retired keys, so that exactly one item has each name at every step. Run every block in one terminal:
-    1. **Check and unlock the Bitwarden CLI** by Part 5, steps 1 and 2, as written there.
+    1. **Check the Bitwarden CLI** (read-only):
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+        ```
+
+        **Expected:** `project vault: yes`, then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account ([workstation Bitwarden setup guide](workstation-bitwarden.md#part-2-the-cli)).
+
+        Only if it printed `Bitwarden LOCKED`, **unlock the Bitwarden CLI,** in a block of its own, not logged, since `bw unlock` asks `Master password:`: the Bitwarden master password of the project's account, typed from memory:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        export BW_SESSION="$(bw unlock --raw)"
+        ```
+
+        **Expected:** the prompt `Master password:`, then the shell's prompt again with no error; the check above, run again, prints `Bitwarden unlocked`.
     2. **Rename the old item** to its retired name, its ID found by its exact current name in the same block, with the date it was retired and the date to delete it in its notes; the block then prints how many items have each name:
 
         ```bash
@@ -384,11 +551,108 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
         for x in "${n}" "${r}"; do bw list items --search "${x}" | jq -r --arg x "${x}" '"\([.[] | select(.name == $x)] | length) item(s) named \($x)"'; done
         ```
 
-        **Expected:** `item renamed`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal - client secret` and `1 item(s) named GitHub russetleaf-portal (retired v1) - client secret`. If it prints `item NOT renamed` and `0 item(s)` for both names, the item was lost: go on, and skip steps 7 and 8. If it prints `item NOT renamed` with `2 item(s)` or more for the current name, stop: the vault holds more than one item by that name, and the operator decides which one is the secret in use before going on.
-    3. **Generate a new client secret** by Part 3, step 3, as written there, leaving the old one in place.
-    4. **Save and check the new secret** by Part 5, steps 5, 6 and 7, as written there. **Expected:** as in those steps, with `1 item(s) named GitHub russetleaf-portal - client secret`.
-    5. **Put the new secret in Secrets Manager** by Part 7, as written there, so that Backstage has the new secret before the old one is deleted. **Expected:** as in Part 7.
-    6. **Delete the old secret on GitHub,** on the App's page where Part 3, step 3 generated the new one. The button is not documented, so recognize it on the screen: it is beside the old secret, which GitHub lists with the new one; the old one is the one with the earlier creation date, or whose characters GitHub shows differ from the new one's (also undocumented), and the button's text is likely **Delete**. If a dialog asks to confirm, follow its labels; the screen decides, and record the labels here. **Expected:** the page lists one client secret, the new one.
+        **Expected:** `item renamed`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal - client secret` and `1 item(s) named GitHub russetleaf-portal (retired v1) - client secret`. If it prints `item NOT renamed` and `0 item(s)` for both names, the item was lost: go on, skip steps 7 and 8, and finish with step 9. If it prints `item NOT renamed` with `2 item(s)` or more for the current name, stop: the vault holds more than one item by that name, and the operator decides which one is the secret in use before going on.
+    3. **Generate a new client secret,** leaving the old one in place. Go to `https://github.com`, click the profile picture → **Your organizations** → **Settings** to the right of `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-portal`. GitHub's pages say only "You can generate a client secret on the settings page for your app", and name neither the page nor the button: in the left sidebar, click **Credentials**, and look for the **Client ID**; the button that generates a client secret is near it, and its text speaks of generating a new client secret (such as **Generate a new client secret**; the button is not documented). If the screen shows the **Client ID** and the client secrets elsewhere (such as the **General** page), follow the screen: the screen decides. Click that button. **Expected:** GitHub shows the new secret once, on the page, beside the old one. Leave the page open: step 4 reads it from the clipboard into a hidden prompt. <!-- style: allow -->
+    4. **Save and check the new secret.** First read the client secret into the terminal, in a block of its own, not logged, since `read` prompts and the variable must reach the next block. On the page left open in step 3, copy the new client secret (whether the page offers a copy button is not documented; otherwise select the secret and copy it), then paste it at the prompt `Client secret:` and press Enter; nothing is shown as it is pasted:
+
+        ```bash
+        read -rs -p 'Client secret: ' rl_portal_client_secret; echo
+        ```
+
+        **Expected:** the prompt `Client secret:`; after the paste and Enter, an empty line and the shell's prompt again, with nothing of the secret shown and no error. The next block shows whether the value was read, since it prints `client secret item NOT created` when the variable is empty.
+
+        Then save the client secret in Bitwarden, as a **Login** item named `GitHub russetleaf-portal - client secret`, with the Client ID as its **Username** and the client secret as its **Password**; the value goes from the variable to the item on standard input, never on a command line. This block is logged; a logged block runs in a child shell, which reads the variable but cannot clear it:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        cid="$(gh api apps/russetleaf-portal --jq .client_id 2>/dev/null)"
+        [ -n "${cid}" ] && [ -n "${rl_portal_client_secret}" ] && bw get template item \
+          | jq --arg n "GitHub russetleaf-portal - client secret" --arg cid "${cid}" --rawfile pw /dev/fd/3 \
+            '.type = 1 | .name = $n | .notes = null | .secureNote = null | .fields = []
+             | .login = {username: $cid, password: ($pw | rtrimstr("\n")), uris: []}' 3<<<"${rl_portal_client_secret}" \
+          | bw encode | bw create item >/dev/null && echo "client secret item created" || echo "client secret item NOT created"
+        bw sync
+        ```
+
+        **Expected:** `client secret item created`, then `Syncing complete.` If it prints `client secret item NOT created`, run the `read` block again, then this block.
+
+        Then clear the variable, in a block of its own, not logged, since `unset` must act on the terminal itself; run it whether or not the item was created:
+
+        ```bash
+        unset rl_portal_client_secret
+        ```
+
+        **Expected:** the shell's prompt again, with no output.
+
+        Then check the new item: it is **found** by its exact name, with its username and password filled, and it **works**: GitHub's **Check a token** endpoint, for which GitHub's page says "Use the application's `client_id` as the username and the `client_secret` as the password.", is called once with the secret from the item and once with a wrong secret, each with a token that does not exist ([OAuth authorizations, Check a token](https://docs.github.com/en/rest/apps/oauth-applications#check-a-token)). Only the status codes are printed:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        n='GitHub russetleaf-portal - client secret'
+        item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
+        jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end)")' <<<"${item}"
+        cid="$(jq -r '.[0].login.username' <<<"${item}")"
+        [ "${cid}" = "$(gh api apps/russetleaf-portal --jq .client_id)" ] && echo "username: the App's Client ID" || echo "username: NOT the App's Client ID"
+        jq -r '.[0].login | "user = \"\(.username):\(.password)\""' <<<"${item}" \
+          | curl -s -o /dev/null -w 'item secret: %{http_code}\n' -K - -X POST -H 'Accept: application/vnd.github+json' \
+            -d '{"access_token":"rl-portal-check-not-a-token"}' "https://api.github.com/applications/${cid}/token"
+        printf 'user = "%s:rl-portal-wrong-secret"\n' "${cid}" \
+          | curl -s -o /dev/null -w 'wrong secret: %{http_code}\n' -K - -X POST -H 'Accept: application/vnd.github+json' \
+            -d '{"access_token":"rl-portal-check-not-a-token"}' "https://api.github.com/applications/${cid}/token"
+        ```
+
+        **Expected:** `1 item(s) named GitHub russetleaf-portal - client secret`, `username: set; password: set`, `username: the App's Client ID`; `item secret: 404`, which GitHub's page gives for a token that does not exist once the client credentials are accepted ("Invalid tokens will return 404 NOT FOUND"); and a `wrong secret:` code other than `404`, the same code Part 5, step 7 recorded. If the two codes differ but `item secret:` is not `404`, the new item's secret is refused: delete the new item, generate the secret again (step 3) and repeat this step. **If the check is inconclusive** (both lines print the same code), the new item is neither confirmed nor shown wrong: keep both items, go on with steps 5 and 6, and stop before step 8, as step 7 says.
+    5. **Put the new secret in Secrets Manager,** so that Backstage has the new secret before the old one is deleted, in the same terminal, with the Bitwarden CLI still unlocked. Sign in to AWS only if `aws sts get-caller-identity --profile rl-onprem-admin` fails, in a block of its own, since it opens the browser:
+
+        ```bash
+        aws sso login --sso-session russetleaf
+        ```
+
+        The AWS access portal opens (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`). It asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). The profile `rl-onprem-admin` is the account russetleaf-onprem with the permission set `admin`. **Expected:** `Successfully logged into Start URL:` and the portal's address.
+
+        Then check the secret exists and put the value, read from the two Bitwarden items and passed on standard input, never shown or on a command line:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        sid='rl/onprem/backstage/github-app'
+        key="$(bw list items --search 'GitHub russetleaf-portal - app private key' | jq -c '[.[] | select(.name == "GitHub russetleaf-portal - app private key")]')"
+        sec="$(bw list items --search 'GitHub russetleaf-portal - client secret' | jq -c '[.[] | select(.name == "GitHub russetleaf-portal - client secret")]')"
+        aws secretsmanager describe-secret --profile rl-onprem-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
+          && [ "$(jq length <<<"${key}")" = 1 ] && [ "$(jq length <<<"${sec}")" = 1 ] \
+          && jq -n -c --argjson k "${key}" --argjson s "${sec}" \
+            '{appId: ($k[0].fields[] | select(.name == "App ID") | .value),
+              clientId: ($k[0].fields[] | select(.name == "Client ID") | .value),
+              clientSecret: $s[0].login.password,
+              privateKey: $k[0].notes}' \
+          | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
+              --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
+        unset key sec
+        ```
+
+        **Expected:** `rl/onprem/backstage/github-app` twice (from `describe-secret`, then `put-secret-value`). Nothing else is printed.
+
+        Then check the stored value against the items, printing only `match` or `differ`:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        cmp -s \
+          <(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+              --secret-id rl/onprem/backstage/github-app --query SecretString --output text | jq -r .privateKey) \
+          <(bw list items --search 'GitHub russetleaf-portal - app private key' \
+              | jq -r '.[] | select(.name == "GitHub russetleaf-portal - app private key") | .notes') \
+          && echo "privateKey: match" || echo "privateKey: differ"
+        cmp -s \
+          <(aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+              --secret-id rl/onprem/backstage/github-app --query SecretString --output text | jq -r .clientSecret) \
+          <(bw list items --search 'GitHub russetleaf-portal - client secret' \
+              | jq -r '.[] | select(.name == "GitHub russetleaf-portal - client secret") | .login.password') \
+          && echo "clientSecret: match" || echo "clientSecret: differ"
+        aws secretsmanager get-secret-value --profile rl-onprem-admin --region us-east-1 \
+          --secret-id rl/onprem/backstage/github-app --query SecretString --output text | jq -c 'keys'
+        ```
+
+        **Expected:** `privateKey: match`, `clientSecret: match`, and `["appId","clientId","clientSecret","privateKey"]`. An `AccessDeniedException` means the `admin` permission set may not read the secret's value under its key policy; the value is then checked by the `ExternalSecret`'s sync (its status `SecretSynced`) and by Backstage's next catalog read. The Bitwarden CLI stays unlocked: steps 7 and 8 read the vault, and step 9 locks it.
+    6. **Delete the old secret on GitHub,** on the App's page where step 3 generated the new one. The button is not documented, so recognize it on the screen: it is beside the old secret, which GitHub lists with the new one; the old one is the one with the earlier creation date, or whose characters GitHub shows differ from the new one's (also undocumented), and the button's text is likely **Delete**. If a dialog asks to confirm, follow its labels; the screen decides, and record the labels here. **Expected:** the page lists one client secret, the new one.
     7. **Check that GitHub refuses the retired secret:** Part 5, step 7's check, run against the retired item:
 
         ```bash
@@ -406,7 +670,7 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
             -d '{"access_token":"rl-portal-check-not-a-token"}' "https://api.github.com/applications/${cid}/token"
         ```
 
-        **Expected:** `1 item(s) named GitHub russetleaf-portal (retired v1) - client secret`, `username: set; password: set`, `username: the App's Client ID`, and an `item secret:` code equal to the `wrong secret:` code on the next line, the one Part 5, step 7 recorded: GitHub now refuses the old value. When Part 5, step 7 was inconclusive, this check is too. On `item secret: 404`, GitHub still accepts the old secret: it was not deleted, so repeat step 6, then this step.
+        **Expected:** `1 item(s) named GitHub russetleaf-portal (retired v1) - client secret`, `username: set; password: set`, `username: the App's Client ID`, and an `item secret:` code equal to the `wrong secret:` code on the next line, the one Part 5, step 7 recorded: GitHub now refuses the old value. On `item secret: 404` with a different `wrong secret:` code, GitHub still accepts the old secret: it was not deleted, so repeat step 6, then this step. **If the check is inconclusive** (both lines print the same code, as when Part 5, step 7 or step 4 was inconclusive), GitHub's refusal of the old secret is not confirmed: stop before step 8, keep the retired item, and leave the client secret's line under **Checks** open, with the codes seen written beside it; delete the retired item by step 8 only once GitHub's refusal of the retired secret is confirmed, by this check printing different codes. Then go on with step 9.
     8. **Delete the retired item,** found by its exact retired name in the same block; the block then prints how many items have each name:
 
         ```bash
@@ -420,6 +684,20 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
         ```
 
         **Expected:** `retired item deleted`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal (retired v1) - client secret` and `1 item(s) named GitHub russetleaf-portal - client secret`. `bw delete item` moves the item to Bitwarden's trash, which keeps it for 30 days.
+    9. **Lock the Bitwarden CLI,** last, once every step above that reads the vault has run (logged):
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw lock
+        ```
+
+        **Expected:** `Your vault is locked.` Then clear the session variable, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+        ```bash
+        unset BW_SESSION
+        ```
+
+        **Expected:** the shell's prompt again, with no output.
 - **A token check fails with `401`:** the Client ID or the key does not belong to this App, or the workstation's clock is wrong (the JSON Web Token is valid for minutes only); `timedatectl` shows whether the clock is synchronized.
 - **A token check fails with `404`:** the `Installation ID` field is wrong; delete the item and save it again as in Part 5, step 3.
 - **Backstage reports that no installation was found:** the App is not installed on `russetleaf` (Part 4), or Backstage's `allowedInstallationOwners`, if set, does not list `russetleaf`.
