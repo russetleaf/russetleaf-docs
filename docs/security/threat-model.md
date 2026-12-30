@@ -100,6 +100,7 @@ The flows that cross each boundary, as source to destination, with the protocol 
 ### B11: pods to the API server
 
 - The workloads that keep a service-account token to the API server, HTTPS on 6443 with a projected token: the controllers' reads and writes (Argo CD, External Secrets, cert-manager, Cilium, the secret rotation job), each to be limited by its own Role (step 6.1).
+- The retraining check's pod (`retrain-check-daily` in `online-eval`, planned, Phase 2 step 4.10) to the API server on 6443, as the ServiceAccount `retrain-check`: Argo Workflows' executor reporting the step's result, with a Role that allows only `create` and `patch` on `workflowtaskresults`; the same pod's DNS queries limited by Cilium's DNS proxy to the four names the check calls. Both rules and the Role go beyond the step's network policy ("and nothing else") and are pending the operator ([Phase 2 step 4.10 spec](../specs/phase-2/4.10-drift-triggered-retraining.md#decisions), decision 3; `russetleaf-llm-summarizer` pull request #12).
 
 ### B12: CloudFront to the ALB (Phase 3)
 
