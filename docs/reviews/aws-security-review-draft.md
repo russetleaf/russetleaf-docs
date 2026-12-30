@@ -18,7 +18,7 @@ Decisions already made that the checks rest on: GuardDuty EKS Protection is on (
 3. **Results:** each check's **Result** is `pass`, `fail` or `n/a` with one line of what was seen; each **Evidence** names where the proof is ([evidence list](#evidence-list)). Account IDs, addresses and ARNs are masked in anything filed ([security policy](../security/policy.md#why-account-ids-are-not-published)).
 4. **Findings:** a finding fixed in OpenTofu or the manifests gets a pull request, linked from its check and listed under [Findings](#findings); a finding that would be accepted is a departure from a standard and goes to the operator as a decision brief, never written here as accepted. Security Hub's critical and high findings are each fixed or briefed.
 
-Every command runs from the workstation with the russetleaf-aws read-only profile (`AWS_PROFILE=<russetleaf-aws read-only profile>`, from the build) and the context `rl-use1`, unless the check names another account. Test objects a check creates start with `rl-review-`, except the test namespace `review-test`, and are removed by the check's cleanup line.
+Every command runs from the workstation with the russetleaf-aws read-only profile (`AWS_PROFILE=<russetleaf-aws read-only profile>`, from the build) and the context `rl-use1`, unless the check names another account. Test objects a check creates are named by the [naming standard](../standards/naming.md) and removed by the check's cleanup line: an AWS resource created by hand for a test is `rl-<account code>-<purpose>-test` (here `rl-aws-<purpose>-test`); a Kubernetes test pod is `<purpose>-test`, in the namespace of the component it tests, or, when it tests the node itself, in a temporary namespace of the same name, created and deleted in the same check, never in `default`. An object only tried with `--dry-run=server`, which the API server never stores, takes the same `<purpose>-test` form.
 
 ## The demo
 
@@ -97,8 +97,10 @@ kubectl --context rl-use1 -n wordpress get pods -o jsonpath='{range .items[*]}{.
 From a test pod, the kubelet's read-only port and its authenticated port without credentials, on one managed node-group node and one Karpenter node (the node addresses from `kubectl --context rl-use1 get nodes -o wide`):
 
 ```bash
-kubectl --context rl-use1 -n default run rl-review-curl --rm -i --restart=Never --image=<curl image, from the build> -- curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<node-ip>:10255/pods
-kubectl --context rl-use1 -n default run rl-review-curl --rm -i --restart=Never --image=<curl image, from the build> -- curl -sk -m 5 -o /dev/null -w '%{http_code}\n' https://<node-ip>:10250/pods
+kubectl --context rl-use1 create namespace kubelet-port-test
+kubectl --context rl-use1 -n kubelet-port-test run kubelet-port-test --rm -i --restart=Never --image=<curl image, from the build> -- curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://<node-ip>:10255/pods
+kubectl --context rl-use1 -n kubelet-port-test run kubelet-port-test --rm -i --restart=Never --image=<curl image, from the build> -- curl -sk -m 5 -o /dev/null -w '%{http_code}\n' https://<node-ip>:10250/pods
+kubectl --context rl-use1 delete namespace kubelet-port-test
 ```
 
 - **Expected:** `encryption` names, under `provider.keyArn`, the key that `describe-key` shows behind `alias/rl-aws-eks-secrets`, with `manager` `CUSTOMER` and `state` `Enabled` (the AWS CLI reference says that from Kubernetes 1.28 EKS encrypts all API data by default, so the `resources` list "no longer affects which resources are encrypted"; the key is what the check shows); `privateAccess` `true`; `publicCidrs` the one `/32` of the main network (masked in the evidence); `authMode` `API`; `logging` with `audit` enabled; every namespace has an `enforce` label and an `enforce-version` that is a pinned version, never `latest`; every WordPress pod shows `automount=false` and an empty `projected=`; port 10255 gives `000` (refused) and port 10250 gives `401` on both nodes.
@@ -218,9 +220,9 @@ aws iam list-users --query 'Users[].UserName' --output text
 
 Each test's manifest is the one used on premises, tried there first; each is removed by its cleanup line.
 
-- **Fork bomb:** a test pod `rl-review-forkbomb`, in a test namespace `review-test` (the [naming standard](../standards/naming.md)'s `-test` rule for a temporary test namespace) with restricted Pod Security and default-deny, runs a fork bomb and stops at the PID limit set by `settings.kubernetes.pod-pids-limit`; the node stays `Ready`. Cleanup: `kubectl --context rl-use1 delete namespace review-test`.
-- **Persistence alarm:** a CronJob created by hand (`kubectl --context rl-use1 -n default create cronjob rl-review-cron --image=<curl image, from the build> --schedule='*/5 * * * *' -- true`) raises `KubeWorkloadCreatedOutsideArgoCD`, its CloudWatch alarm reaching Slack; the alarm's state is read with `aws cloudwatch describe-alarms --alarm-names <the alarm's name, from the build> --query 'MetricAlarms[].{name:AlarmName,state:StateValue,since:StateUpdatedTimestamp}'`. If Kyverno refuses the CronJob before it is stored, the on-premises try records which object the test uses instead. Cleanup: `kubectl --context rl-use1 -n default delete cronjob rl-review-cron`.
-- **Impersonation:** Kyverno rejects a Role that grants `impersonate` (`kubectl --context rl-use1 apply --dry-run=server -f <the on-premises test Role>`). Without the file, the same Role is `kubectl --context rl-use1 -n default create role rl-review-impersonate --verb=impersonate --resource=users --dry-run=server`; the kubectl reference documents `--verb`, `--resource` and `--dry-run=server` but does not list which verbs and resources it accepts, so this form is tried on premises first.
+- **Fork bomb:** a test pod `forkbomb-test`, in a temporary namespace of the same name, `forkbomb-test` (the [naming standard](../standards/naming.md)'s rule for a temporary test pod that tests the node itself), with restricted Pod Security and default-deny, runs a fork bomb and stops at the PID limit set by `settings.kubernetes.pod-pids-limit`; the node stays `Ready`. Cleanup: `kubectl --context rl-use1 delete namespace forkbomb-test`.
+- **Persistence alarm:** a CronJob created by hand (`kubectl --context rl-use1 -n default create cronjob rl-review-cron --image=<curl image, from the build> --schedule='*/5 * * * *' -- true`) raises `KubeWorkloadCreatedOutsideArgoCD`, its CloudWatch alarm reaching Slack; the alarm's state is read with `aws cloudwatch describe-alarms --alarm-names <the alarm's name, from the build> --query 'MetricAlarms[].{name:AlarmName,state:StateValue,since:StateUpdatedTimestamp}'`. If Kyverno refuses the CronJob before it is stored, the on-premises try records which object the test uses instead. Cleanup: `kubectl --context rl-use1 -n default delete cronjob rl-review-cron`. The CronJob's name and namespace are pending: the naming standard names test pods only, and has no rule for another test object created by hand in a cluster, so a rule is proposed to the operator first (by the standard's own rule); the proposal is `cron-test` in a temporary namespace `cron-test`, which also keeps the test out of `default`.
+- **Impersonation:** Kyverno rejects a Role that grants `impersonate` (`kubectl --context rl-use1 apply --dry-run=server -f <the on-premises test Role>`). Without the file, the same Role is `kubectl --context rl-use1 -n default create role impersonate-test --verb=impersonate --resource=users --dry-run=server`; the kubectl reference documents `--verb`, `--resource` and `--dry-run=server` but does not list which verbs and resources it accepts, so this form is tried on premises first.
 - **Exfiltration test:** the on-premises test, run from a WordPress pod, is blocked.
 - **Expected:** all four as written.
 - **Result:**
@@ -356,7 +358,7 @@ The `kubectl exec` raises a Falco alert, expected (C22 uses it).
 
 ```bash
 kubectl --context rl-use1 get clusterpolicies
-kubectl --context rl-use1 -n default run rl-review-unsigned --image=docker.io/library/nginx:latest --dry-run=server
+kubectl --context rl-use1 -n default run unsigned-test --image=docker.io/library/nginx:latest --dry-run=server
 ```
 
 - **Expected:** every ClusterPolicy ready; the pod refused by Kyverno (an unlisted registry, a `:latest` tag and no signature); the on-premises rejection tests already passed on EKS in step 2.4.
