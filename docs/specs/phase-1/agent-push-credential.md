@@ -25,7 +25,7 @@ Background coding agents on the workstation push their branches to the RussetLea
 ## Scope
 
 - **In:** the credential and its permissions; the GitHub App's registration and installation; the agents' branch names and the rulesets that hold the credential to them, in `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra`, `russetleaf-wordpress` and `russetleaf-agent-state`; where the credential is kept on the workstation and how a token reaches Git; the guard hook's change; the daily check of the App's pushes; the revocation runbook; the setup guide; the governance updates listed below.
-- **Out:** pull requests and merges by agents (they stay as they are, with the GitHub CLI, under R18; an App permission for pull requests is an improvement, below); GitLab (the mirrors copy `main` only, so agent branches never reach GitLab); `russetleaf-onprem-jobs` (decision 2 leaves it out of the installation); pushes from anywhere but the workstation.
+- **Out:** pull requests and merges by agents (they stay as they are, with the GitHub CLI, under R18; an App permission for pull requests, once an improvement below, is now planned under the [agent merge gate spec](agent-merge-gate.md), whose decisions 3 and 4, pending the operator, would change decision 2 here); GitLab (the mirrors copy `main` only, so agent branches never reach GitLab); `russetleaf-onprem-jobs` (decision 2 leaves it out of the installation); pushes from anywhere but the workstation.
 
 ## Approach
 
