@@ -1,0 +1,30 @@
+# This program is licensed under the terms of the GNU General Public License v3.0.
+#
+# The merge gate's production paths for russetleaf-docs (merge-gate decision 6, option A,
+# answered by the operator 2026-12-30; docs/specs/phase-1/agent-merge-gate.md).
+#
+# tools/check_merge_gate.py reads this file from the pull request's base branch through the
+# GitHub API, never from the pull request itself. A pull request that changes any file matching
+# a pattern below is a production change (ADR 1063), whatever its body says; a filled Change
+# section can add production, never remove it. The patterns are in .gitignore form: one per
+# line, `*` within one path segment, `**` across segments, a trailing `/` for a whole folder.
+# The file is on its own list, so a change to it needs the operator's approval.
+
+# This list itself.
+.github/merge-gate-paths.txt
+
+# The CI workflows (the reusable ones included), the pull request template and everything else
+# GitHub reads from this folder.
+.github/
+
+# The shared Renovate preset.
+renovate/
+
+# The shared scripts: the library copied to the other repos, the script template, and the
+# workstation scripts every repo's work relies on.
+scripts/lib/
+scripts/templates/
+scripts/workstation/
+
+# The shared tools, the merge gate and the Claude Code hooks among them.
+tools/
