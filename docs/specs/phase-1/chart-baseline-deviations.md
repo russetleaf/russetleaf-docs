@@ -34,6 +34,8 @@ All six are pending. Decision 6 was added on 2026-12-29 for the Falco rows of st
 
 ### Decision 1 of 6: network policies (9 rows, 27 findings)
 
+Quotes verified 2026-12-30.
+
 **The problem.** Checkov's `CKV2_K8S_6` fails for every pod that no Kubernetes `NetworkPolicy` selects. On `main`, no network policy of either kind selects the pods of Cilium, cert-manager, External Secrets, MariaDB Operator, the monitoring charts, trust-manager, Valkey, `cloudflared`, `smoke`, local-path-provisioner or the control-plane agent, so their traffic is not limited. CoreDNS (row N3) is added to this list by the operator's answer to the step 4.5 spec's CoreDNS decision (2026-12-29, option B), once [`russetleaf-gitops` pull request #64](https://github.com/russetleaf/russetleaf-gitops/pull/64) moves it to Argo CD; step 6.3's branch has its `CiliumNetworkPolicy` `coredns`, not merged. Trivy Operator (row Q2, step 7.2) joins the list once [`russetleaf-gitops` pull request #85](https://github.com/russetleaf/russetleaf-gitops/pull/85) merges, outside the counts in this decision's title; its pod needs the API server, `mirror.gcr.io` and Prometheus, and its scan Jobs the registries of the images they scan. Step 6.3 plans Cilium's policies (default-deny with least-privilege rules), which Checkov cannot see, because its check reads only Kubernetes `NetworkPolicy` objects.
 
 **The standard:**
@@ -50,6 +52,8 @@ All six are pending. Decision 6 was added on 2026-12-29 for the Falco rows of st
 **Recommendation: A.** SP 800-190 asks for app-aware filtering, which step 6.3's Cilium policies give (they filter by identity and DNS name, which Kubernetes policies cannot), and Kubernetes leaves enforcement to the network plugin, here Cilium; a second set of policies now would be rewritten within the same phase.
 
 ### Decision 2 of 6: probes missing from the charts (4 rows, 9 findings)
+
+Quotes verified 2026-12-30.
 
 **The problem.** `CKV_K8S_8` and `CKV_K8S_9` fail where a container has no liveness or readiness probe. The Hubble UI's backend, cert-manager's controller (readiness) and CA injector, MariaDB Operator's controller and webhook (liveness), and trust-manager (liveness) have none, and their charts' templates offer no value to add one.
 
@@ -69,6 +73,8 @@ All six are pending. Decision 6 was added on 2026-12-29 for the Falco rows of st
 
 This decision covers 7 rows and 20 findings.
 
+Quotes verified 2026-12-30.
+
 **The problem.** The Cilium agent runs as root with an unconfined seccomp profile and a writable root file system (C4). Envoy runs on the host network, as root, with no seccomp profile (C7, C8). The operator runs on the host network (C10), and the certificate job runs as root (C19). Two `cilium-secrets` RoleBindings exist that no current feature uses (C20, C21). Neither Cilium's chart and pages nor Talos's guide states a requirement for these. Separately, nothing limits `kube-system` to Cilium: the namespace is exempt from Pod Security admission, and the AppProject `platform` admits every one of its Applications into `kube-system` with any kind (`bootstrap/onprem/projects.yaml`). This affects the controls of the accepted rows C2, C3 and C6.
 
 **The standard:**
@@ -87,6 +93,8 @@ This decision covers 7 rows and 20 findings.
 
 ### Decision 4 of 6: Argo CD's cache password in the environment (1 row, 4 findings)
 
+Quotes verified 2026-12-30.
+
 **The problem.** Argo CD's application controller, repo server, server and Redis receive the Redis password as environment variables (`CKV_K8S_35`). Argo CD itself can read it from files (`REDIS_CREDS_DIR_PATH`, [`cache.go`](https://github.com/argoproj/argo-cd/blob/v3.6.6/util/cache/cache.go)), but the argo-cd chart 10.20.12 always sets the variables, and no value removes them.
 
 **The standard:**
@@ -104,6 +112,8 @@ This decision covers 7 rows and 20 findings.
 ### Decision 5 of 6: network policies for the approver and metrics-server
 
 This decision covers 2 rows (S4, R3) and 2 findings.
+
+Quotes verified 2026-12-30.
 
 **The problem.** [`russetleaf-gitops` pull request #58](https://github.com/russetleaf/russetleaf-gitops/pull/58) ([improvement I1-107](../../phase-1-russetleaf-dev/improvements.md)) moves the kubelet serving-certificate approver and metrics-server from Talos's inline manifests to Argo CD, and adds their findings to the baseline. Checkov's `CKV2_K8S_6` fails for both pods, since no network policy selects them, and no requirement for leaving them open was found. They differ from decision 1's components in where their traffic goes. The approver only calls the API server. metrics-server is called by the API server, which runs on the control-plane nodes' own addresses, and it calls every node's kubelet. A pod policy can allow node addresses only by IP range or, in Cilium, by entity. Decision 1's answer does not settle these two rows on its own, because they were not in its list.
 
@@ -125,6 +135,8 @@ This decision covers 2 rows (S4, R3) and 2 findings.
 ### Decision 6 of 6: Falco's node agent and the Falco tokens
 
 This decision covers 4 rows (J2, J4, J6 and J9): 10 Checkov findings, and J9's two settings that Checkov does not report (the writable `/run/containerd` mount and the AppArmor profile `unconfined`), from [`russetleaf-gitops` pull request #84](https://github.com/russetleaf/russetleaf-gitops/pull/84) (step 7.1). Falco's other rows are settled elsewhere: J1 and J5 state their requirements and wait on the operator under the [step 7.1 spec](7.1-falco.md#decisions)'s note on them, J3 is a values fix or goes with step 7.1's decision 2, J7 is I1-155's, and J8 joins decision 1.
+
+Quotes verified 2026-12-30.
 
 **The problem.** The `falco` container runs as root, with no seccomp profile, a writable root file system, privilege escalation not denied and `NET_RAW` not dropped (J2); it has only the four capabilities the modern eBPF probe needs added to the runtime's default set. The chart offers one value for the container's security context, `containerSecurityContext`, and a value given there replaces the chart's own (the four capabilities included) rather than adding to it. Separately, Falco's and Falcosidekick's pods mount their ServiceAccounts' tokens: Falco's ServiceAccount has no binding in this render (J4), and Falcosidekick's has a Role allowing `get` on `endpoints` that no configured output was found to use (J6). Neither chart has a value to stop mounting the token, and the Applications render the charts with Helm alone, so no patch can add `automountServiceAccountToken: false`. Last, the `falco` container mounts `/run/containerd`, the folder of Talos's CRI socket, writable, so that its container plugin can connect to the socket for the pods' metadata, and the chart sets its AppArmor profile to `unconfined` in least-privileged mode (J9); whether the probe needs `unconfined` on Talos is unverified.
 
@@ -161,6 +173,8 @@ The values fixes listed as improvements I1-151 to I1-156 (Argo CD, Cilium, the t
     - The same catalog, CM-6 Configuration Settings: "Establish and document configuration settings for components employed within the system that reflect the most restrictive mode consistent with operational requirements" and "Identify, document, and approve any deviations from established configuration settings".
     - Comparable production systems: no source found on how other teams class chart-hardening work against a launch; CA-5's plan with milestones is the closest practice.
 
+    Quotes verified 2026-12-30.
+
     **Options:**
     - **A: all six Deferred, due by step 8.5 (threat model and control matrix), blocking go-live.**
         - What gets built: the six fixes, each in its own pull request, before step 8.5 reviews the statement of applicability; each row's Kind becomes **Deferred** with that due step.
@@ -182,6 +196,32 @@ The values fixes listed as improvements I1-151 to I1-156 (Argo CD, Cilium, the t
         - Departure: as B, for the four rows left.
 
     **Recommendation: A.** CA-5 asks for a plan with milestones to correct the weaknesses an assessment finds, and CM-6 for the most restrictive settings that operations allow; every one of these rows is fixable with no operational cost, so each gets a due step rather than an open date, and step 8.5, which reviews the statement of applicability, is the natural milestone.
+
+## Pending decision (2026-12-30): other baseline entries of the approver and metrics-server
+
+[`russetleaf-gitops` pull request #58](https://github.com/russetleaf/russetleaf-gitops/pull/58) ([improvement I1-107](../../phase-1-russetleaf-dev/improvements.md)) adds 10 findings on 6 resources to `.checkov-manifests.baseline`. Decision 5 above covers the two `CKV2_K8S_6` findings (S4, R3). Decision 1's subject is network policies, so the other entries do not fit under it. These entries are the statement of applicability's rows S1, S2, S3, R1 and R2 under [the approver and metrics-server](../../security/controls-matrix.md#the-kubelet-serving-certificate-approver-and-metrics-server-improvement-i1-107). CI's Checkov job takes a baseline entry as accepted, so merging #58 accepts them. They wait here for the operator, and #58 is not merged before this decision is answered. metrics-server's `CKV_K8S_11` (no CPU limit) is not part of this decision, since [ADR 1026](../../phase-1-russetleaf-dev/adr/1026-cpu-limits.md) already decides it.
+
+1. **Decision 1 of 1: the baseline entries for the RBAC and tokens of the approver and the settings of metrics-server (rows S1, S2, S3, R1, R2)** (pending the operator; added 2026-12-30).
+
+    **The problem.** The approver needs a ClusterRole that approves certificate signing requests (S1, `CKV_K8S_156`), its ServiceAccount token (S2, `CKV_K8S_38`) and a RoleBinding in `default` to record events (S3, `CKV_K8S_21`). metrics-server needs its token (R2, `CKV_K8S_38`). Each of these rows states a requirement, a limited use and its controls. metrics-server also has no memory limit, an empty pod security context and UID 1000 (R1: `CKV_K8S_13`, `CKV_K8S_29`, `CKV_K8S_40`). The statement of applicability records R1 as "Fixable by a values change" (I1-156), which no requirement keeps. Whether to accept these rows, and whether R1 is fixed before #58 merges, changes what a security control allows, so the operator decides.
+
+    **The standard,** read on 2026-12-30:
+
+    - NIST SP 800-53 Rev. 5 ([NIST's OSCAL catalog](https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json)), AC-6 Least Privilege: "Employ the principle of least privilege, allowing only authorized accesses for users (or processes acting on behalf of users) that are necessary to accomplish assigned organizational tasks."
+    - The same catalog, CM-6 Configuration Settings, c.: "Identify, document, and approve any deviations from established configuration settings".
+    - Kubernetes, [TLS bootstrapping](https://kubernetes.io/docs/reference/access-authn-authz/kubelet-tls-bootstrapping/): "The CSR approving controllers implemented in core Kubernetes do not approve node serving certificates for security reasons. To use `RotateKubeletServerCertificate` operators need to run a custom approving controller, or manually approve the serving certificate requests."
+    - The CIS items behind the checks are quoted by title in rows S1 to R2: 5.1.11, 5.1.6, 5.7.4 and 5.7.3.
+    - How comparable systems handle it: Sidero Labs' [Deploy the Metrics Server](https://docs.siderolabs.com/kubernetes-guides/monitoring-and-observability/deploy-metrics-server), quoted in the [step 3.1 spec](3.1-gitops-argocd.md#pending-decisions-2026-12-29-i1-107-and-i1-63)'s decision 1, installs the same approver manifest and metrics-server unchanged, with the same RBAC.
+
+    Quotes verified 2026-12-30.
+
+    **Options:**
+
+    - **A: accept S1, S2, S3 and R2 as the rows state them, and keep R1 in the baseline until I1-156.** What gets built: nothing in #58. The decision log records the four accepted rows with their requirement, use and controls, and R1 waits on I1-156, whose Kind is the improvements decision above. Cost: about 0.5 hours, $0. Risk: S1's approval right and the tokens are held to their rows' controls. metrics-server runs without a memory limit and as UID 1000 until I1-156. Work later: I1-156. Departure: from CM-6's approved deviations for R1 until I1-156, since no requirement keeps it.
+    - **B: as A, and fix R1 in #58.** What gets built: in `platform/metrics-server/overlays/onprem/values.yaml`, `resources.limits.memory` (no CPU limit, [ADR 1026](../../phase-1-russetleaf-dev/adr/1026-cpu-limits.md)), `podSecurityContext` (`runAsNonRoot: true`, `seccompProfile: RuntimeDefault`) and `securityContext.runAsUser: 65532`. Its three findings leave the baseline, and I1-156 closes. Cost: about 1 hour, $0. Risk: a memory limit set too low restarts metrics-server. The pod already restarts once at adoption (step 3.1 decision 2), so no extra restart is added. Work later: none. Departure: from step 3.1's "without changing them" for these settings, which step 3.1 decision 2 already departs from for the image.
+    - **C: accept none yet, and keep #58 waiting until step 6.1's RBAC review reads S1 to S3 and R2.** Cost: none now. Risk: I1-107 waits, and the approver and metrics-server stay Talos inline manifests. Work later: the review. Departure: none.
+
+    **Recommendation: B.** Each of S1, S2, S3 and R2 grants only what its row shows the component needs: Kubernetes requires the custom approver, and the approver needs its token and its events binding. That is AC-6's "necessary to accomplish assigned organizational tasks". R1 has no such need, so CM-6 gives no ground to approve it. Fixing it in #58 costs about an hour and no extra restart. S3 also depends on the [step 3.1 spec](3.1-gitops-argocd.md#pending-decisions-2026-12-29-i1-107-and-i1-63)'s decision 3. Under its option B the RoleBinding is dropped and S3 leaves the baseline.
 
 ## Tasks
 
