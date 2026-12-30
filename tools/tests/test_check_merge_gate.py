@@ -74,9 +74,10 @@ def contents_reply(text):
 class FakeApi:
     """Stands in for gh_api: serves the paths list per ref and the changed files; records calls."""
 
-    def __init__(self, lists=None, files_text=None):
+    def __init__(self, lists=None, files_text=None, reviews_text='[]'):
         self.lists = {BASE_REF: contents_reply(BASE_LIST)} if lists is None else lists
         self.files_text = json.dumps(DOCS_FILE) if files_text is None else files_text
+        self.reviews_text = reviews_text
         self.calls = []
 
     def __call__(self, path, paginate=False):
@@ -89,6 +90,10 @@ class FakeApi:
             return self.lists[ref]
         if path == f'repos/{REPO}/pulls/7/files?per_page=100':
             return self.files_text
+        if path == f'repos/{REPO}/pulls/7/reviews?per_page=100':
+            if self.reviews_text is None:
+                raise gate.Unreadable(f'the API read of {path} failed (HTTP 502)')
+            return self.reviews_text
         raise AssertionError(f'unexpected API read {path}')
 
 
@@ -289,6 +294,91 @@ class ProductionPathsTest(unittest.TestCase):
         with self.assertRaises(gate.Unreadable):
             gate.read_files([[{'filename': 'docs/overview.md'}]], None)
 
+    def matches(self, text, path):
+        return gate.deciding_pattern(path, gate.read_patterns(text)) is not None
+
+    def test_a_pattern_without_a_slash_matches_at_any_depth(self):
+        for path in ('main.tf', 'modules/vpc/main.tf', 'a/b/c/main.tf'):
+            with self.subTest(path=path):
+                self.assertTrue(self.matches('main.tf\n', path))
+        self.assertTrue(self.matches('vpc\n', 'modules/vpc/main.tf'))  # a folder of that name
+        self.assertFalse(self.matches('main.tf\n', 'modules/main.tf.bak'))
+
+    def test_a_leading_slash_anchors_to_the_root(self):
+        self.assertTrue(self.matches('/tools/\n', 'tools/x.py'))
+        self.assertFalse(self.matches('/tools/\n', 'docs/tools/x.md'))
+        self.assertTrue(self.matches('/main.tf\n', 'main.tf'))
+        self.assertFalse(self.matches('/main.tf\n', 'modules/main.tf'))
+
+    def test_a_middle_slash_anchors_to_the_root(self):
+        self.assertTrue(self.matches('scripts/lib\n', 'scripts/lib/common.sh'))
+        self.assertFalse(self.matches('scripts/lib\n', 'old/scripts/lib/common.sh'))
+
+    def test_a_trailing_slash_matches_a_folder_only(self):
+        self.assertTrue(self.matches('docs/\n', 'docs/overview.md'))
+        self.assertTrue(self.matches('docs/\n', 'modules/docs/x.md'))  # no inner slash: any depth
+        self.assertFalse(self.matches('docs/\n', 'docs'))  # a file named docs
+        self.assertTrue(self.matches('docs\n', 'docs'))
+
+    def test_star_and_question_mark_stay_within_one_segment(self):
+        self.assertTrue(self.matches('/scripts/*.sh\n', 'scripts/a.sh'))
+        self.assertFalse(self.matches('/scripts/*.sh\n', 'scripts/lib/a.sh'))
+        self.assertTrue(self.matches('/v?.tf\n', 'v1.tf'))
+        self.assertFalse(self.matches('/v?.tf\n', 'v10.tf'))
+        self.assertFalse(self.matches('/a?b\n', 'a/b'))
+
+    def test_double_star_forms(self):
+        self.assertTrue(self.matches('**/main.tf\n', 'main.tf'))
+        self.assertTrue(self.matches('**/main.tf\n', 'a/b/main.tf'))
+        self.assertTrue(self.matches('renovate/**\n', 'renovate/a/b.json'))
+        self.assertFalse(self.matches('renovate/**\n', 'renovate'))
+        self.assertTrue(self.matches('a/**/b\n', 'a/b'))
+        self.assertTrue(self.matches('a/**/b\n', 'a/x/y/b'))
+        self.assertFalse(self.matches('a/**/b\n', 'c/a/x/b'))
+        self.assertFalse(self.matches('/a**b\n', 'a/x/b'))  # any other ** is a *
+
+    def test_negation_and_the_last_matching_pattern_wins(self):
+        self.assertFalse(self.matches('*.tf\n!main.tf\n', 'modules/main.tf'))
+        self.assertTrue(self.matches('!main.tf\n*.tf\n', 'modules/main.tf'))
+        self.assertTrue(self.matches('*.tf\n!main.tf\nmodules/\n', 'modules/main.tf'))
+        self.assertTrue(self.matches('*.tf\n!main.tf\n', 'modules/vars.tf'))
+
+    def test_escaped_hash_and_bang_are_literal(self):
+        self.assertTrue(self.matches('\\#notes\n', '#notes'))
+        self.assertTrue(self.matches('\\!x\n', '!x'))
+
+    def test_a_list_of_negations_only_is_unreadable(self):
+        with self.assertRaises(gate.Unreadable):
+            gate.read_patterns('!docs/\n!*.md\n')
+
+    def test_a_pattern_that_names_nothing_is_unreadable(self):
+        for text in ('/\n', '!\n', '!/\n'):
+            with self.subTest(text=text), self.assertRaises(gate.Unreadable):
+                gate.read_patterns(text)
+
+    def test_the_infra_style_list_every_path_but_docs_and_markdown(self):
+        # Merge-gate decision 6 A for russetleaf-infra and russetleaf-gitops.
+        patterns = gate.read_patterns('# every path but docs/ and Markdown\n*\n!docs/\n!*.md\n')
+        production = ['main.tf', 'modules/vpc/main.tf', '.github/workflows/ci.yml',
+                      'platform/kyverno/policy.yaml', 'docs.tf', 'README.mdx']
+        other = ['docs/overview.md', 'docs/diagram.png', 'docs/a/b/c.svg', 'README.md',
+                 'modules/vpc/README.md']
+        self.assertEqual([path for path, _ in gate.production_paths(production, patterns)],
+                         production)
+        self.assertEqual(gate.production_paths(other, patterns), [])
+        self.assertEqual(gate.production_paths(['main.tf'], patterns), [('main.tf', '*')])
+
+    def test_the_docs_list_is_anchored(self):
+        text = (Path(__file__).resolve().parents[2] / gate.PATHS_FILE).read_text(encoding='utf-8')
+        patterns = gate.read_patterns(text)
+        for path in ('tools/check_merge_gate.py', '.github/workflows/ci.yml', gate.PATHS_FILE,
+                     'scripts/lib/common.sh', 'renovate/default.json'):
+            with self.subTest(path=path):
+                self.assertIsNotNone(gate.deciding_pattern(path, patterns))
+        for path in ('docs/overview.md', 'docs/tools/index.md', 'scripts/aws/bootstrap.sh'):
+            with self.subTest(path=path):
+                self.assertIsNone(gate.deciding_pattern(path, patterns))
+
     def test_changed_files_count_from_an_event(self):
         self.assertEqual(gate.changed_files_count({'pull_request': pull('', changed_files=4)}), 4)
         self.assertIsNone(gate.changed_files_count(pull('', changed_files=None)))
@@ -418,8 +508,35 @@ class MainTest(unittest.TestCase):
                                 api=FakeApi(files_text='[{"x": 1}]'))
         self.assertEqual(code, 2)
 
-    def test_production_without_reviews_fails_closed(self):
-        self.assertEqual(self.run_main(json.dumps(pull(PRODUCTION)))[0], 2)
+    def test_production_without_reviews_reads_every_page_through_the_api(self):
+        pages = (json.dumps([review('APPROVED')]) + '\n'
+                 + json.dumps([review('CHANGES_REQUESTED')]))
+        api = FakeApi(reviews_text=pages)
+        code, output = self.run_main(json.dumps(pull(PRODUCTION)), api=api)
+        self.assertEqual(code, 1, output)  # the request for changes is on the second page
+        self.assertIn('requested changes', output)
+        self.assertIn((f'repos/{REPO}/pulls/7/reviews?per_page=100', True), api.calls)
+
+    def test_reviews_read_through_the_api_can_pass(self):
+        api = FakeApi(reviews_text=json.dumps([review('APPROVED')]))
+        self.assertEqual(self.run_main(json.dumps(pull(PRODUCTION)), api=api)[0], 0)
+
+    def test_a_failed_reviews_read_fails_closed(self):
+        code, output = self.run_main(json.dumps(pull(PRODUCTION)),
+                                     api=FakeApi(reviews_text=None))
+        self.assertEqual(code, 2, output)
+
+    def test_reviews_are_not_read_when_not_needed(self):
+        api = FakeApi(reviews_text=None)
+        self.assertEqual(self.run_main(json.dumps(pull(NOT_PRODUCTION)), api=api)[0], 0)
+        self.assertFalse([path for path, _ in api.calls if '/reviews' in path])
+
+    def test_reviews_given_are_not_read_again(self):
+        api = FakeApi(reviews_text=None)
+        code, _ = self.run_main(json.dumps(pull(PRODUCTION)), json.dumps([review('APPROVED')]),
+                                api=api)
+        self.assertEqual(code, 0)
+        self.assertFalse([path for path, _ in api.calls if '/reviews' in path])
 
     def test_missing_pull_file_fails_closed(self):
         out, err = io.StringIO(), io.StringIO()
