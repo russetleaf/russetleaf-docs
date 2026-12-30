@@ -21,8 +21,12 @@ name: merge-gate
 #     merge-gate:
 #       uses: russetleaf/russetleaf-docs/.github/workflows/merge-gate.yml@<commit>
 #
-# The tool is always checked out from russetleaf-docs' main, never from the pull request, and a
-# caller cannot choose the tool's version: the workflow takes no input for it. The caller's own
+# The tool is checked out from russetleaf-docs at the workflow's own commit,
+# job.workflow_sha (merge-gate decision 16, option B), so the tool and the workflow are one
+# pinned, reviewed commit, as in bash-checks.yml and doc-checks.yml; never github.workflow_sha,
+# which in a reusable workflow names the caller's commit, and never a branch. A caller cannot
+# choose the tool's version other than by its pin: the workflow takes no input for it, and a
+# gate fix reaches a repository when Renovate moves its pin. The caller's own
 # workflow file is under .github/, which is on each repository's merge-gate paths list, so a
 # change to it is a production change that needs the operator's approval.
 #
@@ -30,7 +34,9 @@ name: merge-gate
 #   - This workflow file is NOT protected from the pull request it judges. On pull_request (and
 #     pull_request_review), GitHub runs the workflow file as it is in the pull request's merge
 #     ref, so a pull request that edits merge-gate.yml or its caller can weaken or skip the gate
-#     for itself. Only the tool's code is taken from russetleaf-docs' main below. Until agents push only through the agent push App, whose rulesets
+#     for itself. In russetleaf-docs' own pull requests, job.workflow_sha is that pull request's
+#     commit, so the tool comes from the pull request too; in the other four repositories it
+#     comes from the caller's pinned russetleaf-docs commit. Until agents push only through the agent push App, whose rulesets
 #     refuse workflow files, a change to these files is held only by review.
 #   - The body is written by whoever opens the pull request, so the agent the gate holds can
 #     write "Not a production change". The production paths list, .github/merge-gate-paths.txt,
@@ -54,7 +60,7 @@ on:
     types: [opened, synchronize, reopened, edited]
   pull_request_review:
     types: [submitted, edited, dismissed]
-  # No inputs: a caller cannot choose the tool's version, which always comes from main below.
+  # No inputs: a caller cannot choose the tool's version, which is the workflow's own commit.
   workflow_call:
 
 # Read only: the paths list from the base branch (contents), and the pull request, its files
@@ -75,11 +81,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Check out the gate's code from russetleaf-docs, never from the pull request
+      - name: Check out the gate's code from russetleaf-docs at the workflow's own commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: russetleaf/russetleaf-docs
-          ref: main
+          # Merge-gate decision 16, option B: job.workflow_sha, not github.workflow_sha.
+          ref: ${{ job.workflow_sha }}
           persist-credentials: false
           sparse-checkout: |
             tools/check_merge_gate.py
