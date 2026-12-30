@@ -88,8 +88,10 @@ function init_script() {
   readonly SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
   # rl-agent-push and its token module, outside every clone (agent push credential spec, item 4)
   readonly LOCAL_BIN_DIR="${HOME}/.local/bin"
-  # rl-agent-gh's modules, the only folder it loads them from (agent-merge-gate spec, decision 4)
-  readonly AGENT_GH_LIB_DIR="${HOME}/.local/lib/rl-agent-gh"
+  # rl-agent-gh's modules, the only folder it loads them from (agent-merge-gate spec,
+  # decision 4): under the home folder in the password database, never HOME, the
+  # same source as the wrapper's module_dir(); install_agent_gh builds the path
+  readonly AGENT_GH_LIB_SUBDIR=".local/lib/rl-agent-gh"
   # The tests point this at a test file, to check the print-spool setting
   readonly CUPSD_CONF="${RL_CUPSD_CONF:-/etc/cups/cupsd.conf}"
   # The tests point this at a test folder of netplan files
@@ -115,7 +117,7 @@ function init_script() {
   readonly ERR_UNSUPPORTED=69 # Not Ubuntu 24.04
   readonly ERR_CLAMD=70       # clamd.conf names no local socket
   readonly ERR_CLAMAV_DB=75   # freshclam did not download the signatures in time
-  readonly ERR_ROOT=77        # Run as root
+  readonly ERR_ROOT=77        # Run as root, or no home folder in the password database
   readonly ERR_CONFLICT=78    # Docker snap or conflicting packages installed
 
   # Global variables
@@ -184,7 +186,7 @@ Exit codes:
   69   Not Ubuntu 24.04
   70   ClamAV's clamd.conf names no local socket
   75   freshclam did not download ClamAV's signatures in time
-  77   Run as root
+  77   Run as root, or as a user with no home folder in the password database
   78   The Docker snap or a conflicting package is installed
   Any other non-zero code is that of the command that failed.
 EOF
@@ -743,26 +745,38 @@ function install_agent_push() {
 # Install rl-agent-gh, the background agents' gh wrapper (agent-merge-gate spec,
 # Approach (d) and decision 4's control (i)): tools/agent_gh.py as
 # ~/.local/bin/rl-agent-gh (mode 0555), and the modules it loads,
-# agent_push.py and agent_push_token.py, in AGENT_GH_LIB_DIR (files 0444, folder
-# 0555), the only place it loads them from, so an edited copy in a clone is
-# never loaded. The folder is made writable only while a rerun replaces them.
+# agent_push.py and agent_push_token.py, in AGENT_GH_LIB_SUBDIR under the home
+# folder in the password database (files 0444, folder 0555), the only place it
+# loads them from, so an edited copy in a clone is never loaded. The folder is
+# made writable only while a rerun replaces them.
 # Globals:
-#   AGENT_GH_LIB_DIR, LOCAL_BIN_DIR, SCRIPT_DIR (read)
+#   AGENT_GH_LIB_SUBDIR, LOCAL_BIN_DIR, SCRIPT_DIR, ERR_* (read)
 # Arguments:
 #   None
 ########################################
 function install_agent_gh() {
   local tools_dir="${SCRIPT_DIR}/../../tools"
-  local module
+  local pw_home lib_dir module
 
-  log_step "rl-agent-gh (${LOCAL_BIN_DIR}, ${AGENT_GH_LIB_DIR})"
+  # Field 6 of the user's passwd entry, as the wrapper's module_dir() reads it
+  # (pwd.getpwuid(os.getuid()).pw_dir); preflight has refused root and sudo
+  pw_home="$(getent passwd "$(id -un)" | cut -d: -f6)" || pw_home=""
+  if [[ -z "${pw_home}" ]]; then
+    die "${ERR_ROOT}" "no home folder for $(id -un) in the password database"
+  fi
+  lib_dir="${pw_home}/${AGENT_GH_LIB_SUBDIR}"
+
+  log_step "rl-agent-gh (${LOCAL_BIN_DIR}, ${lib_dir})"
   mkdir -p "${LOCAL_BIN_DIR}"
-  # install -d sets the mode of a folder that already exists, too
-  install -d -m 0755 "${AGENT_GH_LIB_DIR}"
+  if [[ -d "${lib_dir}" ]]; then
+    chmod 0755 "${lib_dir}"
+  else
+    install -d -m 0755 "${lib_dir}"
+  fi
   for module in agent_push.py agent_push_token.py; do
-    install -m 0444 "${tools_dir}/${module}" "${AGENT_GH_LIB_DIR}/${module}"
+    install -m 0444 "${tools_dir}/${module}" "${lib_dir}/${module}"
   done
-  install -d -m 0555 "${AGENT_GH_LIB_DIR}"
+  chmod 0555 "${lib_dir}"
   install -m 0555 "${tools_dir}/agent_gh.py" "${LOCAL_BIN_DIR}/rl-agent-gh"
 }
 

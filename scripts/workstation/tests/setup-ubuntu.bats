@@ -41,6 +41,7 @@ function teardown() {
 # what each `sudo tee <file>` would write under ${BATS_TEST_TMPDIR}/tee/<file>.
 # Globals:
 #   BATS_TEST_TMPDIR, BIN (read)
+#   PW_HOME (read by the getent stub, when set)
 #   HOME, RL_DCONF_DIR, RL_CLAMD_CONF, RL_CLAMAV_DB_DIR, RL_NETPLAN_DIR,
 #   RL_CUPSD_CONF (set and exported, so ~/.bashrc, the dconf profile, clamd.conf,
 #   the signatures, the netplan files and cupsd.conf are test files; cupsd.conf
@@ -53,9 +54,13 @@ function stub_full_run() {
 
   make_isolated_bin
   fake_os_release ubuntu 24.04
-  for util in awk touch mkdir install; do
+  for util in awk touch mkdir install chmod cut; do
     ln -s "$(command -v "${util}")" "${BIN}/${util}"
   done
+  # getent: the user's passwd entry, with the test folder as the home folder, or
+  # PW_HOME when it is set
+  stub_script getent "[[ \"\$1\" == passwd ]] || exit 2
+printf '%s:x:1000:1000::%s:/bin/bash\\n' \"\$2\" \"\${PW_HOME:-${BATS_TEST_TMPDIR}}\""
   stub_script sudo "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/sudo.log'
 if [[ \"\$1\" == tee ]]; then
   [[ \"\$2\" == -a ]] && shift
@@ -248,6 +253,30 @@ exit 255"
   local lib="${BATS_TEST_TMPDIR}/.local/lib/rl-agent-gh"
   cmp -s "${SCRIPTS_DIR}/../../tools/agent_push.py" "${lib}/agent_push.py"
   [ "$(stat -c %a "${lib}")" = 555 ]
+}
+
+@test "rl-agent-gh's modules go under the home folder in the password database, not HOME" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  export PW_HOME="${BATS_TEST_TMPDIR}/pw-home"
+  mkdir -p "${PW_HOME}"
+  run_isolated "${SETUP}"
+  local lib="${PW_HOME}/.local/lib/rl-agent-gh"
+  if [[ -d "${lib}" ]]; then
+    chmod u+w "${lib}"
+  fi
+  [ "${status}" -eq 0 ]
+  cmp -s "${SCRIPTS_DIR}/../../tools/agent_push.py" "${lib}/agent_push.py"
+  [ ! -e "${BATS_TEST_TMPDIR}/.local/lib/rl-agent-gh" ]
+}
+
+@test "the run stops when the password database names no home folder" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  stub_script getent 'exit 2'
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 77 ]
+  [[ "${output}" == *"no home folder"* ]]
 }
 
 @test "each reminder has a service and a timer, every timer persistent and in New York time" {
