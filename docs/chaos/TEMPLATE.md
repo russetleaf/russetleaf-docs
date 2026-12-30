@@ -16,6 +16,9 @@ abort after a run is a new pull request, and the results already recorded keep t
 against. Delete these comments.
 -->
 
+> [!WARNING]
+> **A pre-decision draft, not yet the template to copy.** The [step 8.6 spec](../specs/phase-1/8.6-chaos-and-postmortems.md) draws this template from the [node disk fill card](node-disk-fill.md) once its decisions 3, 5, 1 and 2 are answered. This draft, written on 2026-12-30 before those answers, is redrawn then; until it is, no experiment card is copied from it. Remove this warning when the template is redrawn.
+
 The experiment card for <the fault, in one sentence>, one of the four experiments of [ADR 1023](../phase-1-russetleaf-dev/adr/1023-reliability-practice.md), built in Phase 1 step 8.6. It states the hypothesis, the measures, the expected outcome, the blast radius and the abort condition before any run, and holds one row per run in its results table; each run also adds a results file `docs/chaos/<YYYY-MM-DD>-<experiment>.md`.
 
 - **Name:** `<target>-<fault>`, the same for this card, the experiment's object and its `Schedule` if it has one, **PENDING** the [step 8.6 spec](../specs/phase-1/8.6-chaos-and-postmortems.md)'s decision 5.

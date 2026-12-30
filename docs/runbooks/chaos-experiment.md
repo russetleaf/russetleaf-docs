@@ -14,13 +14,25 @@ Each experiment's card, `docs/chaos/<experiment>.md`, holds what this runbook do
 - **Attended or scheduled:** under the spec's recommended option for decision 2 (C, **PENDING**), only `mariadb-primary-kill` moves to a weekly `Schedule`, and only after two attended runs have held; every other experiment is run attended with this runbook.
 - **Names:** the experiments' names, `<target>-<fault>`, are those the spec's decision 5 proposes, **PENDING** that decision.
 
-## Before the run
+The procedure is in [Fixes](#fixes): Part 1 starts the steady-state measures, Part 2 starts the fault, Part 3 watches it, Part 4 aborts it, Part 5 ends the run and checks the recovery, and Part 6 records the outcome.
+
+## Symptoms
+
+None; a planned experiment. Run it when an experiment's card is merged and its run is due: its staging run, its run in the maintenance window, or the record of a scheduled run. During a run, an abort condition on the card, or anything outside the card's blast radius, sends the operator to [Part 4](#part-4-abort).
+
+## Impact
+
+The fault acts on the blast radius the card states: one pod or one node, in `wordpress-staging` or `wordpress` only, since Chaos Mesh's FilterNamespace limits faults to the namespaces annotated `chaos-mesh.org/inject=enabled` ([Configure namespace for Chaos experiments](https://chaos-mesh.org/docs/configure-enabled-namespace/)). A node-level fault (the disk fill, the switch-port partition of `rl-onprem-cp02`) also acts on the production pods and the etcd member on that node, whatever namespace its object is in. Visitors may see the short-term effect the card's hypothesis allows; anything beyond it is an abort.
+
+## Checks
+
+Before the run, changing nothing:
 
 1. **Read the card,** and confirm that its last results row (if any) has no open action item that would change this run. Note its abort condition, its expected values and the namespace the run uses: `wordpress-staging` for a staging run, `wordpress` in production.
 
-2. **Announce the run** in `#rl-onprem-alerts`: the experiment's name, the environment, the time it starts and the expected end. In an incident thread, or with any SEV1 or SEV2 open in `#rl-critical`, stop: no experiment runs during an incident.
+2. **No incident is open:** with any SEV1 or SEV2 open in `#rl-critical`, stop; no experiment runs during an incident. Otherwise announce the run in `#rl-onprem-alerts`: the experiment's name, the environment, the time it starts and the expected end.
 
-3. **Check that the cluster is healthy,** step 7.11's read-only checks, from the workstation:
+3. **The cluster is healthy,** step 7.11's read-only checks:
 
     ```bash
     kubectl get nodes
@@ -31,7 +43,7 @@ Each experiment's card, `docs/chaos/<experiment>.md`, holds what this runbook do
 
     **Expected:** three nodes, `rl-onprem-cp01`, `rl-onprem-cp02` and `rl-onprem-cp03`, each `Ready`; each MariaDB `Ready`, with its primary named and its replica replicating (the `MariaDBReplicationBroken` alert not firing); three CoreDNS pods `Running`, one on each node; every Application `Synced` and `Healthy`. If any check fails, stop: the run does not start, and the card's results table gets no row.
 
-4. **Check that faults can land only where intended:**
+4. **Faults can land only where intended:**
 
     ```bash
     kubectl get ns -o json | jq -r '.items[] | select(.metadata.annotations["chaos-mesh.org/inject"]=="enabled") | .metadata.name'
@@ -39,19 +51,25 @@ Each experiment's card, `docs/chaos/<experiment>.md`, holds what this runbook do
 
     **Expected:** `wordpress`, and `wordpress-staging` while staging exists, and nothing else. Any other namespace means a change outside Git: stop and find its cause before any run.
 
-5. **Run the card's own checks** before the run (for example the `node-disk-fill` card's check that no MariaDB primary is on `rl-onprem-cp01`), each with the **Expected** the card gives. If one fails, stop.
+5. **The card's own checks** (for example the `node-disk-fill` card's check that no MariaDB primary is on `rl-onprem-cp01`), each with the **Expected** the card gives. If one fails, stop.
 
-6. **For a staging run, create staging** as step 5.6's on-demand staging procedure sets out, and confirm the experiment's target exists in `wordpress-staging`.
+6. **For a staging run,** staging is created as step 5.6's on-demand staging procedure sets out, and the experiment's target exists in `wordpress-staging`.
 
-## Start the steady-state measures
+## Likely causes
+
+Not applicable: the experiment causes the fault on purpose. When a run does not hold, the causes go into its results file and its action items ([Part 6](#part-6-record-the-outcome)).
+
+## Fixes
+
+### Part 1: Start the steady-state measures
 
 Start them 10 minutes before the fault, as the baseline, and keep them running until the system is back to normal: step 7.11's light k6 load (constant arrival rate) on the site, its once-a-second write loop through the database's primary Service and its `kubectl get --raw /readyz` loop against the virtual IP ([step 7.11 spec](../specs/phase-1/7.11-node-failure-drills.md)), with each one's output written to a file under `~/.local/state/russetleaf/chaos/<YYYY-MM-DD>-<experiment>/`. The commands are added here once step 7.11's runbooks are written.
 
 **Expected:** after 10 minutes, the baseline the card's **Expected outcome** compares against: the k6 failure rate, the longest write gap and every `/readyz` check answered. Note the time the baseline ended, in New York time.
 
-## Start the fault
+### Part 2: Start the fault
 
-1. **Start the experiment** by merging its manifest to `russetleaf-gitops` and syncing it by hand, as every change to the cluster is made. The path of the experiments' manifests and the Application that syncs them are set at the build ([For the build](#for-the-build)); the sync is:
+1. **Start the experiment** by merging its manifest to `russetleaf-gitops` and syncing it, as every change to the cluster is made. The path of the experiments' manifests and the Application that syncs them are set at the build ([For the build](#for-the-build)); the sync is:
 
     ```bash
     argocd app sync <application> --core --timeout 300
@@ -67,9 +85,9 @@ Start them 10 minutes before the fault, as the baseline, and keep them running u
     kubectl -n <namespace> get events --sort-by=.lastTimestamp | tail -20
     ```
 
-    **Expected:** the object exists, and its status and events show the fault applied to the target the card names, and to no other. If the events name another target, abort at once.
+    **Expected:** the object exists, and its status and events show the fault applied to the target the card names, and to no other. If the events name another target, go to [Part 4](#part-4-abort) at once.
 
-## Watch
+### Part 3: Watch
 
 Watch the steady-state measures and the card's own measures for the whole fault, and compare each with the card's **Expected outcome**:
 
@@ -77,11 +95,9 @@ Watch the steady-state measures and the card's own measures for the whole fault,
 - the alerts in `#rl-onprem-alerts` and `#rl-critical`, and the outside uptime check;
 - the target, with the commands the card gives (for example `kubectl get pods -o wide -w` in the namespace).
 
-Note in the run's folder the time of every event the card's table names: the fault, each alert, each recovery.
+Note in the run's folder the time of every event the card's table names: the fault, each alert, each recovery. Go to [Part 4](#part-4-abort) at once if any of the card's abort conditions is seen, or if anything happens outside the card's blast radius; otherwise go to [Part 5](#part-5-end-the-run).
 
-Abort at once if any of the card's abort conditions is seen, or if anything happens outside the card's blast radius.
-
-## Abort
+### Part 4: Abort
 
 1. **Delete the experiment's object;** Chaos Mesh then recovers what it injected, and the `node-disk-fill` Job's pod and files are deleted with it:
 
@@ -91,17 +107,17 @@ Abort at once if any of the card's abort conditions is seen, or if anything happ
 
     **Expected:** `<kind>.chaos-mesh.org "<experiment>" deleted` (for the Job, `job.batch "node-disk-fill-test" deleted`). Post the abort, with its time and reason, in `#rl-onprem-alerts`.
 
-2. **Keep the delete from being undone:** revert the experiment's manifest in `russetleaf-gitops` in a pull request, so that the next sync does not create it again.
+2. **Revert the experiment's manifest** in `russetleaf-gitops` in a pull request, so that `main` no longer holds it. Whether a sync could re-create the object before the revert merges depends on how the Application that holds the experiments syncs, which is not yet settled ([For the build](#for-the-build)); watch for the object to reappear until the revert is synced.
 
 3. **For the switch-port partition of `rl-onprem-cp02`** (decision 4, **PENDING**), turn the port back on, or plug the cable back in; no object deletion stops it.
 
-4. **Check the recovery** with [After the run](#after-the-run). If the system does not return to its baseline within the time the card gives, declare an incident in `#rl-critical` and follow the incident response runbook, `docs/runbooks/incident-response.md` in `russetleaf-gitops` ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)).
+4. **Check the recovery** with [Part 5](#part-5-end-the-run), step 2. If the system does not return to its baseline within the time the card gives, go to [Escalation](#escalation).
 
-## After the run
+### Part 5: End the run
 
-1. **End the fault,** if it has not ended by itself (a `pod-kill` ends at once; a partition or a fill ends when its object is deleted), with the delete under [Abort](#abort), step 1, and revert its manifest as in step 2.
+1. **End the fault,** if it has not ended by itself (a `pod-kill` ends at once; a partition or a fill ends when its object is deleted), with the delete in [Part 4](#part-4-abort), step 1, and revert its manifest as in step 2.
 
-2. **Check that the cluster is back to normal:** run [Before the run](#before-the-run), step 3, again, and the card's own checks after the run.
+2. **Check that the cluster is back to normal:** run [Checks](#checks), step 3, again, and the card's own checks after the run.
 
     **Expected:** the same results as before the run, and the card's **After the run** row met. Stop the steady-state measures 10 minutes after the system is back to normal.
 
@@ -109,7 +125,7 @@ Abort at once if any of the card's abort conditions is seen, or if anything happ
 
 4. **Post the end** of the run in `#rl-onprem-alerts`, with the outcome in one line.
 
-## Record the outcome
+### Part 6: Record the outcome
 
 1. **Write the results file** `docs/chaos/<YYYY-MM-DD>-<experiment>.md`, the date of the run in New York time: each measure's value beside its expected value from the card, the times noted, the outcome stated as **held**, **partly held** or **not held**, and an action item for every surprise.
 2. **Add a row** to the card's results table and to the results table in the [chaos experiments index](../chaos/index.md), and update the index's experiments table.
@@ -117,21 +133,13 @@ Abort at once if any of the card's abort conditions is seen, or if anything happ
 4. **If the run caused a SEV1 or SEV2,** write a postmortem from the [postmortem template](../postmortems/TEMPLATE.md), as [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md) requires.
 5. **Commit** the results in a pull request in `russetleaf-docs`.
 
-## An unattended run
+### An unattended run
 
-Under the spec's recommended option for decision 2 (**PENDING**), a `Schedule` runs `mariadb-primary-kill` weekly once two attended runs have held, at a quiet hour written as `CRON_TZ=America/New_York <cron>`. After each scheduled run, from the alerts and the steady-state dashboards rather than live loops, record it as [Record the outcome](#record-the-outcome) sets out. A scheduled run whose abort condition was met is suspended by reverting its `Schedule` in `russetleaf-gitops`, and the experiment goes back to attended runs until it holds twice again.
+Under the spec's recommended option for decision 2 (**PENDING**), a `Schedule` runs `mariadb-primary-kill` weekly once two attended runs have held, at a quiet hour written as `CRON_TZ=America/New_York <cron>`. After each scheduled run, from the alerts and the steady-state dashboards rather than live loops, record it as [Part 6](#part-6-record-the-outcome) sets out. A scheduled run whose abort condition was met is suspended by reverting its `Schedule` in `russetleaf-gitops`, and the experiment goes back to attended runs until it holds twice again.
 
 ## Escalation
 
-If an abort does not return the system to its baseline: declare an incident in `#rl-critical` ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)) and follow the runbook for what failed, from the [runbook index](../runbooks.md): `docs/runbooks/replace-node.md` for a node that does not rejoin, `docs/runbooks/etcd-recovery.md` for lost etcd quorum, the `MariaDBReplicationBroken` alert runbook for a replica that does not rejoin. If Chaos Mesh itself misbehaves (an injection it does not recover), delete the `chaos-mesh` Application, as the spec's rollback sets out.
-
-## For the build
-
-- The path in `russetleaf-gitops` that holds the experiments' manifests, the Application that syncs them, and that it syncs only by hand with no self-heal, so a `kubectl delete` during an abort is not undone before the revert merges.
-- The status fields and events Chaos Mesh 2.8.10 shows for an injected and a recovered fault, from the vendor's pages, for [Start the fault](#start-the-fault), step 2.
-- The output `kubectl delete` prints for each Chaos Mesh kind.
-- The commands of step 7.11's steady-state measures, copied in once its runbooks are written.
-- Whether deleting a running `Schedule`'s experiment stops only that run, from the vendor's [scheduling rules](https://chaos-mesh.org/docs/define-scheduling-rules/).
+If an abort does not return the system to its baseline: declare an incident in `#rl-critical` ([ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)), follow the incident response runbook, `docs/runbooks/incident-response.md` in `russetleaf-gitops`, and the runbook for what failed, from the [runbook index](../runbooks.md): `docs/runbooks/replace-node.md` for a node that does not rejoin, `docs/runbooks/etcd-recovery.md` for lost etcd quorum, the `MariaDBReplicationBroken` alert runbook for a replica that does not rejoin. If Chaos Mesh itself misbehaves (an injection it does not recover), delete the `chaos-mesh` Application, as the spec's rollback sets out.
 
 ## Related
 
@@ -140,6 +148,14 @@ If an abort does not return the system to its baseline: declare an incident in `
 - [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md): severities, the incident thread and the runbook index
 - [Postmortem template](../postmortems/TEMPLATE.md)
 - [Step 8.6 spec](../specs/phase-1/8.6-chaos-and-postmortems.md)
+
+## For the build
+
+- The path in `russetleaf-gitops` that holds the experiments' manifests, the Application that syncs them, and how it syncs; whether an object deleted during an abort can be re-created by a sync before the revert merges, and how the abort prevents it. The spec does not settle this; a choice about the sync policy of the fault injector's objects goes to the operator as a decision.
+- The status fields and events Chaos Mesh 2.8.10 shows for an injected and a recovered fault, from the vendor's pages, for [Part 2](#part-2-start-the-fault), step 2.
+- The output `kubectl delete` prints for each Chaos Mesh kind.
+- The commands of step 7.11's steady-state measures, copied in once its runbooks are written.
+- Whether deleting a running `Schedule`'s experiment stops only that run, from the vendor's [scheduling rules](https://chaos-mesh.org/docs/define-scheduling-rules/).
 
 ## References
 
