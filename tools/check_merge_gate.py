@@ -29,16 +29,28 @@ recommended option A; a CODEOWNERS file or any admin's approval (options B and C
 
 The operator's own pull requests (PENDING merge-gate decision 8): GitHub does not let an author
 approve their own pull request, so without a way through, the operator's production changes
-would fail the gate forever. With `--operator-prs pass` (the default, the spec's recommended
-option A), a pull request whose author's ID is the approver's and whose head branch does not
+would fail the gate forever. The default is `--operator-prs gate` (fail closed): until decision 8
+is answered, the operator's pull requests go through the gate like any other and need an
+approval (options B and C let the operator through with a ruleset bypass instead). With
+`--operator-prs pass` (PENDING merge-gate decision 8, the spec's recommended option A, never the
+default), a pull request whose author's ID is the approver's and whose head branch does not
 start with `agent/` passes as the operator's own change: the agent push App is held to `agent/`
-branches by the `agent-branches` ruleset, so it cannot add commits to such a branch. With
-`--operator-prs gate` (for options B and C, a ruleset bypass), such a pull request needs an
-approval like any other. A pull request read without its author's ID or head branch is gated.
+branches by the `agent-branches` ruleset, so it cannot add commits to such a branch. A pull
+request read without its author's ID or head branch is gated.
+
+WEAKNESS of `--operator-prs pass` (why it is not the default): it recognizes the operator's own
+pull request by the author's ID and a head branch outside `agent/`, and neither proves the
+operator made it. Until merge-gate decision 2 is answered, agents open pull requests with the
+operator's own `gh` sign-in, so every agent pull request carries the operator's author ID; and
+until the agent push App and its rulesets are in force, agents push over SSH to any branch name,
+so the branch name, which the agent chooses, decides the test. The check also never asks who
+pushed the head commit. The option is safe only once decision 2's option A and the
+`agent-branches` ruleset hold.
 
 The check passes when:
   - the pull request is not a production change by either test; or
-  - with `--operator-prs pass`, the approver authored it from a branch outside `agent/`; or
+  - with `--operator-prs pass` (not the default), the approver authored it from a branch outside
+    `agent/`; or
   - the approver's latest review that approves, requests changes or was dismissed is an
     approval whose commit is the head commit of the event that started the run. A comment-only
     or pending review changes nothing; a later push, a request for changes or a dismissal ends
@@ -59,11 +71,12 @@ Input, as JSON:
   --approver ID   PENDING merge-gate decision 7. The approver's numeric GitHub user ID (a login
                   is refused, since logins can be renamed and reused); default: the environment
                   variable MERGE_GATE_APPROVER. Nothing is hard-coded.
-  --operator-prs pass|gate
-                  PENDING merge-gate decision 8. "pass" (the default, option A): a pull request
-                  the approver authored from a branch outside `agent/` passes. "gate": it needs
-                  an approval like any other (options B and C, where a ruleset bypass lets the
-                  operator through).
+  --operator-prs gate|pass
+                  "gate" (the default, fail closed): the operator's pull request needs an
+                  approval like any other (also options B and C, where a ruleset bypass lets the
+                  operator through). "pass" (PENDING merge-gate decision 8, option A; see the
+                  WEAKNESS above): a pull request the approver authored from a branch outside
+                  `agent/` passes.
   --production-paths FILE
                   PENDING merge-gate decision 6. Patterns, one per
                   line (blank lines and `#` comments skipped), read from the base branch: `*`
@@ -82,7 +95,7 @@ file with no patterns, an approver that is not a numeric ID, or no approver set 
 change.
 
 Usage: tools/check_merge_gate.py [--approver <user-id>] [--pull <file>] [--head-sha <sha>]
-                                 [--reviews <file>] [--operator-prs pass|gate]
+                                 [--reviews <file>] [--operator-prs gate|pass]
                                  [--production-paths <file> --files <file>]
 """
 import argparse
@@ -97,10 +110,11 @@ from claude_guard_hook import change_section_filled  # noqa: E402  (after the pa
 
 # PENDING merge-gate decision 7: the approver is one numeric user ID (option A).
 APPROVER_ENV = 'MERGE_GATE_APPROVER'
-# PENDING merge-gate decision 8: the operator's own pull requests pass (option A) by default.
+# The operator's pull requests are gated by default (fail closed); "pass" is PENDING merge-gate
+# decision 8 (option A), and weak until decision 2 A and the agent-branches ruleset hold.
 OPERATOR_PRS_PASS = 'pass'
 OPERATOR_PRS_GATE = 'gate'
-OPERATOR_PRS_DEFAULT = OPERATOR_PRS_PASS
+OPERATOR_PRS_DEFAULT = OPERATOR_PRS_GATE
 AGENT_BRANCH_PREFIX = 'agent/'
 SHA = re.compile(r'[0-9a-f]{40}')
 USER_ID = re.compile(r'[1-9][0-9]*')
@@ -305,9 +319,11 @@ def production_reasons(body, files=None, patterns=None):
 def operators_own(author_id, head_ref, approver):
     """Return True if the approver authored the pull request from a branch outside `agent/`.
 
-    PENDING merge-gate decision 8, option A. The agent push App is held to `agent/` branches by
-    the `agent-branches` ruleset, so it cannot add commits to such a pull request. An unknown
-    author or branch is never the operator's own."""
+    PENDING merge-gate decision 8, option A, used only with `--operator-prs pass`. The agent push
+    App is held to `agent/` branches by the `agent-branches` ruleset, so it cannot add commits to
+    such a pull request. Weak until merge-gate decision 2 A and that ruleset hold: agents author
+    as the operator and choose the branch name, and who pushed the head is not checked. An
+    unknown author or branch is never the operator's own."""
     if author_id is None or head_ref is None:
         return False
     return str(author_id) == approver and not head_ref.startswith(AGENT_BRANCH_PREFIX)
@@ -359,9 +375,10 @@ def main(argv=None):
     parser.add_argument('--head-sha', help='the head commit from the event')
     parser.add_argument('--reviews', help='the reviews JSON, from gh api --paginate')
     parser.add_argument('--operator-prs', default=OPERATOR_PRS_DEFAULT,
-                        choices=(OPERATOR_PRS_PASS, OPERATOR_PRS_GATE),
-                        help='PENDING merge-gate decision 8: whether a pull request the approver '
-                             'authored from a branch outside agent/ passes (default: pass)')
+                        choices=(OPERATOR_PRS_GATE, OPERATOR_PRS_PASS),
+                        help='gate (default, fail closed): the operator\'s pull requests need an '
+                             'approval; pass (PENDING merge-gate decision 8): one the approver '
+                             'authored from a branch outside agent/ passes')
     parser.add_argument('--production-paths',
                         help='PENDING merge-gate decision 6: production path patterns, one per '
                              'line')

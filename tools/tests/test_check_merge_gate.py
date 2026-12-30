@@ -134,14 +134,20 @@ class GateTest(unittest.TestCase):
 
 
 class OperatorPullRequestTest(unittest.TestCase):
-    """PENDING merge-gate decision 8: option A, the default, behind --operator-prs."""
+    """The default gates the operator's pull requests (fail closed); option A of PENDING
+    merge-gate decision 8 is behind --operator-prs pass."""
 
-    def own(self, author_id=int(APPROVER), head_ref='fix/dns', **kwargs):
+    def own(self, author_id=int(APPROVER), head_ref='fix/dns', operator_prs='pass', **kwargs):
         return gate.gate(PRODUCTION, HEAD, [], APPROVER, author_id=author_id,
-                         head_ref=head_ref, **kwargs)
+                         head_ref=head_ref, operator_prs=operator_prs, **kwargs)
 
-    def test_the_default_is_option_a(self):
-        self.assertEqual(gate.OPERATOR_PRS_DEFAULT, 'pass')
+    def test_the_default_is_gate(self):
+        self.assertEqual(gate.OPERATOR_PRS_DEFAULT, 'gate')
+
+    def test_operators_own_pull_request_is_gated_by_default(self):
+        code, _ = gate.gate(PRODUCTION, HEAD, [], APPROVER, author_id=int(APPROVER),
+                            head_ref='fix/dns')
+        self.assertEqual(code, 1)
 
     def test_operators_own_pull_request_passes_without_a_review(self):
         code, message = self.own()
@@ -150,7 +156,7 @@ class OperatorPullRequestTest(unittest.TestCase):
 
     def test_operators_own_pull_request_passes_with_no_reviews_read(self):
         code, _ = gate.gate(PRODUCTION, HEAD, None, APPROVER, author_id=int(APPROVER),
-                            head_ref='fix/dns')
+                            head_ref='fix/dns', operator_prs='pass')
         self.assertEqual(code, 0)
 
     def test_operators_pull_request_from_an_agent_branch_is_gated(self):
@@ -247,7 +253,8 @@ class ProductionPathsTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    def run_main(self, pull_text, reviews_text=None, approver=APPROVER, env=None, extra=None):
+    def run_main(self, pull_text, reviews_text=None, approver=APPROVER, env=None, extra=None,
+                 args=()):
         with tempfile.TemporaryDirectory() as folder:
             pull_path = Path(folder) / 'pull.json'
             pull_path.write_text(pull_text, encoding='utf-8')
@@ -262,6 +269,7 @@ class MainTest(unittest.TestCase):
                 path = Path(folder) / name
                 path.write_text(text, encoding='utf-8')
                 argv += [f'--{name}', str(path)]
+            argv += list(args)
             out, err = io.StringIO(), io.StringIO()
             with mock.patch.dict('os.environ', env or {}, clear=True), \
                     redirect_stdout(out), redirect_stderr(err):
@@ -287,16 +295,24 @@ class MainTest(unittest.TestCase):
                                 approver=None, env={'MERGE_GATE_APPROVER': APPROVER})
         self.assertEqual(code, 0)
 
-    def test_operators_own_pull_request_from_an_event_passes(self):
+    def test_operators_own_pull_request_from_an_event_is_gated_by_default(self):
         event = {'action': 'opened',
                  'pull_request': pull(PRODUCTION, author_id=int(APPROVER), head_ref='fix/dns')}
         code, output = self.run_main(json.dumps(event), json.dumps([]))
+        self.assertEqual(code, 1, output)
+
+    def test_operators_own_pull_request_from_an_event_passes_with_operator_prs_pass(self):
+        event = {'action': 'opened',
+                 'pull_request': pull(PRODUCTION, author_id=int(APPROVER), head_ref='fix/dns')}
+        code, output = self.run_main(json.dumps(event), json.dumps([]),
+                                     args=['--operator-prs', 'pass'])
         self.assertEqual(code, 0, output)
 
-    def test_operators_own_pull_request_in_a_combined_object_passes(self):
+    def test_operators_own_pull_request_in_a_combined_object_passes_with_operator_prs_pass(self):
         combined = {'body': PRODUCTION, 'head_sha': HEAD, 'reviews': [],
                     'author_id': int(APPROVER), 'head_ref': 'fix/dns'}
-        self.assertEqual(self.run_main(json.dumps(combined))[0], 0)
+        self.assertEqual(self.run_main(json.dumps(combined),
+                                       args=['--operator-prs', 'pass'])[0], 0)
 
     def test_operators_own_pull_request_with_operator_prs_gate_fails(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -313,7 +329,8 @@ class MainTest(unittest.TestCase):
     def test_agent_branch_from_an_event_is_gated(self):
         event = {'pull_request': pull(PRODUCTION, author_id=int(APPROVER),
                                       head_ref='agent/fix-dns')}
-        self.assertEqual(self.run_main(json.dumps(event), json.dumps([]))[0], 1)
+        self.assertEqual(self.run_main(json.dumps(event), json.dumps([]),
+                                       args=['--operator-prs', 'pass'])[0], 1)
 
     def test_event_head_sha_differing_from_the_read_head_fails(self):
         with tempfile.TemporaryDirectory() as folder:
