@@ -31,3 +31,10 @@
 
 # The shared tools, the merge gate and the Claude Code hooks among them.
 /tools/
+
+# The coding agents' controls (merge-gate decision 12, option A, answered by the operator
+# 2026-12-30): the Claude Code settings, which wire the guard hook and hold permissions.deny, and
+# the agent definitions. AGENTS.md, CLAUDE.md and the skills in .agents/skills/ are prose rules,
+# not enforcement, and stay off the list.
+/.claude/settings.json
+/.claude/agents/
