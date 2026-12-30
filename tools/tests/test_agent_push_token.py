@@ -18,15 +18,35 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import agent_push_token as apt
 
-KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-PEM = KEY.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                        serialization.NoEncryption())
+# agent_push_token.py signs with the `cryptography` package (Ubuntu's python3-cryptography).
+# ci.yml installs it, so these tests run there; a job that does not (such as the scheduled
+# advisory feed) skips this module instead of failing on the import.
+try:
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+
+    import agent_push_token as apt
+except ModuleNotFoundError as error:
+    if error.name is None or error.name.split(".")[0] != "cryptography":
+        raise
+    HAVE_CRYPTOGRAPHY = False
+else:
+    HAVE_CRYPTOGRAPHY = True
+
+needs_cryptography = unittest.skipUnless(
+    HAVE_CRYPTOGRAPHY,
+    "the cryptography package (python3-cryptography) is not installed; "
+    "ci.yml installs it and runs these tests")
+
+if HAVE_CRYPTOGRAPHY:
+    KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    PEM = KEY.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption())
+else:
+    KEY = None
+    PEM = b""
 NOW = 1_800_000_000
 INSTALLATION = "12345678"
 APP = "987654"
@@ -91,6 +111,7 @@ def secret_tool(lookup_out=PEM, search_out=None, returncode=0):
     return mock.Mock(side_effect=run)
 
 
+@needs_cryptography
 class ReadPrivateKey(unittest.TestCase):
     def test_runs_secret_tool_lookup_with_the_fixed_attributes(self):
         run = secret_tool()
@@ -122,6 +143,7 @@ class ReadPrivateKey(unittest.TestCase):
             apt.read_private_key(run=secret_tool(ec_pem))
 
 
+@needs_cryptography
 class ReadAppIds(unittest.TestCase):
     def test_reads_the_two_id_attributes_of_the_one_item(self):
         run = secret_tool()
@@ -175,6 +197,7 @@ class ReadAppIds(unittest.TestCase):
                 self.assertNotIn("BEGIN", str(caught.exception))
 
 
+@needs_cryptography
 class BuildJwt(unittest.TestCase):
     def test_rs256_iat_60_seconds_back_exp_under_10_minutes_iss_the_app_id(self):
         header, payload, signature = apt.build_jwt(KEY, APP, now=NOW).split(".")
@@ -192,6 +215,7 @@ class BuildJwt(unittest.TestCase):
             apt.build_jwt(KEY, " ", now=NOW)
 
 
+@needs_cryptography
 class Mint(unittest.TestCase):
     def test_asks_for_one_repository_and_contents_write_with_the_jwt(self):
         github = FakeGitHub(fake_token())
@@ -248,6 +272,7 @@ class Mint(unittest.TestCase):
         run.assert_called_once()
 
 
+@needs_cryptography
 class Revoke(unittest.TestCase):
     def test_deletes_the_installation_token_with_the_token_itself(self):
         github = FakeGitHub(fake_token())
@@ -279,6 +304,7 @@ class Revoke(unittest.TestCase):
             apt.revoke(apt.InstallationToken(github.token, REPO, None), request=github)
 
 
+@needs_cryptography
 class TokenNeverShown(unittest.TestCase):
     """The token is never printed, logged, written to a file or put on a command line."""
 
@@ -324,6 +350,7 @@ class TokenNeverShown(unittest.TestCase):
         self.assertNotIn(github.token, err.getvalue())
 
 
+@needs_cryptography
 class Http(unittest.TestCase):
     def test_only_githubs_api_is_called(self):
         with self.assertRaises(apt.TokenError):
