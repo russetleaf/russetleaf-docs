@@ -267,7 +267,7 @@ Each Kubernetes component has explicit controls and a repeatable check, recorded
 How **people** sign in and what they may do, recorded in [ADR 1033](adr/1033-identity-and-access.md):
 
 - **OIDC sign-in on the on-premises cluster:** **Dex** (OIDC provider, with a Google connector) issues short-lived tokens; the API server trusts Dex through Kubernetes' structured authentication configuration; people use **kubelogin**. On EKS, people sign in through **IAM Identity Center**, mapped to **access entries** with the EKS view, edit and cluster-admin access policies.
-- **Human roles:** `platform-admin`, `operator` (deploy, restart, view logs; no RBAC or Secret changes) and `read-only` ClusterRoles bound to Dex groups or users. **No day-to-day cluster-admin**; Argo CD's service account is the identity that changes production.
+- **Human roles:** `platform-admin`, `operator` (deploy, restart through Argo CD's restart action, view logs; no RBAC or Secret changes, no `patch` on workloads: [step 4.7 spec](../specs/phase-1/4.7-cluster-access.md#decisions), decision 16A) and `read-only` ClusterRoles bound to Dex groups or users. **No day-to-day cluster-admin**; Argo CD's service account is the identity that changes production.
 - **Break-glass:** the Talos-generated admin kubeconfig (a cluster-admin client certificate that cannot be revoked) lives only in the break-glass kit; **`KubeBreakGlassAdminUsed`** alerts `#rl-security` and `#rl-critical` whenever it is used. Day-to-day Talos API access uses the read-only **`os:reader`** role.
 - **SSO inside the admin tools:** Argo CD, Grafana and Backstage sign in through Dex with roles mapped from groups, behind Cloudflare Access as well.
 
@@ -444,13 +444,13 @@ Both images are built in **GitHub Actions** and only reach GHCR after passing co
     - a **shell started** in a WordPress pod (and, from Phase 2, a summarizer or gateway pod), which normally never happens
     - **any process not on a workload's allow-list** (for example, anything other than `apache2` and `php` in WordPress); see [Process allow-listing](#process-allow-listing)
     - **files written under `/usr/src/wordpress`**, since WordPress code is built into the image and `DISALLOW_FILE_MODS` is set
-- **Falcosidekick** sends Falco alerts to Alertmanager, Grafana and Slack (`#rl-security`). (On AWS, GuardDuty EKS Runtime Monitoring is the managed alternative; Falco runs the same on both clusters.)
+- **Falcosidekick** sends Falco events at `warning` and above to Alertmanager, labeled `team=security`, which posts them to Slack (`#rl-security`), and every event to Loki's `security` tenant, which Grafana reads. (On AWS, GuardDuty EKS Runtime Monitoring is the managed alternative; Falco runs the same on both clusters.)
 - **Falco runs continuously, not on a schedule:** it is a DaemonSet (one pod per node) watching system calls live, so alerts arrive within seconds. Because nothing re-runs it if it stops, **Falco's own health is monitored**: Falco's and Falcosidekick's metrics are scraped by Prometheus (ServiceMonitors), with these alerts (runbooks in `docs/runbooks/`):
 
 | Alert | Fires when | Goes to |
 |---|---|---|
 | `FalcoNotRunning` | The Falco DaemonSet has fewer ready pods than nodes for 10 minutes (from kube-state-metrics), that is, a node is unprotected | `#rl-security` + `#rl-critical` |
-| `FalcosidekickOutputErrors` | Falcosidekick fails to deliver alerts to Alertmanager or Slack | `#rl-security` |
+| `FalcosidekickOutputErrors` | Falcosidekick fails to deliver events to Alertmanager or Loki | `#rl-security` |
 | `FalcoEventsDropped` | Falco reports dropped system-call events (it cannot keep up, so detections may be missed) | `#rl-security` |
 
 - **API server authorization: only Node and RBAC; ABAC and `AlwaysAllow` off** on both clusters.
@@ -616,9 +616,9 @@ The project deliberately has **no service mesh**. The reasoning is recorded as a
 | Retries, timeouts, circuit breaking | The SQS queue with retries and a dead-letter queue; LiteLLM's retries and fallbacks |
 | Per-service request metrics | Hubble HTTP metrics, ingress/ALB metrics, and the apps' own OpenTelemetry metrics |
 
-**Why not:** about four services talk to each other (WordPress, summarizer, gateway, model server), so a mesh's benefits are small. Its costs are not: classic Istio adds a proxy to every pod (roughly 50–100 MB each) plus `istiod` (~300–500 MB), which would take a large share of the on-premises cluster's memory; even Istio's lighter **ambient mode** (no per-pod proxies) adds a few hundred MB, a second policy system overlapping Cilium's, and more to upgrade and debug.
+**Why not:** about four services talk to each other (WordPress, summarizer, gateway, model server), so a mesh's benefits are small. Its costs are not: classic Istio adds a proxy to every pod (roughly 50–100 MB each) plus `istiod` (whose chart requests 2 GiB by default), which would take a large share of the on-premises cluster's memory. Istio's lighter **ambient mode** (no per-pod proxies) uses little memory, but on `rl-onprem` it would need three changes to Cilium, one of them turning off the eBPF masquerading chosen in step 2.2, and it brings a second policy system: Cilium cannot see inside the mesh's encrypted tunnels, so Istio, not Cilium, would enforce the rules between mesh workloads. It is also more to upgrade and debug. The vendors' requirements and figures are quoted in [ADR 1001](adr/1001-no-service-mesh.md), reviewed against the built cluster in step 6.4.
 
-**When this would change** (also in the ADR): many more services calling each other, a requirement to verify service identity on every connection (for example, a compliance rule), or traffic between several clusters.
+**When this would change** (also in the ADR): many more services calling each other, a requirement to verify service identity on every connection (for example, a compliance rule), traffic between several clusters, more memory on the on-premises nodes, or a change to Cilium's masquerading or kube-proxy replacement settings.
 
 **Optional experiment:** try **Istio ambient mode** in a local kind cluster with Cilium (Phase 1 step 6.4), or on EKS during a demo where memory is not tight (Phase 3 step 4.3), and add the findings (memory used, setup issues with Cilium, what it added) to the ADR. Neither site depends on it.
 
@@ -930,7 +930,7 @@ Every message carries a **`site=dev` or `site=aws` label** (or a `[dev]` / `[aws
 - **Alertmanager routing:**
     - `severity=critical` → `#rl-critical` **and** the site's channel
     - `severity=warning` → the site's channel
-    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`
+    - alerts labeled `team=security`, `team=mlops` or `team=cost` → `#rl-security`, `#rl-mlops` or `#rl-costs`; a `team=security` alert with `severity=critical` (such as `FalcoNotRunning`) also goes to `#rl-critical` and the site's channel, through two child routes of the security route (the first sends to `#rl-security` and continues, the second to the critical receiver), so security warnings still reach `#rl-security` only (step 7.1; the two child routes are pending the operator, [7.1 spec](../specs/phase-1/7.1-falco.md) decision 6)
     - `env=staging` alerts → `#rl-onprem-staging` only (never `#rl-critical`)
     - grouped by alert name and site, with repeat intervals (for example, 4 hours for warnings, 1 hour for critical alerts) so ongoing problems do not spam the channel
 - **Inhibition rules:** when a site is down, its downstream alerts (WordPress errors, summarizer failures, etc.) are suppressed, so the one alert that matters stands out.
