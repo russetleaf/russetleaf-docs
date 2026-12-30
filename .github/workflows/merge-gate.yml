@@ -12,19 +12,28 @@ name: merge-gate
 #     the agent push App, whose rulesets refuse workflow files, a change to this file is held
 #     only by review.
 #   - The body is written by whoever opens the pull request, so the agent the gate holds can
-#     write "Not a production change". The optional production-paths file closes this for the
-#     paths it lists (PENDING agent-merge-gate brief: production classification); it is read
-#     from the base branch and used only when it exists there.
+#     write "Not a production change". The production paths list, .github/merge-gate-paths.txt,
+#     closes this for the paths it lists (merge-gate decision 6, option A): the tool reads it
+#     itself through the API from the pull request's base branch, never from the head, and a
+#     missing or empty list fails closed. A production change in a path the list misses still
+#     passes on the body's word.
 #
 # The approver is the repository or organization variable MERGE_GATE_APPROVER, a numeric GitHub
 # user ID; when it is unset, a production change fails closed.
+#
+# --operator-prs gate (fail closed): the operator's own pull requests need an approval like any
+# other. Merge-gate decision 8, option A (--operator-prs pass) stays off until decision 2's
+# account and the agent-branches ruleset are in force.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
   pull_request_review:
     types: [submitted, dismissed]
 
+# Read only: the checkout and the paths list (contents), the pull request, its reviews and its
+# files (pull-requests), and checks. No write permission is granted.
 permissions:
+  checks: read
   contents: read
   pull-requests: read
 
@@ -45,9 +54,8 @@ jobs:
           sparse-checkout: |
             tools/check_merge_gate.py
             tools/claude_guard_hook.py
-            .github/merge-gate-production-paths.txt
           sparse-checkout-cone-mode: false
-      - name: Read the pull request, its reviews and its changed files
+      - name: Read the pull request and its reviews
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -55,18 +63,16 @@ jobs:
         run: |
           gh api "repos/${REPO}/pulls/${NUMBER}" >"${RUNNER_TEMP}/pull.json"
           gh api --paginate "repos/${REPO}/pulls/${NUMBER}/reviews" >"${RUNNER_TEMP}/reviews.json"
-          gh api --paginate "repos/${REPO}/pulls/${NUMBER}/files" >"${RUNNER_TEMP}/files.json"
       - name: A production change needs the operator's approval of the event's head commit
         env:
+          GH_TOKEN: ${{ github.token }}
           MERGE_GATE_APPROVER: ${{ vars.MERGE_GATE_APPROVER }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
         run: |
-          paths=()
-          if [[ -f .github/merge-gate-production-paths.txt ]]; then
-            paths=(--production-paths .github/merge-gate-production-paths.txt --files "${RUNNER_TEMP}/files.json")
-          fi
           /usr/bin/python3 tools/check_merge_gate.py \
+            --repo "${REPO}" \
             --pull "${RUNNER_TEMP}/pull.json" \
             --head-sha "${HEAD_SHA}" \
             --reviews "${RUNNER_TEMP}/reviews.json" \
-            "${paths[@]}"
+            --operator-prs gate
