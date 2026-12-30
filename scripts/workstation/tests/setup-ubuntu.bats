@@ -206,6 +206,33 @@ exit 255"
   [ "$(stat -c %a "${dir}/rl-agent-push")" = 555 ]
 }
 
+# PENDING merge-gate decisions 2-4: the App's permissions for rl-agent-gh
+@test "rl-agent-gh is installed read-only in ~/.local/bin, beside rl-agent-push" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local dir="${BATS_TEST_TMPDIR}/.local/bin"
+  cmp -s "${SCRIPTS_DIR}/../../tools/agent_gh.py" "${dir}/rl-agent-gh"
+  [ "$(stat -c %a "${dir}/rl-agent-gh")" = 555 ]
+  [ ! -L "${dir}/rl-agent-gh" ]
+  # The modules it loads from its own folder are there
+  [ -f "${dir}/rl-agent-push" ]
+  [ -f "${dir}/agent_push_token.py" ]
+}
+
+@test "a second run replaces rl-agent-gh with the repo's copy" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local dir="${BATS_TEST_TMPDIR}/.local/bin"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  cmp -s "${SCRIPTS_DIR}/../../tools/agent_gh.py" "${dir}/rl-agent-gh"
+  [ "$(stat -c %a "${dir}/rl-agent-gh")" = 555 ]
+}
+
 @test "each reminder has a service and a timer, every timer persistent and in New York time" {
   local timer
   for timer in "${SCRIPTS_DIR}"/reminders/rl-reminder-*.timer; do

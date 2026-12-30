@@ -15,7 +15,8 @@ set -Eeuo pipefail
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
 # reminders kept in reminders/, and rl-agent-push, the background agents' push
-# command, in ~/.local/bin with its token module beside it. Safe to
+# command, in ~/.local/bin with its token module beside it, and rl-agent-gh,
+# their `gh pr` command, beside it. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
 # rerun also upgrades the packages it installs, if newer versions exist.
 #
@@ -737,6 +738,27 @@ function install_agent_push() {
 }
 
 ########################################
+# Install rl-agent-gh, the background agents' `gh pr` command as the GitHub App
+# (decision brief 259, option D, part d): tools/agent_gh.py as
+# ~/.local/bin/rl-agent-gh (mode 0555), outside every clone, the same way as
+# rl-agent-push. It loads rl-agent-push and agent_push_token.py from its own
+# folder by path, so install_agent_push runs first. A rerun replaces the file.
+# PENDING merge-gate decisions 2-4: the App's permissions (Pull requests write)
+# are not yet decided, so GitHub refuses the command's tokens until they are.
+# Globals:
+#   LOCAL_BIN_DIR, SCRIPT_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_agent_gh() {
+  local tools_dir="${SCRIPT_DIR}/../../tools"
+
+  log_step "rl-agent-gh (${LOCAL_BIN_DIR})"
+  mkdir -p "${LOCAL_BIN_DIR}"
+  install -m 0555 "${tools_dir}/agent_gh.py" "${LOCAL_BIN_DIR}/rl-agent-gh"
+}
+
+########################################
 # Whether ClamAV's main and daily signature databases are in CLAMAV_DB_DIR, as
 # clamd's units require (a .cvd or .cld file, or an .inc folder, for each)
 # Globals:
@@ -965,6 +987,7 @@ function main() {
   install_update_timers
   install_reminders
   install_agent_push
+  install_agent_gh
   print_next_steps
 }
 
