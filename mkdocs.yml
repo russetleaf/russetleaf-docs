@@ -128,6 +128,7 @@ nav:
           - Preparing the Talos nodes: phase-1-russetleaf-dev/setup/talos-nodes.md
           - Cloudflare Zero Trust and the OpenTofu API token: phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md
           - Google for Dex (OAuth client, service account and groups): phase-1-russetleaf-dev/setup/google-dex.md
+          - On-demand staging: phase-1-russetleaf-dev/setup/on-demand-staging.md
           - Portal app for Backstage (step 8.3): phase-1-russetleaf-dev/setup/github-portal-app.md
       - Decisions:
           - "1001 No service mesh (Istio not used)": phase-1-russetleaf-dev/adr/1001-no-service-mesh.md
