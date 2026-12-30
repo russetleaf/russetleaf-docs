@@ -31,7 +31,13 @@ Two modes:
 The stop is projected (decision log, 2026-12-29): a window calls for it when its used share plus
 ten minutes at the last fifteen minutes' burn rate (burn_rate()) would reach 98 per cent before
 the reset, ten minutes being the time agents need to commit, push and save the resume point; with
-no burn-rate history, at 90 per cent. When ~/.local/state/russetleaf/usage-threshold holds a
+no burn-rate history, at 90 per cent. A burn rate needs at least three samples spanning at least
+five minutes (MIN_SAMPLES, MIN_SPAN) in the last fifteen; with fewer, the 90 per cent fallback
+applies, so two samples seconds apart never give a rate. Each sample keeps every window's
+resets_at, and a fall in usage counts as a reset only when that window's resets_at changed;
+otherwise a sample below the running maximum is ignored as a stale figure (on 2026-12-30 a stale
+71 then 72 nine seconds later gave 6.67 points a minute and held a false stop for over three
+hours). When ~/.local/state/russetleaf/usage-threshold holds a
 whole number from 1 to 100 (the operator's "agents threshold 70", written by the agent), that
 fixed threshold replaces the projection.
 
@@ -60,8 +66,10 @@ DEFAULT_THRESHOLD = 90
 # The projected stop (decision log, 2026-12-29): stop when the used share plus STOP_LEAD minutes
 # at the burn rate of the last BURN_SPAN seconds would reach PROJECTED_LIMIT before the reset;
 # STOP_LEAD is the time agents need to commit, push and save the resume point. With no burn rate,
-# DEFAULT_THRESHOLD applies. HISTORY_SPAN is how long samples are kept.
+# DEFAULT_THRESHOLD applies. HISTORY_SPAN is how long samples are kept. A burn rate needs at least
+# MIN_SAMPLES samples spanning at least MIN_SPAN seconds after any reset.
 PROJECTED_LIMIT, STOP_LEAD, BURN_SPAN, HISTORY_SPAN = 98.0, 10.0, 15 * 60, 3600
+MIN_SAMPLES, MIN_SPAN = 3, 5 * 60
 NEW_YORK = ZoneInfo('America/New_York')
 # Figures older than this never stop the agents: the status line stopped reporting them.
 STALE_AFTER = 6 * 3600
@@ -100,7 +108,9 @@ def window(limits, name):
 
 
 def load_history():
-    """Return the saved samples, [{'t', 'five_hour', 'seven_day'}], oldest first, or []."""
+    """Return the saved samples, [{'t', 'five_hour', 'seven_day', 'five_hour_resets_at',
+    'seven_day_resets_at'}], oldest first, or [] (samples saved before 2026-12-30 have no
+    resets_at)."""
     try:
         data = json.loads(HISTORY_FILE.read_text(encoding='utf-8'))
     except (OSError, ValueError):
@@ -112,8 +122,11 @@ def load_history():
 def record_sample(record, now):
     """Add the record's figures to the history and drop samples older than HISTORY_SPAN."""
     history = [s for s in load_history() if now - s['t'] <= HISTORY_SPAN and s['t'] <= now]
-    history.append({'t': int(now), 'five_hour': record.get('five_hour_used_percentage'),
-                    'seven_day': record.get('seven_day_used_percentage')})
+    sample = {'t': int(now)}
+    for key, _, _ in WINDOWS:
+        sample[key] = record.get(f'{key}_used_percentage')
+        sample[f'{key}_resets_at'] = record.get(f'{key}_resets_at')
+    history.append(sample)
     tmp = HISTORY_FILE.with_suffix('.tmp')
     tmp.write_text(json.dumps(history) + '\n', encoding='utf-8')
     tmp.replace(HISTORY_FILE)
@@ -121,20 +134,33 @@ def record_sample(record, now):
 
 def burn_rate(window, now, history=None):
     """Points per minute used in one window ('five_hour' or 'seven_day') over the last BURN_SPAN
-    seconds, from the first to the last sample in that span; samples before a drop (a reset) are
-    left out. None when fewer than two samples a moment apart remain."""
+    seconds, from the first to the last sample kept in that span.
+
+    Samples before the last reset, a change in the window's resets_at, are left out; after it, a
+    sample below the running maximum is ignored as a stale figure, since usage never falls within
+    one window. None when fewer than MIN_SAMPLES samples remain or they span less than MIN_SPAN
+    seconds, so the caller's fallback applies."""
     if history is None:
         history = load_history()
-    points = [(s['t'], float(s[window])) for s in history
-              if isinstance(s.get(window), (int, float)) and now - BURN_SPAN <= s['t'] <= now]
-    points.sort()
+    points = []
+    for s in history:
+        if isinstance(s.get(window), (int, float)) and now - BURN_SPAN <= s['t'] <= now:
+            reset = s.get(f'{window}_resets_at')
+            points.append((s['t'], float(s[window]), reset if isinstance(reset, (int, float)) else None))
+    points.sort(key=lambda p: p[0])
     for i in range(len(points) - 1, 0, -1):
-        if points[i][1] < points[i - 1][1]:
+        before, after = points[i - 1][2], points[i][2]
+        if before is not None and after is not None and before != after:
             points = points[i:]
             break
-    if len(points) < 2 or points[-1][0] <= points[0][0]:
+    kept, highest = [], None
+    for t, pct, _ in points:
+        if highest is None or pct >= highest:
+            kept.append((t, pct))
+            highest = pct
+    if len(kept) < MIN_SAMPLES or kept[-1][0] - kept[0][0] < MIN_SPAN:
         return None
-    return (points[-1][1] - points[0][1]) / ((points[-1][0] - points[0][0]) / 60)
+    return (kept[-1][1] - kept[0][1]) / ((kept[-1][0] - kept[0][0]) / 60)
 
 
 def should_stop(record, history, now, threshold_override=None):
