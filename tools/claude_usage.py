@@ -33,9 +33,12 @@ ten minutes at the last fifteen minutes' burn rate (burn_rate()) would reach 98 
 the reset, ten minutes being the time agents need to commit, push and save the resume point; with
 no burn-rate history, at 90 per cent. A burn rate needs at least three samples spanning at least
 five minutes (MIN_SAMPLES, MIN_SPAN) in the last fifteen; with fewer, the 90 per cent fallback
-applies, so two samples seconds apart never give a rate. Each sample keeps every window's
-resets_at, and a fall in usage counts as a reset only when that window's resets_at changed;
-otherwise a sample below the running maximum is ignored as a stale figure (on 2026-12-30 a stale
+applies, so two samples seconds apart never give a rate. The projected stop is therefore off for
+the first five minutes of history (after a session starts or a window resets), when the 90 per
+cent fallback covers it. Each sample keeps every window's resets_at, and a fall in usage counts
+as a reset only when that window's resets_at moved by more than a minute (RESET_TOLERANCE), so
+small shifts in the status line's figure do not cut the history; a sample saved without
+resets_at never marks a reset. Otherwise a sample below the running maximum is ignored as a stale figure (on 2026-12-30 a stale
 71 then 72 nine seconds later gave 6.67 points a minute and held a false stop for over three
 hours). When ~/.local/state/russetleaf/usage-threshold holds a
 whole number from 1 to 100 (the operator's "agents threshold 70", written by the agent), that
@@ -69,7 +72,9 @@ DEFAULT_THRESHOLD = 90
 # DEFAULT_THRESHOLD applies. HISTORY_SPAN is how long samples are kept. A burn rate needs at least
 # MIN_SAMPLES samples spanning at least MIN_SPAN seconds after any reset.
 PROJECTED_LIMIT, STOP_LEAD, BURN_SPAN, HISTORY_SPAN = 98.0, 10.0, 15 * 60, 3600
-MIN_SAMPLES, MIN_SPAN = 3, 5 * 60
+# A window's resets_at counts as changed (a reset) only when it moves by more than RESET_TOLERANCE
+# seconds, so small shifts in the status line's figure do not cut the history.
+MIN_SAMPLES, MIN_SPAN, RESET_TOLERANCE = 3, 5 * 60, 60
 NEW_YORK = ZoneInfo('America/New_York')
 # Figures older than this never stop the agents: the status line stopped reporting them.
 STALE_AFTER = 6 * 3600
@@ -136,7 +141,8 @@ def burn_rate(window, now, history=None):
     """Points per minute used in one window ('five_hour' or 'seven_day') over the last BURN_SPAN
     seconds, from the first to the last sample kept in that span.
 
-    Samples before the last reset, a change in the window's resets_at, are left out; after it, a
+    Samples before the last reset, a move of more than RESET_TOLERANCE seconds in the window's
+    resets_at (a sample without one never marks a reset), are left out; after it, a
     sample below the running maximum is ignored as a stale figure, since usage never falls within
     one window. None when fewer than MIN_SAMPLES samples remain or they span less than MIN_SPAN
     seconds, so the caller's fallback applies."""
@@ -150,7 +156,7 @@ def burn_rate(window, now, history=None):
     points.sort(key=lambda p: p[0])
     for i in range(len(points) - 1, 0, -1):
         before, after = points[i - 1][2], points[i][2]
-        if before is not None and after is not None and before != after:
+        if before is not None and after is not None and abs(after - before) > RESET_TOLERANCE:
             points = points[i:]
             break
     kept, highest = [], None
