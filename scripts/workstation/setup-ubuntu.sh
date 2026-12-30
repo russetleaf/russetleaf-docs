@@ -81,7 +81,7 @@ function init_script() {
   readonly GH_OLD_KEY_FPR="2C6106201985B60E6C7AC87323F3D4EA75716059"
   readonly GH_CURRENT_KEY_FPR="7F38BBB59D064DBCB3D84D725612B36462313325"
   # The root-owned gh from that repository, the only one rl-agent-gh runs (agent merge
-  # gate spec, decision 2, option A; the path is PENDING decision 4's control)
+  # gate spec, decision 2, answered A, which includes decision 4's control (i))
   readonly GH_SYSTEM_PATH="/usr/bin/gh"
   # The second workstation account that holds the operator's gh sign-in, out of the
   # agents' reach (agent merge gate spec, decision 2, option A). PENDING the operator's
@@ -584,9 +584,9 @@ function install_github_cli() {
 # fingerprints; then check that root owns the binary and that no one else can
 # write to it. rl-agent-gh runs only this path, so no binary an agent can replace
 # sees the App's tokens, and the account OPERATOR_ACCOUNT, which has no mise, runs
-# it too (agent merge gate spec, decision 2, option A). Updates arrive with the
-# system's other package updates, shown weekly by apt-vendor-updates.sh. PENDING
-# decision 4's control (the path).
+# it too (agent merge gate spec, decision 2, answered A, which includes decision 4's
+# control (i)). Updates arrive with the system's other package updates, shown
+# weekly by apt-vendor-updates.sh.
 # Globals:
 #   ERR_GH_PATH, GH_CURRENT_KEY_FPR, GH_OLD_KEY_FPR, GH_SYSTEM_PATH, KEYRING_DIR (read)
 # Arguments:
