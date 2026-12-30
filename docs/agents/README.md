@@ -133,7 +133,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Fix related gaps in the same change | `AGENTS.md` | None |
 | Never move Git off SSH with the security keys; never push outside the agent push credential's limits | `AGENTS.md` (Never) | `tools/claude_guard_hook.py`, the rulesets |
 | Lookups the agent can do are not handed over | `handoff` skill | None |
-| Merge a non-production pull request; never a production change | `AGENTS.md` | `tools/claude_guard_hook.py` (pending its pull request), the `main` rulesets |
+| Merge a non-production pull request; never a production change | `AGENTS.md` | `tools/claude_guard_hook.py` (defense in depth; the complete control is the merge gate of decision brief 259, option D, in progress), the `main` rulesets |
 | No agent finishes with a background shell running | `CLAUDE.md` | None |
 | Open items section | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
 | Readable in a terminal | `handoff` skill | None |
