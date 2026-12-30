@@ -53,6 +53,8 @@ Quotes verified 2026-12-30.
 
 ### Decision 2 of 6: probes missing from the charts (4 rows, 9 findings)
 
+Quotes verified 2026-12-30.
+
 **The problem.** `CKV_K8S_8` and `CKV_K8S_9` fail where a container has no liveness or readiness probe. The Hubble UI's backend, cert-manager's controller (readiness) and CA injector, MariaDB Operator's controller and webhook (liveness), and trust-manager (liveness) have none, and their charts' templates offer no value to add one.
 
 **The standard:**
@@ -70,6 +72,8 @@ Quotes verified 2026-12-30.
 ### Decision 3 of 6: Cilium's node agents
 
 This decision covers 7 rows and 20 findings.
+
+Quotes verified 2026-12-30.
 
 **The problem.** The Cilium agent runs as root with an unconfined seccomp profile and a writable root file system (C4). Envoy runs on the host network, as root, with no seccomp profile (C7, C8). The operator runs on the host network (C10), and the certificate job runs as root (C19). Two `cilium-secrets` RoleBindings exist that no current feature uses (C20, C21). Neither Cilium's chart and pages nor Talos's guide states a requirement for these. Separately, nothing limits `kube-system` to Cilium: the namespace is exempt from Pod Security admission, and the AppProject `platform` admits every one of its Applications into `kube-system` with any kind (`bootstrap/onprem/projects.yaml`). This affects the controls of the accepted rows C2, C3 and C6.
 
@@ -89,6 +93,8 @@ This decision covers 7 rows and 20 findings.
 
 ### Decision 4 of 6: Argo CD's cache password in the environment (1 row, 4 findings)
 
+Quotes verified 2026-12-30.
+
 **The problem.** Argo CD's application controller, repo server, server and Redis receive the Redis password as environment variables (`CKV_K8S_35`). Argo CD itself can read it from files (`REDIS_CREDS_DIR_PATH`, [`cache.go`](https://github.com/argoproj/argo-cd/blob/v3.6.6/util/cache/cache.go)), but the argo-cd chart 10.20.12 always sets the variables, and no value removes them.
 
 **The standard:**
@@ -106,6 +112,8 @@ This decision covers 7 rows and 20 findings.
 ### Decision 5 of 6: network policies for the approver and metrics-server
 
 This decision covers 2 rows (S4, R3) and 2 findings.
+
+Quotes verified 2026-12-30.
 
 **The problem.** [`russetleaf-gitops` pull request #58](https://github.com/russetleaf/russetleaf-gitops/pull/58) ([improvement I1-107](../../phase-1-russetleaf-dev/improvements.md)) moves the kubelet serving-certificate approver and metrics-server from Talos's inline manifests to Argo CD, and adds their findings to the baseline. Checkov's `CKV2_K8S_6` fails for both pods, since no network policy selects them, and no requirement for leaving them open was found. They differ from decision 1's components in where their traffic goes. The approver only calls the API server. metrics-server is called by the API server, which runs on the control-plane nodes' own addresses, and it calls every node's kubelet. A pod policy can allow node addresses only by IP range or, in Cilium, by entity. Decision 1's answer does not settle these two rows on its own, because they were not in its list.
 
@@ -127,6 +135,8 @@ This decision covers 2 rows (S4, R3) and 2 findings.
 ### Decision 6 of 6: Falco's node agent and the Falco tokens
 
 This decision covers 4 rows (J2, J4, J6 and J9): 10 Checkov findings, and J9's two settings that Checkov does not report (the writable `/run/containerd` mount and the AppArmor profile `unconfined`), from [`russetleaf-gitops` pull request #84](https://github.com/russetleaf/russetleaf-gitops/pull/84) (step 7.1). Falco's other rows are settled elsewhere: J1 and J5 state their requirements and wait on the operator under the [step 7.1 spec](7.1-falco.md#decisions)'s note on them, J3 is a values fix or goes with step 7.1's decision 2, J7 is I1-155's, and J8 joins decision 1.
+
+Quotes verified 2026-12-30.
 
 **The problem.** The `falco` container runs as root, with no seccomp profile, a writable root file system, privilege escalation not denied and `NET_RAW` not dropped (J2); it has only the four capabilities the modern eBPF probe needs added to the runtime's default set. The chart offers one value for the container's security context, `containerSecurityContext`, and a value given there replaces the chart's own (the four capabilities included) rather than adding to it. Separately, Falco's and Falcosidekick's pods mount their ServiceAccounts' tokens: Falco's ServiceAccount has no binding in this render (J4), and Falcosidekick's has a Role allowing `get` on `endpoints` that no configured output was found to use (J6). Neither chart has a value to stop mounting the token, and the Applications render the charts with Helm alone, so no patch can add `automountServiceAccountToken: false`. Last, the `falco` container mounts `/run/containerd`, the folder of Talos's CRI socket, writable, so that its container plugin can connect to the socket for the pods' metadata, and the chart sets its AppArmor profile to `unconfined` in least-privileged mode (J9); whether the probe needs `unconfined` on Talos is unverified.
 
@@ -162,6 +172,8 @@ The values fixes listed as improvements I1-151 to I1-156 (Argo CD, Cilium, the t
     - NIST SP 800-53 Rev. 5 ([NIST's OSCAL catalog](https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json)), CA-5 Plan of Action and Milestones: "Develop a plan of action and milestones for the system to document the planned remediation actions of the organization to correct weaknesses or deficiencies noted during the assessment of the controls and to reduce or eliminate known vulnerabilities in the system".
     - The same catalog, CM-6 Configuration Settings: "Establish and document configuration settings for components employed within the system that reflect the most restrictive mode consistent with operational requirements" and "Identify, document, and approve any deviations from established configuration settings".
     - Comparable production systems: no source found on how other teams class chart-hardening work against a launch; CA-5's plan with milestones is the closest practice.
+
+    Quotes verified 2026-12-30.
 
     **Options:**
     - **A: all six Deferred, due by step 8.5 (threat model and control matrix), blocking go-live.**
