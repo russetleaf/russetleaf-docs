@@ -59,7 +59,7 @@ The summary pipeline already had strong **inference-side** practices (often call
 
 ## Open items
 
-- Phase 2 steps 4.4–4.7: MLflow, guardrails, online evaluation, feedback and DVC. Pending the operator: how callers inside the cluster authenticate to MLflow (decision 1 of the [step 4.4 spec](../../specs/phase-2/4.4-mlflow.md#decisions)) and which personal-data patterns are redacted, and how (decision 1 of the [step 4.5 spec](../../specs/phase-2/4.5-guardrails.md#decisions)).
+- Phase 2 steps 4.4–4.7: MLflow, guardrails, online evaluation, feedback and DVC. Pending the operator: how callers inside the cluster authenticate to MLflow (decision 1 of the [step 4.4 spec](../../specs/phase-2/4.4-mlflow.md#decisions)), which personal-data patterns are redacted, and how (decision 1 of the [step 4.5 spec](../../specs/phase-2/4.5-guardrails.md#decisions)), and how the output check finds system-prompt leaks and injected instructions (its decision 3).
 - Fine-tuning, the challenger and drift-triggered retraining: see [ADR 2005](2005-fine-tuning-on-a-rented-gpu.md) (Phase 2 steps 4.8–4.10).
 
 ## References
