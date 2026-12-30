@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -384,7 +385,7 @@ MARKDOWN_REVIEW_CASES = [
     'GIT_EXTERNAL_DIFF=/bin/sh git diff docs/x.md', 'git show --textconv bash HEAD:docs/x.md',
     # sed e and w with other delimiters, regular-expression addresses, in-place edits:
     "sed -n 's|x|bash docs/x.md|e' docs/y.md", "sed -n 's#x# bash #w run.sh' docs/x.md",
-    "sed -n 's,x, bash ,ep' docs/x.md", "sed -n '/bash /p' docs/x.md",
+    "sed -n 's,x, bash ,ep' docs/x.md",
     "sed -i 's/the source of the risk/the origin/' docs/security/controls-matrix.md",
     # awk @ calls, print >, getline, options:
     "awk 'BEGIN{f=\"system\"} {@f($0)}' docs/x.md", "awk '{print > \"run.sh\"}' docs/x.md",
@@ -415,6 +416,43 @@ MARKDOWN_READ_ALLOWED = [
     "sed -n '3,9p' docs/bash.md", 'head -n 5 docs/bash.md', 'tail -n 3 docs/source.md', 'cat docs/bash.md',
 ]
 
+# Brief 286 (answered E): pipes of readers and filters, grep -c, and sed -n with
+# regular-expression addresses and p only. Each was refused by v3.1 (a pipe, or a sed address
+# that is not a line number) and runs nothing.
+MARKDOWN_READ_WIDER_ALLOWED = [
+    "grep -n 'bash' docs/x.md | head -n 20", "grep -rn 'Decision 4' docs | tail -n 5",
+    'cat docs/x.md | wc -l', "grep -c 'source' docs/x.md", "rg -c 'python3' docs/x.md",
+    "grep -h '^## ' docs/x.md | sort | uniq -c | sort -nr | head -n 10",
+    "sed -n '/bash /p' docs/x.md", "sed -n '/^## Decision 4/,/^## Decision 5/p' docs/x.md",
+    "sed -n '1,/^## /p' docs/x.md", "sed -n '/^# /p;/^## /p' docs/x.md",
+    "git show FETCH_HEAD:docs/x.md | grep -n bash | head -n 3",
+    "sed -n '/Expected/,$p' docs/x.md | head -n 40", 'wc -l docs/x.md docs/y.md',
+    "grep -c 'python3 x' docs/x.md | sort >> ~/.local/state/russetleaf/open-items.md",
+]
+
+# Brief 286 (answered E): still refused after the widening. A pipe into anything off the
+# allowlist, a write by a filter, sed commands other than p, addresses that could end at a
+# different slash for sed than for the pattern, and an append before the last stage.
+MARKDOWN_READ_WIDER_REFUSED = [
+    'grep bash docs/x.md | sh', 'cat docs/x.md | sort | bash', 'grep x docs/x.md | xargs bash',
+    "grep x docs/x.md | awk '{print}'", 'cat docs/x.md | python3 -', 'cat docs/x.md | tee run.sh',
+    'cat docs/x.md | sort -o run.sh', 'cat docs/x.md | sort -nro run.sh', 'sort -T /tmp docs/x.md',
+    'uniq docs/x.md run.sh', 'uniq -- docs/x.md -run.sh', 'cat docs/x.md | wc --files0-from=x',
+    'grep bash docs/x.md || bash docs/x.md', 'grep bash docs/x.md | | head', '| bash docs/x.md',
+    'grep bash docs/x.md >> a.md | head -n 5', 'grep bash docs/x.md | head -n 5 > run.sh',
+    'grep bash docs/x.md |& bash', 'grep bash docs/x.md | head -n 5; bash docs/x.md',
+    "sed -n '/x/w run.sh' docs/x.md", "sed -n '/x/e' docs/x.md", "sed -n '/x/!p' docs/x.md",
+    "sed -n '/a\\/p;/w run.sh/p' docs/x.md", "sed -n '/[/]p;/]w run.sh/p' docs/x.md",
+    "sed -n '//p' docs/x.md", "sed -n '/x/s/a/b/ep' docs/x.md", "sed -n '/x/r run.sh' docs/x.md",
+    "sed -n '/x/p' docs/x.md | sh", "cat docs/x.md | sed -n '/x/,/y/w run.sh'",
+    "sed -n '/x/p' docs/x.md | ./docs/x.md", 'cat docs/x.md | docs/x.md',
+]
+MARKDOWN_READ_WIDER_RUNS = [
+    'grep bash docs/x.md | sh', 'cat docs/x.md | sort | bash', 'cat docs/x.md | python3 -',
+    'grep bash docs/x.md || bash docs/x.md', 'grep bash docs/x.md | head -n 5; bash docs/x.md',
+    "sed -n '/x/p' docs/x.md | sh", "sed -n '/x/p' docs/x.md | ./docs/x.md",
+]
+
 
 class CheckTest(unittest.TestCase):
     def test_refused(self):
@@ -437,6 +475,22 @@ class CheckTest(unittest.TestCase):
         for command in MARKDOWN_READ_ALLOWED:
             with self.subTest(command=command):
                 self.assertIsNone(claude_guard_hook.check(command))
+
+    def test_wider_markdown_reads_are_allowed(self):
+        """Brief 286 (answered E)."""
+        for command in MARKDOWN_READ_WIDER_ALLOWED:
+            with self.subTest(command=command):
+                self.assertIsNone(claude_guard_hook.check(command))
+
+    def test_wider_markdown_reads_exempt_no_run_or_write(self):
+        """Brief 286 (answered E): none of these is exempt, so each is checked as by v3,
+        and each that runs a Markdown file is refused."""
+        for command in MARKDOWN_READ_WIDER_REFUSED:
+            with self.subTest(command=command):
+                self.assertFalse(claude_guard_hook.markdown_read(command))
+        for command in MARKDOWN_READ_WIDER_RUNS:
+            with self.subTest(command=command):
+                self.assertIsNotNone(claude_guard_hook.check(command))
 
     def test_too_many_brace_expansions_are_refused(self):
         self.assertIsNotNone(claude_guard_hook.check('echo ' + '{a,b}' * 7))
@@ -694,6 +748,317 @@ class FileContentTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event),
                                 capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(result.stdout)['hookSpecificOutput']['permissionDecision'], 'deny')
+
+
+TEMPLATE = (Path(__file__).resolve().parents[2] / '.github' / 'pull_request_template.md').read_text()
+CODE_REPO_CHANGE = '''## Change
+
+For a production change ([ADR 1063](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1063-change-management/)); otherwise write "Not a production change" and delete the list.
+
+- **Type:** <!-- standard (name the catalog entry), normal or emergency -->
+- **Risk:** <!-- low, medium or high -->
+- **Rollback:** <!-- how it is undone -->
+
+## Checklist
+'''
+FILLED = TEMPLATE.replace('- **Type:** <!--', '- **Type:** normal <!--', 1)
+NOT_PRODUCTION_BODY = re.sub(r'(## Change\n)[\s\S]*?(\n## Checklist)', r'\1\nNot a production change.\n\2', TEMPLATE)
+
+
+class FakeGh:
+    """A stand-in for subprocess.run that records each call and answers like `gh pr view --json body`."""
+
+    def __init__(self, body=None, returncode=0, stdout=None, raises=None):
+        self.calls, self.body, self.returncode, self.stdout, self.raises = [], body, returncode, stdout, raises
+
+    def __call__(self, args, **kwargs):
+        self.calls.append((args, kwargs))
+        if self.raises:
+            raise self.raises
+        stdout = self.stdout if self.stdout is not None else json.dumps({'body': self.body})
+        return subprocess.CompletedProcess(args, self.returncode, stdout=stdout, stderr='')
+
+
+class MergeCheckTest(unittest.TestCase):
+    def refusal(self, command, gh, cwd=None):
+        return claude_guard_hook.merge_refusal(command, cwd, run=gh)
+
+    def test_a_filled_change_section_is_refused(self):
+        for body in (FILLED, CODE_REPO_CHANGE.replace('**Risk:** <!--', '**Risk:** low <!--'),
+                     TEMPLATE.replace('## Change\n', '## Change\n\nRouter setting changed.\n', 1)):
+            for command in ('gh pr merge 12 --squash', 'gh pr merge --squash',
+                            'gh pr merge https://github.com/russetleaf/russetleaf-docs/pull/12 --squash',
+                            'gh pr merge agent/x --squash --delete-branch', 'gh pr merge 12 --squash\n'):
+                with self.subTest(command=command, body=body[:40]):
+                    reason = self.refusal(command, FakeGh(body))
+                    self.assertEqual(reason, claude_guard_hook.PRODUCTION_REASON)
+                    self.assertIn('merged by the operator', reason)
+
+    def test_an_answered_or_missing_change_section_is_allowed(self):
+        for body in (NOT_PRODUCTION_BODY, '## Summary\n\nNo Change section.\n'):
+            with self.subTest(body=body[:60]):
+                self.assertIsNone(self.refusal('gh pr merge 12 --squash', FakeGh(body)))
+
+    def test_an_untouched_or_empty_change_section_is_refused(self):
+        for body in (TEMPLATE, CODE_REPO_CHANGE, '## Change\n\n## Checklist\n', '## Change\n',
+                     re.sub(r'(## Change\n)[\s\S]*?(\n## Checklist)', r'\1\n- **Type:**\n- **Risk:**\n\2', TEMPLATE)):
+            with self.subTest(body=body[:60]):
+                self.assertTrue(claude_guard_hook.change_section_filled(body))
+                self.assertEqual(self.refusal('gh pr merge 12 --squash', FakeGh(body)),
+                                 claude_guard_hook.PRODUCTION_REASON)
+
+    def test_the_view_names_the_same_pull_request(self):
+        cases = {
+            'gh pr merge 12 --squash': ['gh', 'pr', 'view', '12', '--json', 'body'],
+            'gh pr merge --squash -d': ['gh', 'pr', 'view', '--json', 'body'],
+            'gh pr merge agent/x -R russetleaf/russetleaf-infra --squash':
+                ['gh', 'pr', 'view', 'agent/x', '--repo', 'russetleaf/russetleaf-infra', '--json', 'body'],
+            "gh pr merge 7 --squash --subject 'Fix: a b' --repo=o/r":
+                ['gh', 'pr', 'view', '7', '--repo', 'o/r', '--json', 'body'],
+        }
+        for command, args in cases.items():
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertIsNone(self.refusal(command, gh, cwd='/tmp'))
+                self.assertEqual(gh.calls[0][0], args)
+                self.assertEqual(gh.calls[0][1]['cwd'], '/tmp')
+                self.assertLessEqual(gh.calls[0][1]['timeout'], 9)
+
+    def test_a_gh_failure_is_refused(self):
+        for gh in (FakeGh(returncode=1, stdout=''), FakeGh(stdout='not json'), FakeGh(stdout='{}'),
+                   FakeGh(stdout='{"body": null}'), FakeGh(raises=FileNotFoundError('gh')),
+                   FakeGh(raises=subprocess.TimeoutExpired(['gh'], 6))):
+            with self.subTest(gh=vars(gh)):
+                self.assertEqual(self.refusal('gh pr merge 12 --squash', gh), claude_guard_hook.MERGE_FETCH_REASON)
+
+    def test_a_form_that_cannot_be_read_is_refused_without_calling_gh(self):
+        for command in ('GH_REPO=o/r gh pr merge 12', 'gh pr merge $N --squash', 'gh pr merge "$(cat n)"',
+                        'gh pr merge 12 --squash 2>&1', 'gh pr merge 1 && gh pr merge 2', "gh 'pr' merge 12",
+                        'cd ../russetleaf-infra && gh pr merge 12 --squash', 'gh pr merge 1 2',
+                        'echo 12 | xargs gh pr merge', "bash -c 'gh pr merge 12'", 'sudo gh pr merge 12',
+                        'gh api -X PUT repos/o/r/pulls/12/merge', 'gh alias set m "pr merge"'):
+            with self.subTest(command=command):
+                gh = FakeGh(TEMPLATE)
+                self.assertIsNotNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_a_merge_must_be_the_only_command_on_the_line(self):
+        for command in ('cd /tmp && gh pr merge https://github.com/russetleaf/russetleaf-infra/pull/3 --squash',
+                        'gh pr checks 12 && gh pr merge 12 --squash', 'export GH_REPO=o/r; gh pr merge 1',
+                        'GH_HOST=x; gh pr merge 1', 'export GH_TOKEN=t && gh pr merge 1',
+                        'git switch other && gh pr merge', 'git checkout other; gh pr merge --squash',
+                        'gh pr checkout 3 && gh pr merge', 'true\ngh pr merge 1', 'gh pr merge 1 && git pull',
+                        'gh pr merge 1; echo done', 'gh pr merge 1 | cat', 'gh pr merge 1 &', '(gh pr merge 1)'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                reason = self.refusal(command, gh)
+                self.assertEqual(reason, claude_guard_hook.MERGE_FORM_REASON)
+                self.assertIn('only command on the line', reason)
+                self.assertEqual(gh.calls, [])
+        gh = FakeGh(NOT_PRODUCTION_BODY)
+        self.assertIsNone(self.refusal(
+            '  gh pr merge https://github.com/russetleaf/russetleaf-infra/pull/3 --squash  ', gh))
+        self.assertEqual(len(gh.calls), 1)
+
+    def test_api_hosts_with_a_trailing_dot_or_a_port_are_matched(self):
+        for command in ('curl -X PUT https://api.github.com./repos/o/r/pulls/1/merge',
+                        'curl -X PUT https://api.github.com:443/repos/o/r/pulls/1/merge',
+                        'wget --method=PUT https://api.github.com.:443/repos/o/r/pulls/1/merge',
+                        'http POST https://api.github.com.:443/graphql', 'curl https://api.github.com./graphql',
+                        'curl -X PUT https://api.github.com:443/repos/o/r/pulls/1/%6Derge'):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command, FakeGh(NOT_PRODUCTION_BODY)),
+                                 claude_guard_hook.MERGE_ELSEWHERE_REASON)
+
+    def test_api_calls_with_ansi_c_or_locale_quoting_are_refused(self):
+        for command in ("gh api -X PUT $'repos/o/r/pulls/1/\\x6derge'", 'gh api -X PUT $"repos/o/r/pulls/1/merge"',
+                        "curl -X PUT $'https://api.github.com/repos/o/r/pulls/1/\\x6derge'",
+                        "wget $'https://api.github.com/x'", "http PUT $'https://api.github.com/x'",
+                        "gh -R o/r api $'repos/o/r/pulls/1'"):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        self.assertIsNone(self.refusal("echo $'a\\tb'", FakeGh(FILLED)))
+        for command in ('echo $"done" && curl -s https://example.com/x', "curl -s https://example.com/x; echo $'a'"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
+
+    def test_every_http_tool_call_to_the_api_is_refused(self):
+        for command in ('curl -s https://api.github.com/repos/o/r/pulls/1', 'curl https://API.GitHub.com/user',
+                        'wget -qO- https://api.github.com/rate_limit', 'http GET api.github.com/user',
+                        'xh api.github.com/user', 'curl -s https://api.github.com.:443/x',
+                        "curl -s 'https://api.git''hub.com/x'", 'curl -s https://api%2egithub.com/x',
+                        '/usr/bin/curl https://api.github.com/x', 'env curl https://api.github.com/x',
+                        'curl -K urls.txt  # github', 'curl --config urls.txt https://github.com/o/r',
+                        'wget -i urls.txt -O github.json', 'wget --input-file=urls.txt github'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        for command in ('curl -K urls.txt', 'wget -i urls.txt', 'curl -sI https://example.com/x'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
+
+    def test_gh_api_endpoints_with_globs_braces_or_variables_are_refused(self):
+        for command in ('gh api repos/o/r/pulls?state=closed', 'gh api -X PUT repos/o/r/pulls/1/merg?',
+                        'gh api -X PUT repos/o/r/pulls/1/m*', 'gh api -X PUT repos/o/r/pulls/1/[m]erge',
+                        'gh api repos/{owner}/{repo}/pulls', 'gh api -X PUT "$P"', 'gh api -X PUT $P',
+                        "gh api --method PUT -H 'Accept: x' 'repos/o/r/pulls/1/m'$X", 'gh api -X PUT `cat p`'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        for command in ('gh api repos/o/r/pulls/12 --jq ".[] | .title"', "gh api -H 'Accept: x' repos/o/r",
+                        "gh api repos/o/r/pulls --jq '.[0]'", 'gh api --paginate repos/o/r/pulls -q .[].number'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
+
+    def test_a_command_without_a_merge_is_untouched(self):
+        for command in ('gh pr view 12', 'gh pr checks 12', 'gh pr create --title t --body-file f', 'git merge main',
+                        "grep -rn 'gh pr merge' docs/", 'git log --grep merge', 'ls'):
+            with self.subTest(command=command):
+                gh = FakeGh(FILLED)
+                self.assertIsNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_decide_runs_the_merge_check_on_bash(self):
+        original = claude_guard_hook.merge_refusal
+        seen = []
+        claude_guard_hook.merge_refusal = lambda command, cwd=None: seen.append((command, cwd)) or 'refused'
+        try:
+            event = {'tool_name': 'Bash', 'cwd': '/w', 'tool_input': {'command': 'gh pr merge 1'}}
+            self.assertEqual(claude_guard_hook.decide(event), 'refused')
+            self.assertEqual(seen, [('gh pr merge 1', '/w')])
+        finally:
+            claude_guard_hook.merge_refusal = original
+
+    def test_the_failure_mode_is_documented(self):
+        self.assertIn('fails closed', claude_guard_hook.__doc__)
+        self.assertIn('Fail closed', claude_guard_hook.merge_refusal.__doc__)
+
+    def test_global_flags_before_pr_are_read(self):
+        cases = {
+            'gh -R o/r pr merge 1': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+            'gh --repo o/r pr merge 1 --squash': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+            'gh --repo=o/r pr merge --squash': ['gh', 'pr', 'view', '--repo', 'o/r', '--json', 'body'],
+            'gh -Ro/r pr merge 1': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+            'gh pr -R o/r merge 1': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+            '/usr/bin/gh pr merge 1 --squash': ['gh', 'pr', 'view', '1', '--json', 'body'],
+            '/usr/bin/gh -R o/r pr merge 1': ['gh', 'pr', 'view', '1', '--repo', 'o/r', '--json', 'body'],
+        }
+        for command, args in cases.items():
+            with self.subTest(command=command):
+                gh = FakeGh(FILLED)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.PRODUCTION_REASON)
+                self.assertEqual(gh.calls[0][0], args)
+
+    def test_a_gh_form_that_cannot_be_read_is_refused(self):
+        for command in ('gh --foo pr merge 1', 'gh -R pr merge 1', 'gh -R "o/r" pr merge 1', 'gh $X pr merge 1',
+                        'gh pr --foo merge 1', 'gh pr "merge" 1', 'gh -R a/b pr merge 1 -R c/d',
+                        "bash -c 'gh -R o/r pr merge 1'", 'echo pr merge 1 | xargs gh', 'echo merge 1 | xargs gh pr',
+                        'gh pr merge 1; gh -R o/r pr merge 2', 'gh pr view 1 && /usr/bin/gh pr merge 1 $X'):
+            with self.subTest(command=command):
+                gh = FakeGh(TEMPLATE)
+                self.assertIsNotNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_other_merge_routes_are_refused(self):
+        for command in ('gh api -X PUT repos/o/r/pulls/12/merge', 'gh api repos/o/r/pulls/12/merge',
+                        'gh api --method PUT /repos/o/r/pulls/12/merge -f merge_method=squash',
+                        'gh -R o/r api repos/{owner}/{repo}/pulls/3/merge', 'gh api repos/o/r/merges -f base=main',
+                        'gh api graphql -f query=@q.graphql', 'gh api graphql -F query=@q.graphql',
+                        'gh api graphql --raw-field query=@q', 'gh api graphql --field=query=@q',
+                        "gh api graphql -F 'query=@q.graphql'", 'gh api graphql --input body.json',
+                        'gh api graphql --input - < body.json',
+                        "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+                        'curl -X PUT https://api.github.com/repos/o/r/pulls/1/merge',
+                        'curl -sS -X PUT -H "Accept: application/json" "https://api.github.com/repos/o/r/pulls/1/merge"',
+                        'wget --method=PUT https://api.github.com/repos/o/r/pulls/1/merge',
+                        'http PUT https://api.github.com/repos/o/r/pulls/1/merge',
+                        '/usr/bin/curl -X PUT https://api.github.com/repos/o/r/pulls/1/merge?x=1',
+                        'gh alias import aliases.yml', 'gh alias import -', 'gh alias set m "pr merge"',
+                        'gh co 12', 'gh m 12', 'gh -R o/r m 12', 'gh my-extension merge', 'gh extension exec x',
+                        'gh copilot', 'GH_REPO=o/r gh m 1', 'sudo gh m 1'):
+            with self.subTest(command=command):
+                gh = FakeGh(TEMPLATE)
+                self.assertIsNotNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_common_gh_commands_still_pass(self):
+        for command in ('gh pr view 905 --json headRefOid,headRefName -q .headRefOid', 'gh pr checks 905',
+                        'gh pr create --title t --body-file /tmp/b.md', 'gh pr edit 905 --body-file /tmp/b.md',
+                        'gh -R o/r pr view 1', 'gh pr -R o/r checks 1', 'gh api repos/o/r/pulls/12',
+                        'gh api repos/o/r/pulls/12 --jq .mergeable', 'gh api -X GET repos/o/r/pulls -f state=closed',
+                        "gh api graphql -f query='query { viewer { login } }'", 'gh run list --limit 5',
+                        'gh run view 123 --log-failed', 'gh run watch 123 --exit-status', 'gh --version', 'gh',
+                        'gh pr list --state open', 'gh issue list', 'gh alias list', 'gh extension list',
+                        'curl -s https://example.com/x', '/usr/bin/gh pr view 1',
+                        "grep -rn 'gh pr merge' docs/", 'git merge main', 'ls ~/.config/gh'):
+            with self.subTest(command=command):
+                gh = FakeGh(FILLED)
+                self.assertIsNone(self.refusal(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_change_headings_with_more_words_and_setext_headings(self):
+        filled = 'Router setting changed.\n'
+        for body in ('## Change (production)\n\n' + filled, '## Change request\n\n' + filled,
+                     '## Change ##\n\n' + filled, 'Change\n======\n\n' + filled, 'Change\n---\n\n' + filled,
+                     'Change for the router\n--------\n\n' + filled,
+                     '## Change\n\nNot a production change.\n\nRouter\n---\n\n## Checklist\n'):
+            with self.subTest(body=body):
+                self.assertTrue(claude_guard_hook.change_section_filled(body))
+                self.assertEqual(self.refusal('gh pr merge 1', FakeGh(body)), claude_guard_hook.PRODUCTION_REASON)
+        for body in ('Change\n---\n\nNot a production change.\n\n## Checklist\n\n- [x] done\n',
+                     '## Change (none)\n\nNot a production change\n'):
+            with self.subTest(body=body):
+                self.assertFalse(claude_guard_hook.change_section_filled(body))
+
+    def test_graphql_queries_that_cannot_be_read_are_refused(self):
+        for command in ('gh api graphql -f query="$(cat q.graphql)"', 'gh api graphql -f query="`cat q`"',
+                        'gh api graphql -f query="$Q"', 'gh api graphql -f query=$Q', 'gh api graphql -F query=@q',
+                        'gh api graphql --input q.json', 'gh api graphql < q.json', 'gh api graphql',
+                        'gh api graphql -f owner=o', "gh api graphql -f query='query($n: Int!) { x }' -F n=1",
+                        "gh -R o/r api graphql -f q='x'", "gh api graphql -f query='{ viewer { login } }\\n'"):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        for command in ("gh api graphql -f query='query { viewer { login } }'",
+                        "gh api graphql --raw-field=query='{ viewer { login } }'",
+                        "gh api graphql -F query='{ rateLimit { remaining } }' --jq .data"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
+
+    def test_direct_calls_to_the_graphql_endpoint_are_refused(self):
+        for command in ('curl -X POST https://api.github.com/graphql -d @q.json',
+                        "curl -H 'Authorization: bearer x' https://api.github.com/graphql",
+                        'wget --post-data=x https://api.github.com/graphql', 'http POST https://api.github.com/graphql',
+                        'curl "https://api.github.com/graphql"'):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command, FakeGh(NOT_PRODUCTION_BODY)),
+                                 claude_guard_hook.MERGE_ELSEWHERE_REASON)
+
+    def test_enqueue_and_percent_encoded_paths_are_refused(self):
+        for command in ("gh api graphql -f query='mutation { enqueuePullRequest(input: {pullRequestId: 1}) { x } }'",
+                        'gh api -X PUT repos/o/r/pulls/1/%6Derge', 'gh api -X PUT repos/o/r/pulls%2F1%2Fmerge',
+                        'gh api -X PUT repos/o/r/pulls/1%2Fmerge', 'gh api repos/o/r/pulls/1/%2565rge',
+                        'gh api -X PUT repos%2Fo%2Fr%2Fpulls%2F1%2Fmerge',
+                        'curl -X PUT https://api.github.com/repos/o/r/pulls/1/%6Derge'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+
+    def test_not_a_production_change_counts_only_as_the_whole_line(self):
+        for line in ('Not a production change', 'Not a production change.', 'not a production change.  ',
+                     'Not a production change \t'):
+            with self.subTest(line=line):
+                self.assertFalse(claude_guard_hook.change_section_filled(f'## Change\n\n{line}\n\n## Checklist\n'))
+        for line in ('Not a production change, but the router is changed.', 'Not a production change; deploys X',
+                     'Not a production change.. really', '**Not a production change**, deploys X'):
+            with self.subTest(line=line):
+                self.assertTrue(claude_guard_hook.change_section_filled(f'## Change\n\n{line}\n\n## Checklist\n'))
 
 
 if __name__ == '__main__':
