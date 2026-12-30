@@ -741,10 +741,18 @@ class MergeCheckTest(unittest.TestCase):
                     self.assertEqual(reason, claude_guard_hook.PRODUCTION_REASON)
                     self.assertIn('merged by the operator', reason)
 
-    def test_the_empty_template_is_allowed(self):
-        for body in (TEMPLATE, CODE_REPO_CHANGE, NOT_PRODUCTION_BODY, '## Summary\n\nNo Change section.\n'):
+    def test_an_answered_or_missing_change_section_is_allowed(self):
+        for body in (NOT_PRODUCTION_BODY, '## Summary\n\nNo Change section.\n'):
             with self.subTest(body=body[:60]):
                 self.assertIsNone(self.refusal('gh pr merge 12 --squash', FakeGh(body)))
+
+    def test_an_untouched_or_empty_change_section_is_refused(self):
+        for body in (TEMPLATE, CODE_REPO_CHANGE, '## Change\n\n## Checklist\n', '## Change\n',
+                     re.sub(r'(## Change\n)[\s\S]*?(\n## Checklist)', r'\1\n- **Type:**\n- **Risk:**\n\2', TEMPLATE)):
+            with self.subTest(body=body[:60]):
+                self.assertTrue(claude_guard_hook.change_section_filled(body))
+                self.assertEqual(self.refusal('gh pr merge 12 --squash', FakeGh(body)),
+                                 claude_guard_hook.PRODUCTION_REASON)
 
     def test_the_view_names_the_same_pull_request(self):
         cases = {
@@ -757,7 +765,7 @@ class MergeCheckTest(unittest.TestCase):
         }
         for command, args in cases.items():
             with self.subTest(command=command):
-                gh = FakeGh(TEMPLATE)
+                gh = FakeGh(NOT_PRODUCTION_BODY)
                 self.assertIsNone(self.refusal(command, gh, cwd='/tmp'))
                 self.assertEqual(gh.calls[0][0], args)
                 self.assertEqual(gh.calls[0][1]['cwd'], '/tmp')
@@ -782,7 +790,7 @@ class MergeCheckTest(unittest.TestCase):
                 self.assertEqual(gh.calls, [])
 
     def test_a_url_merge_after_a_folder_change_is_checked(self):
-        gh = FakeGh(TEMPLATE)
+        gh = FakeGh(NOT_PRODUCTION_BODY)
         self.assertIsNone(self.refusal(
             'cd /tmp && gh pr merge https://github.com/russetleaf/russetleaf-infra/pull/3 --squash', gh))
         self.assertEqual(len(gh.calls), 1)
@@ -886,6 +894,42 @@ class MergeCheckTest(unittest.TestCase):
                      '## Change (none)\n\nNot a production change\n'):
             with self.subTest(body=body):
                 self.assertFalse(claude_guard_hook.change_section_filled(body))
+
+    def test_graphql_queries_that_cannot_be_read_are_refused(self):
+        for command in ('gh api graphql -f query="$(cat q.graphql)"', 'gh api graphql -f query="`cat q`"',
+                        'gh api graphql -f query="$Q"', 'gh api graphql -f query=$Q', 'gh api graphql -F query=@q',
+                        'gh api graphql --input q.json', 'gh api graphql < q.json', 'gh api graphql',
+                        'gh api graphql -f owner=o', "gh api graphql -f query='query($n: Int!) { x }' -F n=1",
+                        "gh -R o/r api graphql -f q='x'", "gh api graphql -f query='{ viewer { login } }\\n'"):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        for command in ("gh api graphql -f query='query { viewer { login } }'",
+                        "gh api graphql --raw-field=query='{ viewer { login } }'",
+                        "gh api graphql -F query='{ rateLimit { remaining } }' --jq .data"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
+
+    def test_direct_calls_to_the_graphql_endpoint_are_refused(self):
+        for command in ('curl -X POST https://api.github.com/graphql -d @q.json',
+                        "curl -H 'Authorization: bearer x' https://api.github.com/graphql",
+                        'wget --post-data=x https://api.github.com/graphql', 'http POST https://api.github.com/graphql',
+                        'curl "https://api.github.com/graphql"'):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusal(command, FakeGh(NOT_PRODUCTION_BODY)),
+                                 claude_guard_hook.MERGE_ELSEWHERE_REASON)
+
+    def test_enqueue_and_percent_encoded_paths_are_refused(self):
+        for command in ("gh api graphql -f query='mutation { enqueuePullRequest(input: {pullRequestId: 1}) { x } }'",
+                        'gh api -X PUT repos/o/r/pulls/1/%6Derge', 'gh api -X PUT repos/o/r/pulls%2F1%2Fmerge',
+                        'gh api -X PUT repos/o/r/pulls/1%2Fmerge', 'gh api repos/o/r/pulls/1/%2565rge',
+                        'gh api -X PUT repos%2Fo%2Fr%2Fpulls%2F1%2Fmerge',
+                        'curl -X PUT https://api.github.com/repos/o/r/pulls/1/%6Derge'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
 
     def test_not_a_production_change_counts_only_as_the_whole_line(self):
         for line in ('Not a production change', 'Not a production change.', 'not a production change.  ',

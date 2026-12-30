@@ -84,13 +84,17 @@ pull-request URL, text naming it in a command that runs code, `xargs gh`), the m
 refused. Refused outright: a gh command that is not one of gh's built-ins (an alias or an
 extension could run `pr merge` under another name), `gh alias import`, `gh extension exec`
 and `gh copilot`; `gh api` to a merge endpoint (`/pulls/<n>/merge`, `/merges`, with any
-method) or a merge mutation; `gh api graphql` with its query from a file or standard input
-(`-f`/`-F query=@<file>`, `--input`), which cannot be seen; and curl, wget or HTTPie calls to
-api.github.com paths ending /merge. A body with no Change section is allowed. Other gh
-commands are untouched, and gh is not called. This is a check on the agent's own command,
-not a boundary: anything it cannot parse (a URL or API path held in a variable or a file, a
-script that calls the API itself, a merge from another program) is left to the downstream
-control, the `main` ruleset, and the operator's review.
+method), a percent-encoded path under /pulls/, or a merge mutation (`mergePullRequest`,
+`enablePullRequestAutoMerge`, `enqueuePullRequest`); `gh api graphql` whose query is not an
+inline literal (a `$`, a backtick, `@file`, `--input`, a redirection, or no inline query);
+and curl, wget or HTTPie calls to api.github.com paths ending /merge or to its GraphQL
+endpoint. A Change section left as the untouched template, or empty, is unanswered and
+refused; a body with no Change section is allowed. Other gh commands are untouched, and gh
+is not called. This is a check on the agent's own command, not a boundary. For a merge it
+cannot parse (a URL or API path held in a variable or a file, a script that calls the API
+itself, a merge from another program, a body with no Change section) there is no other
+technical control: the `main` ruleset requires no approval (`required_approving_review_count:
+0`), so only the operator's review after the fact remains.
 
 Claude Code's own `permissions.deny` rules in the same settings file cover the file tools
 too; the hook is the second layer, and the only one for Bash command text ("To inspect the
@@ -108,6 +112,7 @@ import re
 import shlex
 import subprocess
 import sys
+import urllib.parse
 
 # Paths of files that hold credentials, as they appear in a command or a name pattern:
 # origin/main's pattern, with alternatives added (only more matches): the Argo CD CLI's
@@ -588,14 +593,22 @@ GH_REFUSED_SUBCOMMANDS = {'alias': {'import'}, 'extension': {'exec'}}
 MERGE_TEXT = re.compile(r'(?:^|[^\w./-])(?:\S*/)?gh\s[^;&|\n]*?\bmerge(?![\w-])')
 MERGE_PLAIN_PREFIX = re.compile(r'[;&|(\n]?\s*')
 # Other ways to merge a pull request: the REST merge endpoints and GraphQL mutations through
-# `gh api`, a GraphQL query read from a file or standard input (unseen), and a direct call to
-# the API's merge endpoints with curl, wget or HTTPie.
+# `gh api`; a direct call to the API's merge endpoints or its GraphQL endpoint (any method or
+# body) with curl, wget or HTTPie; and a percent-encoded path under /pulls/. The command is
+# matched as written, with its quotes taken out, and percent-decoded (merge_routes()).
 MERGE_ELSEWHERE = re.compile(
-    r'\bgh\s[^;&|\n]*\bapi\b[^;&|\n]*(?:/merges?(?![\w-])|mergePullRequest|enablePullRequestAutoMerge)'
-    r'|\bgh\s[^;&|\n]*\bapi\b(?=[^;&|\n]*\bgraphql\b)'
-    r'(?=[^;&|\n]*(?:--input\b|(?:-[fF]|--(?:raw-)?field)[\s=]*query=@))'
-    r'|(?:^|[\s;&|(`])(?:\S*/)?(?:curl|wget|https?|xh)\s[^;&|\n]*api\.github\.com/[^\s;&|]*/merges?(?![\w-])'
+    r'\bgh\s[^;&|\n]*\bapi\b[^;&|\n]*(?:/merges?(?![\w-])|mergePullRequest|enablePullRequestAutoMerge'
+    r'|enqueuePullRequest)'
+    r'|(?:^|[\s;&|(`])(?:\S*/)?(?:curl|wget|https?|xh)\s[^;&|\n]*api\.github\.com/'
+    r'(?:[^\s;&|]*/merges?(?![\w-])|graphql\b)'
+    r'|(?:\bgh\s[^;&|\n]*\bapi\b[^;&|\n]*|api\.github\.com/[^\s;&|]*)pulls(?:/|%2f)[^\s;&|]*%[0-9a-f]{2}'
     r'|\bgh\s+alias\s+set\b[^;&|\n]*\bmerge\b', re.IGNORECASE)
+# `gh api graphql`: its query must be given inline as a literal (`-f`/`-F`/`--field`/
+# `--raw-field` query=...), with no `$`, backtick, `@file`, `--input` or redirection anywhere
+# in the command, since a query that cannot be read could be a merge mutation.
+GRAPHQL_CALL = re.compile(r'\bgh\s[^;&|\n]*?\bapi\b[^;&|\n]*?\bgraphql\b', re.IGNORECASE)
+GRAPHQL_INLINE_QUERY = re.compile(r'(?:^|\s)(?:-[fF]|--(?:raw-)?field)(?:\s+|=)?[\'"]?query=(?!@)')
+GRAPHQL_UNREADABLE = re.compile(r'[$`<]|--input\b|query=@|\\')
 CHANGES_DIRECTORY = re.compile(r'(?:^|[;&|(\n])\s*(?:cd|pushd|popd)(?![\w-])')
 MERGE_VALUE_OPTIONS = {'-A', '--author-email', '-b', '--body', '-F', '--body-file',
                        '--match-head-commit', '-t', '--subject', '-R', '--repo'}
@@ -625,8 +638,9 @@ MERGE_FORM_REASON = ("`gh pr merge` is checked only as one plain command: one me
                      "request's URL when the command changes folder. Production changes are merged "
                      "by the operator.")
 MERGE_ELSEWHERE_REASON = ("Pull requests are merged only with `gh pr merge`, which checks for a "
-                          "production change, never through `gh api`, a GraphQL query from a file, "
-                          "a direct call to the API's merge endpoint or a `gh` alias: production "
+                          "production change, never through `gh api`, a GraphQL query that is not "
+                          "an inline literal, a direct call to the API's merge or GraphQL endpoint, "
+                          "a percent-encoded pull-request path or a `gh` alias: production "
                           "changes are merged by the operator.")
 GH_FORM_REASON = ("gh is run only with one of its built-in commands, named in plain words, with no "
                   "flag before the command but -R/--repo, --help and --version (an alias, an "
@@ -639,9 +653,11 @@ def change_section_filled(body):
     template's own instruction, empty labels and <!-- --> placeholders. The Change heading may
     have more words after it, and be an ATX or a setext heading. The section ends at the next
     ATX heading of the same or a higher level; a setext heading inside it is counted as content
-    (fail closed). A line that is "Not a production change" whole (a trailing period and spaces
-    aside), the template's answer for any other change, is not a filling. Unsure text counts as
-    filled: an unclosed comment, or anything else left in the section."""
+    (fail closed). The section counts as not filled only when its one line of content is "Not a
+    production change" whole (a trailing period and spaces aside), the template's answer for any
+    other change. Anything else counts as filled: content, an untouched template (its
+    instruction and empty labels only) or an empty section, which are unanswered (fail closed),
+    and an unclosed comment."""
     text = re.sub(r'<!--.*?-->', '', body, flags=re.S)
     if '<!--' in text:
         return True
@@ -663,9 +679,24 @@ def change_section_filled(body):
             rest = rest.strip()
             if rest and not TEMPLATE_INSTRUCTION.search(rest) and not EMPTY_LABEL.fullmatch(rest):
                 content.append(rest)
-        if len(content) == 1 and NOT_PRODUCTION.fullmatch(content[0]):
-            continue
-        if content:
+        if not (len(content) == 1 and NOT_PRODUCTION.fullmatch(content[0])):
+            return True
+    return False
+
+
+def merge_routes(command):
+    """Return True when a command merges through another route than `gh pr merge`
+    (MERGE_ELSEWHERE, matched on the command as written, without quotes and percent-decoded),
+    or runs `gh api graphql` with a query that is not an inline literal."""
+    unquoted = re.sub(r'[\'"\\]', '', command)
+    forms = (command, unquoted, urllib.parse.unquote(command), urllib.parse.unquote(unquoted))
+    if any(MERGE_ELSEWHERE.search(form) for form in forms):
+        return True
+    for match in GRAPHQL_CALL.finditer(command):
+        parts = split_segments(command[match.start():])
+        segment = parts[0] if parts is not None else None
+        if (segment is None or GRAPHQL_UNREADABLE.search(segment)
+                or not GRAPHQL_INLINE_QUERY.search(segment)):
             return True
     return False
 
@@ -773,8 +804,9 @@ def merge_refusal(command, cwd=None, run=subprocess.run):
     Every gh at a command's place is read as gh reads its words (gh_command()): global flags
     and their values are skipped, and a form that cannot be read, a command that is not one of
     gh's built-ins (an alias or an extension), `gh alias import` and `gh extension exec` are
-    refused. A merge through `gh api`, a GraphQL query from a file or standard input, or a
-    direct call to the API's merge endpoint is refused outright (MERGE_ELSEWHERE).
+    refused. A merge through `gh api`, a GraphQL query that is not an inline literal, a direct
+    call to the API's merge or GraphQL endpoint, or a percent-encoded pull-request path is
+    refused outright (merge_routes()).
 
     The pull request is the one `gh pr merge` would merge: the number, URL or branch given,
     or, with none, the current branch's, read in the session's folder (the hook input's
@@ -785,7 +817,7 @@ def merge_refusal(command, cwd=None, run=subprocess.run):
     merge is refused, since an unread body could be a production change. A command that
     does not run `gh pr merge` is otherwise untouched, and gh is not called."""
     unquoted = re.sub(r'[\'"\\]', '', command)
-    if MERGE_ELSEWHERE.search(command) or MERGE_ELSEWHERE.search(unquoted):
+    if merge_routes(command):
         return MERGE_ELSEWHERE_REASON
     merges = []
     for match in GH_AT_COMMAND.finditer(command):
