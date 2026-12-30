@@ -1128,7 +1128,7 @@ class AgentAppTest(unittest.TestCase):
         for module in (claude_guard_hook,):
             text = ' '.join(module.__doc__.split())
             self.assertIn('cannot catch a copied or re-created wrapper', text)
-            self.assertIn("sign-in must leave the agents' reach", text)
+            self.assertIn("sign-in leaves the agents' reach (agent-merge-gate spec, decision 2 A", text)
         source = ' '.join((REPO_ROOT / 'tools' / 'agent_gh.py').read_text().split())
         self.assertIn('A copied or re-created wrapper cannot be caught by the guard hook', source)
         self.assertIsNone(self.refusal('python3 tools/agent_gh.py pr view 1'))

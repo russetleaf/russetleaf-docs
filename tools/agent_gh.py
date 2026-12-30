@@ -10,12 +10,13 @@ command is the brief's `gh` wrapper for agents, part (d); the guard hook's refus
 operator's sign-in for the same commands is part (e) (tools/claude_guard_hook.py, once the App
 is in force).
 
-PENDING merge-gate decision 3 (agent-merge-gate spec): this App or a second one. PENDING
-merge-gate decision 4 (agent-merge-gate spec): Pull requests write, and Checks read (option B).
-The App holds Contents write and Metadata only (agent push credential spec, decision 2 A); the
-permission sets below that name `pull_requests` or `checks` need the App's permissions widened, a
-category 1 decision the operator has not yet made. Until then GitHub refuses those tokens and
-this command fails before running gh.
+The operator's answers of 2026-12-30 (agent-merge-gate spec): decision 2 A, the operator's own
+gh sign-in leaves the agents' session, and gh runs only from the root-owned /usr/bin/gh;
+decision 3 A, this App and its keyring item are reused, with no second App; decision 4 B, the App
+gains Pull requests: Read and write and Checks: Read-only, and never Checks or Commit statuses
+write. Until the operator adds those permissions to the App and accepts them for the
+installation (the agent push App setup guide), GitHub refuses the tokens below that name
+`pull_requests` or `checks`, and this command fails before running gh.
 
 Modeled on tools/agent_push.py (rl-agent-push), whose code it shares rather than copies: it loads
 rl-agent-push's module (agent_push.py beside it in the repository, or the installed
@@ -30,7 +31,9 @@ clone of one of the App's five repositories:
   rl-agent-gh pr merge <number> --squash [--auto] [--subject <s>] [--body-file <file>]
 
 These are the five commands the agent-merge-gate spec's Approach (d) names; any other subcommand
-is refused, `pr view` and `pr list` included.
+is refused, `pr view` and `pr list` included. PENDING merge-gate decision 10 (agents' read
+permissions): whether agents run `pr view` and `pr list` here, with a `pull_requests: read`
+token, now that decision 2's answer A takes the operator's sign-in out of their session.
 
 It refuses, minting nothing, unless the command is one of those five; the clone's `origin` is
 the SSH address of one of the five repositories and its own Git configuration holds only
@@ -43,11 +46,11 @@ commits (--fill, -f and the like: the pull-request template is the body) or has 
 squash (--merge, --rebase), or names no --squash. Then it:
 
   1. mints an installation token for that one repository with only the permissions the command
-     needs (PERMISSIONS): Pull requests write for `pr create`, `pr edit` and `pr comment`; Pull
-     requests read and Checks read for `pr checks`; Pull requests write and Contents write for
-     `pr merge`;
-  2. runs gh, found only at a fixed path (GH_CANDIDATES), never through PATH, with GH_TOKEN set
-     only in that child's environment, never on a command line or in a file; the environment is
+     needs (PERMISSIONS, decision 4 B): Pull requests write for `pr create`, `pr edit` and `pr comment`; Pull requests read and Checks
+     read for `pr checks`; Contents write for `pr merge`, with Pull requests write added only if
+     the build's test of a merge with a Contents-only token shows `gh pr merge` needs it;
+  2. runs gh, only at the root-owned path GH_PATH (decision 2 A), never through PATH, with
+     GH_TOKEN set only in that child's environment, never on a command line or in a file; the environment is
      rl-agent-push's allowlist (an empty temporary HOME, PATH=/usr/bin:/bin, the C.UTF-8 locale,
      no system Git configuration, no terminal prompt) plus GH_CONFIG_DIR in that empty home (so
      no alias, extension or stored sign-in of the operator's is read), GH_HOST=github.com,
@@ -71,14 +74,12 @@ GitHub repository in the `[HOST/]OWNER/REPO` format for commands that otherwise 
 local repository."; GH_CONFIG_DIR, "the directory where gh will store configuration files.";
 GH_PROMPT_DISABLED, "set to any value to disable interactive prompting in the terminal."
 
-The workstation installs gh with mise, under the home folder, which an agent can write; a gh
-replaced there would see the token. The token is bounded by GitHub (one repository, the
-command's permissions, an hour at most, revoked after the run) and the App holds no bypass, so
-this command does not claim to be a boundary against it. PENDING merge-gate decision 4
-(agent-merge-gate spec): its control, (i) gh only from a root-owned path agents cannot write
-(/usr/bin/gh, after which the mise fallback in GH_CANDIDATES is dropped) or (ii) a checksum check
-before each call. PENDING merge-gate decision 2: the risk's row in the risk register and its note
-in the threat model. Neither is recorded as accepted here.
+gh runs only from /usr/bin/gh, installed root-owned by setup-ubuntu.sh from GitHub's package
+repository, which an agent cannot write (decision 2 A, decision 4's control (i)): a gh under the
+home folder (mise's) is never run, so no binary an agent could replace sees the token. If
+/usr/bin/gh is missing, or is not owned by root, or is writable by its group or others, the
+command is refused before a token is minted. The risk register's row and the threat model's
+rows for this are recorded in the documents pull request of the spec's Approach (f).
 
 SIGTERM and SIGHUP revoke the token before the command exits: rl-agent-push's
 terminate_on_signals() and with_token() stop gh (subprocess.run kills its child on the
@@ -90,8 +91,8 @@ A copied or re-created wrapper cannot be caught by the guard hook (tools/claude_
 which reads only the command's text: a copy of this file, or any program that mints the App's
 token or runs gh with the operator's stored sign-in under another name, passes it, and no
 attempt is made to detect one. This, like the hook's other residual routes, is why the
-operator's own gh sign-in must leave the agents' reach: PENDING merge-gate decision 2
-(agent-merge-gate spec).
+operator's own gh sign-in leaves the agents' reach (decision 2 A: it moves to a second
+workstation account), so a copy holds only what the App's per-call tokens allow.
 
 Exit codes: gh's own exit code once it ran and the token was revoked; 1 the token could not be
 minted, or a signal stopped the run; 2 refused before anything was sent; 3 a token was minted
@@ -99,10 +100,10 @@ but could not be revoked, whatever gh's result (it stays valid until it expires,
 hour: the agent reports it to the operator); 64 usage.
 """
 import datetime
-import glob
 import importlib.machinery
 import importlib.util
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -132,19 +133,20 @@ ap = load_module("agent_push", ("agent_push.py", "rl-agent-push"))
 
 OWNER = ap.OWNER
 # The permissions each command's token asks for, and nothing else: the five commands of the
-# agent-merge-gate spec's Approach (d). PENDING merge-gate decision 4 (agent-merge-gate spec):
-# Pull requests write, and Checks read (option B; under option A, `checks` asks for Pull requests
-# read only). Whether `pr merge` needs Pull requests write is tested in the build (decision 4).
+# agent-merge-gate spec's Approach (d), as the operator answered decision 4 (B, 2026-12-30). The
+# merge token holds Contents write only; Pull requests write is added to it only if the build's
+# test shows `gh pr merge` needs it. Never Checks or Commit statuses write. PENDING merge-gate
+# decision 10 (agents' read permissions): `pr view` and `pr list` with Pull requests read.
 PERMISSIONS = {
     "create": {"pull_requests": "write"},
     "edit": {"pull_requests": "write"},
     "comment": {"pull_requests": "write"},
     "checks": {"pull_requests": "read", "checks": "read"},
-    "merge": {"pull_requests": "write", "contents": "write"},
+    "merge": {"contents": "write"},
 }
-# gh by fixed paths only, never found through PATH: the package's, then mise's current install.
-GH_CANDIDATES = ("/usr/bin/gh", "~/.local/share/mise/installs/gh/latest/bin/gh",
-                 "~/.local/share/mise/installs/gh/latest/*/bin/gh")
+# gh only at the root-owned path setup-ubuntu.sh installs from GitHub's package repository,
+# never found through PATH and never under the home folder (decision 2 A).
+GH_PATH = "/usr/bin/gh"
 GH_TIMEOUT = 300  # seconds
 # Words refused in every command, and the prefixes of their attached forms.
 REFUSED_ALWAYS = {"-R", "--repo", "-w", "--web"}
@@ -194,16 +196,20 @@ def check_args(args):
     return subcommand
 
 
-def find_gh(home=None):
-    """Return the real path of gh from GH_CANDIDATES, or raise Refused."""
-    home = home or os.path.expanduser("~")
-    for candidate in GH_CANDIDATES:
-        pattern = os.path.join(home, candidate[2:]) if candidate.startswith("~/") else candidate
-        for path in sorted(glob.glob(pattern)):
-            real = os.path.realpath(path)
-            if os.path.isfile(real) and os.access(real, os.X_OK):
-                return real
-    raise Refused("gh is not installed at " + ", ".join(GH_CANDIDATES))
+def find_gh(path=None):
+    """Return the real path of gh at GH_PATH if it is a root-owned executable file that neither
+    its group nor others can write, or raise Refused."""
+    path = path or GH_PATH
+    real = os.path.realpath(path)
+    try:
+        info = os.stat(real)
+    except OSError:
+        raise Refused(f"gh is not installed at {path}") from None
+    if not stat.S_ISREG(info.st_mode) or not os.access(real, os.X_OK):
+        raise Refused(f"gh is not installed at {path}")
+    if info.st_uid != 0 or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise Refused(f"{real} is not owned by root, or its group or others can write it")
+    return real
 
 
 def gh_env(home, repository, token):
@@ -286,7 +292,7 @@ def main(argv=None, run=subprocess.run, token_api=None, environ=None, gh=None):
     log_path = os.path.join(user_home, ".local", "state", "russetleaf", "agent-gh.log")
     try:
         subcommand = check_args(args)
-        gh = gh or find_gh(user_home)
+        gh = gh or find_gh()
     except Refused as error:
         print(f"rl-agent-gh: refused: {error}", file=sys.stderr)
         return EXIT_REFUSED

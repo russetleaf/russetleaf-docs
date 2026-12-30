@@ -126,7 +126,7 @@ class AgentGhTest(unittest.TestCase):
                  ("pr", "edit", "12", "--add-label", "x"): {"pull_requests": "write"},
                  ("pr", "comment", "12", "--body-file", "b"): {"pull_requests": "write"},
                  ("pr", "checks", "12"): {"pull_requests": "read", "checks": "read"},
-                 ("pr", "merge", "12", "--squash"): {"pull_requests": "write", "contents": "write"}}
+                 ("pr", "merge", "12", "--squash"): {"contents": "write"}}
         for args, permissions in cases.items():
             with self.subTest(args=args):
                 code, _, _, run, api = self.main(list(args))
@@ -141,6 +141,12 @@ class AgentGhTest(unittest.TestCase):
     def test_every_permission_set_is_one_mint_accepts(self):
         for permissions in ag.PERMISSIONS.values():
             apt.check_permissions(permissions)
+
+    def test_no_token_asks_for_checks_or_statuses_write(self):
+        # Decision 4 B: never Checks or Commit statuses write, so the App cannot pass its own gate.
+        for permissions in ag.PERMISSIONS.values():
+            self.assertNotEqual(permissions.get("checks"), "write")
+            self.assertNotIn("statuses", permissions)
 
     def test_the_token_is_only_in_ghs_environment(self):
         code, out, err, run, api = self.main(CREATE)
@@ -245,22 +251,30 @@ class AgentGhTest(unittest.TestCase):
         self.assertEqual(line[1:], ["russetleaf-docs", "pr merge", "12", "done"])
         self.assertNotIn(api.token.value, self.log())
 
-    def test_gh_is_found_at_fixed_paths_only(self):
-        with tempfile.TemporaryDirectory() as home:
-            folder = Path(home, ".local/share/mise/installs/gh/latest/gh_9_linux_amd64/bin")
-            folder.mkdir(parents=True)
-            gh = folder / "gh"
+    def test_gh_is_run_only_from_usr_bin(self):
+        # Decision 2 A: the root-owned /usr/bin/gh only, no mise fallback under the home folder.
+        self.assertEqual(ag.GH_PATH, "/usr/bin/gh")
+        self.assertFalse(hasattr(ag, "GH_CANDIDATES"))
+        self.assertNotIn("mise/installs", Path(ag.__file__).read_text())
+
+    def test_a_root_owned_gh_is_accepted(self):
+        root_owned = os.path.realpath("/bin/sh")
+        self.assertEqual(os.stat(root_owned).st_uid, 0)
+        self.assertEqual(ag.find_gh(root_owned), root_owned)
+
+    def test_a_missing_or_user_owned_gh_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            gh = Path(folder, "gh")
+            with self.assertRaises(ag.Refused):
+                ag.find_gh(str(gh))
             gh.write_text("#!/bin/sh\n")
             gh.chmod(0o755)
-            original = ag.GH_CANDIDATES
-            try:
-                ag.GH_CANDIDATES = original[1:]
-                self.assertEqual(ag.find_gh(home), str(gh.resolve()))
-                ag.GH_CANDIDATES = ("/nonexistent/gh",)
+            if os.geteuid() != 0:
                 with self.assertRaises(ag.Refused):
-                    ag.find_gh(home)
-            finally:
-                ag.GH_CANDIDATES = original
+                    ag.find_gh(str(gh))
+            gh.chmod(0o775)
+            with self.assertRaises(ag.Refused):
+                ag.find_gh(str(gh))
 
     def test_a_signal_while_gh_runs_revokes_the_token_and_exits_1(self):
         for signum in (signal.SIGTERM, signal.SIGHUP):
@@ -299,17 +313,18 @@ class AgentGhTest(unittest.TestCase):
         self.main(MERGE, run=run)
         self.assertEqual((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)), before)
 
-    def test_the_gh_under_mise_risk_is_pending_the_operator(self):
+    def test_decisions_2_to_4_are_answered_and_10_stays_pending(self):
+        sources = [Path(module.__file__).read_text() for module in (ag, apt)]
+        for source in sources:
+            text = " ".join(source.split())
+            for number in (2, 3, 4):
+                self.assertNotIn(f"PENDING merge-gate decision {number}", text)
         text = " ".join(ag.__doc__.split())
-        self.assertIn("PENDING merge-gate decision 4 (agent-merge-gate spec): its control", text)
-        self.assertIn("PENDING merge-gate decision 2: the risk's row in the risk register", text)
+        self.assertIn("decision 2 A", text)
+        self.assertIn("decision 3 A", text)
+        self.assertIn("decision 4 B", text)
+        self.assertIn("PENDING merge-gate decision 10 (agents' read permissions)", text)
         self.assertIn("threat model", text)
-
-    def test_the_pending_permission_is_marked(self):
-        text = " ".join(ag.__doc__.split())
-        self.assertIn("PENDING merge-gate decision 4 (agent-merge-gate spec): Pull requests write",
-                      text)
-        self.assertIn("PENDING merge-gate decision 3", text)
         self.assertNotIn("brief 259 sub-decision", Path(ag.__file__).read_text())
         self.assertNotIn("brief 259 sub-decision", Path(apt.__file__).read_text())
 

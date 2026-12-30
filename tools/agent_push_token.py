@@ -8,8 +8,9 @@ write and Metadata on five repositories; decision 4 A, the App's private key in 
 through libsecret, a token minted per push; decision 5 A, one installed command, rl-agent-push,
 which is tools/agent_push.py and imports this module from beside it). rl-agent-gh
 (tools/agent_gh.py, decision brief 259 option D) loads it the same way and asks mint() for the
-permission set of each `gh` command it runs; the sets beyond Contents write are PENDING
-merge-gate decision 4 (agent-merge-gate spec): Pull requests write, and Checks read.
+permission set of each `gh` command it runs, from the same App and keyring item (agent-merge-gate
+spec, decision 3 A, 2026-12-30); the sets beyond Contents write follow that spec's decision 4 B:
+Pull requests read or write, and Checks read, never Checks or Commit statuses write.
 
 The keyring item is stored (by the setup guide, not by this module) as the spec's item 3 says:
 
@@ -104,10 +105,10 @@ PERMISSIONS = {"contents": "write"}
 # A granted token may hold only the permissions asked for, and Metadata read, which every App
 # with repository permissions holds (decision 2 A); mint() revokes any other grant.
 # The permission sets a caller may ask mint() for: rl-agent-push's Contents write (decision 2 A),
-# and the sets rl-agent-gh (tools/agent_gh.py) asks for per command. PENDING merge-gate decision
-# 4 (agent-merge-gate spec), a draft: Pull requests write, and Checks read (option B; `checks`
-# comes out under option A). Until the operator answers it and the App is given those
-# permissions, GitHub refuses a token that asks for them, so those sets are inert.
+# and the sets rl-agent-gh (tools/agent_gh.py) asks for per command (agent-merge-gate spec,
+# decision 4 B, 2026-12-30: Pull requests read or write, and Checks read; never Checks or Commit
+# statuses write). Until the operator adds those permissions to the App and accepts them for
+# the installation, GitHub refuses a token that asks for them, so those sets are inert.
 ALLOWED_PERMISSIONS = {"contents": ("read", "write"), "pull_requests": ("read", "write"),
                        "checks": ("read",)}
 JWT_BACKDATE = 60      # seconds: GitHub's recommended iat, 60 seconds in the past

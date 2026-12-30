@@ -146,10 +146,10 @@ binary) that calls GitHub's API or deletes a file. Removals whose paths or folde
 does not see in the remover's own words pass too, such as `... | xargs rm` (the paths come
 from standard input) and `env -C <dir> rm <path>` (env changes the folder, so a relative path
 is checked against the wrong one). No attempt is made to detect copies or close these. These
-residual routes are why the operator's own gh sign-in must leave the agents' reach, which is
-a pending decision brief for the operator (agent-merge-gate spec); until then, the control is
-on GitHub's side: the agents act as the App, which holds no bypass, and the required check of
-option D.
+residual routes are why the operator's own gh sign-in leaves the agents' reach (agent-merge-gate
+spec, decision 2 A, 2026-12-30: it moves to a second workstation account); until that is done,
+the control is on GitHub's side: the agents act as the App, which holds no bypass, and the
+required check of option D.
 
 Claude Code's own `permissions.deny` rules in the same settings file cover the file tools
 too; the hook is the second layer, and the only one for Bash command text ("To inspect the
@@ -976,8 +976,8 @@ def merge_refusal(command, cwd=None, run=subprocess.run):
 
 # Agents' own GitHub identity (decision brief 259, option D, part (e)). The marker the operator
 # creates once the App russetleaf-agent-push holds Pull requests write and its rulesets apply
-# (PENDING merge-gate decision 4, agent-merge-gate spec: Pull requests write), and the
-# environment flag that does the same.
+# (agent-merge-gate spec, decisions 3 A and 4 B, 2026-12-30), and the environment flag that does
+# the same.
 APP_MARKER = '.config/russetleaf/agent-app-in-force'
 APP_FLAG = 'RL_AGENT_APP_IN_FORCE'
 APP_MARKER_NAME = re.compile(r'agent-app-in-force')
