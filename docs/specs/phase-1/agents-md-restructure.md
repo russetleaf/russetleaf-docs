@@ -202,6 +202,8 @@ Source: the operator's question on 2026-12-29 ("isn't this redundant?"; "is ther
 
 **What changed:** nothing in the brief's facts or recommendation; decision 4's standard was folded into the README this decision creates (see decision 4).
 
+**Trims decision 1 (answered A, 2026-12-30).** Each repository's `AGENTS.md` trim under this decision keeps the repository rules that restate merged design decisions, each with its citation ([`russetleaf-wordpress` #47](https://github.com/russetleaf/russetleaf-wordpress/pull/47) and [`russetleaf-llm-summarizer` #13](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/13)). Option B (drop them) and option C (links only) were not chosen. The reason: Anthropic's memory guidance puts conventions and "always do X" rules held in every session in the always-loaded file, and the citation on each line, with rule 3's routing of each rule to its source, handles drift (decision log, 2026-12-30). #13's question on a stricter no-merge rule stays open.
+
 ## Tasks
 
 - [x] Decision 3 answered and recorded in the decision log, with I1-56 and the [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) note rewritten
