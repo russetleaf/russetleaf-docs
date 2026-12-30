@@ -201,10 +201,11 @@ Workflows in the organization's repos may use only the organization's own action
     - In **Allow or block specified actions and reusable workflows**, enter the outside actions the repos use, each for all its versions (`@*`), so Renovate's updates to newer pinned commits still match:
 
         ```text
-        DavidAnson/markdownlint-cli2-action@*, helm/kind-action@*, jdx/mise-action@*, kujov/gitlab-sync@*, ossf/scorecard-action@*, renovatebot/github-action@*
+        DavidAnson/markdownlint-cli2-action@*, jdx/mise-action@*, kujov/gitlab-sync@*, ossf/scorecard-action@*, renovatebot/github-action@*
         ```
 
-        `helm/kind-action@*` is pending the operator ([step 5.4 spec](../../specs/phase-1/5.4-ci-test-clusters.md#approach)): leave it out of the list until the operator approves it.
+        > [!NOTE]
+        > `helm/kind-action@*`, which step 5.4's `ci-kind` workflow would use, is pending the operator as decision 8 of the [step 5.4 spec](../../specs/phase-1/5.4-ci-test-clusters.md#decisions) (a new outside action on the allow-list). It is not in the list above; it is added here, and in `russetleaf-infra/envs/github/actions.tf`, only once the operator approves it.
 
     - Leave **Require actions to be pinned to a full-length commit SHA** cleared. The repos' own workflows already pin every action by commit (zizmor and Checkov check it), but two of the actions they use call others by tag (`actions/upload-pages-artifact` calls `actions/upload-artifact@v4`, and `kujov/gitlab-sync` calls `actions/checkout@v5`), which the setting could refuse ([improvements list](../improvements.md)).
 5. Select **Save** under **Policies**.
