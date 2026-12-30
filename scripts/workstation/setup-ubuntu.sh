@@ -85,8 +85,8 @@ function init_script() {
   # gate spec, decision 2, answered A, which includes decision 4's control (i))
   readonly GH_SYSTEM_PATH="/usr/bin/gh"
   # The second workstation account that holds the operator's gh sign-in, out of the
-  # agents' reach (agent merge gate spec, decision 2, option A). PENDING the operator's
-  # approval of the naming rule rl-<role> (naming standard, the workstation)
+  # agents' reach (agent merge gate spec, decision 2, option A), named by the naming
+  # standard's rule rl-<role> (the workstation; decision 17, answered A)
   readonly OPERATOR_ACCOUNT="rl-operator"
   readonly OPERATOR_HOME="/home/${OPERATOR_ACCOUNT}"
   # The tests point this at a test folder, to check the screen-lock profile
@@ -632,7 +632,7 @@ function install_github_cli_system() {
 # only with `sudo -iu` from the operator's own account, and a home folder of mode
 # 0750, which the operator's own account, and every agent in it, cannot enter. A
 # rerun leaves an existing account as it is, and sets the home folder's mode again.
-# The name is PENDING the naming rule.
+# The name follows the naming standard's rule rl-<role> (decision 17, answered A).
 # Globals:
 #   OPERATOR_ACCOUNT, OPERATOR_HOME (read)
 # Arguments:
