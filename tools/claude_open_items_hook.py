@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""Claude Code Stop hook: send a reply back if it breaks AGENTS.md's hand-off rules.
+"""Claude Code Stop hook: send a reply back if it breaks the reply and hand-off rules.
 
-AGENTS.md (hand-offs), checked on every reply:
+The rules live in CLAUDE.md ("Claude Code": "Pacing and usage", "Replies to the operator")
+and in the hand-off skill, .agents/skills/handoff/SKILL.md ("Hand-off protocol": "Copy and
+check", "Writing each step"); checked on every reply:
 
 - **Open items:** the reply to the operator ends with an **Open items** section (decision
   log, 2026-12-18, 2026-12-28), which holds the next one to three action items for the
@@ -42,15 +44,21 @@ AGENTS.md (hand-offs), checked on every reply:
   direction, so only a recognized end lowers the count, and the tests hold a sample of each
   format the hook reads.
 - **Background work is paced to the usage windows:** that section also carries a line
-  starting "Pace:", giving both windows' usage and elapsed share and what was started. From
-  ~/.local/state/russetleaf/usage.json (tools/claude_usage.py), each window's elapsed share
-  is 1 - (reset - now) / length (five hours, seven days), and its pacing target is that share
-  x 0.95 x 100 (claude_usage.pace_windows(), PACE_AIM; the status bar's pacing segment uses
-  the same function, so the hook and the bar agree; the aim is about 95 per cent of each window
-  used by its reset). The binding window is the one with the least room, the smallest target minus
-  usage; when it is more than 5 points behind its target, the substantive agents the
-  transcript shows running must number at least the floor, max(4, ceil(gap / 2)), at most 16.
-  Below it, the reply is sent back with the gap, the floor, the count and the order to start
+  starting "Pace:", giving the seven-day usage against its target line, the five-hour usage
+  against its ceiling, the agent floor and what was started. The floor comes from
+  claude_usage.pace_plan(), the even-flow pacing on the weekly limit (brief 293, "Pacing: A"
+  as amended, and "Presence: D", answered 2026-12-30; that module's docstring gives every
+  figure): a target line from the week's start to 99.9% at the weekly reset, a budget per
+  five-hour window of (100 - weekly used) / windows left, the measured exchange rate between
+  the meters, and a proportional-integral step on the gap that sets the agent floor and
+  ceiling, both 0 while the five-hour window is at its ceiling, or ahead of its own line
+  with the week on or ahead of the target line (behind it, only the ceiling and the stops on
+  readings limit the agents); the
+  operator's presence (tools/claude_presence.py, read once per turn with this session's
+  transcript) sets that ceiling. The status bar and the prompt line use the same function,
+  so all three agree. When the floor is above 0, the substantive agents the transcript shows
+  running must number at least the floor, which every message states.
+  Below it, the reply is sent back with the plan, the floor, the count and the order to start
   the difference from ~/.local/state/russetleaf/independent-work.md or run the scanner; the
   message says to run the scanner first when that file is missing, older than 60 minutes or
   lists fewer queued tasks than the floor. The one escape is a line starting "No background
@@ -59,18 +67,18 @@ AGENTS.md (hand-offs), checked on every reply:
   Independent work table has no rows (I1-161); a missing or unreadable list, or one without
   that line, never blocks the escape. The floor applies on agent-only turns too, where the escape line may
   stand anywhere in the reply and the one-line quiet reply passes once the floor is met; it
-  never applies while a window calls for the stop. It replaces the check that let any one
-  launch or resume in the turn excuse any gap: on 2026-12-29 one or two agents ran for over
-  an hour with the five-hour window 6% used against a 19-23% target, and finished agents
-  were not replaced on agent-only turns (decision log, 2026-12-29). Missing, unreadable or
-  stale figures (saved more than 6 hours ago), and a transcript that cannot be read, never
-  block, and a window whose reset has passed is left out.
+  never applies while a window calls for the stop. It replaces the floor of
+  max(4, ceil(gap / 2)) against each window's elapsed share x 95%, which itself replaced the
+  check that let any one launch or resume in the turn excuse any gap (decision log,
+  2026-12-29 and 2026-12-30). Missing, unreadable or stale figures (saved more than 6 hours
+  ago), a missing seven-day figure, and a transcript that cannot be read, never block, and a
+  window whose reset has passed is left out.
 - **The full list in its file:** the section is found by its last heading anywhere in the
   reply; only list lines may follow it; the only pointer allowed is to `open-items.md`: a
   line that points to another reply ("the rest", "as in my earlier reply") instead of
   naming the file is sent back (decision log, 2026-12-28). Whether the items
   are ranked (decisions first, by what they unblock) is not checked; the rule is in
-  AGENTS.md.
+  CLAUDE.md ("Claude Code", "State files").
 - **The SSH connection:** a reply that asks for `ssh -T git@github.com` gives it as the
   last line of a code block, never only in prose (decision log, 2026-12-21).
 - **Copied one step at a time:** a reply with a block for the operator to run (a ``` or
@@ -83,7 +91,7 @@ AGENTS.md (hand-offs), checked on every reply:
   `wl-paste -n | cmp -s - <file> && echo <word>`, with no `||` on its line, so a failed
   check cannot be covered by a fallback. Only commands count, never words inside quotes
   or a grep pattern. When a reply lists several steps' blocks for review, the copy must
-  match one of them (AGENTS.md copies the first step and lists the rest). The whole line
+  match one of them (the hand-off skill copies the first step and lists the rest). The whole line
   before a block that is not to be run is "Example:", "Output:" or "Expected:", or ends
   with "(not to be run)"; a block in another language (text, python) is not checked. A
   reply that gives a step ends with the next reply written out (`Reply: ...`). (Decision
@@ -110,14 +118,16 @@ AGENTS.md (hand-offs), checked on every reply:
   that names the same step, followed by a full brief (a quoted passage with its URL,
   Options A and B, and a Recommendation). Reply lines that answer nothing (`next`, `ssh
   open`, `reply-line rule: yes`) pass (decision log, 2026-12-28).
-- **The projected stop:** when ~/.local/state/russetleaf/usage.json, which the status line
+- **The stop on readings:** when ~/.local/state/russetleaf/usage.json, which the status line
   writes (tools/claude_usage.py), shows a window that calls for the stop
-  (claude_usage.should_stop(): the used share plus ten minutes at the last fifteen minutes'
-  burn rate, from usage-history.json, would reach 98 per cent before the reset; 90 per cent
-  with no burn-rate history; the fixed threshold in usage-threshold when set), the reply is
-  sent back, on every turn, agent-only turns included, with the order to stop every
-  background agent, push the resume point and schedule the restart one minute after the
-  later reset ("Work resumes by itself after a usage limit"). It is not sent back once a
+  (claude_usage.should_stop(), on the readings alone, never a projection: the five-hour
+  window at 90 per cent, or 97 while catching up or away; the seven-day window at 99.5; the
+  fixed threshold in usage-threshold when set), the reply is sent back, on every turn,
+  agent-only turns included, with the order to stop every background agent, push the resume
+  point and schedule the restart one minute after the later reset, or at the operator's
+  known return when it falls less than 2.5 hours after that reset (claude_usage.restart_text();
+  CLAUDE.md, "Work stops before a usage limit and resumes by itself"). In away mode this is
+  the normal path for a window that fills. It is not sent back once a
   line starting "Agents stopped at threshold:" appears, in the reply or in the transcript
   since the window started, with no agent launched or resumed after it. Missing, unreadable
   or stale figures (saved more than 6 hours ago, or a window whose reset has passed) never
@@ -136,7 +146,6 @@ Configured in .claude/settings.json.
 """
 import html
 import json
-import math
 import os
 import re
 import shlex
@@ -184,7 +193,7 @@ PRE_OPEN = re.compile(r'^(?:[ \t]*>)*[ \t]*<pre\b[^>]*>', re.IGNORECASE)
 RUN_LANGS = SHELL_LANGS | {''}
 FENCE_OPEN = re.compile(r'^(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})(?P<info>.*)$')
 # A block that is not for the operator to run: the whole line before it is one of the labels
-# AGENTS.md names, "Example:", "Output:" or "Expected:" (bold or as a list item allowed), or
+# the hand-off skill names, "Example:", "Output:" or "Expected:" (bold or as a list item allowed), or
 # ends with "(not to be run)". Anything else in a shell language, or untagged, is to be run.
 EXAMPLE_LABEL = re.compile(r'(example|output|expected):|.*\(not to be run\):?', re.IGNORECASE)
 # The tokens that end one simple shell command and start the next, and those that chain two.
@@ -211,10 +220,9 @@ CLOCK = re.compile(r'\b([01]?\d|2[0-3]):([0-5]\d)\b')
 # The scanner list's first line, "Scanner run: <YYYY-MM-DD HH:MM> America/New_York" (I1-161).
 SCANNER_RUN = re.compile(r'^\s*Scanner run:\s*(\d{4})-(\d{2})-(\d{2})\s+([01]?\d|2[0-3]):([0-5]\d)\b',
                          re.IGNORECASE | re.MULTILINE)
-# The floor of running agents when the binding window is behind: max(4, ceil(gap / 2)), at most
-# 16; a scanner run named on the no-work line counts for 30 minutes (a clock up to 5 minutes
-# ahead allowed); the scanner's list is stale after 60 minutes (decision log, 2026-12-29).
-FLOOR_MIN, FLOOR_MAX = 4, 16
+# The floor of running agents comes from claude_usage.pace_plan(); a scanner run named on the
+# no-work line counts for 30 minutes (a clock up to 5 minutes ahead allowed); the scanner's
+# list is stale after 60 minutes (decision log, 2026-12-29).
 SCANNER_FRESH, CLOCK_SKEW = 30 * 60, 5 * 60
 WORK_STALE = 60 * 60
 WORK_LIST = '~/.local/state/russetleaf/independent-work.md'
@@ -223,8 +231,8 @@ WORK_LIST = '~/.local/state/russetleaf/independent-work.md'
 WORK_SECTION = re.compile(r'^\s*(#{1,6}\s*|\*\*|__)?independent work\b', re.IGNORECASE)
 NEXT_SECTION = re.compile(r'^\s*(#{1,6}\s*|\*\*|__)?(merge-ready|blocked|not scanned)\b', re.IGNORECASE)
 TABLE_RULE = re.compile(r'^\s*\|[\s:|-]*-[\s:|-]*$')
-# The Pace line. The pacing (about 95% of each window by its reset; a batch due when the binding
-# window is more than 5 points behind) comes from claude_usage (decision log, 2026-12-29).
+# The Pace line. The pacing (even flow to 99.9% of the week at its reset; the agent floor from
+# a proportional-integral step on the gap) comes from claude_usage (decision log, 2026-12-30).
 PACE = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?Pace:', re.IGNORECASE | re.MULTILINE)
 # A decision put to the operator: "**Decision ...", "## Decision ...", "Decision 2 of 4" (never
 # "Decisions", as in the Open items list's "Decisions waiting").
@@ -250,11 +258,12 @@ def option_label(letter):
 OPTION_A, OPTION_B = option_label('A'), option_label('B')
 
 RULE_OPEN = (
-    'AGENTS.md (hand-offs, "Open items are listed until they are done"): every reply ends with '
+    'CLAUDE.md ("Every reply ends with an Open items section"): every reply ends with '
     'an "Open items" section holding the next three action items for the operator, as numbered '
     'or bulleted lines (decisions first, ranked by what they unblock, then hand-offs; "1. None" '
     'when there are none), the line "Independent background work: <n running>", a "Pace:" line '
-    'giving both usage windows\' usage and elapsed share and what was started, and the path or '
+    'giving the seven-day usage against its target line, the five-hour usage against its '
+    'ceiling, the agent floor and what was started, and the path or '
     'link to the full list, '
     '~/.local/state/russetleaf/open-items.md, which holds every item and is rewritten whenever '
     'one is added, changed or done.'
@@ -278,17 +287,20 @@ POINTER_REASON = (
 )
 BACKGROUND_REASON = (
     'The Open items section has no "Independent background work: <n running>" line. '
-    'AGENTS.md (hand-offs, "Background work is paced to the usage windows"): count the '
+    'CLAUDE.md ("Background work is paced to the usage windows"): count the '
     'substantive background agents running (scanner runs, watchers and waits do not count) and write the '
     'line in the Open items section.'
 )
 RULE = (
-    'AGENTS.md (hand-offs, "Background work is paced to the usage windows"): "while work that '
-    'needs neither the operator nor the cluster exists, the coding agent keeps usage of each '
-    'window the status line reports (the five-hour and the seven-day) close to the share of '
-    'that window elapsed, aiming at about 95% by the reset; when usage of the more binding '
-    'window is more than 5 points behind its elapsed share, it starts a batch from the '
-    'scanner\'s list sized to close the gap, and when ahead, starts none."'
+    'CLAUDE.md ("Background work is paced to the usage windows"): "while work that needs '
+    'neither the operator nor the cluster exists, the agent keeps the agents\' usage on an even '
+    'flow toward the weekly limit at its reset, with room kept in the five-hour window for the '
+    'operator, starting agents from the scanner\'s list up to the floor the hook states and '
+    'none at its ceiling." The target line runs from the week\'s start to 99.9% at the weekly '
+    'reset, and the agent floor comes from a proportional-integral step on the gap, 0 while '
+    'the five-hour window is at its ceiling, or ahead of its own line while the week is on or '
+    'ahead of the target line (tools/claude_usage.py\'s '
+    'docstring).'
 )
 COUNT_REASON = (
     'The "Independent background work:" line has no number of agents running. Write the '
@@ -300,13 +312,14 @@ OVERSTATED_REASON = (
 )
 PACE_LINE_REASON = (
     'The Open items section has no "Pace:" line. ' + RULE + ' Every reply to the operator has '
-    'a "Pace:" line giving both windows\' usage and elapsed share and what was started, for '
-    'example "Pace: five-hour 40% used at 55% elapsed, seven-day 30% at 45%; started 3 agents".'
+    'a "Pace:" line giving the seven-day usage against its target line, the five-hour usage '
+    'against its ceiling, the agent floor and what was started, for example "Pace: seven-day '
+    '30% used against a 45% line, five-hour 40% (ceiling 75%); floor 6; started 3 agents".'
 )
 FLOOR_REASON = (
-    'Usage is behind the pace: {figures}; the binding window, {binding}, is {gap:.0f} points '
-    'below its target (elapsed share x 95%), which sets a floor of {floor} substantive agents '
-    'running (max(4, ceil(gap / 2)), at most 16), and the transcript shows {count}. ' + RULE +
+    'Usage is behind the pace: {figures}. The proportional-integral step on the gap sets a '
+    'floor of {floor} substantive agents running (ceiling {top}), and the transcript shows '
+    '{count}. ' + RULE +
     ' In this turn, start {need} agents from ' + WORK_LIST + ' or run the scanner.{scanner} '
     'Update the count and the Pace line when writing to the operator. The only escape is a line '
     'starting "No background work available:" that names the scanner and its run\'s time (New '
@@ -319,8 +332,8 @@ SCANNER_FIRST = (
 )
 
 SSH_REASON = (
-    'The reply mentions `ssh -T git@github.com` but no code block ends with it. AGENTS.md '
-    '(hand-offs, "Copied one step at a time"): when your next action needs the SSH '
+    'The reply mentions `ssh -T git@github.com` but no code block ends with it. The handoff '
+    'skill ("Copy and check"): when your next action needs the SSH '
     'connection, `ssh -T git@github.com` is the last line of the step\'s copied block, or '
     'a block of its own, shown and copied with wl-copy; never ask for it in prose. Copy it '
     'now and show the block. If the reply only discusses the rule and asks for nothing, '
@@ -331,10 +344,9 @@ COPY_REASON = (
     'console, untagged or <pre> block), but this turn did not write that block\'s exact text to '
     'a file, copy that file with `wl-copy -n < <file>`, and then check the clipboard against the '
     'same file in the plain form `wl-paste -n | cmp -s - <file> && echo copied`, with no `||` '
-    'fallback. AGENTS.md '
-    '(hand-offs, "Copied one step at a time"): every step with commands is copied in the reply '
-    'that gives it, and "the copy is checked, never assumed: after `wl-copy`, the agent compares '
-    'the clipboard with what it copied (`wl-paste -n | cmp -s - <file>`)". Write the block\'s '
+    'fallback. The handoff skill '
+    '("Copy and check"): every step with commands is copied in the reply '
+    'that gives it, and "the copy is checked, never assumed". Write the block\'s '
     'exact text to a file with the Write tool (or a `cat > <file> <<\'EOF\'` here-document), '
     'copy it (`wl-copy -n < <file> >/dev/null 2>&1`, a literal path), check it with '
     '`wl-paste -n | cmp -s - <file> && echo copied`, and say it is on the clipboard. A block '
@@ -343,8 +355,8 @@ COPY_REASON = (
 )
 WRAP_REASON = (
     'A block for the operator to run is not wrapped as a whole in the logging wrapper: {first}. '
-    'AGENTS.md (hand-offs, "Safe to paste"): "Every copied block that does not prompt is '
-    'wrapped so that its output also goes to a log the agent reads". Wrap every command of the '
+    'The handoff skill ("Copy and check"): "Every copied block that does not prompt is '
+    'logged". Wrap every command of the '
     'block in one `{{ <commands>; }} 2>&1 | tee ~/.local/state/russetleaf/handoff/<name>.log`, '
     'so the operator replies `next` without pasting; only `ssh -T git@github.com` may follow '
     'the wrapper, as the block\'s last line. One command that prompts (sudo, ssh-add, read, '
@@ -355,7 +367,7 @@ WRAP_REASON = (
 )
 DECISION_REASON = (
     'The reply puts a decision to the operator that is not in the fixed form. AGENTS.md '
-    '(engineering practice, "Decision briefs follow a fixed form, checked before sending"): '
+    '("Decision briefs", under "Ask the operator first"): '
     'each decision is its own brief with the problem; the standard, quoted word for word '
     'with its URL and read in this session; options labelled A and B (and C), each with '
     'what gets built, its cost, its risk, the work left for later and any departure; and a '
@@ -364,22 +376,22 @@ DECISION_REASON = (
 )
 ANSWER_REASON = (
     'The reply written out at the end ("{line}") answers decision {step}, but this reply does '
-    'not contain that decision\'s full brief. AGENTS.md (hand-offs, "Copied one step at a '
-    'time"): "The reply written out may answer a decision only when the same message contains '
+    'not contain that decision\'s full brief. The handoff skill ("Copy and '
+    'check"): the reply written out may answer a decision only when the same message contains '
     'that decision\'s full brief; otherwise it names something that needs no decision, such '
-    'as `next`, `ssh open` or a request for the next brief." {found} Either give the brief '
+    'as `next`, `ssh open` or a request for the next brief. {found} Either give the brief '
     'in this reply, under a heading containing "Decision" that names step {step}, with the '
     'standard quoted word for word with its URL, Options A and B, and a Recommendation; or '
     'change the reply line to one that answers nothing, such as a request for the brief.'
 )
 NEXT_REASON = (
-    'The reply gives a step but does not end with the next reply written out. AGENTS.md '
-    '(hand-offs, "Copied one step at a time"): every message ends with that next reply '
+    'The reply gives a step but does not end with the next reply written out. The handoff '
+    'skill ("Copy and check"): every message ends with that next reply '
     'written out (for example "Reply: **next**"), after the Open items section.'
 )
 USAGE_REASON = (
     'Claude usage calls for the stop in the {windows} window ({basis}; {figures}). '
-    'AGENTS.md (hand-offs, "Work resumes by itself after a usage limit"): stop every background '
+    'CLAUDE.md ("Work stops before a usage limit and resumes by itself"): stop every background '
     'agent now (each commits and pushes its work, to a wip/ branch when its own cannot take a '
     'fast-forward, and reports its next steps), rewrite and push the resume point '
     '(~/.local/state/russetleaf/resume.md and open-items.md, to russetleaf-agent-state), and '
@@ -680,15 +692,11 @@ def count_problems(reply, real=None):
     return []
 
 
-def pace_windows(record, now):
-    """The windows' usage, elapsed share and target, from claude_usage.pace_windows(), the
-    function the status bar's pacing segment uses; [] without that module."""
-    return usage.pace_windows(record, now) if usage is not None else []
-
-
-def agent_floor(gap):
-    """The agents that must run when the binding window is gap points behind its target."""
-    return min(FLOOR_MAX, max(FLOOR_MIN, math.ceil(gap / 2)))
+def presence_now(now, path):
+    """The operator's presence (claude_usage.current_presence()), present without the module."""
+    if usage is None:
+        return None
+    return usage.current_presence(now, path or None)
 
 
 def scanner_line(text, now):
@@ -784,48 +792,45 @@ def usage_record(now):
     return record
 
 
-def stop_due(record, now):
+def stop_due(record, now, presence=None):
     """True when a window calls for the stop (claude_usage.should_stop()): no floor then."""
     try:
-        return bool(usage.should_stop(record, usage.load_history(), now, usage.threshold_override()))
+        return bool(usage.should_stop(record, usage.load_history(), now, usage.threshold_override(), presence))
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         return False
 
 
-def floor_problems(text, path, now):
+def floor_problems(text, path, now, presence=None):
     """The reason the running agents are fewer than the floor, if any. text is where the
     escape line may stand (the Open items section, or the whole reply on an agent-only turn).
     Missing, unreadable or stale figures, an unreadable transcript and a due stop never block."""
     record = usage_record(now)
-    if record is None or stop_due(record, now):
+    if record is None or stop_due(record, now, presence):
         return []
-    paces = pace_windows(record, now)
-    if not paces:
+    try:
+        plan = usage.pace_plan(record, usage.load_history(), now, presence)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, ZeroDivisionError):
         return []
-    binding = min(paces, key=lambda p: p[3] - p[1])
-    gap = binding[3] - binding[1]
-    if gap <= usage.PACE_SLACK:
+    if not plan or plan['agents_floor'] <= 0:
         return []
     running = running_agents(path) if path else None
     if running is None:
         return []
-    floor = agent_floor(gap)
+    floor = plan['agents_floor']
     if len(running) >= floor or scanner_line(text, now):
         return []
-    figures = '; '.join(f'{name} {used:.0f}% used at {elapsed:.0f}% elapsed (target {target:.0f}%)'
-                        for name, used, elapsed, target in paces)
-    return [FLOOR_REASON.format(figures=figures, binding=binding[0], gap=gap, floor=floor,
+    return [FLOOR_REASON.format(figures=usage.plan_text(plan), floor=floor, top=plan['agents_ceiling'],
                                 count=len(running), need=floor - len(running),
                                 scanner=scanner_state(floor, now))]
 
 
-def pace_problems(reply, path, now):
+def pace_problems(reply, path, now, presence=None):
     """The reasons the reply breaks the pacing rule: no Pace line, or fewer agents running than
     the floor (floor_problems)."""
     section = open_items(reply) or ''
     if not PACE.search(section):
         return [PACE_LINE_REASON]
-    return floor_problems(section, path, now)
+    return floor_problems(section, path, now, presence)
 
 
 def unquote(line, depth, indent):
@@ -1215,13 +1220,13 @@ def stop_recorded(path, since):
     return stopped
 
 
-def usage_problems(path, reply, now):
-    """The reason to stop the background agents, if any: claude_usage.should_stop(), the
-    projected stop or the operator's fixed threshold."""
+def usage_problems(path, reply, now, presence=None):
+    """The reason to stop the background agents, if any: claude_usage.should_stop(), the stop
+    on readings or the operator's fixed threshold."""
     if usage is None:
         return []
     try:
-        due = usage.should_stop(usage.load(), usage.load_history(), now, usage.threshold_override())
+        due = usage.should_stop(usage.load(), usage.load_history(), now, usage.threshold_override(), presence)
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         return []
     if not due or STOPPED.search(reply or ''):
@@ -1235,13 +1240,9 @@ def usage_problems(path, reply, now):
         if isinstance(pct, (int, float)):
             figures.append(f'{name} {pct:.0f}%' + (f', resets {usage.ny_time(reset, with_date=True)} New York'
                                                    if isinstance(reset, (int, float)) else ''))
-    resets = [reset for _, reset, _, _ in due if reset is not None]
-    restart = (f'for {usage.ny_time(max(resets) + 60, with_date=True)} New York, one minute after '
-               f'{usage.ny_time(max(resets), with_date=True)}, the later reset of the windows that call for it'
-               if resets else 'for one minute after the window resets')
     return [USAGE_REASON.format(windows=' and '.join(name for name, _, _, _ in due),
                                 basis='; '.join(basis for _, _, _, basis in due),
-                                figures='; '.join(figures), restart=restart)]
+                                figures='; '.join(figures), restart=usage.restart_text(due, presence))]
 
 
 def decide(data, now=None):
@@ -1254,10 +1255,11 @@ def decide(data, now=None):
     last = data.get('last_assistant_message')
     if isinstance(last, str) and last.strip():
         reply = last
-    stop = usage_problems(path, reply, now)
+    presence = presence_now(now, path)
+    stop = usage_problems(path, reply, now, presence)
     quiet = agent_turn(path)
     # On an agent-only turn the floor still holds: finished agents are replaced (2026-12-29).
-    floor = floor_problems(reply or '', path, now) if quiet else []
+    floor = floor_problems(reply or '', path, now, presence) if quiet else []
     if not reply:
         problems = stop + floor
         return {'decision': 'block', 'reason': ' '.join(problems)} if problems else None
@@ -1276,7 +1278,7 @@ def decide(data, now=None):
         problems = [POINTER_REASON]
     else:
         problems = count_problems(reply, running_agents(path) if path else None)
-        problems += pace_problems(reply, path, now)
+        problems += pace_problems(reply, path, now, presence)
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
     problems += answer_problems(reply)

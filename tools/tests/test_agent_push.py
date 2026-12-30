@@ -5,6 +5,7 @@ import contextlib
 import io
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -13,8 +14,24 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import agent_push as ap
-import agent_push_token as apt
+
+# agent_push.py loads agent_push_token.py, which signs with the `cryptography` package (Ubuntu's
+# python3-cryptography). ci.yml installs it, so these tests run there; a job that does not (such
+# as the scheduled advisory feed) skips this module instead of failing on the import.
+try:
+    import agent_push as ap
+    import agent_push_token as apt
+except ModuleNotFoundError as error:
+    if error.name is None or error.name.split(".")[0] != "cryptography":
+        raise
+    HAVE_CRYPTOGRAPHY = False
+else:
+    HAVE_CRYPTOGRAPHY = True
+
+needs_cryptography = unittest.skipUnless(
+    HAVE_CRYPTOGRAPHY,
+    "the cryptography package (python3-cryptography) is not installed; "
+    "ci.yml installs it and runs these tests")
 
 SCRIPT = Path(__file__).resolve().parents[1] / "agent_push.py"
 ORIGIN = "git@github.com:russetleaf/russetleaf-docs.git"
@@ -93,6 +110,7 @@ class FakeTokens:
             raise apt.NotRevoked(self.revoke_error)
 
 
+@needs_cryptography
 class Base(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp())
@@ -115,6 +133,7 @@ class Base(unittest.TestCase):
         return line.split("\t")[4]
 
 
+@needs_cryptography
 class Pushes(Base):
     def test_pushes_the_checked_commit_to_the_agent_branch_over_https_and_revokes(self):
         self.assertEqual(self.run_main(["agent/prep-6.1-kyverno"]), ap.EXIT_PUSHED)
@@ -184,6 +203,7 @@ class Pushes(Base):
         self.assertEqual(self.log_result(), "failed: GitHub refused the token: HTTP 401")
 
 
+@needs_cryptography
 class RevokeFailures(Base):
     """A token that could not be revoked always exits 3 and logs "revoke failed"."""
 
@@ -217,6 +237,7 @@ class RevokeFailures(Base):
             code, "failed: GitHub granted a token wider than asked, and revoking it failed; revoke failed")
 
 
+@needs_cryptography
 class Refusals(Base):
     def assert_refused(self, argv, git=None, reason=""):
         code = self.run_main(argv, git=git)
@@ -233,7 +254,15 @@ class Refusals(Base):
             with self.subTest(branch=branch):
                 self.assert_refused([branch], reason="not a branch under agent/")
 
-    def test_a_repository_outside_the_five_or_another_owner_or_host_is_refused(self):
+    def test_an_agent_branch_is_pushed_in_russetleaf_llm_summarizer(self):
+        git = FakeGit(origin="git@github.com:russetleaf/russetleaf-llm-summarizer.git")
+        self.assertEqual(self.run_main(["agent/x"], git=git), ap.EXIT_PUSHED)
+        (args, _, _), = self.git.pushes()
+        self.assertTrue(args[4].endswith("/russetleaf/russetleaf-llm-summarizer.git"))
+        self.assertEqual(self.tokens.events[1],
+                         ("mint", "987654", "42", "russetleaf-llm-summarizer"))
+
+    def test_a_repository_outside_the_six_or_another_owner_or_host_is_refused(self):
         for origin in ("git@github.com:russetleaf/russetleaf-onprem-jobs.git",
                        "git@github.com:someone/russetleaf-docs.git",
                        "git@gitlab.com:russetleaf/russetleaf-docs.git"):
@@ -268,6 +297,7 @@ class Refusals(Base):
                 self.assert_refused(["main"], FakeGit(origin=origin), "main only in russetleaf-agent-state")
 
 
+@needs_cryptography
 class AgentState(Base):
     def test_main_is_pushed_directly_in_russetleaf_agent_state(self):
         git = FakeGit(origin="git@github.com:russetleaf/russetleaf-agent-state.git")
@@ -282,6 +312,7 @@ class AgentState(Base):
         self.assertEqual(self.run_main(["agent/x"], git=git), ap.EXIT_PUSHED)
 
 
+@needs_cryptography
 class Check(Base):
     def test_check_mints_for_the_clones_repository_and_revokes_without_pushing_or_logging(self):
         self.assertEqual(self.run_main(["--check"]), ap.EXIT_PUSHED)
@@ -292,7 +323,7 @@ class Check(Base):
         self.assertIn("minted a token for russetleaf-docs", self.out)
         self.assertNotIn(self.tokens.value, self.out + self.err)
 
-    def test_check_outside_the_five_repositories_is_refused(self):
+    def test_check_outside_the_six_repositories_is_refused(self):
         code = self.run_main(["--check"], git=FakeGit(origin="git@github.com:someone/x.git"))
         self.assertEqual(code, ap.EXIT_REFUSED)
         self.assertEqual(self.tokens.events, [])
@@ -303,6 +334,7 @@ class Check(Base):
             mint_error=apt.TokenError("GitHub refused the token: HTTP 401"))), 1)
 
 
+@needs_cryptography
 class TokenNeverShown(Base):
     def test_the_token_is_only_in_the_push_environment_never_in_arguments_output_or_log(self):
         self.run_main(["agent/x"], git=FakeGit(push_stderr="remote echoed TOKEN\n"))
@@ -325,8 +357,10 @@ class TokenNeverShown(Base):
         self.assertNotIn(ap.TOKEN_VARIABLE, self.git.calls[0][1])
 
 
+@needs_cryptography
 class Askpass(unittest.TestCase):
-    PROMPT = "Password for '" + ap.push_address("russetleaf-docs").rsplit("/", 2)[0] + "': "
+    PROMPT = ("Password for '" + ap.push_address("russetleaf-docs").rsplit("/", 2)[0] + "': "
+              if HAVE_CRYPTOGRAPHY else "")
 
     def test_answers_gits_password_and_username_prompts_for_the_push_address_only(self):
         token = fake_token()
@@ -357,11 +391,13 @@ class Askpass(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (0, token + "\n"))
 
 
+@needs_cryptography
 class TokenModuleByPath(unittest.TestCase):
     def test_the_token_module_is_loaded_from_the_commands_own_folder(self):
         self.assertEqual(Path(ap.apt.__file__).resolve(), SCRIPT.parent / "agent_push_token.py")
 
 
+@needs_cryptography
 class RealGitPreflight(unittest.TestCase):
     """The checks against a real clone in a temporary folder (Git only, no network)."""
 
@@ -430,6 +466,71 @@ class RealGitPreflight(unittest.TestCase):
         self.git("add", "a.txt")
         with tempfile.TemporaryDirectory() as home, self.assertRaisesRegex(ap.Refused, "uncommitted"):
             ap.preflight("agent/x", home)
+
+
+class SignalGit(FakeGit):
+    """FakeGit that sends this process a signal while Git pushes."""
+
+    def __init__(self, signum):
+        super().__init__()
+        self.signum = signum
+
+    def __call__(self, args, env=None, **kwargs):
+        if args[1] == "push":
+            os.kill(os.getpid(), self.signum)
+        return super().__call__(args, env, **kwargs)
+
+
+class SignalTokens(FakeTokens):
+    """FakeTokens that sends this process a signal while minting or revoking."""
+
+    def __init__(self, during, signum=signal.SIGTERM, revoke_error=None):
+        super().__init__(revoke_error=revoke_error)
+        self.during, self.signum = during, signum
+
+    def mint(self, app_id, installation_id, repository):
+        token = super().mint(app_id, installation_id, repository)
+        if self.during == "mint":
+            os.kill(os.getpid(), self.signum)
+        return token
+
+    def revoke(self, token):
+        if self.during == "revoke":
+            os.kill(os.getpid(), self.signum)
+        super().revoke(token)
+
+
+class Signals(Base):
+    """SIGTERM and SIGHUP revoke the token before rl-agent-push exits."""
+
+    def test_a_signal_during_the_push_revokes_the_token_and_exits_1(self):
+        for signum in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(signum=signum):
+                self.log.unlink(missing_ok=True)
+                self.assertEqual(self.run_main(["agent/x"], git=SignalGit(signum)), ap.EXIT_FAILED)
+                self.assertEqual(self.tokens.events[-1], ("revoke", True))
+                self.assertEqual(self.log_result(), f"failed: terminated by signal {signum}")
+
+    def test_a_signal_while_minting_revokes_before_any_push(self):
+        self.assertEqual(self.run_main(["agent/x"], tokens=SignalTokens("mint", signal.SIGHUP)), ap.EXIT_FAILED)
+        self.assertEqual(self.git.pushes(), [])
+        self.assertEqual(self.tokens.events[-1], ("revoke", True))
+        self.assertIn("terminated by signal", self.log_result())
+
+    def test_a_signal_while_revoking_does_not_cut_the_revocation_short(self):
+        self.assertEqual(self.run_main(["agent/x"], tokens=SignalTokens("revoke")), ap.EXIT_PUSHED)
+        self.assertEqual(self.tokens.events[-1], ("revoke", True))
+
+    def test_a_failed_revocation_after_a_signal_exits_3(self):
+        tokens = SignalTokens(None, revoke_error="HTTP 500")
+        self.assertEqual(self.run_main(["agent/x"], git=SignalGit(signal.SIGTERM), tokens=tokens),
+                         ap.EXIT_NOT_REVOKED)
+        self.assertIn("revoke failed", self.log_result())
+
+    def test_the_earlier_handlers_come_back(self):
+        before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP))
+        self.run_main(["agent/x"], git=SignalGit(signal.SIGTERM))
+        self.assertEqual((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)), before)
 
 
 if __name__ == "__main__":

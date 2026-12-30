@@ -34,14 +34,28 @@ repos:
         entry: python3 tools/check_doc_links.py
         language: unsupported
         files: \.md$
-      # Warn-only until AGENTS.md is under its budget; then the entry adds --fail (ADR 1068)
+      # Fails over the budget since AGENTS.md came under it (ADR 1068; decision log, 2026-12-30)
       - id: agents-size
         name: AGENTS.md within its 24 KiB budget (ADR 1068)
-        entry: python3 tools/check_agents_size.py
+        entry: python3 tools/check_agents_size.py --fail
         language: unsupported
         pass_filenames: false
         verbose: true
         files: ^(AGENTS\.md|tools/check_agents_size\.py)$
+      # The shared AGENTS.md holds every rule the agent setup README lists (decision 6, option A);
+      # the other repos' AGENTS.md are checked in repo mode by the doc-checks workflow
+      - id: agents-shared
+        name: AGENTS.md holds every shared rule docs/agents/README.md lists
+        entry: python3 tools/check_agents_shared.py --source AGENTS.md
+        language: unsupported
+        pass_filenames: false
+        files: ^(AGENTS\.md|docs/agents/README\.md|tools/check_agents_shared\.py)$
+      - id: agents-readme
+        name: agent setup README's generated sections are current (docs/agents/README.md)
+        entry: python3 tools/gen_agents_readme.py --check
+        language: unsupported
+        pass_filenames: false
+        files: ^(docs/agents/README\.md|\.claude/agents/[^/]+\.md|\.claude/settings\.json|\.agents/skills/[^/]+/SKILL\.md|tools/claude_[^/]+\.py|tools/gen_agents_readme\.py)$
       - id: improvement-ids
         name: improvement IDs are unique (docs/phase-*/improvements.md)
         entry: python3 tools/check_improvement_ids.py
