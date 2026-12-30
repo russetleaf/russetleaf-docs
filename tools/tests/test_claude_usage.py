@@ -173,10 +173,65 @@ class ProjectedStopTest(unittest.TestCase):
         self.assertIsNone(self.mod.burn_rate('five_hour', self.NOW, one))
 
     def test_burn_rate_after_a_reset_uses_the_new_window_only(self):
-        history = [{'t': self.NOW - 600, 'five_hour': 99.0, 'seven_day': 1.0},
-                   {'t': self.NOW - 300, 'five_hour': 1.0, 'seven_day': 1.0},
-                   {'t': self.NOW, 'five_hour': 3.5, 'seven_day': 1.0}]
+        # 99 -> 1 -> 3.5, with resets_at changed at the fall: only the new window counts.
+        old, new = self.NOW - 600, self.NOW + 5 * 3600 - 300
+        history = [{'t': self.NOW - 600, 'five_hour': 99.0, 'five_hour_resets_at': old},
+                   {'t': self.NOW - 300, 'five_hour': 1.0, 'five_hour_resets_at': new},
+                   {'t': self.NOW - 150, 'five_hour': 2.25, 'five_hour_resets_at': new},
+                   {'t': self.NOW, 'five_hour': 3.5, 'five_hour_resets_at': new}]
         self.assertAlmostEqual(self.mod.burn_rate('five_hour', self.NOW, history), 0.5)
+
+    def test_burn_rate_none_for_two_samples_seconds_apart(self):
+        # The false stop of 2026-12-30: a stale 71, then 72 nine seconds later.
+        history = [{'t': self.NOW - 9, 'five_hour': 10.0, 'seven_day': 71.0},
+                   {'t': self.NOW, 'five_hour': 10.0, 'seven_day': 72.0}]
+        self.assertIsNone(self.mod.burn_rate('seven_day', self.NOW, history))
+        self.assertEqual(self.stops(self.record(10.0, 30, seven=72.0), history), [])
+
+    def test_burn_rate_ignores_stale_figures_below_the_maximum(self):
+        # 72 and 71 alternating every 7 seconds for 15 minutes, resets_at unchanged: no burn.
+        reset = self.NOW + 3 * 86400
+        history = [{'t': self.NOW - s, 'five_hour': 10.0, 'seven_day': 72.0 if (s // 7) % 2 == 0 else 71.0,
+                    'seven_day_resets_at': reset} for s in range(0, 15 * 60 + 1, 7)]
+        self.assertAlmostEqual(self.mod.burn_rate('seven_day', self.NOW, history), 0.0, places=2)
+        self.assertEqual(self.stops(self.record(10.0, 30, seven=72.0), history), [])
+
+    def test_fast_burn_with_resets_at_still_stops(self):
+        # 85% now, rising 5 points a minute over the last 6 minutes: 85 + 10 x 5 = 135.
+        reset = self.NOW + 30 * 60
+        history = [{'t': self.NOW - m * 60, 'five_hour': 85.0 - 5 * m, 'five_hour_resets_at': reset,
+                    'seven_day': 10.0, 'seven_day_resets_at': self.NOW + 3 * 86400} for m in range(6, -1, -1)]
+        self.assertAlmostEqual(self.mod.burn_rate('five_hour', self.NOW, history), 5.0)
+        self.assertEqual(self.stops(self.record(85.0, 30), history), ['five-hour'])
+
+    def test_burn_rate_mixes_old_samples_without_resets_at(self):
+        # Samples saved before resets_at was kept, then new ones: a fall at the change is stale,
+        # not a reset, and the rate runs over both.
+        reset = self.NOW + 30 * 60
+        history = [{'t': self.NOW - 600, 'five_hour': 40.0},
+                   {'t': self.NOW - 480, 'five_hour': 41.0},
+                   {'t': self.NOW - 420, 'five_hour': 39.0, 'five_hour_resets_at': reset},
+                   {'t': self.NOW - 300, 'five_hour': 43.0, 'five_hour_resets_at': reset},
+                   {'t': self.NOW, 'five_hour': 45.0, 'five_hour_resets_at': reset}]
+        self.assertAlmostEqual(self.mod.burn_rate('five_hour', self.NOW, history), 0.5)
+
+    def test_small_shift_in_resets_at_is_not_a_reset(self):
+        # resets_at moves by 30 seconds (within the tolerance) as a stale figure drops: no reset,
+        # so the stale sample is ignored and the history is kept.
+        reset = self.NOW + 30 * 60
+        history = [{'t': self.NOW - 600, 'five_hour': 50.0, 'five_hour_resets_at': reset},
+                   {'t': self.NOW - 300, 'five_hour': 49.0, 'five_hour_resets_at': reset + 30},
+                   {'t': self.NOW - 240, 'five_hour': 52.5, 'five_hour_resets_at': reset + 30},
+                   {'t': self.NOW, 'five_hour': 55.0, 'five_hour_resets_at': reset + 30}]
+        self.assertAlmostEqual(self.mod.burn_rate('five_hour', self.NOW, history), 0.5)
+        # A move of more than 60 seconds is a reset: only the last three samples remain, which
+        # span 300 seconds from 49 to 55.
+        shifted = [dict(s, five_hour_resets_at=reset + 61) if s['t'] >= self.NOW - 300 else s for s in history]
+        self.assertAlmostEqual(self.mod.burn_rate('five_hour', self.NOW, shifted), 1.2)
+
+    def test_burn_rate_none_under_five_minutes(self):
+        history = [{'t': self.NOW - m * 60, 'five_hour': 50.0 + m, 'seven_day': 1.0} for m in range(4, -1, -1)]
+        self.assertIsNone(self.mod.burn_rate('five_hour', self.NOW, history))
 
     def test_example_90_with_30_minutes_left_does_not_stop(self):
         # 90 + 10 x 0.5 = 95, under 98.
@@ -225,10 +280,12 @@ class ProjectedStopTest(unittest.TestCase):
     def test_save_keeps_an_hour_of_samples(self):
         self.mod.save(payload(pct=10.0, seven=1.0), self.NOW - 3700)
         self.mod.save(payload(pct=20.0, seven=2.0), self.NOW - 600)
+        self.mod.save(payload(pct=22.5, seven=2.25), self.NOW - 300)
         self.mod.save(payload(pct=25.0, seven=2.5), self.NOW)
         history = self.mod.load_history()
-        self.assertEqual([s['t'] for s in history], [self.NOW - 600, self.NOW])
-        self.assertEqual(history[-1], {'t': self.NOW, 'five_hour': 25.0, 'seven_day': 2.5})
+        self.assertEqual([s['t'] for s in history], [self.NOW - 600, self.NOW - 300, self.NOW])
+        self.assertEqual(history[-1], {'t': self.NOW, 'five_hour': 25.0, 'five_hour_resets_at': RESET,
+                                       'seven_day': 2.5, 'seven_day_resets_at': RESET + 86400})
         self.assertAlmostEqual(self.mod.burn_rate('five_hour', self.NOW), 0.5)
 
     def test_stop_segment_shows_the_projection(self):
