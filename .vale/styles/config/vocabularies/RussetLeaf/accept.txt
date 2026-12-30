@@ -30,6 +30,7 @@ Compucycle
 comrak
 cookieless
 Crossplane
+cryptoperiods?
 Danby
 Deepfence
 Dex
@@ -229,6 +230,7 @@ HashiCorp Vault
 Helm
 Hubble
 Identity Center
+IPsec
 Istio
 kube-bench
 Loki
@@ -297,6 +299,7 @@ EDPB
 Isovalent
 Nygard
 Akismet
+Akuity
 Automattic
 Lindqvist
 Soriano

@@ -267,7 +267,7 @@ Each Kubernetes component has explicit controls and a repeatable check, recorded
 How **people** sign in and what they may do, recorded in [ADR 1033](adr/1033-identity-and-access.md):
 
 - **OIDC sign-in on the on-premises cluster:** **Dex** (OIDC provider, with a Google connector) issues short-lived tokens; the API server trusts Dex through Kubernetes' structured authentication configuration; people use **kubelogin**. On EKS, people sign in through **IAM Identity Center**, mapped to **access entries** with the EKS view, edit and cluster-admin access policies.
-- **Human roles:** `platform-admin`, `operator` (deploy, restart, view logs; no RBAC or Secret changes) and `read-only` ClusterRoles bound to Dex groups or users. **No day-to-day cluster-admin**; Argo CD's service account is the identity that changes production.
+- **Human roles:** `platform-admin`, `operator` (deploy, restart through Argo CD's restart action, view logs; no RBAC or Secret changes, no `patch` on workloads: [step 4.7 spec](../specs/phase-1/4.7-cluster-access.md#decisions), decision 16A) and `read-only` ClusterRoles bound to Dex groups or users. **No day-to-day cluster-admin**; Argo CD's service account is the identity that changes production.
 - **Break-glass:** the Talos-generated admin kubeconfig (a cluster-admin client certificate that cannot be revoked) lives only in the break-glass kit; **`KubeBreakGlassAdminUsed`** alerts `#rl-security` and `#rl-critical` whenever it is used. Day-to-day Talos API access uses the read-only **`os:reader`** role.
 - **SSO inside the admin tools:** Argo CD, Grafana and Backstage sign in through Dex with roles mapped from groups, behind Cloudflare Access as well.
 
@@ -616,9 +616,9 @@ The project deliberately has **no service mesh**. The reasoning is recorded as a
 | Retries, timeouts, circuit breaking | The SQS queue with retries and a dead-letter queue; LiteLLM's retries and fallbacks |
 | Per-service request metrics | Hubble HTTP metrics, ingress/ALB metrics, and the apps' own OpenTelemetry metrics |
 
-**Why not:** about four services talk to each other (WordPress, summarizer, gateway, model server), so a mesh's benefits are small. Its costs are not: classic Istio adds a proxy to every pod (roughly 50–100 MB each) plus `istiod` (~300–500 MB), which would take a large share of the on-premises cluster's memory; even Istio's lighter **ambient mode** (no per-pod proxies) adds a few hundred MB, a second policy system overlapping Cilium's, and more to upgrade and debug.
+**Why not:** about four services talk to each other (WordPress, summarizer, gateway, model server), so a mesh's benefits are small. Its costs are not: classic Istio adds a proxy to every pod (roughly 50–100 MB each) plus `istiod` (whose chart requests 2 GiB by default), which would take a large share of the on-premises cluster's memory. Istio's lighter **ambient mode** (no per-pod proxies) uses little memory, but on `rl-onprem` it would need three changes to Cilium, one of them turning off the eBPF masquerading chosen in step 2.2, and it brings a second policy system: Cilium cannot see inside the mesh's encrypted tunnels, so Istio, not Cilium, would enforce the rules between mesh workloads. It is also more to upgrade and debug. The vendors' requirements and figures are quoted in [ADR 1001](adr/1001-no-service-mesh.md), reviewed against the built cluster in step 6.4.
 
-**When this would change** (also in the ADR): many more services calling each other, a requirement to verify service identity on every connection (for example, a compliance rule), or traffic between several clusters.
+**When this would change** (also in the ADR): many more services calling each other, a requirement to verify service identity on every connection (for example, a compliance rule), traffic between several clusters, more memory on the on-premises nodes, or a change to Cilium's masquerading or kube-proxy replacement settings.
 
 **Optional experiment:** try **Istio ambient mode** in a local kind cluster with Cilium (Phase 1 step 6.4), or on EKS during a demo where memory is not tight (Phase 3 step 4.3), and add the findings (memory used, setup issues with Cilium, what it added) to the ADR. Neither site depends on it.
 
@@ -1409,10 +1409,10 @@ The on-premises Argo CD becomes the **hub** for other clusters. In Phase 1 the s
 
 ADRs record decisions; these set direction:
 
-- **Technical roadmap** (`docs/strategy/roadmap.md`): what comes next, in what order, and why.
+- **Technical roadmap** ([`docs/strategy/roadmap.md`](../strategy/roadmap.md)): what comes next, in what order, and why.
 - **Capacity and cost plan** (`docs/strategy/capacity-plan.md`): **load tests on premises** (k6) showing how the HPA responds on fixed nodes, the limits found, and an estimated **cost per 1,000 visitors** on AWS at different traffic levels (replaced by EKS measurements in Phase 3).
 - **Migration plan** (`docs/strategy/migration-plan.md`): for example, moving russetleaf.dev fully into AWS, or going multi-region: phases, risks, rollback points.
-- **Build-vs-buy analysis** (`docs/strategy/build-vs-buy.md`): the self-hosted stack compared with managed alternatives (for example, Grafana Cloud, managed Argo CD, Kubecost, Security Hub-only), with costs and trade-offs.
+- **Build-vs-buy analysis** ([`docs/strategy/build-vs-buy.md`](../strategy/build-vs-buy.md)): the self-hosted stack compared with managed alternatives (for example, Grafana Cloud, managed Argo CD, Kubecost, Security Hub-only), with costs and trade-offs.
 
 ### Knowledge sharing
 
