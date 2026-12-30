@@ -1166,7 +1166,7 @@ Spec: [step 8.2 spec](../specs/phase-1/8.2-dora-metrics.md) (draft; decisions pe
 
 **Test:** `rl-onprem-cp03`'s memory stays under about 85% (otherwise move Backstage and its database to `rl-onprem-cp01`, or upgrade `rl-onprem-cp03` to 32 GB); the catalog lists every component with its owner and links; the template produces a repo whose CI passes on the first run and whose manifests pass the Kyverno CLI tests.
 
-Spec: [step 8.3 spec](../specs/phase-1/8.3-developer-portal.md) (draft; decisions pending).
+Spec: [step 8.3 spec](../specs/phase-1/8.3-developer-portal.md) (draft; decisions pending). Setup guide: [portal app setup guide](setup/github-portal-app.md) (the GitHub App `russetleaf-portal`; its **Administration** permission waits for the spec's decision 2).
 
 ### Step 8.4: Second service and multi-tenancy
 
