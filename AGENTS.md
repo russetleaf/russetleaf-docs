@@ -8,6 +8,8 @@ This repo holds the RussetLeaf project's documentation (published at https://doc
 - **Standards:** the [documentation style guide](docs/standards/documentation.md), the [naming standard](docs/standards/naming.md) and the [bash script standard](docs/standards/bash.md).
 - **Hooks and checks:** rules that must hold every time; their docstrings and tests describe what they check.
 
+The rules for coding agents in later phases are in [ADR 2004](docs/phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md).
+
 ## Commands
 
 Run these before finishing, and fix anything they report:
@@ -43,7 +45,7 @@ zensical build --strict                       # broken links and anchors (in a v
 
 ## Ask the operator first
 
-The operator decides these, each through a full decision brief in the fixed form the [agent setup README](docs/agents/README.md#decision-briefs) sets out in full (problem; the standard quoted word for word with its URL; options A, B and C with cost, risk, later work and departures; a recommendation tied to the standard), one decision per reply:
+The operator decides these, each through a full decision brief in the fixed form under [Decision briefs](#decision-briefs):
 
 1. **Security:** a control, a trust boundary, a credential or its permissions, cryptography, personal data, or what is published.
 2. **A departure** from a standard, an ADR, the plan or an earlier decision, including one a check, the verifier or the reviewer finds: the agent stops and brings it to the operator, with the standard's text and rationale, how comparable production systems handle it, and the options, before writing it anywhere as accepted (the threat model, the statement of applicability, the decision log); a compensating control is an option, not a reason to skip the question.
@@ -51,11 +53,22 @@ The operator decides these, each through a full decision brief in the fixed form
 4. **Money,** a new supplier or tool, or a license.
 5. **Scope or schedule:** adding or removing work, or moving a milestone.
 
-- **The agent decides the rest** (points with one sensible answer, choices that follow a standard, ADR or precedent, anything reversible within about an hour, wording, fixes for review findings, the order of background work), and records each choice in the spec or the decision log and in its summary, where the operator can overturn it (decision log, 2026-12-28).
-- **Before recording a choice as its own,** the agent checks it against all five categories, including the ones most easily missed: what is published, a "when to revisit" trigger judged as met, a departure from a vendor's "must", and making work block go-live. A choice that touches a category goes into the spec as a pending brief, and the commit message says it is pending the operator.
+- **The agent decides the rest** (points with one sensible answer, choices that follow a standard, ADR or precedent, anything reversible within about an hour, wording and layout, fixes for the findings of the verifier and the reviewer, the order of background work), and records each choice in the spec or the decision log and in its summary, where the operator can overturn it. When it is unclear which side a point is on, it goes to the operator (decision log, 2026-12-28).
+- **Before recording a choice as its own,** the agent checks it against all five categories, including the cases most easily missed: what is published (a release asset, a report, a public page); a judgment that an ADR's "when to revisit" trigger, once met, leaves its decision unchanged; any departure from a vendor's "must"; and making work block go-live, or moving a milestone, where the plan does not already say so. A choice that touches any category goes into the spec as a pending decision brief, never into a decision-log row as the agent's choice, and the commit message says it is pending the operator.
 - **A point with one sensible answer is not a decision:** state it as the plan.
 - **A decision that rests on a standard quotes it** (through the verifier), uses its terms, and says where and why the project differs.
 - **An accepted deviation is recorded as controlled:** the requirement that makes it necessary, that it is used only for that, and the controls that limit it; "accepted" or "by decision N" alone is never enough (decision log, 2026-12-28).
+
+### Decision briefs
+
+Every decision put to the operator, in a chat, a spec's Decisions section or anywhere else, is its own brief, never several decisions folded into one, with these parts in this order (decision log, 2026-12-27):
+
+1. **Decision N of M: <title>**, and **The problem:** what is being built and why a choice is needed.
+2. **The standard:** passages quoted word for word, each with its URL, read in this session (by the agent or the verifier), from the industry and security standards that apply (such as NIST SP 800-53, SP 800-190 and the Cybersecurity Framework, the CIS Controls and CIS Benchmarks, ISO/IEC 27001 and 27002, OWASP, the NSA and CISA hardening guidance, and the AWS Security Reference Architecture), alongside the vendor's own documentation, and how comparable production systems handle the question. A vendor's product documentation alone is not enough when an industry standard covers the question. "Common practice", "usually" or a claim from memory is never a standard. When no industry standard applies, write "No industry standard found" and name the sources searched; when the vendor has no guidance either, write "No vendor guidance found" and name the pages searched.
+3. **Options:** at least two, labeled A, B, C. Each gives what gets built, its cost (hours and money), its risk, the work it leaves for later, and any departure from a standard, the plan or an ADR, named, or "none".
+4. **Recommendation:** one option, and why, tied to the quoted standard.
+
+Decisions are put one per reply, in the order the work needs them, each answerable on its own, and the answers are recorded in the spec. A recommendation is checked again when a fact behind it changes, and the brief says what changed. Enforced for Claude Code by `tools/claude_open_items_hook.py` (see its docstring).
 
 ## Always
 
@@ -64,14 +77,14 @@ The operator decides these, each through a full decision brief in the fixed form
 - **Fix related gaps in the same change:** documents the change makes outdated, and small related gaps, are fixed in it rather than listed for later; ask first only when the fix needs a decision the operator has not made.
 - **Document at once:** a decision, procedure or fact the documents need is written in the same session; when unsure, ask: "This is a proposed documentation update, and your preference is to update documentation immediately, so do you want me to update the documentation now?"
 - **Send each rule the operator gives to its layer,** in a pull request in the same session, never only to an agent's memory, and say where it went: this file only when every session of every tool needs it; a standard when it governs a kind of document, script or name; a skill when it is a procedure used in some turns; a hook (with one line here or in `CLAUDE.md`) when it must hold every time and can be checked; `CLAUDE.md` when only Claude Code can follow it. When unsure whether something is a rule, ask: "Is this a rule for all future work, to add to the repo?" The exceptions kept in memory only are listed in the [agent setup README](docs/agents/README.md#what-stays-in-an-agents-memory) (decision log, 2026-12-29).
-- **Record deferred work** in the phase's improvements list ([Phase 1](docs/phase-1-russetleaf-dev/improvements.md), [Phase 2](docs/phase-2-ai-mlops/improvements.md)) in the change that puts it off, with its reason and trigger; **Kind** is **Improvement** (optional for go-live) or **Deferred** (required, with the step or date it must be finished by in **Due**, and whether it blocks go-live); work a step was meant to deliver is always **Deferred**, and a step closes with **Deferred** rows only when each names its due step. The list is reviewed after go-live (Phase 1 step 9.3) and quarterly, and its **Deferred** rows at every weekly review (decision log, 2026-12-26).
+- **Record deferred work** in the phase's improvements list ([Phase 1](docs/phase-1-russetleaf-dev/improvements.md), [Phase 2](docs/phase-2-ai-mlops/improvements.md)) in the change that puts it off, with its reason and trigger, whenever a cheaper option is chosen for now, a feature is left for later, or a tool is not yet tested; **Kind** is **Improvement** (optional for go-live) or **Deferred** (required, with the step or date it must be finished by in **Due**, and whether it blocks go-live); work a step was meant to deliver is always **Deferred**, and a step closes with **Deferred** rows only when each names its due step. The list is reviewed after go-live (Phase 1 step 9.3) and quarterly, and its **Deferred** rows at every weekly review (decision log, 2026-12-26).
 - **Record decisions** in the [decision log](docs/phase-1-russetleaf-dev/plan.md#decision-log) (date, decision, reason), and significant ones as ADRs.
 - **Work on a branch and open a pull request** with its body written from `.github/pull_request_template.md` (summary, links, the Change section for a production change, each checklist item ticked or explained), with `gh pr create --title <title> --body-file <file>`, never `--fill`; commits are signed, the message describes everything in it, and `git diff --cached` is checked first.
 - **Merge a non-production pull request** with `gh pr merge --squash` once every required check passes (decision log, 2026-12-27, 2026-12-29).
 - **Background agents' branches start with `agent/`** (`agent/<task>`, by the [naming standard](docs/standards/naming.md)); the private repo `russetleaf-agent-state`, which holds session state only, takes their signed commits on `main` directly, with no pull request, under the rules the [agent setup README](docs/agents/README.md#the-agent-state-repository) lists ([step 1.2 spec](docs/specs/phase-1/1.2-security-governance.md#pending-decisions-2026-12-28-the-agent-state-repository), decision 1).
 - **Prefer open-source tools** ([ADR 1053](docs/phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)); one that is not is replaced or added to the ADR's exceptions.
 - **Keep the security governance current** in the same pull request: the [statement of applicability](docs/security/controls-matrix.md) for a control, the [threat model](docs/security/threat-model.md) for a trust boundary, the [cryptography inventory](docs/security/cryptography.md) for cryptography, the [risk register](docs/security/risk-register.md) or [supplier register](docs/security/suppliers.md) for a new risk or supplier ([security policy](docs/security/policy.md)).
-- **Write every procedure for a build from scratch,** for someone with their own accounts and hardware; steps that only move an existing setup are given in the working session.
+- **Write every procedure for a build from scratch,** for someone with their own accounts and hardware; steps that only move an existing setup (transfers, changed email addresses, an "old" key, dated history of a first setup) are given in the working session, never in a procedure; ADRs and the decision log may record history.
 - **Commit after each finished file or step,** push while the SSH connection is open, and check `git branch --show-current` before every edit and commit, since the clone is shared.
 
 ### Agents
@@ -87,11 +100,11 @@ The operator decides these, each through a full decision brief in the fixed form
 
 ### Engineering practice
 
-- **Trace every contact** a change sets to every service that sends to it, with any verification step in the procedure (decision log, 2026-12-20).
+- **Trace every contact** a change sets (an account's alternate contacts, a budget's subscribers, a notification channel) to every service that sends to it; the verifier reads those services' pages for a verification or subscription step, and the procedure includes it, with its own **Expected** (decision log, 2026-12-20).
 - **Trace every automatic update** to each place it runs (CI, the workstation, the cluster), and check a claim about a machine's behavior on the machine.
-- **Create a credential with the permissions of every planned step that uses it,** naming each step, and no others (decision log, 2026-12-23).
+- **Create a credential with the permissions of every planned step that uses it,** or manages the resources it reaches, granted in the same procedure with the step that uses each one named beside it, so no later step edits or recreates it; a permission no planned step uses is never granted (decision log, 2026-12-23).
 - **Start anything that waits on others** at the earliest step that allows it, recorded in the roadmap's [lead times](docs/phase-1-russetleaf-dev/roadmap.md#lead-times).
-- **Reminders are desktop notifications:** systemd user units `rl-reminder-<topic>.service` and `.timer` in `scripts/workstation/reminders/`, installed by `scripts/workstation/setup-ubuntu.sh`, never calendar events (decision log, 2026-12-27).
+- **Reminders are desktop notifications:** a pair of systemd user units, `rl-reminder-<topic>.service` (`notify-send`) and `rl-reminder-<topic>.timer` (`OnCalendar=` in New York time, `Persistent=true`), never a calendar event, kept in `scripts/workstation/reminders/` and installed by `scripts/workstation/setup-ubuntu.sh`, so a new reminder or a changed date goes through a pull request and a rerun of the script (decision log, 2026-12-27).
 
 ### Bash scripts
 
@@ -111,7 +124,7 @@ Every Markdown file follows the [documentation style guide](docs/standards/docum
 - **References are links;** files that do not exist yet are plain paths.
 - **ADRs:** the next free number in the phase, from the [ADR template](docs/adr/0000-template.md), added to the [overview](docs/overview.md)'s index, the `nav` in `mkdocs.yml` and the plan's ADR table; an ADR that changes an earlier one adds an "Update" note to it.
 - **Plan format:** `### Step <n>: <title>` with **Do:** and **Test:** and a matching checklist row; a change of hours updates the tier totals, the [overview](docs/overview.md), [ADR 1037](docs/phase-1-russetleaf-dev/adr/1037-project-phases.md) and the roadmap's dates.
-- **Recurring costs:** a decision that changes one updates the design's cost table and the overview's monthly total in the same change (decision log, 2026-12-29).
+- **Recurring costs:** a decision that changes one updates the design's cost table and the overview's monthly total in the same change, and the monthly review checks the total against every supplier's bill (decision log, 2026-12-29).
 - **Setup guides:** every procedure done by hand gets a guide in `docs/phase-<n>-<site>/setup/<topic>.md` before it is done, with full click paths checked against the provider's current documentation, linked from its plan step and the `nav`.
 - **Runbooks** are listed in the [runbook index](docs/runbooks.md), the only index ([ADR 1046](docs/phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)).
 

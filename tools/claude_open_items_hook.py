@@ -119,7 +119,7 @@ check", "Writing each step"); checked on every reply:
   with no burn-rate history; the fixed threshold in usage-threshold when set), the reply is
   sent back, on every turn, agent-only turns included, with the order to stop every
   background agent, push the resume point and schedule the restart one minute after the
-  later reset ("Work resumes by itself after a usage limit"). It is not sent back once a
+  later reset (CLAUDE.md, "Work stops before a usage limit and resumes by itself"). It is not sent back once a
   line starting "Agents stopped at threshold:" appears, in the reply or in the transcript
   since the window started, with no agent launched or resumed after it. Missing, unreadable
   or stale figures (saved more than 6 hours ago, or a window whose reset has passed) never
@@ -354,8 +354,8 @@ WRAP_REASON = (
     'check the copy.'
 )
 DECISION_REASON = (
-    'The reply puts a decision to the operator that is not in the fixed form. The agent '
-    'setup README ("Decision briefs"), pointed to from AGENTS.md ("Ask the operator first"): '
+    'The reply puts a decision to the operator that is not in the fixed form. AGENTS.md '
+    '("Decision briefs", under "Ask the operator first"): '
     'each decision is its own brief with the problem; the standard, quoted word for word '
     'with its URL and read in this session; options labelled A and B (and C), each with '
     'what gets built, its cost, its risk, the work left for later and any departure; and a '
