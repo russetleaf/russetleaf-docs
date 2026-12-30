@@ -38,7 +38,9 @@ AGENTS.md (hand-offs), checked on every reply:
   message says to run the scanner first when that file is missing, older than 60 minutes or
   lists fewer queued tasks than the floor. The one escape is a line starting "No background
   work available:" that names the scanner and its run's time (HH:MM, New York), less than 30
-  minutes before now. The floor applies on agent-only turns too, where the escape line may
+  minutes before now, the same run as the "Scanner run:" line of independent-work.md, whose
+  Independent work table has no rows (I1-161); a missing or unreadable list, or one without
+  that line, never blocks the escape. The floor applies on agent-only turns too, where the escape line may
   stand anywhere in the reply and the one-line quiet reply passes once the floor is met; it
   never applies while a window calls for the stop. It replaces the check that let any one
   launch or resume in the turn excuse any gap: on 2026-12-29 one or two agents ran for over
@@ -189,6 +191,9 @@ NO_WORK = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?No background work available:', r
 # What that line must name: the scanner, and the time of its latest run (2026-12-29).
 SCANNER = re.compile(r'\bscanner', re.IGNORECASE)
 CLOCK = re.compile(r'\b([01]?\d|2[0-3]):([0-5]\d)\b')
+# The scanner list's first line, "Scanner run: <YYYY-MM-DD HH:MM> America/New_York" (I1-161).
+SCANNER_RUN = re.compile(r'^\s*Scanner run:\s*(\d{4})-(\d{2})-(\d{2})\s+([01]?\d|2[0-3]):([0-5]\d)\b',
+                         re.IGNORECASE | re.MULTILINE)
 # The floor of running agents when the binding window is behind: max(4, ceil(gap / 2)), at most
 # 16; a scanner run named on the no-work line counts for 30 minutes (a clock up to 5 minutes
 # ahead allowed); the scanner's list is stale after 60 minutes (decision log, 2026-12-29).
@@ -288,7 +293,8 @@ FLOOR_REASON = (
     ' In this turn, start {need} agents from ' + WORK_LIST + ' or run the scanner.{scanner} '
     'Update the count and the Pace line when writing to the operator. The only escape is a line '
     'starting "No background work available:" that names the scanner and its run\'s time (New '
-    'York), a run less than 30 minutes old that found nothing.'
+    'York), a run less than 30 minutes old that found nothing: the run of the "Scanner run:" line '
+    'in ' + WORK_LIST + ', with no rows under Independent work.'
 )
 SCANNER_FIRST = (
     ' The scanner\'s list {state}: run the scanner first (the scanner agent, reading every queue, '
@@ -684,7 +690,33 @@ def scanner_line(text, now):
     run = here.replace(hour=int(clock.group(1)), minute=int(clock.group(2)), second=0, microsecond=0)
     if (run - here).total_seconds() > CLOCK_SKEW:
         run -= timedelta(days=1)
-    return -CLOCK_SKEW <= (here - run).total_seconds() < SCANNER_FRESH
+    if not -CLOCK_SKEW <= (here - run).total_seconds() < SCANNER_FRESH:
+        return False
+    return list_agrees(run)
+
+
+def work_list_path():
+    """The scanner's saved list, ~/.local/state/russetleaf/independent-work.md."""
+    return os.path.join(str(usage.STATE_DIR), 'independent-work.md') if usage is not None \
+        else os.path.expanduser(WORK_LIST)
+
+
+def list_agrees(run):
+    """True unless the scanner's saved list contradicts the no-work line (I1-161): its
+    "Scanner run:" time is not the run the line names, or its Independent work table has
+    rows. A missing or unreadable list, or one without a "Scanner run:" line, never blocks."""
+    try:
+        text = open(work_list_path(), encoding='utf-8').read()
+    except (OSError, ValueError):
+        return True
+    found = SCANNER_RUN.search(text)
+    if not found:
+        return True
+    saved = run.replace(year=int(found.group(1)), month=int(found.group(2)), day=int(found.group(3)),
+                        hour=int(found.group(4)), minute=int(found.group(5)))
+    if saved != run:
+        return False
+    return not queued_tasks(work_list_path())
 
 
 def queued_tasks(path):
@@ -706,8 +738,7 @@ def queued_tasks(path):
 
 def scanner_state(floor, now):
     """Why the scanner must run first, or '' when its list is fresh and long enough."""
-    path = os.path.join(str(usage.STATE_DIR), 'independent-work.md') if usage is not None \
-        else os.path.expanduser(WORK_LIST)
+    path = work_list_path()
     try:
         age = now - os.path.getmtime(path)
     except OSError:
