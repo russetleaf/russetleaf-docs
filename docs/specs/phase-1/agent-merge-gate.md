@@ -84,6 +84,8 @@ One fact decides most of the options: background agents open and merge pull requ
 
 ### Decision 2 of 9: remove agents' access to the operator's `gh` sign-in
 
+Quotes verified 2026-12-30.
+
 Pending the operator (category 1: a credential, a trust boundary and a control; category 3: a change to how the workstation is set up, more than an hour to undo). Raised on 2026-12-30 by the review of [pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926), the most important finding so far. Estimate: the operator's 5 minutes to answer and about 20 minutes of hands; unblocks the rest of the build (10–14 agent hours), which proves nothing while this stays open.
 
 **The problem:** agents run in the operator's own login session, where `gh` is signed in as the operator. As long as an agent can run `gh` with that sign-in, it can approve its own pull request as the operator (`gh pr review --approve`, or `gh api` to the reviews endpoint, or any program that reads the stored token), and `merge-gate` would accept the approval: the gate would check the operator's identity, which the agent holds. The guard hook's refusals match command text, so they are defense in depth, not a boundary. Separately, `gh` is installed by `mise` under the operator's home folder, which agents can write to, so a replaced `gh` binary would also see every App token `rl-agent-gh` hands it.
@@ -92,7 +94,7 @@ Pending the operator (category 1: a credential, a trust boundary and a control; 
 
 - OWASP, [LLM06:2025 Excessive Agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/): "Implement authorization in downstream systems rather than relying on an LLM to decide if an action is allowed or not."; "Utilise human-in-the-loop control to require a human to approve high-impact actions before they are taken."; and "Track user authorization and security scope to ensure actions taken on behalf of a user are executed on downstream systems" (the sentence continues on the page).
 - NIST SP 800-53 Rev. 5, [AC-5 Separation of Duties](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-5/): "Identify and document [Assignment: organization-defined duties of individuals] ; and" "Define system access authorizations to support separation of duties."; its supplemental guidance (csf.tools): "Separation of duties includes dividing mission or business functions and support functions among different individuals".
-- NIST SP 800-53 Rev. 5, [AC-6 Least Privilege](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-6/): "Employ the principle of least privilege, allowing only authorized accesses for users (or processes acting on behalf of users) that are necessary to accomplish assigned organizational tasks."; its discussion: "The principle of least privilege is also applied to system processes, ensuring that the processes have access to systems and operate at privilege levels no higher than necessary to accomplish organizational missions or business functions."
+- NIST SP 800-53 Rev. 5, [AC-6 Least Privilege](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-6/): "Employ the principle of least privilege, allowing only authorized accesses for users (or processes acting on behalf of users) that are necessary to accomplish assigned organizational tasks."; its supplemental guidance (CSF Tools): "The principle of least privilege is also applied to system processes, ensuring that the processes have access to systems and operate at privilege levels no higher than necessary to accomplish organizational missions or business functions."
 - GitHub CLI, [`gh auth login`](https://cli.github.com/manual/gh_auth_login): "After completion, an authentication token will be stored securely in the system credential store."; "If a credential store is not found or there is an issue using it gh will fallback to writing the token to a plain text file."; "Alternatively, gh will use the authentication token found in environment variables." The page says only "system credential store"; that on this workstation the store is the login keyring, which every process of the operator's user can read while the session is unlocked, agents' included, is the brief's inference, not the page's statement.
 - GitHub, a second factor on approvals: [Sudo mode](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/sudo-mode) asks for authentication "before you perform a protected high-impact action", and lists, "including but not limited to", account, developer-setting, webhook, organization, enterprise-setting ("Creating organizations in an enterprise or changing app access settings for an identity provider (IdP) IP allow list"), ruleset and recovery-code actions; approving a pull request is not among them, and the page does not say it applies to tokens or the API. [Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) offers no rule on how an approval was made. No GitHub control was found that requires an approval to be given on GitHub's website with a security key; pages searched: sudo mode, the rulesets' available rules, approving a pull request with required reviews.
 - Comparable systems: GitHub's Copilot cloud agent "Prevents the user who asked Copilot cloud agent to create a pull request from approving it." ([Risks and mitigations for GitHub Copilot cloud agent](https://docs.github.com/en/copilot/concepts/agents/cloud-agent/risks-and-mitigations)). The brief infers, and the page does not say, that this works because the agent never holds that user's credential.
@@ -106,6 +108,8 @@ Pending the operator (category 1: a credential, a trust boundary and a control; 
 **Recommendation: A.** LLM06 asks for authorization downstream, and AC-5 and AC-6 ask that a process hold no access its task does not need: an agent needs no access to the operator's identity, and only removing the token from the agents' session makes `merge-gate`'s check of the operator's approval mean anything, as GitHub's own agent works without its user's credential. B leaves the approval open to forgery by any program, and C costs a seat yet leaves the operator's token in reach; GitHub offers no rule that would make C's second factor enforceable.
 
 ### Decision 3 of 9: reuse the agent push app for pull requests, or create a second app
+
+Quotes verified 2026-12-30.
 
 Pending the operator (category 1: a credential and its permissions). Estimate: the operator's 5 minutes to answer; unblocks about 6 agent hours (the wrapper, the hook rule, the setup guide's part).
 
@@ -128,6 +132,8 @@ Pending the operator (category 1: a credential and its permissions). Estimate: t
 **Recommendation: A.** CICD-SEC-6 and GitHub's own advice ask for least privilege and temporary credentials, which per-call tokens limited to one repository and one permission give with either App. AC-5's separation is between the agents and the operator, which either App provides; a second App adds a second static key in the same keyring (the place GitHub says must be "stored securely and never shared broadly") without separating its exposure, at 3–4 hours more.
 
 ### Decision 4 of 9: widen the app's permissions to add pull-request write (and check read)
+
+Quotes verified 2026-12-30.
 
 Pending the operator (category 1: a credential's permissions; category 2: it changes the answer to decision 2 of the [agent push credential spec](agent-push-credential.md), Contents and Metadata only). Estimate: the operator's 5 minutes to answer and 5 minutes to accept the permissions; unblocks the build's 10–14 hours.
 
@@ -155,6 +161,8 @@ In both options, each token is minted for one call with only what that call need
 
 ### Decision 5 of 9: let the agents' app merge non-production pull requests past `main-updates`
 
+Quotes verified 2026-12-30.
+
 Pending the operator (category 1: a ruleset's bypass list; category 2: it changes the intent of decision 3 of the agent push credential spec, that the App "cannot merge a pull request with its Contents permission"). Estimate: the operator's 5 minutes; unblocks the agents' merges under decision 5 of the `AGENTS.md` restructure.
 
 **The problem:** `main-updates` applies **Restrict updates** to `main`, with the operator and `russetleaf-renovate` `exempt` and the App on no list. GitHub's [Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets), Restrict updates: "If selected, only users with bypass permissions can push to branches or tags whose name matches the pattern you specify." The page speaks of pushes and does not mention merges; that a merge by the App, which updates `main`, is refused too is the brief's inference (the agent push credential's decision 3 rests on the same reading), tested in the build. Decision 3 of the agent push credential spec built that on purpose, when nothing else stopped the App merging a production change. With the `merge-gate` check required by its own `merge-gate` ruleset (no bypass actors under decision 8's option A), that stop moves to the check. Unless the App can merge, agents cannot merge even non-production pull requests once they no longer use the operator's sign-in.
@@ -176,6 +184,8 @@ Pending the operator (category 1: a ruleset's bypass list; category 2: it change
 **Recommendation: A.** CICD-SEC-1 asks that no single entity ship to production "without external verification or validation", and LLM06 asks for authorization downstream: under A, GitHub enforces both through the required check in a ruleset with no bypass, while `exempt` on `main-updates` only restores the merges decision 5 already allows. B keeps the App's narrowest reach but reverses decision 5's answer and stalls agent work; C undoes D.
 
 ### Decision 6 of 9: how the gate classifies a production change when the author writes the body
+
+Quotes verified 2026-12-30.
 
 Pending the operator (category 1: a control's design; category 2: production defined partly by paths, beside [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md)'s definition). Raised on 2026-12-30 by the review of [pull request #924](https://github.com/russetleaf/russetleaf-docs/pull/924). Estimate: the operator's 5 minutes; unblocks about 3 agent hours (the tool's change, the lists, the tests).
 
@@ -199,6 +209,8 @@ Pending the operator (category 1: a control's design; category 2: production def
 
 ### Decision 7 of 9: how the check identifies the operator's approval
 
+Quotes verified 2026-12-30.
+
 Pending the operator (category 1: who can authorize a production change). Estimate: the operator's 5 minutes; unblocks about 2 agent hours.
 
 **The problem:** the check passes a production change only with an approving review from the operator that covers the head commit. It must tell the operator's review from anyone else's, including the App's: with **Pull requests** write, an App can submit an approving review on a pull request it did not author (a Renovate pull request, or one the operator opened), so "any approval" or "any approval from a writer" is not enough. An App with **Pull requests** write can submit an approving review, which is exactly why the gate must match the operator's numeric user ID, never accept any approval.
@@ -221,6 +233,8 @@ Pending the operator (category 1: who can authorize a production change). Estima
 
 ### Decision 8 of 9: how the operator's own production pull requests pass the gate
 
+Quotes verified 2026-12-30.
+
 Pending the operator (category 1: a bypass of a control; category 2: [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md)'s "no bypass list" on the required checks). Estimate: the operator's 5 minutes; unblocks the rulesets' change (about 2 agent hours).
 
 **The problem:** once agents act as the App, a pull request the operator opens is authored by the operator, and "Pull request authors cannot approve their own pull requests", so the operator's own production changes would fail `merge-gate` forever. They need a way through that the App cannot use.
@@ -242,6 +256,8 @@ Pending the operator (category 1: a bypass of a control; category 2: [ADR 1063](
 **Recommendation: A.** It keeps [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md)'s required checks free of any bypass and keeps the authorization downstream, in GitHub's check, as LLM06 asks; GitHub's own rule that an author cannot approve is met by treating the operator's merge of their own pull request as the change authority [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md) already names. B and C make a bypass the normal path for the operator's production changes, and C also drops the audit entry. The draft in [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202) (commit `0585ab2`) builds `merge-gate` as the one required check of a `merge-gate` ruleset of its own in every case, never in the `main` ruleset; by default that ruleset has no bypass actor (option A), and only when `var.merge_gate_operator_bypass` is set to true does it gain the operator (`OrganizationAdmin`) as bypass actor in pull-request mode (option B). Its `var.merge_gate_approver_id` is reserved for decision 7 and creates nothing yet.
 
 ### Decision 9 of 9: the `main` ruleset and the merge gate in `russetleaf-llm-summarizer`
+
+Quotes verified 2026-12-30.
 
 Pending the operator (category 1: a control on a repository; category 3: a change to branch rules, high risk under [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md); category 5 for option C, which moves work to Phase 2). Estimate: the operator's 5 minutes; unblocks about 1–2 agent hours (the variable in #202 and the documents).
 
