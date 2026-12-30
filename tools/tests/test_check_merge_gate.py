@@ -52,8 +52,12 @@ def review(state, commit=HEAD, login=APPROVER_LOGIN, user_id=int(APPROVER)):
     return {'user': {'login': login, 'id': user_id}, 'state': state, 'commit_id': commit}
 
 
-def pull(body, head=HEAD, changed_files=1):
+def pull(body, head=HEAD, changed_files=1, author_id=None, head_ref=None):
     value = {'number': 7, 'body': body, 'head': {'sha': head}}
+    if author_id is not None:
+        value['user'] = {'login': 'author', 'id': author_id}
+    if head_ref is not None:
+        value['head']['ref'] = head_ref
     if changed_files is not None:
         value['changed_files'] = changed_files
     return value
@@ -129,8 +133,65 @@ class GateTest(unittest.TestCase):
         self.assertEqual(gate.gate(PRODUCTION, HEAD, reviews, APPROVER, read_head=HEAD)[0], 1)
 
 
+class OperatorPullRequestTest(unittest.TestCase):
+    """PENDING merge-gate decision 8: option A, the default, behind --operator-prs."""
+
+    def own(self, author_id=int(APPROVER), head_ref='fix/dns', **kwargs):
+        return gate.gate(PRODUCTION, HEAD, [], APPROVER, author_id=author_id,
+                         head_ref=head_ref, **kwargs)
+
+    def test_the_default_is_option_a(self):
+        self.assertEqual(gate.OPERATOR_PRS_DEFAULT, 'pass')
+
+    def test_operators_own_pull_request_passes_without_a_review(self):
+        code, message = self.own()
+        self.assertEqual(code, 0)
+        self.assertIn("operator's own change", message)
+
+    def test_operators_own_pull_request_passes_with_no_reviews_read(self):
+        code, _ = gate.gate(PRODUCTION, HEAD, None, APPROVER, author_id=int(APPROVER),
+                            head_ref='fix/dns')
+        self.assertEqual(code, 0)
+
+    def test_operators_pull_request_from_an_agent_branch_is_gated(self):
+        self.assertEqual(self.own(head_ref='agent/fix-dns')[0], 1)
+
+    def test_someone_elses_pull_request_outside_agent_is_gated(self):
+        self.assertEqual(self.own(author_id=2002)[0], 1)
+
+    def test_unknown_author_is_gated(self):
+        self.assertEqual(self.own(author_id=None)[0], 1)
+
+    def test_unknown_branch_is_gated(self):
+        self.assertEqual(self.own(head_ref=None)[0], 1)
+
+    def test_gate_mode_requires_an_approval(self):
+        self.assertEqual(self.own(operator_prs='gate')[0], 1)
+
+    def test_gate_mode_passes_with_an_approval(self):
+        code, _ = gate.gate(PRODUCTION, HEAD, [review('APPROVED')], APPROVER,
+                            author_id=int(APPROVER), head_ref='fix/dns', operator_prs='gate')
+        self.assertEqual(code, 0)
+
+    def test_an_unknown_mode_is_unreadable(self):
+        with self.assertRaises(gate.Unreadable):
+            self.own(operator_prs='skip')
+
+    def test_operators_pull_request_still_needs_an_approver_set(self):
+        with self.assertRaises(gate.Unreadable):
+            gate.gate(PRODUCTION, HEAD, [], '', author_id=int(APPROVER), head_ref='fix/dns')
+
+    def test_a_newer_head_than_the_events_still_fails(self):
+        self.assertEqual(self.own(read_head=OLDER)[0], 1)
+
+    def test_a_string_author_id_is_not_the_operator(self):
+        _, _, _, author_id, _ = gate.read_pull(pull(PRODUCTION, author_id=None) |
+                                               {'user': {'id': APPROVER}})
+        self.assertIsNone(author_id)
+
+
 class ProductionPathsTest(unittest.TestCase):
-    """PENDING agent-merge-gate brief: production classification."""
+    """PENDING merge-gate decision 6."""
 
     def test_a_matching_path_is_production_whatever_the_body_says(self):
         code, message = gate.gate(NOT_PRODUCTION, HEAD, [], APPROVER,
@@ -225,6 +286,34 @@ class MainTest(unittest.TestCase):
         code, _ = self.run_main(json.dumps(pull(PRODUCTION)), json.dumps([review('APPROVED')]),
                                 approver=None, env={'MERGE_GATE_APPROVER': APPROVER})
         self.assertEqual(code, 0)
+
+    def test_operators_own_pull_request_from_an_event_passes(self):
+        event = {'action': 'opened',
+                 'pull_request': pull(PRODUCTION, author_id=int(APPROVER), head_ref='fix/dns')}
+        code, output = self.run_main(json.dumps(event), json.dumps([]))
+        self.assertEqual(code, 0, output)
+
+    def test_operators_own_pull_request_in_a_combined_object_passes(self):
+        combined = {'body': PRODUCTION, 'head_sha': HEAD, 'reviews': [],
+                    'author_id': int(APPROVER), 'head_ref': 'fix/dns'}
+        self.assertEqual(self.run_main(json.dumps(combined))[0], 0)
+
+    def test_operators_own_pull_request_with_operator_prs_gate_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pull_path = Path(folder) / 'pull.json'
+            pull_path.write_text(json.dumps(pull(PRODUCTION, author_id=int(APPROVER),
+                                                 head_ref='fix/dns')), encoding='utf-8')
+            reviews_path = Path(folder) / 'reviews.json'
+            reviews_path.write_text(json.dumps([]), encoding='utf-8')
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                code = gate.main(['--pull', str(pull_path), '--reviews', str(reviews_path),
+                                  '--approver', APPROVER, '--operator-prs', 'gate'])
+        self.assertEqual(code, 1)
+
+    def test_agent_branch_from_an_event_is_gated(self):
+        event = {'pull_request': pull(PRODUCTION, author_id=int(APPROVER),
+                                      head_ref='agent/fix-dns')}
+        self.assertEqual(self.run_main(json.dumps(event), json.dumps([]))[0], 1)
 
     def test_event_head_sha_differing_from_the_read_head_fails(self):
         with tempfile.TemporaryDirectory() as folder:
