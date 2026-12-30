@@ -15,7 +15,7 @@ Evidently found dataset drift, at least half of the descriptor columns drifting 
 - **The drift share:** its lowest value in the window is at or over 0.5, so all three runs drifted.
 - **Two new runs:** the last-success timestamp changed at least twice in the window, so the window holds at least two new runs besides the one before them, and a new series does not alert on its first runs.
 
-The descriptors are the post's length in characters and words, its share of out-of-vocabulary words, its detected language, and its topic (WordPress categories). The posts the summarizer now sees differ from the ones its prompt and the gate were tested on, so the evaluation set may no longer represent production. The `for:` period (5 minutes) is a placeholder until the first month's figures set it.
+The descriptors are the post's length in characters and words, its share of out-of-vocabulary words, and its topic (WordPress categories). A fourth, the post's detected language, is in the spec but not yet built: it is deferred until the operator picks a language detector, so the report has no language column and a post in another language shows mainly as a raised share of out-of-vocabulary words. The posts the summarizer now sees differ from the ones its prompt and the gate were tested on, so the evaluation set may no longer represent production. The `for:` period (5 minutes) is a placeholder until the first month's figures set it.
 
 ## Symptoms
 
@@ -31,7 +31,7 @@ The checks read MLflow and Grafana only; no cluster command is needed.
 
 1. **Which descriptors drifted:** in MLflow, the experiment `post-summarizer-online-evaluation`, the last 3 daily runs; open each run's drift report (the HTML artifact).
 
-    **Expected:** the report lists each descriptor with its drift score and whether it drifted. Length or word count alone points to longer or shorter posts; language to posts in another language; topic to new categories; out-of-vocabulary words to new terms or a broken text extraction.
+    **Expected:** the report lists each descriptor with its drift score and whether it drifted. Length or word count alone points to longer or shorter posts; topic to new categories; out-of-vocabulary words to new terms, posts in another language (until the deferred language descriptor is built) or a broken text extraction.
 
 2. **The runs behind the alert:** in the same experiment, the dates of the last 3 runs.
 
@@ -43,7 +43,7 @@ The checks read MLflow and Grafana only; no cluster command is needed.
 
 4. **The posts themselves:** on the site, the posts published in the window.
 
-    **Expected:** a reason the operator recognizes (a series of long posts, a new category, a guest post in another language). Posts that look broken (markup in the text, empty bodies) point to the WordPress side or the workflow's text extraction rather than real drift.
+    **Expected:** a reason the operator recognizes (a series of long posts, a new category, a guest post in another language, which the report shows only through the share of out-of-vocabulary words while the language descriptor is deferred). Posts that look broken (markup in the text, empty bodies) point to the WordPress side or the workflow's text extraction rather than real drift.
 
 5. **Quality alongside:** on the dashboard, the pass ratio and judge score for the same days.
 
