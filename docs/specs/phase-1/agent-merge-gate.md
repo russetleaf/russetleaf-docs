@@ -465,7 +465,7 @@ Every path is production except the `docs/` folder and Markdown files anywhere. 
 
 Quotes read on 2026-12-30 with WebFetch.
 
-Category 1: a control's design and what it gates; category 2: a list beyond decision 6's option A as put). Raised on 2026-12-30 by the copy of the paths list in draft [`russetleaf-wordpress` #48](https://github.com/russetleaf/russetleaf-wordpress/pull/48). Estimate: the operator's 5 minutes; unblocks about 0.25 to 0.5 agent hours (#48 brought to the answer, its test and this spec).
+Category 1: a control's design and what it gates; category 2: a list beyond decision 6's option A as put. Raised on 2026-12-30 by the copy of the paths list in draft [`russetleaf-wordpress` #48](https://github.com/russetleaf/russetleaf-wordpress/pull/48). Estimate: the operator's 5 minutes; unblocks about 0.25 to 0.5 agent hours (#48 brought to the answer, its test and this spec).
 
 **The problem:** decision 6's option A, as put and answered, gave `russetleaf-wordpress` "their image, chart and workflow paths". Draft #48's list, every pattern anchored to the root, holds those: `/Dockerfile`, `/.dockerignore`, `/composer.json`, `/composer.lock`, `/config/`, `/wp-content/`, `/www/`, `/chart/` and the list itself. It goes further in four places:
 
