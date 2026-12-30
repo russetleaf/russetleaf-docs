@@ -227,11 +227,11 @@ Source: the operator's question on 2026-12-29 ("isn't this redundant?"; "is ther
 
 **Recommendation: A.** Anthropic's page describes `omitClaudeMd` for "subagents that take everything they need from the delegation prompt", which fits the verifier and not the scanner or the reviewer; and, as OWASP LLM06 puts it, the limits of the verifier rest on its tool list and the deny rules ("authorization in downstream systems"), not on the instructions it would stop loading.
 
-### Pending decision (2026-12-30): how a pull request says it is not a production change
+### Decision (2026-12-30): how a pull request says it is not a production change
 
-**Decision 1 of 1 for the guard hook's production-merge refusal (brief 288): how a pull request says it is not a production change.** Pending the operator. Category 1: a change to what a security control accepts (the merge check that decision 5 added to the guard hook). Quotes verified 2026-12-30.
+**Decision 1 of 1 for the guard hook's production-merge refusal (brief 288): how a pull request says it is not a production change.** Decided 2026-12-30: A (the operator). Category 1: a change to what a security control accepts (the merge check that decision 5 added to the guard hook). Quotes verified 2026-12-30.
 
-Source: docs #936 and #937 (open, merges refused), `tools/claude_guard_hook.py` (`change_section_filled()`, merged in [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905)), its tests in `tools/tests/test_claude_guard_hook.py`, `.github/pull_request_template.md` in the five repositories, [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md). Status: no decision recorded; the hook changes nothing until the operator answers. The hook's match ignores case and a trailing period (`not a production change\.?`, one content line).
+Source: docs #936 and #937 (open, merges refused), `tools/claude_guard_hook.py` (`change_section_filled()`, merged in [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905)), its tests in `tools/tests/test_claude_guard_hook.py`, `.github/pull_request_template.md` in the five repositories, [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md). Status: answered A on 2026-12-30 ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-30); the hook stays as it is, and the template in the five repositories, the prep agent's definition and `AGENTS.md` require the bare line, with the reasons in **Summary**. Options B and C were not chosen. The hook's match ignores case and a trailing period (`not a production change\.?`, one content line).
 
 **The problem.** Agents filled the **Change** section of two non-production pull requests with the template's answer plus a reason: docs #936 has "Not a production change. The pull request adds a tool, its tests and a local pre-commit entry, ..." and docs #937 has "Not a production change: it changes the pre-commit configuration, ...". The hook refuses both merges, as it was built to do. A correction to how the question was framed: the hook **already** accepts an exact line. The section counts as not filled only when its one line of content is "Not a production change" whole, with a trailing period and spaces allowed. Any other content counts as filled, and so does an untouched template (the instruction and the empty labels) or an empty section, which counts as unanswered and is refused (fail closed; tests `test_not_a_production_change_counts_only_as_the_whole_line` and `test_an_untouched_or_empty_change_section_is_refused`). "Leave the section untouched" is therefore not an option: it is refused by design. The real question is whether the hook should accept the template's answer **with a reason after it**, or whether the template and the agents' instructions should require the bare line, with the reason in **Summary**. A change to what a security control accepts is the operator's to decide (`AGENTS.md`, "Ask the operator first", item 1).
 
@@ -255,7 +255,7 @@ CM-3 a. asks that the types of controlled change be determined and documented, w
 
 **Recommendation: A.** CM-5 asks that access restrictions for change be enforced, and the hook enforces them by accepting one exact answer and refusing everything else; A keeps that unchanged and fixes the cause, an instruction that never said "only". B weakens the enforcement to free text the hook cannot check, and C costs more for the same check. [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md) keeps the reason in the pull request, which A does, in **Summary**, and the Kubernetes template shows the exact-sentinel pattern in practice.
 
-Reply: **Change section: A**
+Answer: **Change section: A** (the operator, 2026-12-30).
 
 ## Tasks
 
