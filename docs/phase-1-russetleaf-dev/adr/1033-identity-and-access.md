@@ -9,6 +9,12 @@
 
 > **Update ([ADR 1059](1059-google-workspace-identity.md), 2026-11-10):** Dex's Google connector accepts only russetleaf.dev accounts and reads the user's groups from Google Workspace, so the cluster roles bind to Workspace groups.
 
+> **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md), 2026-12-27):** the API server's structured authentication trusts Dex without a `certificateAuthority`, since Dex is reached through Cloudflare at `https://login.russetleaf.dev` and presents Cloudflare's public certificate, not one from the internal CA; Talos renders the configuration as `apiserver.config.k8s.io/v1beta1`.
+
+> **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 16, 2026-12-28):** the `operator` role restarts workloads through Argo CD's restart action, not `kubectl rollout restart`: it holds no `patch` on Deployments, StatefulSets or DaemonSets, since `patch` can rewrite a pod template's ServiceAccount and volumes ([decision log](../plan.md#decision-log)).
+
+> **Update ([step 4.7 spec](../../specs/phase-1/4.7-cluster-access.md#decisions), decision 12, 2026-12-29):** use of the `os:admin` talosconfig is detected as well as kept rare: Alloy routes Talos's `apid` lines to Loki's `security` tenant, a ruler rule, `TalosAdminRoleUsed`, fires in `#rl-security` on any request with an `os:admin` certificate (planned changes fire it too and are acknowledged against their pull requests), and `TalosLogsMissing` fires when a node's Talos service logs stop, so the first alert's silence is not taken for safety. Both are built in step 4.7, which grows by 4 hours ([decision log](../plan.md#decision-log)).
+
 > **Update (2026-12-29, ADR review):** the **When to revisit** trigger "Talos or Kubernetes changes the authentication configuration interface" is met by Talos 1.15.0 (released 2026-12-23): "Webhook authorization and webhook token authentication can now be configured with the Kubernetes configuration documents," and "The new `KubeAuthenticationWebhookConfig` document configures webhook token authentication" ([Talos v1.15.0 release notes](https://github.com/siderolabs/talos/releases/tag/v1.15.0), read 2026-12-29). Whether the decision stands is pending the operator, as the brief under [Pending revisit (2026-12-29)](#pending-revisit-2026-12-29) sets out; until it is answered, the decision below stands.
 
 ## Context
