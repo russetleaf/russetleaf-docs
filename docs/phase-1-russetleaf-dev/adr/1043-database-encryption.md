@@ -9,6 +9,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** once the replica-recovery change built on 2026-12-27 is applied, the database backup bucket also holds **physical backups** (`mariadb-backup`), used only to rebuild a broken replica (the template `mariadb-replica-bootstrap`; [ADR 1020](1020-three-node-ha-onprem-cluster.md)). They are copies of the whole data directory, every user's password hash included, so they sit under their own prefix, `mariadb-physical/`, written and read only by the IAM user `rl-onprem-db-physical-backup`; the backup, restore and staging users are scoped to `mariadb/` and cannot reach them. They are encrypted with the same customer-managed key (SSE-KMS, with the S3 Bucket Key), whose key policy now also names that user; the key policy cannot tell the two prefixes apart, so IAM is the boundary between them. The upload uses TLS, as the logical backups do.
 
+> **Update (2026-12-29):** Talos v1.15.0 was released on 2026-12-23 ([Talos: Release v1.15.0](https://github.com/siderolabs/talos/releases/tag/v1.15.0)); the "Disk Encryption" reference below cites the v1.14 documentation, and is read again against the v1.15 documentation when the nodes move to 1.15. Among its changes, the release makes the container runtime wait for the TPM lock ("CRI Waits for the TPM Lock"), which bears on the encrypted, TPM-sealed volume this ADR relies on.
+
 ## Context
 
 The databases were encrypted at rest (Talos disk encryption on premises; RDS encryption on AWS) and TLS was required for WordPress's own connections, but several gaps remained:
