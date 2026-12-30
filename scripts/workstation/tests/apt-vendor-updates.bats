@@ -27,7 +27,8 @@ function stub_apt() {
 [[ -n \"\${NONE:-}\" ]] && exit 0
 echo 'mise/stable 2026.12.5 amd64 [upgradable from: 2026.12.3]'
 echo 'zstd/noble-security 1.5.5+dfsg2-2ubuntu0.1 amd64 [upgradable from: 1.5.5+dfsg2-2build1.1]'
-echo 'docker-ce/noble 5:29.1.0-1~ubuntu.24.04~noble amd64 [upgradable from: 5:29.0.2-1~ubuntu.24.04~noble]'"
+echo 'docker-ce/noble 5:29.1.0-1~ubuntu.24.04~noble amd64 [upgradable from: 5:29.0.2-1~ubuntu.24.04~noble]'
+echo 'gh/stable 2.84.0 amd64 [upgradable from: 2.83.2]'"
   stub_script notify-send "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/notify.log'"
 }
 
@@ -50,8 +51,9 @@ echo 'docker-ce/noble 5:29.1.0-1~ubuntu.24.04~noble amd64 [upgradable from: 5:29
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"mise 2026.12.3 -> 2026.12.5"* ]]
   [[ "${output}" == *"docker-ce 5:29.0.2-1~ubuntu.24.04~noble -> 5:29.1.0-1~ubuntu.24.04~noble"* ]]
+  [[ "${output}" == *"gh 2.83.2 -> 2.84.0"* ]]
   [[ "${output}" != *"zstd"* ]]
-  [[ "${output}" == *"2 update(s) waiting"* ]]
+  [[ "${output}" == *"3 update(s) waiting"* ]]
   [ ! -e "${BATS_TEST_TMPDIR}/notify.log" ]
 }
 
@@ -59,7 +61,7 @@ echo 'docker-ce/noble 5:29.1.0-1~ubuntu.24.04~noble amd64 [upgradable from: 5:29
   stub_apt
   run_isolated "${SCRIPT}" --no-color --notify
   [ "${status}" -eq 0 ]
-  grep -q '^Vendor updates waiting (2)' "${BATS_TEST_TMPDIR}/notify.log"
+  grep -q '^Vendor updates waiting (3)' "${BATS_TEST_TMPDIR}/notify.log"
   grep -q 'mise 2026.12.3 -> 2026.12.5' "${BATS_TEST_TMPDIR}/notify.log"
 }
 
