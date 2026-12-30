@@ -26,7 +26,7 @@ EKS nodes cost money by the hour, demos are short, and traffic during a load tes
 
 ## Consequences
 
-- Nodes appear for load and disappear afterwards; spot keeps the demo cost near $0.70 an hour.
+- Nodes appear for load and disappear afterwards; spot keeps the demo cost near $0.90 an hour (the [design](../design.md#estimated-monthly-aws-costs)'s figure since 2026-12-29).
 - Spot interruptions are part of normal operation and are tested.
 - Karpenter is installed by OpenTofu and its NodePools by Argo CD, so both repos change when node settings change.
 
