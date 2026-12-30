@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened with the build
 - **Plan:** outside the plan steps; the operator's answer D to decision brief 259 ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-30), raised by [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905)'s open question
 - **Tier / estimate:** project work (`pm`) / 10–14 hours (decision 1's option D), plus the answered decisions' own estimates below
-- **Status:** In progress; decisions 1 to 13 answered by the operator on 2026-12-30: decision 1 D, decision 2 A, decision 3 A, decision 4 B, decision 5 A, decision 6 A, decision 7 A, decision 8 A, decision 9 A, decision 10 A, decision 11 D, decision 12 A and decision 13 A; decisions 14 and 15 (the paths lists of `russetleaf-llm-summarizer` and `russetleaf-wordpress`) pending the operator. The quoted passages were read on 2026-12-30 with WebFetch by the agent that wrote this spec
+- **Status:** In progress; decisions 1 to 13 answered by the operator on 2026-12-30: decision 1 D, decision 2 A, decision 3 A, decision 4 B, decision 5 A, decision 6 A, decision 7 A, decision 8 A, decision 9 A, decision 10 A, decision 11 D, decision 12 A and decision 13 A; decisions 14 and 15 (the paths lists of `russetleaf-llm-summarizer` and `russetleaf-wordpress`) and decision 17 (the naming rule for the account `rl-operator`) pending the operator. The quoted passages were read on 2026-12-30 with WebFetch by the agent that wrote this spec
 - **Dates:** started 2026-12-30
 
 ## Goal
@@ -31,7 +31,7 @@ Background coding agents open, update and merge pull requests as a GitHub App of
 
 Option D of decision 1, as the operator answered it. The parts below follow the answers of decisions 2 (A), 3 (A), 4 (B), 5 (A), 6 (A), 7 (A), 8 (A), 9 (A), 10 (A) and 11 (D); each part the pending points below still change is marked with them. Each part says whether it is built as a draft or not yet built. The root-owned `gh` used throughout is at `/usr/bin/gh`, installed by `setup-ubuntu.sh` from GitHub's package repository (decision 2's answer A, which also names decision 4's control (i)).
 
-Still pending the operator: the naming standard's rule for the account's name, `rl-operator`, proposed with decision 2; decision 11 of the [agent push credential spec](agent-push-credential.md) (agent branches that change workflow files); and decisions 14 and 15 below (the paths lists of `russetleaf-llm-summarizer` and `russetleaf-wordpress`).
+Still pending the operator: the naming standard's rule for the account's name, `rl-operator`, proposed with decision 2 (decision 17 below); decision 11 of the [agent push credential spec](agent-push-credential.md) (agent branches that change workflow files); and decisions 14 and 15 below (the paths lists of `russetleaf-llm-summarizer` and `russetleaf-wordpress`).
 
 1. **(a) The agents' App identity.** Agents open, edit and merge pull requests as a GitHub App: the existing App `russetleaf-agent-push`, with no second App (decision 3, answered A), gaining **Pull requests: Read and write** and **Checks: Read-only** (decision 4, answered B), and **Actions**, **Issues** and **Commit statuses** Read-only with the organization's **Projects** Read-only for agents' reads (decision 10, answered A); it never holds **Checks** or **Commit statuses** write. Each call mints an installation token limited to one repository and to the permissions that call needs (`pull_requests: write` to open or edit; `pull_requests: write` with `contents: write` to merge, as [pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926) mints it, GitHub listing `PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge` under **Contents**; whether the merge needs `pull_requests: write` is tested in the build, decision 4), and revokes it after the call, as `rl-agent-push` does. Since the App authors the agents' pull requests, the operator is no longer their author and can approve them. The App's merges pass `main-updates` by decision 5's answer A: the App is `exempt` on `main-updates` only, in the four public repositories, while the `main` and `merge-gate` rulesets still apply to its merges. `russetleaf-llm-summarizer` gets the App, the `main` ruleset and `merge-gate` (decision 9, answered A) without that exemption, so its pull requests are merged by the operator unless a later decision widens decision 5. Status: not yet built; the App's new permissions wait on the operator's hands, with the steps drafted in the setup guide draft, [pull request #928](https://github.com/russetleaf/russetleaf-docs/pull/928).
 2. **(b) A required check in each repository, `merge-gate`.** A reusable workflow in `russetleaf-docs`, `.github/workflows/merge-gate.yml`, run directly on `russetleaf-docs`' own pull requests and called from a workflow of the same name, with a job `merge-gate`, in each of the other four repositories, runs `tools/check_merge_gate.py` ([pull request #924](https://github.com/russetleaf/russetleaf-docs/pull/924)). It fails while the pull request is a production change (decision 6, answered A: a changed file matches the repository's `.github/merge-gate-paths.txt`, read from the base branch, or the body's **Change** section is filled; the body can only add) and no approving review from the operator (decision 7, answered A: the review's author matches the numeric user ID in the organization Actions variable `MERGE_GATE_APPROVER`) covers the head commit: the operator's latest review has the state `APPROVED` and its `commit_id` is the pull request's head SHA. It runs on `pull_request` (`opened`, `synchronize`, `reopened`, `edited`) and on `pull_request_review` (`submitted`, `edited`, `dismissed`), so a new push, an edit of the body and a review each run it again. Its token has `pull-requests: read` and `contents: read` only; it checks out no code from the pull request. Whether a run started by `pull_request_review` reports on the head commit's required check is checked in the build; if it does not, the review run re-runs the latest `pull_request` run of the check. A pull request whose author's ID is the operator's and whose head branch does not start with `agent/` passes as the operator's own change (decision 8, answered A), a mode the check runs with `--operator-prs pass`; until decision 2's `rl-operator` account and the `agent-branches` ruleset are in force, it runs with `--operator-prs gate`. Status: the tool built as a draft in [pull request #924](https://github.com/russetleaf/russetleaf-docs/pull/924), to be brought to decisions 6, 7 and 8's answers, with its copies in drafts [`russetleaf-gitops` #146](https://github.com/russetleaf/russetleaf-gitops/pull/146), [`russetleaf-infra` #203](https://github.com/russetleaf/russetleaf-infra/pull/203), [`russetleaf-wordpress` #48](https://github.com/russetleaf/russetleaf-wordpress/pull/48) and [`russetleaf-llm-summarizer` #14](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/14); the workflows not yet built. Build note (the agent's choice, 2026-12-30): the organization Actions variable that holds the operator's numeric user ID for the check (decision 7, option A) is `MERGE_GATE_APPROVER` everywhere, the name the tool in #924 and the setup guide draft in [pull request #928](https://github.com/russetleaf/russetleaf-docs/pull/928) already read, following the [naming standard](../../standards/naming.md#git-and-github)'s rule for Actions secrets and variables (upper case with underscores, the service first: here the merge gate); the spec's earlier `OPERATOR_GITHUB_USER_ID` is replaced.
@@ -51,9 +51,9 @@ Still pending the operator: the naming standard's rule for the account's name, `
 
 ## Decisions
 
-Sixteen decisions. Decision 1 is brief 259, answered D on 2026-12-30; decisions 2 to 13 were answered A, A, B, A, A, A, A, A, A, D, A and A the same day; decisions 14 and 15 are pending the operator; decision 16 (brief 300, raised by the reusable workflow's build in [pull request #1000](https://github.com/russetleaf/russetleaf-docs/pull/1000)) was answered B the same day. Decisions 10 and 11 were raised by decision 2's answer and its build, decision 12 by decision 6's paths list (brief 296), decision 13 by decision 7's build (brief 297), and decisions 14 and 15 by the copies of the paths lists in [`russetleaf-llm-summarizer` #14](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/14) and [`russetleaf-wordpress` #48](https://github.com/russetleaf/russetleaf-wordpress/pull/48), which go beyond decision 6's option A as put; all were added after the first nine. The decisions are given in the order the build needs them, decision 2 first because without it an agent can approve its own pull request as the operator; each is the operator's under `AGENTS.md`'s "Ask the operator first" (category 1: a control, a credential or its permissions; category 2 where it changes an earlier answer).
+Seventeen decisions. Decision 17 (the naming rule for the account `rl-operator`, proposed with decision 2 and pending the operator) was written out as a brief of its own on 2026-12-30. Decision 1 is brief 259, answered D on 2026-12-30; decisions 2 to 13 were answered A, A, B, A, A, A, A, A, A, D, A and A the same day; decisions 14 and 15 are pending the operator; decision 16 (brief 300, raised by the reusable workflow's build in [pull request #1000](https://github.com/russetleaf/russetleaf-docs/pull/1000)) was answered B the same day. Decisions 10 and 11 were raised by decision 2's answer and its build, decision 12 by decision 6's paths list (brief 296), decision 13 by decision 7's build (brief 297), and decisions 14 and 15 by the copies of the paths lists in [`russetleaf-llm-summarizer` #14](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/14) and [`russetleaf-wordpress` #48](https://github.com/russetleaf/russetleaf-wordpress/pull/48), which go beyond decision 6's option A as put; all were added after the first nine. The decisions are given in the order the build needs them, decision 2 first because without it an agent can approve its own pull request as the operator; each is the operator's under `AGENTS.md`'s "Ask the operator first" (category 1: a control, a credential or its permissions; category 2 where it changes an earlier answer).
 
-### Decision 1 of 16: require an approving review on `main` for production changes, or accept the guard hook as the only technical stop (answered D)
+### Decision 1 of 17: require an approving review on `main` for production changes, or accept the guard hook as the only technical stop (answered D)
 
 Source: [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905)'s open question, "require one approving review on `main` for production changes, or accept this residual risk", and the statement of applicability's row 8.32, which recorded it as pending the operator. Quotes read on 2026-12-30 with WebFetch, and verified the same day (GitHub passages).
 
@@ -85,7 +85,7 @@ One fact decides most of the options: background agents open and merge pull requ
 
 **Answer (the operator, 2026-12-30): D** ("why not D? can you work on that while I sleep"): agents get their own GitHub identity, and a required check blocks a production change's merge without the operator's approving review. The sub-choices D leaves open are decisions 2 to 9 below.
 
-### Decision 2 of 16: remove agents' access to the operator's `gh` sign-in
+### Decision 2 of 17: remove agents' access to the operator's `gh` sign-in
 
 Quotes verified 2026-12-30.
 
@@ -112,7 +112,7 @@ Was pending the operator (category 1: a credential, a trust boundary and a contr
 
 **Recommendation: A.** LLM06 asks for authorization downstream, and AC-5 and AC-6 ask that a process hold no access its task does not need: an agent needs no access to the operator's identity, and only removing the token from the agents' session makes `merge-gate`'s check of the operator's approval mean anything, as GitHub's own agent works without its user's credential. B leaves the approval open to forgery by any program, and C costs a seat yet leaves the operator's token in reach; GitHub offers no rule that would make C's second factor enforceable.
 
-### Decision 3 of 16: reuse the agent push app for pull requests, or create a second app
+### Decision 3 of 17: reuse the agent push app for pull requests, or create a second app
 
 Quotes verified 2026-12-30.
 
@@ -138,7 +138,7 @@ Was pending the operator (category 1: a credential and its permissions). Estimat
 
 **Recommendation: A.** CICD-SEC-6 and GitHub's own advice ask for least privilege and temporary credentials, which per-call tokens limited to one repository and one permission give with either App. AC-5's separation is between the agents and the operator, which either App provides; a second App adds a second static key in the same keyring (the place GitHub says must be "stored securely and never shared broadly") without separating its exposure, at 3–4 hours more.
 
-### Decision 4 of 16: widen the app's permissions to add pull-request write (and check read)
+### Decision 4 of 17: widen the app's permissions to add pull-request write (and check read)
 
 Quotes verified 2026-12-30.
 
@@ -168,7 +168,7 @@ In both options, each token is minted for one call with only what that call need
 
 **Recommendation: B.** AC-6 and GitHub's "minimum permissions" are met by read-only **Checks**, which sets nothing, and `AGENTS.md`'s rule asks that a credential be created with the permissions of every planned step, here the wrapper's wait for checks, so the operator accepts one permission change rather than two. Neither option grants **Checks** or **Commit statuses** write, which with the ruleset's pinned source keeps the App from passing its own gate.
 
-### Decision 5 of 16: let the agents' app merge non-production pull requests past `main-updates`
+### Decision 5 of 17: let the agents' app merge non-production pull requests past `main-updates`
 
 Quotes verified 2026-12-30.
 
@@ -194,7 +194,7 @@ Was pending the operator (category 1: a ruleset's bypass list; category 2: it ch
 
 **Recommendation: A.** CICD-SEC-1 asks that no single entity ship to production "without external verification or validation", and LLM06 asks for authorization downstream: under A, GitHub enforces both through the required check in a ruleset with no bypass, while `exempt` on `main-updates` only restores the merges decision 5 already allows. B keeps the App's narrowest reach but reverses decision 5's answer and stalls agent work; C undoes D.
 
-### Decision 6 of 16: how the gate classifies a production change when the author writes the body
+### Decision 6 of 17: how the gate classifies a production change when the author writes the body
 
 Quotes verified 2026-12-30.
 
@@ -220,7 +220,7 @@ Was pending the operator (category 1: a control's design; category 2: production
 
 **Recommendation: A.** LLM06 asks that authorization not rest on the model's own decision, and CM-3 a. asks that the types of controlled change be determined and documented: a list on `main`, read from the base branch as GitHub reads `CODEOWNERS`, documents them where the agent cannot edit them unreviewed, and the body can still widen the gate. B is stricter in the two deploying repositories at the cost of gating their documentation changes too; it is the option to take if a review finds A's lists missing a path there. C leaves the gap.
 
-### Decision 7 of 16: how the check identifies the operator's approval
+### Decision 7 of 17: how the check identifies the operator's approval
 
 Quotes verified 2026-12-30.
 
@@ -246,7 +246,7 @@ Was pending the operator (category 1: who can authorize a production change). Es
 
 **Recommendation: A.** AC-5 and CM-5 ask that the authorization be defined and enforced: a numeric ID held where only an organization owner can change it, and matched with the review's `commit_id` to the head commit (the protected-branch rule's "most recent reviewable push"), names exactly one approver, whom the App cannot imitate. B adds review requests on every pull request that is not a draft and a login that can change; C widens the approvers to every future admin.
 
-### Decision 8 of 16: how the operator's own production pull requests pass the gate
+### Decision 8 of 17: how the operator's own production pull requests pass the gate
 
 Quotes verified 2026-12-30.
 
@@ -274,7 +274,7 @@ Was pending the operator (category 1: a bypass of a control; category 2: [ADR 10
 
 Recommendation re-checked 2026-12-30: what changed is the review of #924, which found that A's test of the operator's own pull request rests on the author's ID (agents act as the operator until decision 2) and on a branch name (agents control it until the App and its rulesets are in force), and does not check who pushed the head. The recommendation stays A, made conditional: A is switched on (`--operator-prs pass`) only once decision 2's option A and the `agent-branches` ruleset are in force, and until then the operator's production pull requests need an approval like any other. The facts do not favor B or C, since a bypass granted to the operator's identity is equally open to an agent that holds the operator's sign-in, so all three options depend on decision 2; A still keeps the required checks free of a bypass, as [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md) and LLM06 ask.
 
-### Decision 9 of 16: the `main` ruleset and the merge gate in `russetleaf-llm-summarizer`
+### Decision 9 of 17: the `main` ruleset and the merge gate in `russetleaf-llm-summarizer`
 
 Quotes verified 2026-12-30.
 
@@ -300,7 +300,7 @@ Was pending the operator (category 1: a control on a repository; category 3: a c
 
 **Recommendation: A.** CM-5 asks that access restrictions for change be enforced, and CICD-SEC-1 asks for branch protection on code that reaches production; the Team plan's "Protected branches" in private repositories implies, without the plans page saying so, that rulesets are available there, which the apply confirms, so A closes the gap at the cost of one more repository in the same apply. B gates production approvals but leaves `main` open to direct and force pushes, and C leaves `AGENTS.md`'s statement untrue until Phase 2.
 
-### Decision 10 of 16: the app's read-only permissions for agents' `gh` reads outside decision 4's set
+### Decision 10 of 17: the app's read-only permissions for agents' `gh` reads outside decision 4's set
 
 Quotes verified 2026-12-30.
 
@@ -335,7 +335,7 @@ So the permissions this brief asks about, with every call that needs them: **Act
 
 **Recommendation: A.** Each permission is the minimum GitHub's table lists for an endpoint a planned step calls, which is what AC-6 ("necessary to accomplish assigned organizational tasks") and `AGENTS.md`'s rule ask, and GitHub's per-token limits keep each grant to one call, one repository and one hour at most. All are read-only, so none adds a way past the gate; B and C move routine reads onto the operator without reducing a risk that matters.
 
-### Decision 11 of 16: where the account `rl-operator` stores its `gh` token
+### Decision 11 of 17: where the account `rl-operator` stores its `gh` token
 
 Quotes read on 2026-12-30 with WebFetch.
 
@@ -369,7 +369,7 @@ Was pending the operator (category 1: a credential and how it is stored), raised
 
 **Recommendation: C, in its `gh auth login` per-use form.** IA-5 (g) asks that authenticator content be protected from disclosure, and SC-28(1) asks for cryptographic protection at rest: C leaves nothing at rest to protect, where A keeps the token unencrypted on disk while the machine runs and B protects it only until the keyring is unlocked, then falls back to plain text silently. The operator's GitHub work by hand is occasional (merges of production changes, approvals, `plan_to_issues.py --apply`), so a sign-in with the security key per use costs about a minute each time. It puts a touch in front of an approval only when GitHub asks for re-authentication, which decision 2's brief found no GitHub rule to require for approvals. If per-use sign-in proves too slow in practice, A with its checks is the fallback, recorded as a controlled deviation from SC-28(1).
 
-### Decision 12 of 16: the agent configuration paths in the merge gate's list
+### Decision 12 of 17: the agent configuration paths in the merge gate's list
 
 Quotes as put to the operator in brief 296 on 2026-12-30, with the comparable practice, what each option builds and the work each leaves for later added after the answer (see the note after the recommendation).
 
@@ -397,7 +397,7 @@ Was pending the operator (category 1: a control and its change authority).
 
 The brief as put said "not checked in this session" for how comparable systems handle it, and its options gave no "what gets built" or "work later"; both were added after the answer, on 2026-12-30, at a review's finding. Neither changes the recommendation.
 
-### Decision 13 of 16: the permission that sets `MERGE_GATE_APPROVER` from OpenTofu
+### Decision 13 of 17: the permission that sets `MERGE_GATE_APPROVER` from OpenTofu
 
 Quotes read on 2026-12-30 with WebFetch, as put to the operator in brief 297.
 
@@ -424,7 +424,7 @@ Was pending the operator (category 1: a credential's permissions; category 2 for
 
 **Recommendation: A.** AC-6 asks for the accesses "necessary to accomplish assigned organizational tasks", and GitHub's table lists the organization **Variables** permission as the one that reads and writes an organization variable, so A grants exactly what decision 7's planned step needs, read-only to the plan App and write only to the apply App, as `AGENTS.md`'s rule asks. B avoids the permission but moves the approver out of OpenTofu and reopens decision 7's answer; C needs a permission of the same kind across every repository and still departs from decision 7.
 
-### Decision 14 of 16: the production paths of `russetleaf-llm-summarizer`
+### Decision 14 of 17: the production paths of `russetleaf-llm-summarizer`
 
 Quotes read on 2026-12-30 with WebFetch.
 
@@ -459,7 +459,7 @@ Every path is production except the `docs/` folder and Markdown files anywhere. 
 
 **Recommendation: B.** CM-3 a. asks that the types of controlled change be determined and documented. A default-deny list with named exceptions, as in GitHub's `*` default-owner example, leaves no folder out of the gate by omission while Phase 2 adds folders, where C relies on the list keeping up. LLM06's mitigation 6 asks a human to approve high-impact actions. The guardrails are the controls on the model's output, as `.claude/settings.json` is a control on the agents, which decision 12 gated. A's `!*.md` would let a guardrail or rubric written in Markdown through without approval, and B closes that for two more lines.
 
-### Decision 15 of 16: the production paths of `russetleaf-wordpress` beyond the image, the chart and the workflows
+### Decision 15 of 17: the production paths of `russetleaf-wordpress` beyond the image, the chart and the workflows
 
 Quotes read on 2026-12-30 with WebFetch.
 
@@ -491,7 +491,7 @@ Pending the operator (category 1: a control's design and what it gates; category
 
 **Recommendation: A.** CM-3 b. asks that controlled changes be approved "with explicit consideration for security" impact. An OpenVEX statement or a Trivy exception decides whether an image with a known vulnerability ships, which makes it a security change and, under LLM06's mitigation 6, a high-impact action a human approves. GitHub's advice to give the `CODEOWNERS` file an owner of its own applies to the gate's code: the file that decides review is itself gated. The logo is copied into the image, so it is an image path. B leaves the vulnerability exceptions and the gate open to an agent's unapproved merge, and C gates files that do not reach the site.
 
-### Decision 16 of 16: the commit the reusable merge-gate workflow checks out its tools at (answered B)
+### Decision 16 of 17: the commit the reusable merge-gate workflow checks out its tools at (answered B)
 
 Brief 300, raised on 2026-12-30 by the build of the reusable workflow in [pull request #1000](https://github.com/russetleaf/russetleaf-docs/pull/1000). Category 1: the gate is a security control, and this decides which code it runs.
 
@@ -515,6 +515,29 @@ Brief 300, raised on 2026-12-30 by the build of the reusable workflow in [pull r
 **Recommendation: B.** It is the only option that meets GitHub's "Using the commit SHA is the safest option for stability and security" and the Scorecard check, it matches the bash standard and the two companion workflows, and it keeps the gate's tool and its interface in one reviewed, pinned commit; a slower fix through Renovate is the price of every repository running reviewed gate code.
 
 **Answer (the operator, 2026-12-30): B.** The checkout takes `ref: ${{ job.workflow_sha }}`, and `tools/tests/test_merge_gate_workflow.py` checks that it is neither `github.workflow_sha` nor a branch. A fact found in the build: in `russetleaf-docs`' own pull requests, the workflow runs from its own `pull_request` and `pull_request_review` triggers, so `job.workflow_sha` is the pull request's commit and the tool comes from the pull request, as the workflow file already does (the limit the workflow's header states); in the other four repositories it comes from the caller's pinned `russetleaf-docs` commit. The change is committed on pull request #1000's branch, which the operator pushes over SSH, since the agent push App holds no **Workflows** permission.
+
+### Decision 17 of 17: the naming rule for the account `rl-operator`
+
+Quotes read on 2026-12-30 (GitHub, Ubuntu and NIST with WebFetch; the naming standard from the repository). Pending the operator (the [naming standard](../../standards/naming.md) says something it does not cover gets "a rule here first, proposed to the operator and recorded in the decision log, and only then a name"). Raised with decision 2's answer A and written out as a brief on 2026-12-30, at the review of [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202), which names the account in its comments, a variable's description and its README. Estimate: the operator's 3 minutes; unblocks about 0.5 agent hours (the naming standard's line, the decision log, and the name's PENDING marks in #202 and in the account's build, [pull request #995](https://github.com/russetleaf/russetleaf-docs/pull/995)).
+
+**The problem:** decision 2 (answered A) moves the operator's `gh` sign-in to a second workstation user account, where the operator runs rare by-hand GitHub CLI jobs out of agents' reach, signed in only for each job (decision 11, answered D). The account needs a name, and the naming standard has no rule for workstation user accounts. The proposal, held as pending in the standard's "The workstation" section, is `rl-<role>` for a workstation user account that holds one role apart from the operator's daily account, with this account named `rl-operator`. The name appears in the setup guide draft, the build in #995 and the rulesets in #202, so an answer other than the proposal renames it in those places before any of them is applied; nothing is created under the name yet.
+
+**The standard:**
+
+- The project's [naming standard](../../standards/naming.md), "General rules": "**Lower case, words joined by hyphens,** ASCII letters, digits and hyphens only, unless the system requires otherwise"; "**A name says what the thing is for,** not what runs it, who made it or what hardware it is on, so it stays true when the implementation changes"; "**No secrets, account IDs, personal names or personal email addresses** in a name"; "`russetleaf` names the project's top-level containers and identities, the few names read outside any one system [...]; `rl` names everything inside them"; and "names for things that serve the whole organization carry no site." Its preamble: "something this standard does not cover gets a rule here first, proposed to the operator and recorded in the decision log, and only then a name."
+- The same standard, "WordPress": "**Users:** `rl-<role>` (`rl-admin`), named by the role, never the person". The standard's one existing rule for user accounts inside a system names them by role with the project code.
+- Ubuntu, [useradd(8)](https://manpages.ubuntu.com/manpages/noble/man8/useradd.8.html), "Caveats": "Usernames may contain only lower and upper case letters, digits, underscores, or dashes." and "Usernames may only be up to 32 characters long."
+- GitHub, [Types of GitHub accounts](https://docs.github.com/en/get-started/learning-about-github/types-of-github-accounts): "Every person who uses GitHub signs in to a user account."; "User accounts are intended for humans, but you can create accounts to automate activity on GitHub." and "This type of account is called a machine user." The workstation account is not a GitHub account: in it the operator signs in to `gh` as the operator's own personal account, so the name must not read as a second GitHub account or a machine user.
+- NIST SP 800-53 Rev. 5, [AC-2 Account Management](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-2/): "Define and document the types of accounts allowed and specifically prohibited for use within the system;" and "Require [Assignment: organization-defined prerequisites and criteria] for group and role membership;".
+- How comparable systems handle it: no industry standard for naming a workstation user account was found (searched: NIST SP 800-53 AC-2 and Ubuntu's `useradd` manual page; the CIS Benchmarks were not searched); the vendor guidance is the character and length rule above. The project's own precedent, the WordPress `rl-<role>` rule, names an account by its role.
+
+**Options:**
+
+- **A: `rl-<role>`, this account `rl-operator` (the proposal).** What gets built: the naming standard's line loses "pending the operator"; a decision-log row; the PENDING marks removed from #202 and #995. Cost: about 0.5 agent hours; $0. Risk: "operator" names the person's role rather than the account's narrow purpose (by-hand `gh` jobs), so a second account with another purpose needs its own role word; within `useradd`'s limit (11 characters, lower case and a hyphen). Work later: none. Departure: none; it follows the WordPress rule's form and the general rules.
+- **B: `rl-<purpose>`, this account `rl-github`.** What gets built: the rule names the account by the job it is for; `rl-operator` renamed to `rl-github` in the naming standard, #202, #995, the setup guide draft and the documents that name it. Cost: about 1 agent hour; $0. Risk: the name reads as a GitHub account or a machine user, which it is not (GitHub's "machine user"), and stops being true if the account is later used for another by-hand job, such as `plan_to_issues.py --apply`'s issue and Projects writes, which this spec already places in that account. Work later: a rename if the account's use widens. Departure: none.
+- **C: no rule; the plain name `operator`, without the project code.** What gets built: the standard records `operator` as a one-off name; the same renames as B. Cost: about 1 agent hour; $0. Risk: the name carries no project code, so it is not recognizable as the project's in `/etc/passwd`, logs and `sudo` prompts beside the system's own accounts. Work later: a rule still needed for any second such account. Departure: from the naming standard's general rule that `rl` names everything inside the project's containers.
+
+**Recommendation: A.** The naming standard asks for lower case, hyphens and a name that "says what the thing is for", and its one rule for user accounts inside a system is `rl-<role>`, "named by the role, never the person"; `rl-operator` follows it, holds no personal name, and is within `useradd`'s "only lower and upper case letters, digits, underscores, or dashes" and 32 characters. AC-2 asks that account types be defined and documented, which the rule does for second workstation accounts. B's name would read as a GitHub machine user, and C drops the project code.
 
 ## Tasks
 
