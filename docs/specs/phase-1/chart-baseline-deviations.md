@@ -1,7 +1,7 @@
 # Spec: Chart baseline deviations with no requirement found
 
 > [!IMPORTANT]
-> Drafted on 2026-12-29 without the operator, from the 22 rows marked "requirement not found" in the statement of applicability's [third-party charts' deviations](../../security/controls-matrix.md#accepted-configuration-deviations-third-party-charts), two of them (S4 and R3) from [`russetleaf-gitops` pull request #58](https://github.com/russetleaf/russetleaf-gitops/pull/58). Every decision below is pending. The passages were read on 2026-12-29; the briefs have not yet been through the verifier.
+> Drafted on 2026-12-29 without the operator, from the 22 rows marked "requirement not found" in the statement of applicability's [third-party charts' deviations](../../security/controls-matrix.md#accepted-configuration-deviations-third-party-charts), two of them (S4 and R3) from [`russetleaf-gitops` pull request #58](https://github.com/russetleaf/russetleaf-gitops/pull/58). Every decision below is pending. The passages were read on 2026-12-29, and the verifier checked the briefs on 2026-12-29.
 
 - **Issue:** none (work outside a plan step, part of [improvement I1-133](../../phase-1-russetleaf-dev/improvements.md)'s sweep)
 - **Plan:** the rule "Accepted deviations are recorded as controlled" in `AGENTS.md`, and "A departure from a standard is the operator's decision"

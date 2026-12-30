@@ -78,7 +78,9 @@ nav:
       - Forensics drill on EKS: runbooks/forensics-drill-eks.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
+      - Roll back Kyverno when it blocks deployments: runbooks/rollback-kyverno.md
       - Rollback drill on EKS: runbooks/rollback-drill-eks.md
+      - Sign-in to the cluster is lost: runbooks/lost-access.md
   - Exercise program: exercises.md
   - Chaos experiments:
       - "Node disk fill": chaos/node-disk-fill.md
@@ -122,6 +124,8 @@ nav:
           - Server network and WireGuard: phase-1-russetleaf-dev/setup/server-network.md
           - Preparing the Talos nodes: phase-1-russetleaf-dev/setup/talos-nodes.md
           - Cloudflare Zero Trust and the OpenTofu API token: phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md
+          - Google for Dex (OAuth client, service account and groups): phase-1-russetleaf-dev/setup/google-dex.md
+          - Portal app for Backstage (step 8.3): phase-1-russetleaf-dev/setup/github-portal-app.md
       - Decisions:
           - "1001 No service mesh (Istio not used)": phase-1-russetleaf-dev/adr/1001-no-service-mesh.md
           - "1002 Media on S3, code in the image (not EFS)": phase-1-russetleaf-dev/adr/1002-s3-media-not-efs.md
@@ -290,6 +294,7 @@ nav:
       - "Phase 1: Naming rules across providers": specs/phase-1/naming-cross-provider.md
       - "Phase 1: Chart baseline deviations with no requirement found": specs/phase-1/chart-baseline-deviations.md
       - "Phase 1 project work: Agent push credential": specs/phase-1/agent-push-credential.md
+      - "Phase 1 project work: The AGENTS.md restructure": specs/phase-1/agents-md-restructure.md
       - "Phase 2 step 1.1: The russetleaf-llm-summarizer repo": specs/phase-2/1.1-summarizer-repo.md
       - "Phase 2 step 1.1b: Agent workspace and guardrails": specs/phase-2/1.1b-agent-workspace.md
       - "Phase 2 step 1.2: AWS resources for the AI pipeline": specs/phase-2/1.2-aws-ai-resources.md
