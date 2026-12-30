@@ -52,7 +52,7 @@ How much breaks depends on the change:
 - **A Corefile that parses but whose new listener fails** (for example `health` or `prometheus` moved to a port already in use): the `reload` plugin aborts and keeps the old process, but CoreDNS's page notes that the old listener is already closed, so "the health endpoint is broken"; the liveness probe on `/health` (port 8080) then restarts the pods, and each restarted pod reads the new Corefile. Treat it as the Corefile case above.
 - **CoreDNS's objects deleted** (pruned by a `talosctl upgrade-k8s`): no DNS at all.
 
-After step 4.7, `kubectl` signs in through Dex at `https://login.russetleaf.dev`, which depends on the cluster's own DNS through Cloudflare Tunnel; a token already cached keeps working until it expires (within the hour). If sign-in fails, use the break-glass admin kubeconfig as `docs/runbooks/lost-access.md` sets out (planned, step 4.7).
+After step 4.7, `kubectl` signs in through Dex at `https://login.russetleaf.dev`, which depends on the cluster's own DNS through Cloudflare Tunnel; a token already cached keeps working until it expires (within the hour). If sign-in fails, use the break-glass admin kubeconfig as the [lost-access runbook](lost-access.md) sets out (planned, step 4.7).
 
 ## Checks
 
