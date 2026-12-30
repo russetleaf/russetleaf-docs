@@ -1,7 +1,7 @@
 # Setup guide: AWS Well-Architected review
 
 > [!WARNING]
-> **Draft, not yet carried out.** Written on 2026-12-28 from AWS's pages and checked once by the verifier; the procedure has never been followed, so every label marked "not documented" below is a guess until the screen confirms it. It also uses names the naming standard does not cover yet (the permission set `well-architected`, the tag `ManagedBy=console`, the tags `Site=shared` and `Env=shared` on this workload, and the milestone names `<YYYY-MM-DD>-before-fixes` and `<YYYY-MM-DD>-after-fixes`), proposed to the operator and pending a naming decision. The guide stays out of the docs site's navigation until those names are approved and the guide is checked again; it is not handed to the operator before then.
+> **Draft, not yet carried out.** Written on 2026-12-28 from AWS's pages and checked once by the verifier; the procedure has never been followed, so every label marked "not documented" below is a guess until the screen confirms it. It also uses names the naming standard does not cover yet (the permission set `well-architected`, the tag `ManagedBy=console`, the tags `Site=shared` and `Env=shared` on this workload, and the milestone names `<YYYY-MM-DD>-before-fixes` and `<YYYY-MM-DD>-after-fixes`), proposed to the operator and pending a naming decision ([step 9.2 spec](../../specs/phase-1/9.2-documentation.md#for-the-build)); each use below is marked "name pending". Where the PDF report is kept after the summary is pending the operator too. The guide stays out of the docs site's navigation until those names are approved and the guide is checked again; it is not handed to the operator before then.
 
 The procedure that reviews the project's design against the AWS Well-Architected Framework in the free AWS Well-Architected Tool (Phase 1 [step 9.2](../plan.md#step-92-documentation-and-polish), then yearly, as the plan's [ongoing operations](../plan.md#ongoing-operations-after-the-build) set). The review is one workload, `rl-org-platform-review`, in the Security Tooling account, `russetleaf-security-tooling`, in the US East (N. Virginia) Region (`us-east-1`), answered Security pillar first; a milestone keeps its state before any fix, for the next year's comparison; and only a Markdown summary goes into the repository, the PDF report staying outside it ([step 9.2 spec](../../specs/phase-1/9.2-documentation.md#decisions), decisions 1 and 2). The reasons for the review are in [ADR 1019](../adr/1019-aws-multi-account-sra.md) and the design's [account- and resource-level best practices](../design.md#account--and-resource-level-best-practices).
 
@@ -19,7 +19,7 @@ Have these ready:
 
 - **The workstation** set up by `scripts/workstation/setup-ubuntu.sh`, with the AWS CLI v2, a clone of `russetleaf-docs` and Firefox.
 - **The AWS CLI profile** `rl-security-readonly`, from the [AWS management account setup guide](aws-management-account.md#part-3-workstation-profiles-for-every-account-step-20), Part 3.
-- **The `well-architected` permission set,** applied from `russetleaf-infra/envs/org` and assigned to the operator in `russetleaf-security-tooling` only. Part 1 checks that it is there. Before the first run, its actions are compared with the AWS managed policy `WellArchitectedConsoleFullAccess`, since AWS warns that a policy narrower than the console's minimum "won't function as intended" ([identity-based policy examples](https://docs.aws.amazon.com/wellarchitected/latest/userguide/security_iam_id-based-policy-examples.html)); a missing action shows as an `AccessDeniedException` ([If something goes wrong](#if-something-goes-wrong)).
+- **The `well-architected` permission set** (name pending, the warning at the top), applied from `russetleaf-infra/envs/org` and assigned to the operator in `russetleaf-security-tooling` only. Part 1 checks that it is there. Before the first run, its actions are compared with the AWS managed policy `WellArchitectedConsoleFullAccess`, since AWS warns that a policy narrower than the console's minimum "won't function as intended" ([identity-based policy examples](https://docs.aws.amazon.com/wellarchitected/latest/userguide/security_iam_id-based-policy-examples.html)); a missing action shows as an `AccessDeniedException` ([If something goes wrong](#if-something-goes-wrong)).
 - **The design documents open** in a second browser tab, to answer from: the [Phase 1 design](../design.md), the [statement of applicability](../../security/controls-matrix.md), the [threat model](../../security/threat-model.md), the [runbook index](../../runbooks.md) and the [improvements list](../improvements.md).
 - **About 6 to 10 hours** for the first review, over several sittings. The number of questions is an estimate (about 60 across six pillars), not checked against AWS's pages. The tool saves each answer, so a sitting can end at any question (Part 3).
 
@@ -52,13 +52,13 @@ Read-only steps that confirm which account and permission set the review uses, a
 
 3. **Check the permission set in the access portal:** open `https://russetleaf.awsapps.com/start` in Firefox (signed in by step 1), choose the **Accounts** tab, and select `russetleaf-security-tooling` to expand it.
 
-    Expected: the account lists the project's permission sets for it, `admin`, `break-glass`, `read-only` and `well-architected` (a fact of the project's configuration, not of AWS's documentation). If `well-architected` is missing, the change in `russetleaf-infra/envs/org` has not been applied: stop here, since `admin` is far broader than the review needs and the management account runs nothing ([ADR 1019](../adr/1019-aws-multi-account-sra.md)).
+    Expected: the account lists the project's permission sets for it, `admin`, `break-glass`, `read-only` and `well-architected` (name pending) (a fact of the project's configuration, not of AWS's documentation). If `well-architected` is missing, the change in `russetleaf-infra/envs/org` has not been applied: stop here, since `admin` is far broader than the review needs and the management account runs nothing ([ADR 1019](../adr/1019-aws-multi-account-sra.md)).
 
 ## Part 2: Define the workload
 
 Done once, at the first review. AWS's page: [Defining a workload in AWS WA Tool](https://docs.aws.amazon.com/wellarchitected/latest/userguide/define-workload.html).
 
-1. **Open the console in Security Tooling:** in the access portal's **Accounts** tab, under `russetleaf-security-tooling`, choose `well-architected`.
+1. **Open the console in Security Tooling:** in the access portal's **Accounts** tab, under `russetleaf-security-tooling`, choose `well-architected` (name pending).
 
     Expected: the AWS Management Console opens (AWS documents only that the console opens, not in which Region). Check the Region selector in the navigation bar: if it does not show **United States (N. Virginia)**, choose that Region, since a workload belongs to the Region it is defined in. The account menu shows the role and the account; whether it shows the account's name or its ID is not documented, and an ID shown there is never copied anywhere.
 
@@ -110,7 +110,7 @@ Done once, at the first review. AWS's page: [Defining a workload in AWS WA Tool]
       --query 'Workload.PillarPriorities' --output text
     ```
 
-    Expected: the four tags, `"Env": "shared"`, `"ManagedBy": "console"`, `"Project": "russetleaf"` and `"Site": "shared"`, in the order the API returns them (not necessarily this one); then `rl-org-platform-review`, `platform operator`, `PRODUCTION` and `0` on one line, separated by tabs (no account ID recorded); then the pillar identifiers with `security` first. If `security` is not first, edit the workload (**Workloads**, select it, **Edit**, then **Save**) and set the order there; the control is not documented.
+    Expected: the four tags, `"Env": "shared"`, `"ManagedBy": "console"`, `"Project": "russetleaf"` and `"Site": "shared"` (the values of `Env`, `ManagedBy` and `Site` pending, the warning at the top), in the order the API returns them (not necessarily this one); then `rl-org-platform-review`, `platform operator`, `PRODUCTION` and `0` on one line, separated by tabs (no account ID recorded); then the pillar identifiers with `security` first. If `security` is not first, edit the workload (**Workloads**, select it, **Edit**, then **Save**) and set the order there; the control is not documented.
 
 ## Part 3: Answer the questions, the security pillar first
 
@@ -177,7 +177,7 @@ AWS's pages: the tutorial's step 3, and [Generate a workload report in AWS Well-
 
 3. **Generate the report:** in the left navigation pane, choose **Workloads**, select `rl-org-platform-review` and choose **View details**; select the **AWS Well-Architected Framework** lens and choose **Generate report**, then download it.
 
-    Expected: a PDF in `~/Downloads/`. AWS documents its contents: "The report contains your responses to the workload questions, your notes, and the current number of high and medium risks identified", with each question's improvement plan where risks were found. Whether it also prints the workload's properties (the review owner, the Regions, any account IDs) is not documented. Keep it outside the repository (decision 2A), and never attach it to an issue or a pull request.
+    Expected: a PDF in `~/Downloads/`. AWS documents its contents: "The report contains your responses to the workload questions, your notes, and the current number of high and medium risks identified", with each question's improvement plan where risks were found. Whether it also prints the workload's properties (the review owner, the Regions, any account IDs) is not documented. Keep it outside the repository (decision 2A), and never attach it to an issue or a pull request. Where it is kept once the summary is written is pending the operator ([step 9.2 spec](../../specs/phase-1/9.2-documentation.md#for-the-build)).
 
 ## Part 6: Write the summary
 
