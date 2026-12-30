@@ -270,9 +270,9 @@ GitHub CLI's pages: [`gh auth logout`](https://cli.github.com/manual/gh_auth_log
 
 ### A rare `gh` job in `rl-operator`
 
-Carry out steps 4 to 10 each time a by-hand `gh` job is needed; nothing is stored between jobs. While the job runs, a terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` keeps the token in `~rl-operator/.config/gh/hosts.yml` (mode `0600`, in the `0750` home folder) until step 9 signs out and revokes it.
+Carry out steps 1 to 7 each time a by-hand `gh` job is needed; nothing is stored between jobs. While the job runs, a terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` keeps the token in `~rl-operator/.config/gh/hosts.yml` (mode `0600`, in the `0750` home folder) until step 6 signs out and revokes it.
 
-4. **Open a terminal as `rl-operator`.** `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
+1. **Open a terminal as `rl-operator`.** `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
 
     ```bash
     sudo -iu rl-operator
@@ -280,7 +280,7 @@ Carry out steps 4 to 10 each time a by-hand `gh` job is needed; nothing is store
 
     **Expected:** the prompt changes to `rl-operator@` and the workstation's host name.
 
-5. **Check the terminal** (read-only), in that terminal:
+2. **Check the terminal** (read-only), in that terminal:
 
     ```bash
     whoami
@@ -288,9 +288,9 @@ Carry out steps 4 to 10 each time a by-hand `gh` job is needed; nothing is store
     gh auth status 2>&1 | head -n 1
     ```
 
-    **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text). If `gh` reports a sign-in, a previous job was not signed out: carry out steps 9 and 10 first.
+    **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text). If `gh` reports a sign-in, a previous job was not signed out: carry out steps 6 and 7 first.
 
-6. **Sign `gh` in as the operator,** in the same terminal. `gh` asks for its minimum scopes, "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." ([`gh auth login`](https://cli.github.com/manual/gh_auth_login)), which Part 8's checks need and no more; add `--scopes admin:org` only for a job whose own steps say it reads or changes organization settings:
+3. **Sign `gh` in as the operator,** in the same terminal. `gh` asks for its minimum scopes, "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." ([`gh auth login`](https://cli.github.com/manual/gh_auth_login)), which Part 8's checks need and no more; add `--scopes admin:org` only for a job whose own steps say it reads or changes organization settings:
 
     ```bash
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
@@ -298,7 +298,7 @@ Carry out steps 4 to 10 each time a by-hand `gh` job is needed; nothing is store
 
     `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.` and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual).
 
-7. **Check the sign-in,** in the same terminal; the file's contents are never shown:
+4. **Check the sign-in,** in the same terminal; the file's contents are never shown:
 
     ```bash
     gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
@@ -308,8 +308,9 @@ Carry out steps 4 to 10 each time a by-hand `gh` job is needed; nothing is store
 
     **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`; and the operator's login with the same `id` as Part 4, step 1.
 
-8. **Run the job,** in the same terminal. **Expected:** the result the job's own steps give.
-9. **Sign out,** in the same terminal; this revokes the token on GitHub:
+5. **Run the job,** in the same terminal. **Expected:** the result the job's own steps give.
+
+6. **Sign out,** in the same terminal; this revokes the token on GitHub:
 
     ```bash
     gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
@@ -317,20 +318,20 @@ Carry out steps 4 to 10 each time a by-hand `gh` job is needed; nothing is store
 
     **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual). If the command exits with an error instead, the token was not revoked and is still stored: if revocation fails, `gh` keeps the local credentials so the logout can be retried ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)). Check the network and run the block again; do not use `--no-revoke`, and do not type `exit` until this step succeeds.
 
-10. **Check that nothing is stored,** in the same terminal; no token is shown:
+7. **Check that nothing is stored,** in the same terminal; no token is shown:
 
     ```bash
     gh auth status 2>&1 | head -n 1
     if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
     ```
 
-    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text), and `hosts.yml: no token`. If a token is left, run step 9 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text), and `hosts.yml: no token`. If a token is left, run step 6 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
 
 ## Part 8: Apply the `merge-gate` rulesets
 
 **Apply order:** the `merge-gate` rulesets are applied last, only once the account `rl-operator` is in force (Parts 5 and 7) and the ruleset `agent-branches` (agent push credential spec, decision 3) is active in every repository, and once the check runs with `--operator-prs pass`. Under decision 8, answered A, the rulesets keep no bypass actor and the check itself passes the operator's own pull requests (authored by the operator's ID, from a branch outside `agent/`); GitHub does not let an author approve their own pull request, so applied earlier, they would block every production pull request the operator opens. [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202) enforces the order: while the OpenTofu variable `merge_gate_operator_path_ready` is false, no `merge-gate` ruleset is created. A later `russetleaf-infra` pull request, opened by an agent once step 1's checks pass, sets it to true; its number is given in the hand-off. The rulesets go on the default branch of `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra`, `russetleaf-llm-summarizer` (decision 9, answered A on 2026-12-30) and `russetleaf-wordpress`, each requiring the check `merge-gate`, in a ruleset of its own, never in the ruleset `main`. Under decision 5, answered A on 2026-12-30, the same pull request makes the agents' App `exempt` on `main-updates` in the four public repositories and `russetleaf-llm-summarizer`, so it can merge non-production pull requests while the rulesets `main` and `merge-gate`, which hold no bypass for it, still refuse its merge of a production change without the operator's approval; #202 (at commit `8867bdb`) creates that entry only while `merge_gate_operator_path_ready` is true, and its `depends_on` applies the `merge-gate` ruleset first. The merge is a production change, so it is the operator's, in the browser.
 
-1. **Check first** (read-only). Carry out Part 7, steps 4 to 7 (a terminal of `rl-operator`, signed in with `gh`'s minimum scopes; the [rules API](https://docs.github.com/en/rest/repos/rules) names no further scope for reading rulesets), then, in that terminal:
+1. **Check first** (read-only). Carry out Part 7, steps 1 to 4 (a terminal of `rl-operator`, signed in with `gh`'s minimum scopes; the [rules API](https://docs.github.com/en/rest/repos/rules) names no further scope for reading rulesets), then, in that terminal:
 
     ```bash
     for repo in russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-llm-summarizer russetleaf-wordpress; do
@@ -364,7 +365,7 @@ Carry out steps 4 to 10 each time a by-hand `gh` job is needed; nothing is store
 
     **Expected:** for each repository, `{"enforcement":"active","bypass":[],"checks":["merge-gate"]}` (keys in any order): no bypass actor at all (decision 8, answered A). If a repository shows any bypass actor, stop.
 
-6. **Sign out:** carry out Part 7, steps 9 and 10. **Expected:** as those steps give, and the prompt back in the operator's own account.
+6. **Sign out:** carry out Part 7, steps 6 and 7. **Expected:** as those steps give, and the prompt back in the operator's own account.
 
 ## Checks
 
@@ -379,9 +380,9 @@ Carry out steps 4 to 10 each time a by-hand `gh` job is needed; nothing is store
 
 - **Every production pull request the operator opens waits on `merge-gate`:** the check does not run with `--operator-prs pass`, or the pull request's branch starts with `agent/`. Check the workflow as Part 8, step 1 does; until it is fixed, disable the ruleset as the next item sets out.
 - **Every merge waits on `merge-gate`:** the workflow is not on `main` in that repository, or it fails. Open the pull request's **Checks** tab; if no `merge-gate` run exists, push the workflow to `main` over SSH; in an emergency, the operator disables the ruleset ([managing rulesets for a repository](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository)): open the repository's home page (such as `https://github.com/russetleaf/russetleaf-docs`); under the repository name, click **Settings**; in the left sidebar, under **Code, planning, and automation**, click **Rules**, then **Rulesets** (GitHub's page reads "click **Rulesets**, then click **Rulesets**"; follow the screen); on the **Rulesets** page, click `merge-gate`; set the ruleset's status to **Disabled**; at the bottom of the page, click **Save changes**. **Expected:** the **Rulesets** page shows `merge-gate` as disabled, and the pull request no longer waits on `merge-gate`. The drift check reports the change until the code matches; once the workflow is fixed, set the status back to **Active** the same way (GitHub's page names only **Disabled**, so the **Active** label is an on-screen check).
-- **Every production merge fails with no approver:** the organization variable `MERGE_GATE_APPROVER` is missing, not a number or not visible to that repository, or a repository variable of that name overrides it; run Part 4, step 6 again, in a terminal of `rl-operator` signed in with `--scopes admin:org` added (Part 7, steps 4 to 10), since reading the organization variable needs it.
+- **Every production merge fails with no approver:** the organization variable `MERGE_GATE_APPROVER` is missing, not a number or not visible to that repository, or a repository variable of that name overrides it; run Part 4, step 6 again, in a terminal of `rl-operator` signed in with `--scopes admin:org` added (Part 7, steps 1 to 7), since reading the organization variable needs it.
 - **The agents' token is refused with `403`:** the installation has not approved the permission that call needs (Part 3), or the repository is not in the installation.
-- **A by-hand `gh` job is needed and the operator's own terminal reports no sign-in:** that is intended; run the job in `rl-operator` (Part 7, steps 4 to 10), never by signing the operator's own account in again.
+- **A by-hand `gh` job is needed and the operator's own terminal reports no sign-in:** that is intended; run the job in `rl-operator` (Part 7, steps 1 to 7), never by signing the operator's own account in again.
 
 ## References
 
