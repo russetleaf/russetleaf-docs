@@ -990,7 +990,7 @@ Then **kube-bench** on the Talos cluster, by Sidero Labs' documented method ([AD
 - `PrometheusRule` cost alerts from OpenCost's metrics, labeled `team=cost` (to `#rl-costs`), with runbooks: `NamespaceDailyCostSpike` (on both clusters once Phase 3 exists).
 - A **weekly summary** workflow (scheduled GitHub Actions on the in-cluster runners) that queries OpenCost's API for the last 7 days, grouped by namespace, and posts the top items to `#rl-costs`.
 - Record the decisions in [ADR 1012](adr/1012-opencost-and-aws-billing.md).
-- A screenshot of the Grafana cost dashboard, `docs/assets/screenshots/grafana-cost.png` in `russetleaf-docs`, shown where step 9.2's screenshots are, with nothing private in view (improvement I1-90).
+- Proposed, pending the operator: a screenshot of the Grafana cost dashboard, `docs/assets/screenshots/grafana-cost.png` in `russetleaf-docs`, shown where step 9.2's screenshots are, with nothing private in view (improvement I1-90); moving it here from step 9.2 adds work to this step, so whether the move stands is the operator's decision ([step 7.3 spec](../specs/phase-1/7.3-opencost.md#scope)).
 
 **Spec:** [step 7.3 spec](../specs/phase-1/7.3-opencost.md) (draft; its decisions are pending).
 
