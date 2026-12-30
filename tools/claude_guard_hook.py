@@ -128,9 +128,12 @@ it does, `agent_app_refusal()` refuses, before the merge check:
     refused;
   - a command that names the marker; rm, mv, unlink, rmdir, shred or a find that deletes on
     ~/.config/russetleaf, a path inside it or a folder above it, relative paths taken from the
-    folder the command's own cd, pushd or popd leave (a glob, an unreadable word, or any removal
-    after a change of folder that cannot be read fails closed; `removal_refusal()`); and a file
-    tool that names the marker.
+    folder the command's own cd, pushd or popd leave (`removal_refusal()`). Caught: an operand
+    that is a plain path, a glob that could match the folder or a folder above it, an operand
+    holding another variable or a substitution, and any removal after a cd, pushd or popd whose
+    target cannot be read (`cd -`, popd, a variable, a glob). Not caught: paths the remover
+    takes from elsewhere than its own words (see the residual routes below); and a file tool
+    that names the marker.
 An `rl-agent-gh pr merge` gets the same production-change check as `gh pr merge`
 (`merge_refusal()`, read as if it were gh), so the operator still merges production changes
 while the required check of option D is built.
@@ -139,7 +142,10 @@ All of this is defense in depth, not a boundary: the hook reads the agent's own 
 and nothing more. It cannot catch a copied or re-created wrapper: any program that reads the
 App's key, or that runs gh with the operator's stored sign-in, under a name or in a form this
 hook does not know, passes, and so does any program the agent writes (python, node or another
-binary) that calls GitHub's API or deletes a file. No attempt is made to detect copies. These
+binary) that calls GitHub's API or deletes a file. Removals whose paths or folder the hook
+does not see in the remover's own words pass too, such as `... | xargs rm` (the paths come
+from standard input) and `env -C <dir> rm <path>` (env changes the folder, so a relative path
+is checked against the wrong one). No attempt is made to detect copies or close these. These
 residual routes are why the operator's own gh sign-in must leave the agents' reach, which is
 a pending decision brief for the operator (agent-merge-gate spec); until then, the control is
 on GitHub's side: the agents act as the App, which holds no bypass, and the required check of
