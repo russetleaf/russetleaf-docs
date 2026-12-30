@@ -17,6 +17,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-27):** the standard change catalog listed patch updates of platform charts with those of GitHub Actions and the `.mise.toml` tools, but the shared Renovate preset auto-merges only the last two, and a platform chart's patch can touch Cilium or Argo CD, which this ADR rates high risk. Platform chart patches are normal changes, merged by the operator; the catalog row is corrected.
 
+> **Update ([decision log](../plan.md#decision-log), 2026-12-30):** the operator answered D to decision brief 259 ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 1): background coding agents are to open and merge pull requests as a GitHub App of their own, never through the operator's sign-in, and a required check `merge-gate` in each repository is to refuse a production change's merge until the operator's approving review covers the pull request's head commit, with no bypass for the App. Once applied, the normal change's change authority (the operator's merge) is enforced by GitHub for agents' pull requests, rather than by the agents' instructions and the guard hook alone, and the separation of duties below gains a separation between the operator and the agents, though still not a second person. How the operator's own pull requests pass, and so whether a required check gains a bypass list, is the spec's pending decision 8; until it is applied, this ADR stands as written.
+
 ## Context
 
 Changes are the most common cause of outages and security regressions in a working system, which is why the main frameworks the project follows all require a defined change process:
