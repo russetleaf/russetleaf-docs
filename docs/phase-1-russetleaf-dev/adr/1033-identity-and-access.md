@@ -65,7 +65,7 @@ Workload identity was well covered (projected service-account tokens off by defa
 **The standard:**
 
 - NIST SP 800-53 Rev. 5, IA-2 Identification and Authentication (Organizational Users) ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/ia/ia-2/), read 2026-12-29): "Uniquely identify and authenticate organizational users and associate that unique identification with processes acting on behalf of those users."
-- Kubernetes, [Authenticating](https://kubernetes.io/docs/reference/access-authn-authz/authentication/), read 2026-12-29: the authentication configuration file is "Stable since Kubernetes v1.34" and "You can no longer disable or opt out of this feature or behavior (it is locked)"; "Kubernetes _webhook authentication_ is a mechanism to make an HTTP callout for verifying bearer tokens."
+- Kubernetes, [Authenticating](https://kubernetes.io/docs/reference/access-authn-authz/authentication/), read 2026-12-29: the authentication configuration file is "Stable since Kubernetes v1.34" and "You can no longer disable or opt out of this feature or behavior (it is locked)"; "Kubernetes *webhook authentication* is a mechanism to make an HTTP callout for verifying bearer tokens."
 - Sidero Labs, [Talos v1.15.0 release notes](https://github.com/siderolabs/talos/releases/tag/v1.15.0), read 2026-12-29: "The new `KubeAuthenticationWebhookConfig` document configures webhook token authentication".
 
 **Options:**
