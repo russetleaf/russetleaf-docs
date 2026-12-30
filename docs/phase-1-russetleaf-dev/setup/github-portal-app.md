@@ -307,14 +307,119 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
 
 ## If something goes wrong
 
-- **The key is lost or may have leaked** (the item deleted, the download copied elsewhere, the key shown on a screen or in a log): on the App's **Credentials** → **Key pairs** page, click **New key**; replace the item's note as in Part 5, step 3 (delete the old item first), check it as in step 4, and put it in Secrets Manager as in Part 7; then, next to the old key, click **Delete** and confirm with **Delete**. GitHub requires a new key before the old one can be deleted: "If your GitHub App has only one key, you will need to generate a new key before deleting the old key."
-- **The client secret may have leaked** (**PENDING decision 5**), in this order, keeping the old secret and its item until the new one is checked:
-    1. Generate a new client secret (Part 3, step 3), leaving the old one in place.
-    2. Save the new secret to a new Bitwarden item, by Part 5, steps 5 and 6, which create a second item named `GitHub russetleaf-portal - client secret` beside the old one.
-    3. Check the new item by Part 5, step 7, with the new item selected: in that step's command, replace `'[.[] | select(.name == $n)]'` with `'[.[] | select(.name == $n)] | sort_by(.revisionDate) | reverse'`, so that `.[0]` is the newer item. **Expected:** as in that step, except `2 item(s) named GitHub russetleaf-portal - client secret`.
-    4. Delete the old secret on the App's page where Part 3, step 3 generated it. The button is not documented: it is beside the old secret, which GitHub lists with the new one (identify the old one by its creation date or the characters GitHub shows of it, also undocumented), and its text is likely **Delete**; if a dialog asks to confirm, follow its labels on the screen and record them here. Then repeat the check of step 3 with `sort_by(.revisionDate)` alone, without `| reverse`, so that `.[0]` is the old item. **Expected:** its `item secret:` line now prints the `wrong secret:` code that Part 5, step 7 recorded, showing that GitHub refuses the old value (when that check was inconclusive, this one is too).
-    5. Delete the old item, the older of the two: `bw delete item "$(bw list items --search 'GitHub russetleaf-portal - client secret' | jq -r '[.[] | select(.name == "GitHub russetleaf-portal - client secret")] | sort_by(.revisionDate) | .[0].id')"`, then `bw sync`, and run Part 5, step 7 unchanged. **Expected:** `1 item(s) named GitHub russetleaf-portal - client secret` and the results of that step.
-    6. Put the new secret in Secrets Manager (Part 7).
+- **The key is lost or may have leaked** (the item deleted, the download copied elsewhere, the key shown on a screen or in a log), in this order, keeping the old key on GitHub until the new one is checked and in Secrets Manager. The old item is first renamed to `GitHub russetleaf-portal (retired v1) - app private key`, by the [naming standard](../../standards/naming.md)'s rule for retired keys, so that exactly one item has each name at every step. Run every block in one terminal:
+    1. **Check and unlock the Bitwarden CLI** by Part 5, steps 1 and 2, as written there.
+    2. **Rename the old item** to its retired name, its ID found by its exact current name in the same block, with the date it was retired and the date to delete it added after the key in its note; the block then prints how many items have each name, and the retired key's fingerprint:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        n='GitHub russetleaf-portal - app private key'
+        r='GitHub russetleaf-portal (retired v1) - app private key'
+        ids="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n) | .id]')"
+        [ "$(jq length <<<"${ids}")" = 1 ] && id="$(jq -r '.[0]' <<<"${ids}")" && bw get item "${id}" \
+          | jq --arg r "${r}" --arg d "$(date +%F)" '.name = $r | .notes = (.notes + "\n\nRetired \($d); delete on \($d), once the new key is checked.")' \
+          | bw encode | bw edit item "${id}" >/dev/null && echo "item renamed" || echo "item NOT renamed"
+        bw sync
+        for x in "${n}" "${r}"; do bw list items --search "${x}" | jq -r --arg x "${x}" '"\([.[] | select(.name == $x)] | length) item(s) named \($x)"'; done
+        printf 'retired fingerprint: SHA256:'; bw list items --search "${r}" | jq -r --arg r "${r}" '[.[] | select(.name == $r)][0].notes // empty' \
+          | sed -n '/^-----BEGIN/,/^-----END/p' | openssl rsa -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64
+        ```
+
+        **Expected:** `item renamed`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal - app private key`, `1 item(s) named GitHub russetleaf-portal (retired v1) - app private key`, and a `retired fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the old key; note which key on that page it matches, since step 6 deletes that one. If the item was lost, the block prints `item NOT renamed` and `0 item(s)` for both names: go on, and skip steps 7 and 8. If it prints `item NOT renamed` with `2 item(s)` or more for the current name, stop: the vault holds more than one item by that name, and the operator decides which one is the key in use before going on.
+    3. **Generate the new key** by Part 3, step 2, as written there, leaving the old key in place. GitHub requires this before the old key can be deleted: "If your GitHub App has only one key, you will need to generate a new key before deleting the old key."
+    4. **Save and check the new key** by Part 5, steps 3 and 4, as written there, then **delete the download** by Part 6. **Expected:** as in those steps, with `1 item(s) named GitHub russetleaf-portal - app private key`, and a fingerprint equal to the one the **Key pairs** page lists for the new key.
+    5. **Put the new key in Secrets Manager** by Part 7, as written there, so that Backstage has the new key before the old one is deleted. **Expected:** as in Part 7.
+    6. **Delete the old key on GitHub:** on the App's **Credentials** → **Key pairs** page (as in Part 3, step 1), next to the old key, the one whose fingerprint step 2 printed (or, when the item was lost, the one whose fingerprint differs from the one Part 5, step 4 printed), click **Delete** and confirm with **Delete**. GitHub's page does not show these buttons, so recognize them on the screen: a delete button beside the old key's fingerprint, then a confirming button in the dialog; the screen decides, and record its labels here if they differ. **Expected:** the page lists one key, the new one.
+    7. **Check that GitHub refuses the retired key:** a token is requested with the key from the retired item, as Part 5, step 4 does; only the status code is printed, and a token, if one is minted, is revoked at once:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+        r='GitHub russetleaf-portal (retired v1) - app private key'
+        item="$(bw list items --search "${r}" | jq --arg r "${r}" '[.[] | select(.name == $r)]')"
+        jq -r --arg r "${r}" '"\(length) item(s) named \($r)"' <<<"${item}"
+        cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
+        iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
+        now="$(date +%s)"
+        hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+        sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign <(jq -r '.[0].notes' <<<"${item}" | sed -n '/^-----BEGIN/,/^-----END/p') | b64url)"
+        resp="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+          | curl -s -w '\n%{http_code}' -X POST -H 'Accept: application/vnd.github+json' --header @- \
+            "https://api.github.com/app/installations/${iid}/access_tokens")"
+        code="$(tail -n 1 <<<"${resp}")"
+        echo "retired key: ${code}"
+        if [ "${code}" = 201 ]; then
+          sed '$d' <<<"${resp}" | jq -r '.token' | sed 's/^/Authorization: Bearer /' \
+            | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
+        fi
+        ```
+
+        **Expected:** `1 item(s) named GitHub russetleaf-portal (retired v1) - app private key`, then a `retired key:` code other than `201`: `401`, which GitHub returns for a JSON Web Token it cannot verify (as **A token check fails with `401`** below says), though GitHub's page documents no code for a deleted key, so record here the code the screen shows. On `retired key: 201`, followed by `revoked: 204`, GitHub still accepts the old key: it was not deleted, so repeat step 6, then this step.
+    8. **Delete the retired item,** found by its exact retired name in the same block; the block then prints how many items have each name:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        n='GitHub russetleaf-portal - app private key'
+        r='GitHub russetleaf-portal (retired v1) - app private key'
+        ids="$(bw list items --search "${r}" | jq -c --arg r "${r}" '[.[] | select(.name == $r) | .id]')"
+        [ "$(jq length <<<"${ids}")" = 1 ] && bw delete item "$(jq -r '.[0]' <<<"${ids}")" && echo "retired item deleted" || echo "retired item NOT deleted"
+        bw sync
+        for x in "${r}" "${n}"; do bw list items --search "${x}" | jq -r --arg x "${x}" '"\([.[] | select(.name == $x)] | length) item(s) named \($x)"'; done
+        ```
+
+        **Expected:** `retired item deleted`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal (retired v1) - app private key` and `1 item(s) named GitHub russetleaf-portal - app private key`. `bw delete item` moves the item to Bitwarden's trash, which keeps it for 30 days.
+- **The client secret may have leaked** (**PENDING decision 5**), in this order, keeping the old secret on GitHub until the new one is checked and in Secrets Manager. The old item is first renamed to `GitHub russetleaf-portal (retired v1) - client secret`, by the [naming standard](../../standards/naming.md)'s rule for retired keys, so that exactly one item has each name at every step. Run every block in one terminal:
+    1. **Check and unlock the Bitwarden CLI** by Part 5, steps 1 and 2, as written there.
+    2. **Rename the old item** to its retired name, its ID found by its exact current name in the same block, with the date it was retired and the date to delete it in its notes; the block then prints how many items have each name:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        n='GitHub russetleaf-portal - client secret'
+        r='GitHub russetleaf-portal (retired v1) - client secret'
+        ids="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n) | .id]')"
+        [ "$(jq length <<<"${ids}")" = 1 ] && id="$(jq -r '.[0]' <<<"${ids}")" && bw get item "${id}" \
+          | jq --arg r "${r}" --arg d "$(date +%F)" '.name = $r | .notes = "Retired \($d); delete on \($d), once the new client secret is checked."' \
+          | bw encode | bw edit item "${id}" >/dev/null && echo "item renamed" || echo "item NOT renamed"
+        bw sync
+        for x in "${n}" "${r}"; do bw list items --search "${x}" | jq -r --arg x "${x}" '"\([.[] | select(.name == $x)] | length) item(s) named \($x)"'; done
+        ```
+
+        **Expected:** `item renamed`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal - client secret` and `1 item(s) named GitHub russetleaf-portal (retired v1) - client secret`. If it prints `item NOT renamed` and `0 item(s)` for both names, the item was lost: go on, and skip steps 7 and 8. If it prints `item NOT renamed` with `2 item(s)` or more for the current name, stop: the vault holds more than one item by that name, and the operator decides which one is the secret in use before going on.
+    3. **Generate a new client secret** by Part 3, step 3, as written there, leaving the old one in place.
+    4. **Save and check the new secret** by Part 5, steps 5, 6 and 7, as written there. **Expected:** as in those steps, with `1 item(s) named GitHub russetleaf-portal - client secret`.
+    5. **Put the new secret in Secrets Manager** by Part 7, as written there, so that Backstage has the new secret before the old one is deleted. **Expected:** as in Part 7.
+    6. **Delete the old secret on GitHub,** on the App's page where Part 3, step 3 generated the new one. The button is not documented, so recognize it on the screen: it is beside the old secret, which GitHub lists with the new one; the old one is the one with the earlier creation date, or whose characters GitHub shows differ from the new one's (also undocumented), and the button's text is likely **Delete**. If a dialog asks to confirm, follow its labels; the screen decides, and record the labels here. **Expected:** the page lists one client secret, the new one.
+    7. **Check that GitHub refuses the retired secret:** Part 5, step 7's check, run against the retired item:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        n='GitHub russetleaf-portal (retired v1) - client secret'
+        item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
+        jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end)")' <<<"${item}"
+        cid="$(jq -r '.[0].login.username' <<<"${item}")"
+        [ "${cid}" = "$(gh api apps/russetleaf-portal --jq .client_id)" ] && echo "username: the App's Client ID" || echo "username: NOT the App's Client ID"
+        jq -r '.[0].login | "user = \"\(.username):\(.password)\""' <<<"${item}" \
+          | curl -s -o /dev/null -w 'item secret: %{http_code}\n' -K - -X POST -H 'Accept: application/vnd.github+json' \
+            -d '{"access_token":"rl-portal-check-not-a-token"}' "https://api.github.com/applications/${cid}/token"
+        printf 'user = "%s:rl-portal-wrong-secret"\n' "${cid}" \
+          | curl -s -o /dev/null -w 'wrong secret: %{http_code}\n' -K - -X POST -H 'Accept: application/vnd.github+json' \
+            -d '{"access_token":"rl-portal-check-not-a-token"}' "https://api.github.com/applications/${cid}/token"
+        ```
+
+        **Expected:** `1 item(s) named GitHub russetleaf-portal (retired v1) - client secret`, `username: set; password: set`, `username: the App's Client ID`, and an `item secret:` code equal to the `wrong secret:` code on the next line, the one Part 5, step 7 recorded: GitHub now refuses the old value. When Part 5, step 7 was inconclusive, this check is too. On `item secret: 404`, GitHub still accepts the old secret: it was not deleted, so repeat step 6, then this step.
+    8. **Delete the retired item,** found by its exact retired name in the same block; the block then prints how many items have each name:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        n='GitHub russetleaf-portal - client secret'
+        r='GitHub russetleaf-portal (retired v1) - client secret'
+        ids="$(bw list items --search "${r}" | jq -c --arg r "${r}" '[.[] | select(.name == $r) | .id]')"
+        [ "$(jq length <<<"${ids}")" = 1 ] && bw delete item "$(jq -r '.[0]' <<<"${ids}")" && echo "retired item deleted" || echo "retired item NOT deleted"
+        bw sync
+        for x in "${r}" "${n}"; do bw list items --search "${x}" | jq -r --arg x "${x}" '"\([.[] | select(.name == $x)] | length) item(s) named \($x)"'; done
+        ```
+
+        **Expected:** `retired item deleted`, `Syncing complete.`, `0 item(s) named GitHub russetleaf-portal (retired v1) - client secret` and `1 item(s) named GitHub russetleaf-portal - client secret`. `bw delete item` moves the item to Bitwarden's trash, which keeps it for 30 days.
 - **A token check fails with `401`:** the Client ID or the key does not belong to this App, or the workstation's clock is wrong (the JSON Web Token is valid for minutes only); `timedatectl` shows whether the clock is synchronized.
 - **A token check fails with `404`:** the `Installation ID` field is wrong; delete the item and save it again as in Part 5, step 3.
 - **Backstage reports that no installation was found:** the App is not installed on `russetleaf` (Part 4), or Backstage's `allowedInstallationOwners`, if set, does not list `russetleaf`.
