@@ -112,14 +112,29 @@ resummarize:
   promptVersion: <bad-version>
 ```
 
-or, for a model, `model: <bad-model>` in place of `promptVersion`. The Job runs `python -m summarizer.requeue --prompt-version <bad-version>` (or `--model <bad-model>`), which queues every published post whose stored summary has that version or model in its meta (`_rl_summary_prompt_version` or `_rl_summary_model`, **PENDING**, as under the components above). The module path is the [step 2.4 spec](../specs/phase-2/2.4-summarizer-chart-and-release.md)'s; the summarizer's Python package is `russetleaf_llm_summarizer` (`src/russetleaf_llm_summarizer/` in `russetleaf-llm-summarizer`), so the path is fixed at step 2.4's build ([Gaps closed at the first drill](#gaps-closed-at-the-first-drill)). Merge the pull request. **Expected:** the Job completes:
+or, for a model, `model: <bad-model>` in place of `promptVersion`. A prompt version is the `version` field of a file in `prompts/` of `russetleaf-llm-summarizer` (the first is `summary-v1`), and a model is the name the gateway returned, as Check 3 shows them.
+
+The Job runs the re-summarize command of step 2.4 (`src/russetleaf_llm_summarizer/requeue.py`, drafted in [`russetleaf-llm-summarizer` pull request #17](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/17), not yet merged):
+
+```bash
+python -m russetleaf_llm_summarizer.requeue --prompt-version <bad-version>
+```
+
+or `--model <bad-model>` in its place. The command:
+
+- reads every published post's summary meta through WordPress's REST API (`GET /wp-json/wp/v2/posts?status=publish&_fields=id,meta`, 100 posts a page) as the summarizer's WordPress user, with its application password; it never reads a post's text or a summary's text;
+- picks the posts that have a summary and whose stored prompt version (`_rl_summary_prompt_version`) or model (`_rl_summary_model`) is exactly the one given (**PENDING**, as under the components above), so `summary-v1` does not match `summary-v10`;
+- sends `{"post_id": <id>}` for each to the summary queue, ten to a call, with the key of the sender `rl-onprem-post-requeue` (step 1.2's decision 7, **PENDING**); the summarizer then rewrites each summary as for a new post;
+- logs `<n> published posts have a summary with prompt version '<bad-version>'` (or `model '<bad-model>'`), then `queued <n> posts for a new summary`, and exits 0; it exits 1, with an `ERROR` line naming the cause, when WordPress refuses the user, a credential file is missing or SQS refuses a message, and 2 on bad arguments.
+
+Its settings come from the Job's environment: `WORDPRESS_URL` (WordPress's in-cluster URL), `WORDPRESS_USER` (default `rl-summarizer`), `SUMMARY_QUEUE_URL`, `AWS_REGION` (default `us-east-1`), and the files mounted from the Job's Secrets, `WORDPRESS_APPLICATION_PASSWORD_FILE`, `REQUEUE_ACCESS_KEY_ID_FILE` and `REQUEUE_SECRET_ACCESS_KEY_FILE`; credentials are read only from those files. With `--dry-run` it lists the matching post IDs, one per line, and sends nothing. Merge the pull request. **Expected:** the Job completes:
 
 ```bash
 kubectl -n post-summarizer wait --for=condition=complete job -l app.kubernetes.io/component=resummarize --timeout=600s
 kubectl -n post-summarizer logs -l app.kubernetes.io/component=resummarize --tail=5
 ```
 
-**Expected:** `condition met`, then a last line giving the number of posts queued, which matches the number of summaries with the bad version in Check 3. After the queue drains (the LLM dashboard's queue depth back to 0), `wordpress_posts_without_summary` is 0, and the TraceQL query of Check 3 shows only `<good-version>` or `<good-model>` on the new summaries. Remove the `resummarize` value in a follow-up pull request, so the Job is not rendered again.
+**Expected:** `condition met`, then the last line `INFO russetleaf_llm_summarizer.requeue: queued <n> posts for a new summary`, where `<n>` matches the number of summaries with the bad version in Check 3 (with no match, the last line is the count `0 published posts have a summary with ...`, and nothing is queued). After the queue drains (the LLM dashboard's queue depth back to 0), `wordpress_posts_without_summary` is 0, and the TraceQL query of Check 3 shows only `<good-version>` or `<good-model>` on the new summaries. Remove the `resummarize` value in a follow-up pull request, so the Job is not rendered again.
 
 ## Drill
 
@@ -150,6 +165,8 @@ In staging, with the [exercise program](../exercises.md)'s procedure, before thi
 - The span name `save summary` and the attributes `prompt_version` and `model` come from step 5.2's tracing work.
 - The Application names `llm-gateway` and `post-summarizer`, and the Deployment names, are taken from the draft in `russetleaf-gitops` pull request #116 and the step 2.4 spec.
 - The summary's meta keys (`_rl_summary`, `_rl_summary_model`, `_rl_summary_prompt_version`) are the [step 2.3 spec](../specs/phase-2/2.3-summarizer-code.md#decisions)'s proposal, **PENDING** the operator under its decisions 1 (the role and the plugin route that saves the keys) and 2 (their names).
-- The re-summarize command `python -m summarizer.requeue` is the [step 2.4 spec](../specs/phase-2/2.4-summarizer-chart-and-release.md)'s, but the summarizer's Python package is `russetleaf_llm_summarizer` (`src/russetleaf_llm_summarizer/`), so the module is `russetleaf_llm_summarizer.requeue` unless step 2.4's build names it otherwise; the step 2.4 build settles it and this runbook follows.
-- No prompt version exists yet: `prompts/` in `russetleaf-llm-summarizer` holds only its README, so the form of `<good-version>` and `<bad-version>` (and of the value in the summarizer's values) comes from steps 2.3 and 4.4.
+- The re-summarize command is `python -m russetleaf_llm_summarizer.requeue`, the module path of the summarizer's package (the [step 2.4 spec](../specs/phase-2/2.4-summarizer-chart-and-release.md)'s `summarizer.requeue` is its short form), as built in [`russetleaf-llm-summarizer` pull request #17](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/17), not yet merged; its flags, environment variables, log lines and exit codes above are that build's.
+- The command finds the posts through the `meta` object of WordPress's posts endpoint, so step 1.4's plugin must register the three meta keys with `show_in_rest`; that registration waits on the [step 2.3 spec](../specs/phase-2/2.3-summarizer-code.md#decisions)'s decisions 1 and 2.
+- Whether the chart's `resummarize` values offer the command's `--dry-run`, to list the posts before they are queued, comes from step 2.4's chart, not yet written.
+- The first prompt version, `summary-v1`, is in `prompts/summary-v1.yaml` on the step 2.3 branch of `russetleaf-llm-summarizer` ([pull request #3](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/3), not yet merged); later versions come from step 4.4.
 - `SummaryQualityBudgetBurn` depends on the [step 5.2 spec](../specs/phase-2/5.2-ai-observability-and-operations.md#decisions)'s decision 1, **PENDING** the operator.
