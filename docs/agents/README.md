@@ -1,6 +1,6 @@
 # Agent setup
 
-This page describes how coding agents are set up across the five RussetLeaf repos: the agents, the hooks, the skills, the state files, the layers rules live in, the size budget, and an index of every rule with where it lives. It is the place to start when adding a rule or changing how agents work. The reasoning is in the layers ADR (`docs/phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md`), and the decisions behind it in the [`AGENTS.md` restructure spec](../specs/phase-1/agents-md-restructure.md).
+This page describes how coding agents are set up across the five RussetLeaf repos: the agents, the hooks, the skills, the state files, the layers rules live in, the size budget, and an index of every rule with where it lives. It is the place to start when adding a rule or changing how agents work. The reasoning is in [ADR 1068](../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md), and the decisions behind it in the [`AGENTS.md` restructure spec](../specs/phase-1/agents-md-restructure.md).
 
 ## Shared rules for the other repos
 
@@ -39,7 +39,7 @@ Each rule lives in one layer, chosen by who needs it and when (`AGENTS.md`, "Sen
 
 ## Size budget
 
-`AGENTS.md` is kept under **24 KiB**, which leaves room under Codex's default `project_doc_max_bytes` of 32 KiB for nested files and a user's own instructions (the layers ADR (`docs/phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md`)). `tools/check_agents_size.py` runs in pre-commit and prints the size; it warns for now and becomes a failure in the change that confirms the file is under the budget. A rule that does not fit moves to another layer; it is never dropped.
+`AGENTS.md` is kept under **24 KiB**, which leaves room under Codex's default `project_doc_max_bytes` of 32 KiB for nested files and a user's own instructions ([ADR 1068](../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)). `tools/check_agents_size.py` runs in pre-commit and prints the size; it warns for now and becomes a failure in the change that confirms the file is under the budget. A rule that does not fit moves to another layer; it is never dropped.
 
 ## Agents
 
@@ -130,7 +130,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Safe to paste, with the logging wrapper | [Documentation style guide](../standards/documentation.md#setup-guides), `handoff` skill | `tools/claude_open_items_hook.py` |
 | Secrets never pass through a session | `AGENTS.md` | `tools/check_plan.py` (plans) |
 | Send each rule to its layer | `AGENTS.md` | `tools/check_agents_size.py` (size only) |
-| Size of `AGENTS.md` | This page, the layers ADR (`docs/phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md`) | `tools/check_agents_size.py` |
+| Size of `AGENTS.md` | This page, [ADR 1068](../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) | `tools/check_agents_size.py` |
 | The main session never blocks | `CLAUDE.md` | None |
 | Third-party licenses: the Kyverno library files and the four policies adapted from it under the Apache License 2.0 | `russetleaf-gitops`'s `AGENTS.md` | None |
 | Text that names a credential goes in a Markdown file | `AGENTS.md` | `tools/claude_guard_hook.py` |

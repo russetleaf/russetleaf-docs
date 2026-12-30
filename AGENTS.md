@@ -1,10 +1,10 @@
 # Instructions for working in russetleaf-docs
 
-This repo holds the RussetLeaf project's documentation (published at https://docs.russetleaf.dev), planning, ADRs, the shared tooling and the **shared rules for every coding agent and person working in the five RussetLeaf repos**. The other repos' `AGENTS.md` files hold only their own rules and point here. Rules live in layers ([agent setup README](docs/agents/README.md), which indexes every rule and where it lives; the layers ADR, `docs/phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md`):
+This repo holds the RussetLeaf project's documentation (published at https://docs.russetleaf.dev), planning, ADRs, the shared tooling and the **shared rules for every coding agent and person working in the five RussetLeaf repos**. The other repos' `AGENTS.md` files hold only their own rules and point here. Rules live in layers ([agent setup README](docs/agents/README.md), which indexes every rule and where it lives; [ADR 1068](docs/phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)):
 
 - **This file:** what every session of every tool needs.
 - **`CLAUDE.md`:** what only Claude Code can follow (pacing, usage stops, status files, the **Open items** section), below its `@AGENTS.md` import.
-- **Skills** in `.agents/skills/` (linked from `.claude/skills/`): procedures used in some turns, such as the `handoff` skill (`.agents/skills/handoff/SKILL.md`) for giving the operator steps.
+- **Skills** in `.agents/skills/` (linked from `.claude/skills/`): procedures used in some turns, such as the [`handoff` skill](.agents/skills/handoff/SKILL.md) for giving the operator steps.
 - **Standards:** the [documentation style guide](docs/standards/documentation.md), the [naming standard](docs/standards/naming.md) and the [bash script standard](docs/standards/bash.md).
 - **Hooks and checks:** rules that must hold every time; their docstrings and tests describe what they check.
 
@@ -22,7 +22,7 @@ zensical build --strict                       # broken links and anchors (in a v
 - **Once per clone:** `pre-commit install` and `vale sync`; the tools come from `scripts/workstation/setup-ubuntu.sh`.
 - **markdownlint** runs in CI (`.markdownlint-cli2.yaml`); locally it needs Docker through `sudo` (`sudo docker run --rm -v "$PWD":/workdir davidanson/markdownlint-cli2:v0.14.0`), so a coding agent, which never runs `sudo`, relies on CI's job (decision log, 2026-12-27).
 - **After editing a plan:** `tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo <owner>/russetleaf-docs` as a dry run, since it builds the GitHub issues from the plan.
-- **Size of this file:** `tools/check_agents_size.py` reports it against the 24 KiB budget (the layers ADR, `docs/phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md`).
+- **Size of this file:** `tools/check_agents_size.py` reports it against the 24 KiB budget ([ADR 1068](docs/phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)).
 
 ## Never
 
@@ -80,7 +80,7 @@ The operator decides these, each through a full decision brief (problem; the sta
 
 ### Hand-offs to the operator
 
-- **Steps for the operator follow the `handoff` skill (`.agents/skills/handoff/SKILL.md`) and the [documentation style guide's setup-guide rules](docs/standards/documentation.md#setup-guides),** in a chat session as in a guide: full steps with an **Expected** result each, never a pointer to a procedure (decision log, 2026-12-21 to 2026-12-29).
+- **Steps for the operator follow the [`handoff` skill](.agents/skills/handoff/SKILL.md) and the [documentation style guide's setup-guide rules](docs/standards/documentation.md#setup-guides),** in a chat session as in a guide: full steps with an **Expected** result each, never a pointer to a procedure (decision log, 2026-12-21 to 2026-12-29).
 - **A script that changes a system is a procedure:** before its first changing run is handed over, the verifier checks every command it calls, and the standard it implements is read in full (decision log, 2026-12-20).
 
 ### Engineering practice

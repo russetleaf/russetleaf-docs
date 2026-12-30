@@ -33,7 +33,7 @@ These rules can be followed only in Claude Code, so they live here, below the im
 
 - **Every reply ends with an Open items section:** the next three action items (or "1. None"), the line `Independent background work: <n running>`, a `Pace:` line, and the link [open-items.md](https://github.com/russetleaf/russetleaf-agent-state/blob/main/open-items.md); never a pointer to another reply. Enforced for Claude Code by `tools/claude_open_items_hook.py` (see its docstring; decision log, 2026-12-28).
 - **Agent-only turns are quiet:** a turn started only by an agent's notification, hand-back or message gets no reply or one line, unless the operator's hands are needed now (a usage stop, a closed SSH connection); decisions an agent raises go to the decision log, the spec and `open-items.md` (decision log, 2026-12-28).
-- **Hand-offs follow the `handoff` skill (`.agents/skills/handoff/SKILL.md`);** the hook checks its copy, logging and next-reply rules (see its docstring).
+- **Hand-offs follow the [`handoff` skill](.agents/skills/handoff/SKILL.md);** the hook checks its copy, logging and next-reply rules (see its docstring).
 - **Decision briefs follow the fixed form** in `AGENTS.md` ("Ask the operator first"); enforced for Claude Code by `tools/claude_open_items_hook.py`.
 - **Briefs are kept ready:** at least the next eight ranked decision briefs are written out in full in the session's scratch folder; the reply that records an answer hands the recording to an agent and gives the next brief (decision log, 2026-12-29).
 - **A reply sent back by a hook is never repeated:** the next message adds only what the hook asks for, and the agent checks what the hook checks before replying (decision log, 2026-12-29).
