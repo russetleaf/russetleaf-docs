@@ -13,6 +13,8 @@
 > - **`NamespaceDailyCostSpike`:** fires when a namespace's cost over the last 24 hours (the recording rule `namespace:opencost_hourly_cost:sum`, OpenCost's "Cost by Namespace" query, averaged and times 24) is more than **twice** its daily average over the 7 days before, and more than **5%** of the cluster's running cost over the same 24 hours, for 1 hour; routed by `team: cost` to `#rl-costs`. The floor is a share rather than a dollar figure, so it does not move when the prices change; both numbers are reviewed after the first fortnight's data.
 > - **The weekly summary:** its mechanism is decision 2 of the step 7.3 spec, still pending with the operator; the spec recommends an in-cluster `CronJob` in `opencost` (option B), which would replace this ADR's "scheduled workflow on the in-cluster runners".
 
+> **Update (2026-12-29, ADR review):** the **When to revisit** trigger "More memory on premises: Kubecost becomes affordable if its extra features are wanted" is met for memory: `rl-onprem-cp03` has 16 GB ([ADR 1020](1020-three-node-ha-onprem-cluster.md)). Whether the decision stands is pending the operator, as the brief under [Pending revisit (2026-12-29)](#pending-revisit-2026-12-29) sets out; until it is answered, the decision below stands.
+
 ## Context
 
 The design used OpenCost on both clusters (with Kubecost as an optional alternative on EKS) and AWS Budgets and Cost Anomaly Detection for the account, but:
@@ -54,6 +56,21 @@ The design used OpenCost on both clusters (with Kubecost as an optional alternat
 - aws.russetleaf.dev becomes always-on: keep OpenCost data continuously and consider Kubecost's billing reconciliation.
 - More memory on premises: Kubecost becomes affordable if its extra features are wanted.
 - Costs grow enough to justify a dedicated FinOps tool.
+
+## Pending revisit (2026-12-29)
+
+**Decision 1 of 1: does OpenCost, not Kubecost, stand now that a node has 16 GB?** (pending the operator; in the decision-brief form of AGENTS.md)
+
+**The problem.** Kubecost was rejected for its memory and for differing between sites. `rl-onprem-cp03` now has 16 GB, of which the design budgets about 11–14 GB, so the memory part of the trigger is met; its condition, "if its extra features are wanted", is not: no step asks for Kubecost's billing reconciliation or budget alerts, which the Cost Explorer report and the `NamespaceDailyCostSpike` alert (step 7.3) cover, and the on-premises cluster has no cloud bill to reconcile. Judging that a met trigger leaves the decision unchanged is the operator's.
+
+**The standard:** No industry standard found for choosing a cost allocation tool; the NIST SP 800-53 controls read for the other briefs of this review (CA-7, CP-10, RA-5) set no cost requirement. No vendor guidance was read in this session for Kubecost's memory use or license; its license would need checking against [ADR 1053](1053-open-source-tools-by-default.md) before any adoption, a decision the operator holds.
+
+**Options:**
+
+- **A: the decision stands:** OpenCost for allocation, AWS billing for actual costs; the trigger recorded as met for memory with no extra feature wanted. What gets built: this ADR's text. Cost: about 0.25 hours, $0. Risk: none new. Work later: none. Departure: none.
+- **B: evaluate Kubecost on premises.** What gets built: a license check against [ADR 1053](1053-open-source-tools-by-default.md), a trial in the kind cluster, and, if kept, its chart in place of OpenCost and step 7.3 redone (about 6–10 hours). Cost: the hours, and any license fee. Risk: more components on the main node; the two sites' cost tools differ again. Work later: one more component to update. Departure: from step 7.3's spec, and possibly from [ADR 1053](1053-open-source-tools-by-default.md).
+
+**Recommendation: A.** The trigger asks for both memory and a wanted feature, and only the memory is there; the features Kubecost would add are already covered or have nothing to act on in Phase 1.
 
 ## Open items
 

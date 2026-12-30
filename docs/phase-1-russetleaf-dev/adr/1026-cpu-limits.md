@@ -47,4 +47,4 @@ On the on-premises cluster, etcd runs on all three nodes ([ADR 1020](1020-three-
 
 - Kubernetes: ["Resource Management for Pods and Containers"](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) ("`cpu` limits are enforced by CPU throttling"; "The CPU request typically defines a weighting"), checked 2026-12-27
 - Kubernetes: ["Reserve Compute Resources for System Daemons"](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/) (`kubeReserved` and `systemReserved`), checked 2026-12-27
-- etcd: ["Metrics"](https://etcd.io/docs/v3.5/metrics/) (`wal_fsync_duration_seconds`, `leader_changes_seen_total` and `proposals_failed_total`), checked 2026-12-27
+- etcd: ["Metrics"](https://etcd.io/docs/v3.6/metrics/) (`wal_fsync_duration_seconds`, `leader_changes_seen_total` and `proposals_failed_total`), checked 2026-12-29
