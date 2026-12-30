@@ -28,11 +28,15 @@ To add a record in Cloudflare: **Account home → russetleaf.dev → DNS → Rec
 
 ## Part 2: Require two-factor authentication
 
-1. Profile picture → **Organizations** → **russetleaf** → **Settings** (under the organization name).
+1. Open `https://github.com/organizations/russetleaf/settings/profile`, the organization's settings (Profile picture → **Organizations** → **russetleaf** → **Settings**, under the organization name).
 2. In the **Security** section of the sidebar, select **Authentication security**.
-3. Under **Two-factor authentication**, select "Require two-factor authentication for everyone in your organization" and "Only allow secure two-factor methods", then **Save**, and **Confirm**. GitHub asks for a security key to confirm.
+3. Under **Two-factor authentication**, select "Require two-factor authentication for everyone in your organization" and "Only allow secure two-factor methods", then **Save**. GitHub's next two steps, word for word: "If prompted, read the information about members and outside collaborators who will be removed from the organization." "To confirm the change, click **Confirm**."
 
-Secure methods are passkeys, security keys, authenticator apps and GitHub Mobile; SMS is not. As the only owner, the operator cannot turn off two-factor authentication on the personal account while the organization requires it.
+    GitHub's documentation names no password, passkey or security-key prompt for this step. Any such prompt is an on-screen check, not a documented step: the order seen when the step is carried out is recorded here, and if the browser asks for a security key after **Confirm**, a touch of either YubiKey answers it, with no password or PIN.
+
+    **Expected:** the **Authentication security** page shows "Require two-factor authentication for everyone in your organization" selected after the reload, and no member or outside collaborator is removed, since the operator, the only member, already uses two-factor authentication.
+
+Secure methods are passkeys, security keys, authenticator apps and the GitHub mobile app; SMS is not. As the only owner, the operator cannot turn off two-factor authentication on the personal account while the organization requires it.
 
 ## Part 3: Verify russetleaf.dev for the organization
 

@@ -232,7 +232,7 @@ Recommendation re-checked 2026-12-30: the guard hook is now confirmed to fire on
 
 Answer: **A** (the operator, 2026-12-30; brief 287; decision log, 2026-12-30).
 
-**Option A built:** `omitClaudeMd: true` in `.claude/agents/verifier.md`'s frontmatter, the path of the [documentation style guide](../../standards/documentation.md#setup-guides) in both of its citations of the setup-guide rules, and a note in the [agent setup README](../../agents/README.md#agents), in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991). The operator merges it, since `.claude/agents/` is on the merge gate's path list. The trial run of the verifier, which the main session runs, follows the merge.
+**Option A built:** `omitClaudeMd: true` in `.claude/agents/verifier.md`'s frontmatter, the path of the [documentation style guide](../../standards/documentation.md#setup-guides) in both of its citations of the setup-guide rules, and a note in the [agent setup README](../../agents/README.md#agents), in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991). The operator merges it, since `.claude/agents/` is on the merge gate's path list. The trial run of the verifier followed the merge and passed on 2026-12-30: the verifier, running with `omitClaudeMd: true`, checked Part 2 of the [GitHub organization setup guide](../../phase-1-russetleaf-dev/setup/github-organization.md#part-2-require-two-factor-authentication), quoted GitHub word for word with URLs, applied the setup-guide rules, and confirmed that its own prompt carries them.
 
 ### Decision (2026-12-30): how a pull request says it is not a production change
 
@@ -343,7 +343,7 @@ Answer: **Hook workarounds: E** (the operator, 2026-12-30).
 - [x] The reorder of `AGENTS.md` and the move of the Claude-only rules into `CLAUDE.md`, built in one change: [pull request #902](https://github.com/russetleaf/russetleaf-docs/pull/902), 2026-12-30, which took `AGENTS.md` from 68,662 bytes to under the 24 KiB budget
 - [ ] Brief 286 answered E (2026-12-30) and built: the sharper refusal rule in `AGENTS.md` and the wider read-only Markdown allowance in the guard hook, with R18 and the statement of applicability, in [pull request #992](https://github.com/russetleaf/russetleaf-docs/pull/992); left: its merge, by the operator, since it changes the guard hook
 - [x] The read-only agents' `omitClaudeMd` checked, as decision 3 sets out: the field exists, and the operator [answered A](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents) on 2026-12-30: the verifier only, built in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991)
-- [ ] Brief 287's trial run of the verifier after #991 merges: its report still quotes word for word with URLs and still applies the setup-guide rules
+- [x] Brief 287's trial run of the verifier after #991 merges: its report still quotes word for word with URLs and still applies the setup-guide rules: the trial passed on 2026-12-30; the verifier, running with `omitClaudeMd: true`, checked Part 2 of the [GitHub organization setup guide](../../phase-1-russetleaf-dev/setup/github-organization.md#part-2-require-two-factor-authentication), quoted GitHub word for word with URLs, applied the [documentation style guide](../../standards/documentation.md#setup-guides)'s setup-guide rules, and confirmed that its own prompt carries those rules; its findings on Part 2 are fixed in the same change as this record
 
 ## Outcome
 
@@ -371,7 +371,7 @@ Answer: **Hook workarounds: E** (the operator, 2026-12-30).
 - **The size check's switch to a failure** (decision 4; [ADR 1068](../../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)): `AGENTS.md` is now under the 24 KiB budget, but the `agents-size` pre-commit hook and the workflow step above still run `tools/check_agents_size.py` without `--fail`, so it only warns.
 - **The shared-rule check** in `doc-checks` (decision 6): being built.
 - **The README's generated part** (decision 6, "generated in part from the files so it cannot drift"): being built.
-- **`omitClaudeMd` for the read-only agents:** [answered A](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents) by the operator on 2026-12-30 (brief 287); option A is built in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991), which the operator merges, and a trial run of the verifier follows the merge.
+- **`omitClaudeMd` for the read-only agents:** [answered A](#pending-decision-2026-12-30-omitclaudemd-for-the-read-only-agents) by the operator on 2026-12-30 (brief 287); option A is built in [pull request #991](https://github.com/russetleaf/russetleaf-docs/pull/991), which the operator merges; the trial run of the verifier passed on 2026-12-30 (see [Tasks](#tasks)).
 
 ## Test
 
