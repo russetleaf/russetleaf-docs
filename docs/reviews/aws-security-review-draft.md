@@ -218,7 +218,7 @@ aws iam list-users --query 'Users[].UserName' --output text
 
 Each test's manifest is the one used on premises, tried there first; each is removed by its cleanup line.
 
-- **Fork bomb:** a test pod runs a fork bomb and stops at the PID limit set by `settings.kubernetes.pod-pids-limit`; the node stays `Ready`. Cleanup: `kubectl --context rl-use1 -n default delete pod rl-review-forkbomb`.
+- **Fork bomb:** a test pod `rl-review-forkbomb`, in a test namespace `rl-review` (name pending the naming standard) with restricted Pod Security and default-deny, runs a fork bomb and stops at the PID limit set by `settings.kubernetes.pod-pids-limit`; the node stays `Ready`. Cleanup: `kubectl --context rl-use1 delete namespace rl-review`.
 - **Persistence alarm:** a CronJob created by hand (`kubectl --context rl-use1 -n default create cronjob rl-review-cron --image=<curl image, from the build> --schedule='*/5 * * * *' -- true`) raises `KubeWorkloadCreatedOutsideArgoCD`, its CloudWatch alarm reaching Slack; the alarm's state is read with `aws cloudwatch describe-alarms --alarm-names <the alarm's name, from the build> --query 'MetricAlarms[].{name:AlarmName,state:StateValue,since:StateUpdatedTimestamp}'`. If Kyverno refuses the CronJob before it is stored, the on-premises try records which object the test uses instead. Cleanup: `kubectl --context rl-use1 -n default delete cronjob rl-review-cron`.
 - **Impersonation:** Kyverno rejects a Role that grants `impersonate` (`kubectl --context rl-use1 apply --dry-run=server -f <the on-premises test Role>`). Without the file, the same Role is `kubectl --context rl-use1 -n default create role rl-review-impersonate --verb=impersonate --resource=users --dry-run=server`; the kubectl reference documents `--verb`, `--resource` and `--dry-run=server` but does not list which verbs and resources it accepts, so this form is tried on premises first.
 - **Exfiltration test:** the on-premises test, run from a WordPress pod, is blocked.
@@ -306,6 +306,8 @@ The cluster under audit-log monitoring: in the GuardDuty console, **Protection p
 
 ### Part C18: AWS WAF at the edge and the ALB
 
+The web ACLs are `rl-aws-edge` at the edge ([step 1.2 spec](../specs/phase-3/1.2-always-on-edge.md)) and `rl-aws-alb` on the ALB ([step 1.7 spec](../specs/phase-3/1.7-app-resources-and-permissions.md)) (names pending the naming standard); the rules are `rl-aws-wp-login-rate`, the rate-based rule on `/wp-login.php`, and `rl-aws-xmlrpc-block`, the block on `/xmlrpc.php` (names pending the naming standard).
+
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://aws.russetleaf.dev/xmlrpc.php
 for i in $(seq 1 <the rule's limit plus 10, from the build>); do curl -s -o /dev/null -w '%{http_code} ' https://aws.russetleaf.dev/wp-login.php; done; echo
@@ -323,7 +325,7 @@ aws wafv2 get-sampled-requests --web-acl-arn <ALB web ACL ARN, from the build> -
 
 The Route 53 zone shows under the Free plan: in the CloudFront console, the distribution's plan page ([ADR 3009](../phase-3-aws-russetleaf-dev/adr/3009-edge-waf-on-cloudfront-free-plan.md); the path is checked by the verifier).
 
-- **Expected:** `403` for `/xmlrpc.php`; `/wp-login.php` answers `200` until the limit, then `403` or `429`; the edge web ACL attached to the distribution; the ALB web ACL attached to the ALB; the `/xmlrpc.php` and `/wp-login.php` rules present in both web ACLs; the ALB's sampled requests listed for its rules (none blocked is expected while the edge blocks first); the zone under the plan.
+- **Expected:** `403` for `/xmlrpc.php`; `/wp-login.php` answers `200` until the limit, then `403` or `429`; the edge web ACL attached to the distribution; the ALB web ACL attached to the ALB; the `rl-aws-xmlrpc-block` and `rl-aws-wp-login-rate` rules present in both `rl-aws-edge` and `rl-aws-alb`; the ALB's sampled requests listed for its rules (none blocked is expected while the edge blocks first); the zone under the plan.
 - **Result:**
 - **Evidence:** E18.
 
@@ -401,7 +403,7 @@ gh run list -R russetleaf/russetleaf-infra --workflow <Prowler workflow file> --
 
 ### Part C26: Rehearsal of the emergency custom block rule at the edge
 
-Following the AWS WAF section of `emergency-vulnerability.md` (written in this step, checked by the verifier before the demo): a custom block rule on the edge web ACL for a test path (`/rl-review-block-test`), made in the console as in an emergency and recorded in a test incident thread.
+Following the AWS WAF section of `emergency-vulnerability.md` (written in this step, checked by the verifier before the demo): a custom block rule `rl-aws-review-block` (name pending the naming standard) on the edge web ACL `rl-aws-edge` for a test path (`/rl-review-block-test`), made in the console as in an emergency and recorded in a test incident thread.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://aws.russetleaf.dev/rl-review-block-test
