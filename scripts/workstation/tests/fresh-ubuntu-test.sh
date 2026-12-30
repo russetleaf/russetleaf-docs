@@ -172,6 +172,9 @@ function snapshot() {
     ufw status verbose 2>&1 || true
     echo "## groups"
     id -nG "${TEST_USER}"
+    echo "## the operator's gh account and the root-owned gh"
+    id rl-operator 2>&1 || true
+    stat -c '%U:%G %a %n' /home/rl-operator /usr/bin/gh 2>&1 || true
     echo "## packages"
     dpkg-query -W -f='${Package} ${Version}\n'
     echo "## mise global tools"

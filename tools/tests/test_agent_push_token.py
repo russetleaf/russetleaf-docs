@@ -228,7 +228,20 @@ class Mint(unittest.TestCase):
         self.assertEqual(decode(bearer.split(".")[1])["iss"], APP)
         self.assertEqual(len(github.calls), 1)
 
-    def test_a_repository_outside_the_five_or_a_bad_installation_id_sends_nothing(self):
+    def test_the_repositories_are_the_six_of_decision_2_a_and_merge_gate_decision_9_a(self):
+        self.assertEqual(apt.REPOSITORIES, {
+            "russetleaf-agent-state", "russetleaf-docs", "russetleaf-gitops", "russetleaf-infra",
+            "russetleaf-llm-summarizer", "russetleaf-wordpress"})
+
+    def test_a_token_is_minted_for_russetleaf_llm_summarizer(self):
+        summarizer = "russetleaf-llm-summarizer"
+        github = FakeGitHub(fake_token(), repos=[summarizer])
+        token = apt.mint(APP, INSTALLATION, summarizer, private_key=KEY, request=github, now=NOW)
+        self.assertEqual(token.value, github.token)
+        self.assertEqual(github.calls[0][3],
+                         {"repositories": [summarizer], "permissions": {"contents": "write"}})
+
+    def test_a_repository_outside_the_six_or_a_bad_installation_id_sends_nothing(self):
         github = FakeGitHub(fake_token())
         with self.assertRaises(apt.TokenError):
             apt.mint(APP, INSTALLATION, "russetleaf-onprem-jobs", private_key=KEY, request=github)

@@ -29,7 +29,7 @@ None; a scheduled drill. Run it during a demo started by `demo-up`, with at leas
 
 ## Impact
 
-The pod chosen is cut off and replaced, so the site keeps serving. One node is held, then cut off from the network: its other pods are rescheduled once Kubernetes marks it `NotReady`. The held stack keeps costing about $0.70 an hour until the release in Part 8, and the safety net keeps alerting until then. The evidence holds a WordPress process's memory, which can contain personal data: it goes only to the evidence bucket, under its 1-year Object Lock retention, as [ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md) and the record of processing set.
+The pod chosen is cut off and replaced, so the site keeps serving. One node is held, then cut off from the network: its other pods are rescheduled once Kubernetes marks it `NotReady`. The held stack keeps costing about $0.90 an hour until the release in Part 8, and the safety net keeps alerting until then. The evidence holds a WordPress process's memory, which can contain personal data: it goes only to the evidence bucket, under its 1-year Object Lock retention, as [ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md) and the record of processing set.
 
 ## Checks
 
