@@ -118,7 +118,7 @@ aws securityhub get-findings --filters '{"AwsAccountId":[{"Value":"<russetleaf-a
 
 The score: in the Security Hub CSPM console, the **Summary** page's security score for russetleaf-aws (the console path is checked by the verifier before the hand-off).
 
-- **Expected:** no critical or high finding without an explanation; GuardDuty.7 and GuardDuty.11 absent from the list because the automation rule of decision 4 suppresses them; the score recorded here and in the plan's progress checklist notes.
+- **Expected:** no critical or high finding without an explanation; GuardDuty.7 and GuardDuty.11 absent from the list because the automation rule of step 1.4 decision 4 ([step 1.4 spec](../specs/phase-3/1.4-eks-cluster.md#decisions)) suppresses them; the score recorded here and in the plan's progress checklist notes.
 - **Result:**
 - **Evidence:** E4.
 
@@ -309,7 +309,7 @@ The cluster under audit-log monitoring: in the GuardDuty console, **Protection p
 
 ### Part C18: AWS WAF at the edge and the ALB
 
-The web ACLs are `rl-aws-edge` at the edge ([step 1.2 spec](../specs/phase-3/1.2-always-on-edge.md)) and `rl-aws-alb` on the ALB ([step 1.7 spec](../specs/phase-3/1.7-app-resources-and-permissions.md)); the rules are `rl-aws-wp-login-rate`, the rate-based rule on `/wp-login.php`, and `rl-aws-xmlrpc-block`, the block on `/xmlrpc.php`. The names of the web ACLs and rules are pending the operator under the naming rule of the [step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions)'s decision 3.
+The web ACLs are `rl-aws-edge` at the edge ([step 1.2 spec](../specs/phase-3/1.2-always-on-edge.md)) and `rl-aws-origin` on the ALB ([step 1.7 spec](../specs/phase-3/1.7-app-resources-and-permissions.md), which names it `rl-aws-alb`; `rl-aws-origin` is decision 3's recommended option C, PENDING); the rules are `rl-aws-wp-login-rate`, the rate-based rule on `/wp-login.php`, and `rl-aws-xmlrpc-block`, the block on `/xmlrpc.php`. The names of the web ACLs and rules are pending the operator under the naming rule of the [step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions)'s decision 3; under options A and B the ALB's web ACL stays `rl-aws-alb`.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://aws.russetleaf.dev/xmlrpc.php
@@ -328,7 +328,7 @@ aws wafv2 get-sampled-requests --web-acl-arn <ALB web ACL ARN, from the build> -
 
 The Route 53 zone shows under the Free plan: in the CloudFront console, the distribution's plan page ([ADR 3009](../phase-3-aws-russetleaf-dev/adr/3009-edge-waf-on-cloudfront-free-plan.md); the path is checked by the verifier).
 
-- **Expected:** `403` for `/xmlrpc.php`; `/wp-login.php` answers `200` until the limit, then `403` or `429`; the edge web ACL attached to the distribution; the ALB web ACL attached to the ALB; the `rl-aws-xmlrpc-block` and `rl-aws-wp-login-rate` rules present in both `rl-aws-edge` and `rl-aws-alb`; the ALB's sampled requests listed for its rules (none blocked is expected while the edge blocks first); the zone under the plan.
+- **Expected:** `403` for `/xmlrpc.php`; `/wp-login.php` answers `200` until the limit, then `403` or `429`; the edge web ACL attached to the distribution; the ALB web ACL attached to the ALB; the `rl-aws-xmlrpc-block` and `rl-aws-wp-login-rate` rules present in both `rl-aws-edge` and `rl-aws-origin` (name PENDING decision 3, above); the ALB's sampled requests listed for its rules (none blocked is expected while the edge blocks first); the zone under the plan.
 - **Result:**
 - **Evidence:** E18.
 
