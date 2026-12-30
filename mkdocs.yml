@@ -94,6 +94,7 @@ nav:
       - Supplier register: security/suppliers.md
       - Cryptography inventory: security/cryptography.md
   - Standards:
+      - Agent setup: agents/README.md
       - Bash scripts: standards/bash.md
       - Documentation: standards/documentation.md
       - Naming: standards/naming.md
@@ -117,6 +118,7 @@ nav:
           - Two-factor sign-in for the project's accounts: phase-1-russetleaf-dev/setup/account-sign-in.md
           - GitHub organization: phase-1-russetleaf-dev/setup/github-organization.md
           - Agent push app and its key: phase-1-russetleaf-dev/setup/agent-push-app.md
+          - Agent merge gate: phase-1-russetleaf-dev/setup/agent-merge-gate.md
           - GitLab group and repo mirrors: phase-1-russetleaf-dev/setup/gitlab-group.md
           - Renovate in every repo: phase-1-russetleaf-dev/setup/renovate.md
           - Workstation install with full-disk encryption: phase-1-russetleaf-dev/setup/workstation-install.md
@@ -128,6 +130,7 @@ nav:
           - Preparing the Talos nodes: phase-1-russetleaf-dev/setup/talos-nodes.md
           - Cloudflare Zero Trust and the OpenTofu API token: phase-1-russetleaf-dev/setup/cloudflare-zero-trust.md
           - Google for Dex (OAuth client, service account and groups): phase-1-russetleaf-dev/setup/google-dex.md
+          - On-demand staging: phase-1-russetleaf-dev/setup/on-demand-staging.md
           - Portal app for Backstage (step 8.3): phase-1-russetleaf-dev/setup/github-portal-app.md
       - Decisions:
           - "1001 No service mesh (Istio not used)": phase-1-russetleaf-dev/adr/1001-no-service-mesh.md
@@ -197,6 +200,7 @@ nav:
           - "1065 One naming standard for the whole project": phase-1-russetleaf-dev/adr/1065-naming-standard.md
           - "1066 Critical alerts through Slack's free plan, with a one-minute daily gap": phase-1-russetleaf-dev/adr/1066-critical-alerts-on-slack-free.md
           - "1067 Talos Secure Boot with images signed by Sidero Labs": phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md
+          - "1068 Agent instruction layers and size budget": phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md
@@ -297,6 +301,7 @@ nav:
       - "Phase 1: Naming rules across providers": specs/phase-1/naming-cross-provider.md
       - "Phase 1: Chart baseline deviations with no requirement found": specs/phase-1/chart-baseline-deviations.md
       - "Phase 1 project work: Agent push credential": specs/phase-1/agent-push-credential.md
+      - "Phase 1 project work: Agent merge gate": specs/phase-1/agent-merge-gate.md
       - "Phase 1 project work: The AGENTS.md restructure": specs/phase-1/agents-md-restructure.md
       - "Phase 2 step 1.1: The russetleaf-llm-summarizer repo": specs/phase-2/1.1-summarizer-repo.md
       - "Phase 2 step 1.1b: Agent workspace and guardrails": specs/phase-2/1.1b-agent-workspace.md
