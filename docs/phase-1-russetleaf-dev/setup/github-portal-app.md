@@ -58,7 +58,7 @@ GitHub's page: [registering a GitHub App](https://docs.github.com/en/apps/creati
     - **GitHub App name:** `russetleaf-portal`
     - **Description:** `Backstage's access to the RussetLeaf repositories (catalog, TechDocs and software templates)`
     - **Homepage URL:** `https://portal.russetleaf.dev`
-    - **Callback URL** (the screen showed **Redirect URL** on 2026-12-24; check on the screen): empty. People do not sign in to Backstage through GitHub (the spec's decision 1 signs them in through Dex or Cloudflare Access), so the App needs no callback. **Expire user authorization tokens:** leave selected, as GitHub recommends. **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared. **Setup URL:** empty. **Redirect on update:** cleared.
+    - **Callback URL** (the screen showed **Redirect URL** on 2026-12-24; check on the screen): empty. People do not sign in to Backstage through GitHub (the spec's decision 1 signs them in through Dex or Cloudflare Access), so the App needs no callback. **Expire user authorization tokens:** leave selected: "GitHub strongly recommends that you leave this option selected" ([registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)). **Request user authorization (OAuth) during installation** and **Enable Device Flow:** cleared. **Setup URL:** empty. **Redirect on update:** cleared.
     - **Webhook:** clear **Active**. The App receives no events, so the **Webhook URL**, **Webhook secret** and **SSL verification** fields do not apply.
     - **Permissions:** set each permission in the table below, and leave every other repository, organization and account permission at **No access**. GitHub's page writes the write level as **Read & write**; the screen showed **Read and write** on 2026-12-24. Each permission is from Backstage's list ([GitHub Apps, Backstage](https://backstage.io/docs/integrations/github/github-apps)), as the spec's decision 2 grants it, with the part of step 8.3 that uses it:
 
@@ -196,7 +196,7 @@ Run these steps in one terminal.
 
     **Expected:** `client secret item created`, then `Syncing complete.` If it prints `client secret item NOT created`, run step 5 again, then this step.
 
-7. **Check the client secret's item:** it is **found** by its exact name, with its username and password filled, and it **works**: GitHub's **Check a token** endpoint, which "requires Basic authentication" with the App's client ID and client secret, is called once with the secret from the item and once with a wrong secret, each with a token that does not exist ([OAuth authorizations, Check a token](https://docs.github.com/en/rest/apps/oauth-applications#check-a-token)). Only the status codes are printed:
+7. **Check the client secret's item:** it is **found** by its exact name, with its username and password filled, and it **works**: GitHub's **Check a token** endpoint, for which GitHub's page says "Use the application's `client_id` as the username and the `client_secret` as the password.", is called once with the secret from the item and once with a wrong secret, each with a token that does not exist ([OAuth authorizations, Check a token](https://docs.github.com/en/rest/apps/oauth-applications#check-a-token)). Only the status codes are printed:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
