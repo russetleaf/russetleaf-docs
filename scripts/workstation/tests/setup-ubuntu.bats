@@ -6,7 +6,8 @@
 #
 # Tests for setup-ubuntu.sh's options, its checks before changing anything, the
 # repository key checks, the firewall, the netplan file modes, the print spool,
-# the screen lock, the power settings, ClamAV and the Bitwarden desktop step. They use an isolated
+# the screen lock, the power settings, ClamAV, the Bitwarden desktop step, the
+# root-owned GitHub CLI and the account rl-operator. They use an isolated
 # PATH in which sudo, apt-get, snap and the other commands that change the
 # machine are stubs, and test files in place of the system files the script
 # reads, so a failing test cannot install anything. The installation itself is tested by fresh-ubuntu-test.sh, in
@@ -50,18 +51,27 @@ exit 0"
   stub_script dpkg-query 'exit 1'
   stub dpkg amd64
   stub_script curl 'exit 0'
-  # Each repository's key check reads the primary key's fingerprint from gpg's
-  # output; BAD_KEY names a repository whose key has another fingerprint
+  # Each repository's key check reads the primary keys' fingerprints from gpg's
+  # output (the GitHub CLI's keyring holds two keys); BAD_KEY names a repository
+  # whose key has another fingerprint
   stub_script gpg 'if [[ "$1" == "--show-keys" ]]; then
   case "${@: -1}" in
-    *claude-code*) fpr=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE ;;
-    *docker*) fpr=9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ;;
-    *mise*) fpr=24853EC9F655CE80B48E6C3A8B81C9D17413A06D ;;
+    *claude-code*) fprs=(31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE) ;;
+    *docker*) fprs=(9DC858229FC7DD38854AE2D88D81803C0EBFCD88) ;;
+    *mise*) fprs=(24853EC9F655CE80B48E6C3A8B81C9D17413A06D) ;;
+    *githubcli*) fprs=(2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325) ;;
   esac
-  [[ -n "${BAD_KEY:-}" && "${@: -1}" == *"${BAD_KEY}"* ]] && fpr=0000000000000000000000000000000000000000
-  printf "pub:u:4096:1:0:0::::::scESC:\nfpr:::::::::%s:\nsub:u:4096:1:0:0::::::e:\nfpr:::::::::1111111111111111111111111111111111111111:\n" "${fpr}"
+  [[ -n "${BAD_KEY:-}" && "${@: -1}" == *"${BAD_KEY}"* ]] && fprs=(0000000000000000000000000000000000000000)
+  for fpr in "${fprs[@]}"; do
+    printf "pub:u:4096:1:0:0::::::scESC:\nfpr:::::::::%s:\nsub:u:4096:1:0:0::::::e:\nfpr:::::::::1111111111111111111111111111111111111111:\n" "${fpr}"
+  done
 fi
 exit 0'
+  # getent: the account rl-operator exists only when OPERATOR_EXISTS is set
+  stub_script getent '[[ "$1 $2" == "passwd rl-operator" && -n "${OPERATOR_EXISTS:-}" ]] && echo "rl-operator:x:1001:1001::/home/rl-operator:/bin/bash"'
+  # stat: /usr/bin/gh is owned by root (uid 0) with mode 755, unless GH_STAT gives
+  # another "uid mode"
+  stub_script stat 'echo "${GH_STAT:-0 755}"'
   stub_script mise 'exit 0'
   # timew: no database until :yes creates one; each call is recorded in timew.log
   stub_script timew "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/timew.log'
@@ -94,6 +104,76 @@ exit 255"
   grep -q 'tee /etc/apt/sources.list.d/docker.list' "${BATS_TEST_TMPDIR}/sudo.log"
   grep -q 'tee /etc/apt/sources.list.d/mise.list' "${BATS_TEST_TMPDIR}/sudo.log"
   grep -q 'tee /etc/apt/sources.list.d/claude-code.list' "${BATS_TEST_TMPDIR}/sudo.log"
+  grep -q 'tee /etc/apt/sources.list.d/github-cli.list' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "gh is installed from GitHub's repository, its binary key saved as it is, and checked as root-owned" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local log="${BATS_TEST_TMPDIR}/sudo.log"
+  grep -qx 'curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg' "${log}"
+  grep -qx 'chmod a+r /etc/apt/keyrings/githubcli-archive-keyring.gpg' "${log}"
+  grep -qx 'deb \[arch=amd64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg\] https://cli.github.com/packages stable main' \
+    "${BATS_TEST_TMPDIR}/tee/etc/apt/sources.list.d/github-cli.list"
+  grep -qx 'DEBIAN_FRONTEND=noninteractive apt-get install -y gh' "${log}"
+  # The key is installed before the package, and the package before the account
+  [ "$(grep -n 'githubcli-archive-keyring.gpg -o' "${log}" | cut -d: -f1)" -lt "$(grep -n 'install -y gh$' "${log}" | cut -d: -f1)" ]
+  [[ "${output}" == *"The GitHub CLI at /usr/bin/gh"* ]]
+}
+
+@test "a GitHub CLI keyring without both published keys exits 65 and installs nothing from it" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  BAD_KEY=githubcli run_isolated "${SETUP}"
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the github-cli repository key does not have the expected fingerprint 2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325"* ]]
+  grep -qx 'rm -f /etc/apt/keyrings/githubcli-archive-keyring.gpg /etc/apt/sources.list.d/github-cli.list' "${BATS_TEST_TMPDIR}/sudo.log"
+  run grep -q 'install -y gh$' "${BATS_TEST_TMPDIR}/sudo.log"
+  [ "${status}" -ne 0 ]
+}
+
+@test "a /usr/bin/gh not owned by root exits 71 before the account is created" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  GH_STAT="1000 755" run_isolated "${SETUP}"
+  [ "${status}" -eq 71 ]
+  [[ "${output}" == *"/usr/bin/gh must be owned by root and writable by no one else (found uid 1000, mode 755)"* ]]
+  run grep -q 'useradd' "${BATS_TEST_TMPDIR}/sudo.log"
+  [ "${status}" -ne 0 ]
+}
+
+@test "a /usr/bin/gh that its group or others can write to exits 71" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  GH_STAT="0 775" run_isolated "${SETUP}"
+  [ "${status}" -eq 71 ]
+  GH_STAT="0 757" run_isolated "${SETUP}"
+  [ "${status}" -eq 71 ]
+}
+
+@test "the account rl-operator is created with its own group only, and a home folder others cannot enter" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local log="${BATS_TEST_TMPDIR}/sudo.log"
+  grep -qx 'useradd --create-home --home-dir /home/rl-operator --shell /bin/bash --user-group rl-operator' "${log}"
+  grep -qx 'chmod 0750 /home/rl-operator' "${log}"
+  # No password is set and no group is added, sudo's least of all
+  run grep -qE 'passwd|chpasswd|usermod|--groups|-G ' "${log}"
+  [ "${status}" -ne 0 ]
+}
+
+@test "an existing rl-operator account is left as it is, and its home folder's mode set again" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  OPERATOR_EXISTS=1 run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  run grep -q 'useradd' "${BATS_TEST_TMPDIR}/sudo.log"
+  [ "${status}" -ne 0 ]
+  grep -qx 'chmod 0750 /home/rl-operator' "${BATS_TEST_TMPDIR}/sudo.log"
 }
 
 @test "a full run does not add the user to the docker group" {
