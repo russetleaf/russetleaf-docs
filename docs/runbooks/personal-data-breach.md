@@ -1,7 +1,7 @@
 # Runbook: a personal data breach
 
 > [!IMPORTANT]
-> Drafted on 2026-12-28, before the step 5.12 build. Its text was checked by the verifier on 2026-12-28; it is not yet rehearsed in a tabletop. Where the breach record is kept, and for how long, is pending the operator's decision ([step 5.12 spec](../specs/phase-1/5.12-compliance-and-privacy.md#pending-the-operator), decision 13). This is the project's own procedure, not legal advice.
+> Drafted on 2026-12-28, before the step 5.12 build. Its text was checked by the verifier on 2026-12-28; it is not yet rehearsed in a tabletop. Where the breach record is kept, and for how long, is pending the operator's decision ([step 5.12 spec](../specs/phase-1/5.12-compliance-and-privacy.md#pending-the-operator), decision 16). This is the project's own procedure, not legal advice.
 
 ## Summary
 
@@ -51,7 +51,7 @@ The severities are those of `incident-response.md`; the higher of this table and
 
 ### Record the breach
 
-Every breach is recorded, notified or not, as GDPR Article 33(5) asks: the facts, its effects, the assessment above, the decisions on notifying with their reasons, and the action taken. The record holds personal data and incident details, so it is kept **outside the public repository**; where, and for how long, is pending the operator's decision ([step 5.12 spec](../specs/phase-1/5.12-compliance-and-privacy.md#pending-the-operator), decision 13). A breach that is not notified keeps its record with the reason it was not.
+Every breach is recorded, notified or not, as GDPR Article 33(5) asks: the facts, its effects, the assessment above, the decisions on notifying with their reasons, and the action taken. The record holds personal data and incident details, so it is kept **outside the public repository**; where, and for how long, is pending the operator's decision ([step 5.12 spec](../specs/phase-1/5.12-compliance-and-privacy.md#pending-the-operator), decision 16). A breach that is not notified keeps its record with the reason it was not.
 
 ### Notify the data protection authorities
 

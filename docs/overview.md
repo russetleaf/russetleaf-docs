@@ -183,7 +183,7 @@ The platform's own security (supply chain, registry, observability, mesh, PKI, m
 | **Supply chain security** | Signed images with SBOM and SLSA provenance, verified at admission and pinned by digest; signed charts; mirrored upstream images; Renovate, Scorecard, zizmor, gitleaks, Checkov; accepted vulnerabilities as signed **OpenVEX** statements. See [Supply chain and policy](phase-1-russetleaf-dev/design.md#supply-chain-and-policy). |
 | **Image repository** | GHCR, each package linked to its repo with write access only from that repo's Actions; images pinned by digest; a monthly **cleanup workflow** that never deletes a digest referenced in `russetleaf-gitops` in the last 90 days or one of the last 10 releases. |
 | **Observability** | Grafana through Cloudflare Access and Dex SSO; **two Loki tenants**, with the audit log and runtime-security events in a **Security** Grafana organization visible only to platform admins; Loki, Prometheus, Tempo and Alertmanager reachable only by Grafana, Alloy and Prometheus (network policies are their access control; none is exposed); token masking in logs. |
-| **Service mesh** | Not used ([ADR 1001](phase-1-russetleaf-dev/adr/1001-no-service-mesh.md)); its features are covered by Cilium (WireGuard, layer-7 policies, Hubble) and Argo Rollouts; Istio ambient tried as an experiment. |
+| **Service mesh** | Not used ([ADR 1001](phase-1-russetleaf-dev/adr/1001-no-service-mesh.md)); its features are covered by Cilium (WireGuard, layer-7 policies, Hubble) and Argo Rollouts; Istio ambient mode an optional experiment (Phase 1 step 6.4, Phase 3 step 4.3). |
 | **Kubernetes PKI** | Talos manages the cluster CAs and rotates leaf certificates; **kubelet serving certificates signed by the cluster CA** (no `--kubelet-insecure-tls` anywhere); certificate expiry alerts; a rehearsed **CA rotation runbook**; yearly talosconfig renewal; the internal CA for applications ([ADR 1028](phase-1-russetleaf-dev/adr/1028-internal-pki.md)). On EKS, AWS runs the cluster PKI. |
 | **Mutual TLS** | etcd mTLS; WireGuard between nodes; TLS on every sensitive connection with the internal CA. Per-service cryptographic identity is not used ([ADR 1001](phase-1-russetleaf-dev/adr/1001-no-service-mesh.md)): identity is enforced by Cilium policies. |
 | **Admission controllers** | Kyverno with **three admission replicas** across nodes, **fail-closed** security policies with short timeouts, recovery exclusions and runbook; **ValidatingAdmissionPolicy backstops** (allowed registries, no `cluster-admin` bindings, no token Secrets) that hold even if Kyverno is down; Pod Security Admission; enabled admission plugins checked on both clusters. |
@@ -279,19 +279,19 @@ Each phase's plan tiers every step as **Core** (a complete, working, secure plat
 
 | Plan | Core | Extended | Advanced | Total |
 |---|---|---|---|---|
-| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~463–725 | ~231–384 | ~147–233 | **~841–1,342** |
+| [Phase 1: russetleaf.dev](phase-1-russetleaf-dev/plan.md#priorities-and-time-estimates) | ~467–729 | ~231–384 | ~147–233 | **~845–1,346** |
 | [Phase 2: AI summaries and MLOps](phase-2-ai-mlops/plan.md#priorities-and-time-estimates) (optional) | ~50–86 | ~33–54 | ~64–104 | **~147–244** |
 | [Phase 3: aws.russetleaf.dev](phase-3-aws-russetleaf-dev/plan.md#priorities-and-time-estimates) (optional) | ~76–126 | ~14–22 | ~16–25 | **~106–173** |
-| **Whole project** | ~589–937 | ~278–460 | ~227–362 | **~1,094–1,759** |
+| **Whole project** | ~593–941 | ~278–460 | ~227–362 | **~1,098–1,763** |
 
 **Calendar time at about 58 hours a week** (the operator's pace since 2026-12-28; raw estimates):
 
 | Scope | Hours | Calendar |
 |---|---|---|
-| Phase 1, Core tier | ~463–725 | 7–12 weeks (2–3 months) |
-| Phase 1, everything | ~841–1,342 | 14–23 weeks (3–5 months) |
-| Phases 1 and 2 | ~988–1,586 | 17–27 weeks (4–6 months) |
-| All three phases | ~1,094–1,759 | 18–30 weeks (4–7 months; 25–41 months at 10 hours a week) |
+| Phase 1, Core tier | ~467–729 | 8–12 weeks (2–3 months) |
+| Phase 1, everything | ~845–1,346 | 14–23 weeks (3–5 months) |
+| Phases 1 and 2 | ~992–1,590 | 17–27 weeks (4–6 months) |
+| All three phases | ~1,098–1,763 | 18–30 weeks (4–7 months; 25–41 months at 10 hours a week) |
 
 Phase 1's [roadmap](phase-1-russetleaf-dev/roadmap.md) applies the performance factor measured since its 2026-12-01 baseline (0.64 on 2026-12-28) to the remaining steps: the Core tier is forecast for late January 2027 and all of Phase 1 for March 2027 ([decision log](phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-28).
 
