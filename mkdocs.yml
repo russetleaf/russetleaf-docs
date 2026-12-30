@@ -94,6 +94,7 @@ nav:
       - Supplier register: security/suppliers.md
       - Cryptography inventory: security/cryptography.md
   - Standards:
+      - Agent setup: agents/README.md
       - Bash scripts: standards/bash.md
       - Documentation: standards/documentation.md
       - Naming: standards/naming.md

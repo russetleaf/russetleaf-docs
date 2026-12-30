@@ -52,6 +52,12 @@ A hand-off is any step the operator is asked to carry out in a chat session. It 
 10. **Files are edited with `vim <path>`,** never another editor.
 11. **The clone is shared:** commit the agent's work before any step that switches branches or pulls, and check `git branch --show-current` with every commit.
 
+## OpenTofu plans for review
+
+1. **Saved as text, never pasted:** the hand-off saves the plan with `tofu show -no-color <plan> > <scratchpad>/<name>.txt`; the agent reads that file, never asking for a paste, searches it for secrets first, masks account IDs and addresses in anything it shows, and deletes it after the apply.
+2. **A root module CI does not plan** (`bootstrap/`, `envs/onprem`, `envs/org`, `envs/security`) is also checked, in the same logged block, with `tools/check_plan.py` on its JSON, run with the root module's AWS profile (`AWS_PROFILE=<profile>`, since the folder's `.envrc` gives one to OpenTofu only and Access Analyzer is called through the AWS CLI). The JSON is written to `/dev/shm` and deleted at once, since it holds sensitive values in clear; the agent reads only the tool's output, and the apply waits for `0 problem(s)` (decision log, 2026-12-25).
+3. **A policy unknown until the apply** (one that depends on a resource the same apply creates) is passed with `--allow-unknown <address>` and checked right after the apply with `get-key-policy` or `get-policy` plus Access Analyzer's `validate-policy` (decision log, 2026-12-27).
+
 ## Layout in a terminal
 
 1. A blank line before and after every code block.
