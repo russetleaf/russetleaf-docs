@@ -60,6 +60,7 @@ No infrastructure code exists yet (`russetleaf-infra` is written from step 2.0),
 - OpenTofu: ["Ephemerality"](https://opentofu.org/docs/language/ephemerality/), checked 2026-12-27
 - OpenTofu: ["Open-Source Infrastructure as Code"](https://opentofu.org/) (under the Linux Foundation's stewardship), checked 2026-12-27
 - OpenTofu: ["opentofu/opentofu"](https://github.com/opentofu/opentofu) (MPL-2.0), checked 2026-12-27
+- OpenTofu: ["Releases · opentofu/opentofu"](https://github.com/opentofu/opentofu/releases) (the latest release is v1.13.14, published 2026-12-28; the 1.13.8 under Context is the version checked when the decision was made), checked 2026-12-29
 - OpenTofu: ["setup-opentofu"](https://github.com/opentofu/setup-opentofu), checked 2026-12-27
 - OpenTofu: ["State and Plan Encryption"](https://opentofu.org/docs/language/state/encryption/), checked 2026-12-27
 - The `pre-commit-terraform` project: ["pre-commit-terraform"](https://github.com/antonbabenko/pre-commit-terraform) (`--hook-config=--tf-path=tofu`), checked 2026-12-27

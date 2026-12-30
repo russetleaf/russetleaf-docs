@@ -11,6 +11,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-20):** **Losing the AWS management account for good** (risk R21 in the [risk register](../../security/risk-register.md)) loses every member account with it, and is now a recovery target of its own (below). The site is whole again within about an hour, since it serves from the cluster and its media are served from their copy in Cloudflare R2; the rebuild of the AWS side takes 1–3 days, up to 12 or more, and that time affects only the backups, the logs and the security accounts. The time is partly AWS's account quota for a new Organization, and partly the choice of AWS's free Basic support plan over a paid one, made for its cost.
 
+> **Update (2026-12-29, ADR review):** the **When to revisit** trigger "A third on-premises node (with spare disks and memory) becomes available" is met in part: `rl-onprem-cp03` exists ([ADR 1020](1020-three-node-ha-onprem-cluster.md)), with 16 GB and one 256 GB disk, so the third node is there but the spare disks are not. Whether the decision stands is pending the operator, as the brief under [Pending revisit (2026-12-29)](#pending-revisit-2026-12-29) sets out; until it is answered, the decision below stands.
+
 ## Context
 
 High availability (HA) means a site keeps working when a single component (a node, a disk, a zone, a database instance) fails. It usually means running more than one of everything, which costs money and hardware. The two sites differ:
@@ -94,6 +96,24 @@ High availability (HA) means a site keeps working when a single component (a nod
 - A requirement for regional disaster recovery appears.
 - aws.russetleaf.dev serves real users from AWS (Phase 3), so losing the management account stops a site: a paid AWS Support plan and the standby Organization (improvement I1-26) are reconsidered.
 
+## Pending revisit (2026-12-29)
+
+**Decision 1 of 1: do the on-premises availability levels stand now that the third node exists?** (pending the operator; in the decision-brief form of AGENTS.md)
+
+**The problem.** The trigger "A third on-premises node (with spare disks and memory) becomes available" is met for the node: `rl-onprem-cp03` (Intel Core i5-8500T, 16 GB, one 256 GB NVMe disk) joined as the third control-plane node ([ADR 1020](1020-three-node-ha-onprem-cluster.md)), which already moved the on-premises site to surviving any single node failure. What the trigger named beyond that, future change 2 (replicated storage once three nodes "with spare disks and memory exist"), is not met: each node has one disk, used by Talos, and the design's memory budget for `rl-onprem-cp03` is about 11–14 GB of its 16 GB. Judging that a met trigger leaves the decision unchanged is the operator's.
+
+**The standard:**
+
+- NIST SP 800-53 Rev. 5, CP-10 System Recovery and Reconstitution ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/cp/cp-10/), read 2026-12-29): "Provide for the recovery and reconstitution of the system to a known state within [Assignment: organization-defined time period consistent with recovery time and recovery point objectives] after a disruption, compromise, or failure." The control leaves the objectives to the organization; this ADR's recovery-targets table sets them.
+- Ceph, [Minimum Hardware per Daemon](https://docs.ceph.com/en/latest/start/minimum-hardware/), read 2026-12-29: `ceph-osd` ">= 4 GiB per OSD", `ceph-mon` ">= 5 GB per daemon (large / production clusters need more)".
+
+**Options:**
+
+- **A: the levels stand as [ADR 1020](1020-three-node-ha-onprem-cluster.md) updated them;** the trigger is recorded as met for the node and not for spare disks, and future change 2 stays with [ADR 1010](1010-local-storage-no-ceph.md)'s own revisit brief. What gets built: this ADR's trigger reworded to "spare disks on all three nodes". Cost: about 0.25 hours, $0. Risk: none new; the recovery targets (seconds of data, about a minute) already meet CP-10 as the table sets them. Work later: none. Departure: none.
+- **B: plan replicated storage now,** buying a second disk for each node and adding a step for Longhorn or Rook-Ceph. What gets built: a new plan step (about 12–20 hours), three disks bought, and [ADR 1010](1010-local-storage-no-ceph.md) reversed. Cost: the disks (a purchase) and the hours. Risk: storage daemons take memory that `rl-onprem-cp03` does not have to spare (Ceph alone asks at least 4 GiB per OSD and 5 GB per monitor). Work later: a storage system to run and upgrade. Departure: from the plan (new scope) and [ADR 1010](1010-local-storage-no-ceph.md).
+
+**Recommendation: A.** CP-10 asks for recovery within the organization's own objectives, and MariaDB's replication already meets this ADR's (seconds and about a minute) for a node or disk loss; replicated storage would protect state that the design keeps out of the cluster on purpose, at a memory cost the third node cannot carry.
+
 ## Open items
 
 - Phase 1 step 2.2: rehearse a full rebuild of the cluster from Git and record the actual recovery time.
@@ -108,3 +128,5 @@ High availability (HA) means a site keeps working when a single component (a nod
 - AWS: ["AWS Support Plan Pricing"](https://aws.amazon.com/premiumsupport/pricing/), checked 2026-12-27
 - AWS: ["Case management"](https://docs.aws.amazon.com/awssupport/latest/user/case-management.html), checked 2026-12-27
 - AWS: ["Disaster recovery options in the cloud"](https://docs.aws.amazon.com/whitepapers/latest/disaster-recovery-workloads-on-aws/disaster-recovery-options-in-the-cloud.html), checked 2026-12-27
+- Ceph: ["Minimum Hardware per Daemon"](https://docs.ceph.com/en/latest/start/minimum-hardware/), checked 2026-12-29
+- NIST: ["CP-10: System Recovery and Reconstitution"](https://csf.tools/reference/nist-sp-800-53/r5/cp/cp-10/) (NIST SP 800-53 Rev. 5), checked 2026-12-29
