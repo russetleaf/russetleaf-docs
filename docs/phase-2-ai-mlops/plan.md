@@ -144,7 +144,7 @@ ADRs for this phase: 2001 (MLOps lifecycle), 2002 (summary pipeline architecture
 - Release workflow: build, SBOM, scan, push by digest, sign, attach the SBOM as a signed attestation, add **SLSA build provenance**, verify all three, write release notes with digests and Rekor links, push the image and the chart (OCI) to GHCR, open a chart-bump pull request on `russetleaf-gitops` for **`overlays/onprem-staging`** (promoted to prod by the Phase 1 step 5.7 pipeline).
 - `russetleaf-gitops/apps/post-summarizer/overlays/onprem` and `overlays/onprem-staging`: queue URL, gateway URL (staging uses its own LiteLLM key and budget), WordPress URL, credentials from External Secrets.
 - Turn on the summarizer check in the staging smoke tests (added in step 1.4).
-- A **re-summarize job** (a CLI in `russetleaf-llm-summarizer`, run as a Kubernetes Job): find posts whose stored summary metadata matches a given prompt version or model, and re-queue them through SQS so they are summarized again with the current version. Document it in [`docs/runbooks/rollback-models.md`](../runbooks/rollback-models.md).
+- A **re-summarize job** (a CLI in `russetleaf-llm-summarizer`, run as a Kubernetes Job): find posts whose stored summary metadata matches a given prompt version or model, and re-queue them through SQS so they are summarized again with the current version. Document it in `docs/runbooks/rollback-models.md`.
 
 Then turn on the **`WordPressPostsMissingSummaries`** alert (from the custom metrics plugin), routed to `#rl-mlops`.
 
@@ -274,7 +274,7 @@ Then turn on the **`WordPressPostsMissingSummaries`** alert (from the custom met
 - **Cost:** OpenCost with `rl-onprem-cp02` attributed to the LLM namespace and the Bedrock spend shown alongside; the Bedrock row in the monthly cost review.
 - **SLOs:** summary **freshness** (99% within 15 minutes) and daily **quality** (95%) in Sloth, with the error-budget policy covering summarizer releases (if Phase 1 step 8.1 is done); how they are measured at 10–20 posts a month is decision 1 of the [step 5.2 spec](../specs/phase-2/5.2-ai-observability-and-operations.md#decisions) (pending).
 - **Chaos:** latency injected into model calls with a **Toxiproxy** sidecar in front of the gateway's upstream calls (Chaos Mesh's network rules cannot reliably target AWS endpoints), if Phase 1 step 8.6 is done.
-- **Rollback:** [`docs/runbooks/rollback-models.md`](../runbooks/rollback-models.md) (routing revert, re-summarize job) and a drill: roll back a prompt version and re-summarize the affected posts.
+- **Rollback:** `docs/runbooks/rollback-models.md` (routing revert, re-summarize job) and a drill: roll back a prompt version and re-summarize the affected posts.
 - **Drills:** include the summarizer in the node-failure drill (`rl-onprem-cp02` offline: the gateway falls back to Bedrock).
 
 **Test:** publishing a post produces **one trace** covering WordPress → the queue message → the summarizer → the gateway → the model call → saving the summary, showing which model answered, with no post text, prompts or summaries in any span; OpenCost shows the LLM namespace's cost; the re-summarize drill restores the earlier summaries; with `rl-onprem-cp02` off, summaries still arrive through Bedrock.
