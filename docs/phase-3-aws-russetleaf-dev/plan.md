@@ -399,6 +399,8 @@ Run it once as a rehearsal, fix the runbook where it differed, then run it for r
 
 Pending the operator; raised by the review of `russetleaf-infra` pull request 113, 2026-12-29.
 
+Quotes verified 2026-12-30.
+
 **The problem:** this step files a dated verification record (each check's result, the stack time used and the session's cost) in `docs/` of `russetleaf-infra`, a public repository. The [naming standard](../standards/naming.md) has no rule for such a record, and the project gives every name rather than leaving it to the reader, so the name needs a rule before the first record is filed. The runbook draft proposes `docs/verification/aws-end-to-end-<YYYY-MM-DD>.md`.
 
 **The standard:** no industry standard found for naming test or verification records in a repository (searched: the project's [naming standard](../standards/naming.md) and [documentation style guide](../standards/documentation.md), and a web search for naming conventions for test and verification records, which found only general records-management guidance). That guidance covers the date part: Harvard Medical School's data management guide says "Use ISO 8601-formatted dates (YYYYMMDD or YYYY-MM-DD)", because "This format makes sure all of your files stay in chronological order", and "Naming conventions should be documented so that others in your lab or department can follow this standard" ([File naming conventions](https://datamanagement.hms.harvard.edu/collect/file-naming-conventions), read 2026-12-29). The project's nearest rule is the naming standard's for dated documents: "Well-Architected review summaries `docs/reviews/well-architected-<YYYY-MM-DD>.md`; project-wide reviews of the decisions against standards `docs/reviews/project-review-<YYYY-MM-DD>.md`".
