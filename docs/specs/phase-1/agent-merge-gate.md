@@ -603,7 +603,7 @@ Decisions 1 to 18 are answered (decisions 5 and 9 answered A, decision 14 answer
 - [x] `tools/agent_gh.py` (`rl-agent-gh`) with tests, installed by `setup-ubuntu.sh`, with its bats test updated ([pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926)).
 - [x] The guard hook's refusal of the operator's token in agent `gh` write commands, with tests ([pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926)).
 - [x] The documents of Approach part (f) and the governance updates, in three pull requests: the documents in [pull request #933](https://github.com/russetleaf/russetleaf-docs/pull/933), the setup guide's steps in [pull request #928](https://github.com/russetleaf/russetleaf-docs/pull/928) and decision 2's governance changes in [pull request #995](https://github.com/russetleaf/russetleaf-docs/pull/995).
-- [ ] The verifier checks every quote above and the App's permission click path.
+- [x] The verifier checks every quote above and the App's permission click path: verified 2026-12-30; findings fixed in [pull request #1085](https://github.com/russetleaf/russetleaf-docs/pull/1085) and [pull request #1086](https://github.com/russetleaf/russetleaf-docs/pull/1086).
 
 ## Acceptance criteria
 
