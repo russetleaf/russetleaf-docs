@@ -34,6 +34,14 @@ repos:
         entry: python3 tools/check_doc_links.py
         language: unsupported
         files: \.md$
+      # Warn-only until AGENTS.md is under its budget; then the entry adds --fail (ADR 1068)
+      - id: agents-size
+        name: AGENTS.md within its 24 KiB budget (ADR 1068)
+        entry: python3 tools/check_agents_size.py
+        language: unsupported
+        pass_filenames: false
+        verbose: true
+        files: ^(AGENTS\.md|tools/check_agents_size\.py)$
       - id: improvement-ids
         name: improvement IDs are unique (docs/phase-*/improvements.md)
         entry: python3 tools/check_improvement_ids.py
