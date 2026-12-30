@@ -80,7 +80,7 @@ Each platform also limits what can be collected:
 - Containment no longer depends on deleting the pod. The site keeps serving from a clean replacement while the evidence is collected.
 - A privileged toolkit and a `PolicyException` exist permanently. They are narrow (one namespace, one image digest, `platform-admin` only, an alert on every use) and are reviewed like any other exception.
 - Memory dumps can contain personal data (commenters' email addresses, session cookies). The evidence bucket goes into the record of processing and the retention schedule, with access limited to the security permission set.
-- The demo workflows gain a check that can block `demo-down`. A held stack keeps costing about $0.70 an hour, so the hold must be released once capture is done (the safety net keeps alerting until then).
+- The demo workflows gain a check that can block `demo-down`. A held stack keeps costing about $0.90 an hour, so the hold must be released once capture is done (the safety net keeps alerting until then).
 - New work: the toolkit image and its tests, the quarantine policy, the evidence bucket and permission sets, the runbook, and a drill on each site.
 
 ## When to revisit
