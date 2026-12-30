@@ -20,17 +20,17 @@ name: merge-gate
 #   jobs:
 #     merge-gate:
 #       uses: russetleaf/russetleaf-docs/.github/workflows/merge-gate.yml@<commit>
-#       with:
-#         standard-ref: <the same commit>
 #
-# The tool is always checked out from russetleaf-docs, never from the pull request.
+# The tool is always checked out from russetleaf-docs' main, never from the pull request, and a
+# caller cannot choose the tool's version: the workflow takes no input for it. The caller's own
+# workflow file is under .github/, which is on each repository's merge-gate paths list, so a
+# change to it is a production change that needs the operator's approval.
 #
 # Limits, stated plainly:
 #   - This workflow file is NOT protected from the pull request it judges. On pull_request (and
 #     pull_request_review), GitHub runs the workflow file as it is in the pull request's merge
 #     ref, so a pull request that edits merge-gate.yml or its caller can weaken or skip the gate
-#     for itself. Only the tool's code is taken from russetleaf-docs' main (or the caller's
-#     pinned commit) below. Until agents push only through the agent push App, whose rulesets
+#     for itself. Only the tool's code is taken from russetleaf-docs' main below. Until agents push only through the agent push App, whose rulesets
 #     refuse workflow files, a change to these files is held only by review.
 #   - The body is written by whoever opens the pull request, so the agent the gate holds can
 #     write "Not a production change". The production paths list, .github/merge-gate-paths.txt,
@@ -54,12 +54,8 @@ on:
     types: [opened, synchronize, reopened, edited]
   pull_request_review:
     types: [submitted, edited, dismissed]
+  # No inputs: a caller cannot choose the tool's version, which always comes from main below.
   workflow_call:
-    inputs:
-      standard-ref:
-        description: Commit of russetleaf-docs to take the gate's tool from (the same commit as the uses line)
-        type: string
-        default: main
 
 # Read only: the paths list from the base branch (contents), and the pull request, its files
 # and its reviews (pull-requests). No write permission is granted.
@@ -67,8 +63,11 @@ permissions:
   contents: read
   pull-requests: read
 
+# One group per pull request and event: a newer run cancels an older run of the same event, but a
+# pull_request_review run never cancels the pull_request run that reports the required check on
+# the head commit, nor the other way round.
 concurrency:
-  group: merge-gate-${{ github.repository }}-${{ github.event.pull_request.number }}
+  group: merge-gate-${{ github.repository }}-${{ github.event.pull_request.number }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -80,7 +79,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: russetleaf/russetleaf-docs
-          ref: ${{ inputs.standard-ref || 'main' }}
+          ref: main
           persist-credentials: false
           sparse-checkout: |
             tools/check_merge_gate.py
