@@ -12,6 +12,8 @@
 > - **kube-apiserver:** port 6443 also admits the **pod subnet**, besides the server subnet and WireGuard clients, so that pods reach the API server through the host firewall ([step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md), decision 5).
 > - **etcd:** snapshots are stored in the KMS-encrypted backup bucket and its Backup-account copy, **and also as an `age`-encrypted copy in Cloudflare R2** ([plan](../plan.md), step 2.5), not "only" in the bucket. The backup key's policy as built ([step 2.3 spec](../../specs/phase-1/2.3-aws-and-cloudflare-resources.md), decision 11) lets the backup user write but not read, the restore and staging users read and decrypt every object in the bucket, and the account's administrators, the operator's `admin` and `break-glass` sessions among them, manage the key but not decrypt with it as the policy is written (managing it includes `kms:PutKeyPolicy`, and they can create access keys for the restore and staging users, so they can still reach the snapshots: decision 6 in the [step 2.5 spec](../../specs/phase-1/2.5-disaster-recovery-copies.md#decisions), [project review](../../reviews/project-review-2026-12-27.md) finding `7a`), so "readable only by the backup role and break-glass access" does not describe it; who may read etcd snapshots is decided in step 2.5's spec.
 
+> **Update (2026-12-29, ADR review):** the **When to revisit** trigger "Talos or EKS defaults change" is met by Talos 1.15.0 (released 2026-12-23; the cluster runs v1.14): "Secure Boot images no longer have `lockdown=confidentiality` enabled by default", and "Talos now defaults kubelet `imageGCHighThresholdPercent` to 75 and `imageGCLowThresholdPercent` to 65" ([Talos v1.15.0 release notes](https://github.com/siderolabs/talos/releases/tag/v1.15.0), read 2026-12-29). The image garbage-collection thresholds are not a control in the table below, so step 7.2's checks only record the new values after the upgrade. Which kernel lockdown mode the nodes keep is pending the operator, as the brief under [Pending revisit (2026-12-29)](#pending-revisit-2026-12-29) sets out; until it is answered, the decision below stands.
+
 ## Context
 
 A review of the design against the Kubernetes components (API server, controller-manager, scheduler, kubelet, container runtime, kube-proxy, etcd, Pod Security Admission and Standards, network and storage) found strong coverage for the network, runtime, admission and kubelet layers, but gaps in: per-namespace **Pod Security Admission**; the full **`restricted`** Pod Security Standard for application namespaces; **encryption at rest** (Secrets in etcd, the on-premises disks, etcd snapshots); **verification** of the control-plane components' settings; **service-account tokens** mounted in every pod; and access to the Talos and Kubernetes API ports on the main network.
@@ -53,6 +55,25 @@ On the on-premises cluster, Talos manages the control-plane components and their
 - A node lacks TPM 2.0: use Talos's static-key option and record the weaker protection.
 - Talos or EKS defaults change (re-run the checks after upgrades).
 
+## Pending revisit (2026-12-29)
+
+**Decision 1 of 1: which kernel lockdown mode the Secure Boot nodes run after the upgrade to Talos 1.15** (pending the operator; in the decision-brief form of AGENTS.md)
+
+**The problem.** The nodes boot Talos's Secure Boot images ([ADR 1067](1067-talos-secure-boot-keys.md)). From Talos 1.15.0, those images no longer set `lockdown=confidentiality` by default and run in integrity mode instead, and Image Factory can still add the argument to the kernel command line. The cluster's eBPF users are Cilium, Falco and step 7.7's seccomp profile recorder, whose spec already plans a read-only check of `/sys/kernel/security/lockdown` because confidentiality mode may stop it. The mode the nodes run today on v1.14 is not yet recorded. [ADR 1067](1067-talos-secure-boot-keys.md)'s pending brief on the same mode (pull request #751) asks the same question from the Secure Boot side: one answer settles both, and is recorded in each ADR. A kernel setting that is a security control, and any departure from the most restrictive setting, is the operator's to decide.
+
+**The standard:**
+
+- NIST SP 800-53 Rev. 5, CM-6 Configuration Settings ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/cm/cm-6/), read 2026-12-29): "a. Establish and document configuration settings for components employed within the system that reflect the most restrictive mode consistent with operational requirements using [Assignment: organization-defined common secure configurations];" and "c. Identify, document, and approve any deviations from established configuration settings".
+- Linux, [kernel_lockdown(7)](https://man7.org/linux/man-pages/man7/kernel_lockdown.7.html), read 2026-12-29: the feature protects against "unauthorized modification of the kernel image" and prevents "access to security and cryptographic data located in kernel memory"; among what it restricts are "/dev/mem", "/dev/kmem", "/dev/kcore", "BPF" and "kprobes".
+- Sidero Labs, [Talos v1.15.0 release notes](https://github.com/siderolabs/talos/releases/tag/v1.15.0), read 2026-12-29: "Secure Boot images no longer have `lockdown=confidentiality` enabled by default." and "This change was made to improve compatibility with eBPF tooling under default schematic."
+
+**Options:**
+
+- **A: take Talos 1.15's default,** recorded as a controlled deviation from CM-6's "most restrictive mode": the requirement is the eBPF agents that confidentiality mode can stop (Cilium's data path and Hubble, Falco, step 7.7's recorder), used only for them, limited by integrity mode itself (which still protects the running kernel from modification), Secure Boot, the signed and immutable Talos image, and no shell or SSH on the nodes. What gets built: step 7.2's checks read and record the mode after the upgrade; the hardening document and the statement of applicability record the deviation. Cost: about 1 hour, $0. Risk: a root process on a node could read kernel memory that confidentiality mode would hide. Work later: none. Departure: from the most restrictive mode of CM-6 item a, recorded under item c.
+- **B: keep `lockdown=confidentiality`,** added as a kernel argument to the Image Factory schematic. What gets built: the schematic's kernel arguments, a new installer image, and tests that Cilium, Hubble, Falco and step 7.7's recorder still work (about 3–5 hours, the upgrade hand-off included). Cost: the hours, $0. Risk: the vendor changed the default because eBPF tooling breaks under it; if an agent fails, the cluster loses networking visibility, runtime detection or profile recording until the argument is removed. Work later: the argument carried through every upgrade. Departure: none from CM-6; from the vendor's default.
+
+**Recommendation: A.** CM-6 asks for the most restrictive mode *consistent with operational requirements*, and the cluster's networking and detection depend on eBPF, the reason Sidero Labs gives for the change; A records the deviation as CM-6 c asks, with the controls that limit it, while B risks the very agents that watch the nodes.
+
 ## Open items
 
 - Phase 1 step 2.2: disk encryption, host firewall, `seccompDefault`, PSA defaults.
@@ -67,6 +88,9 @@ On the on-premises cluster, Talos manages the control-plane components and their
 - Kubernetes: ["Pod Security Admission"](https://kubernetes.io/docs/concepts/security/pod-security-admission/) (the `enforce`, `audit` and `warn` namespace labels), checked 2026-12-27
 - Kubernetes: ["Pod Security Standards"](https://kubernetes.io/docs/concepts/security/pod-security-standards/) (the `restricted` profile), checked 2026-12-27
 - Kubernetes: ["Restrict a Container's Syscalls with seccomp"](https://kubernetes.io/docs/tutorials/security/seccomp/) (`seccompDefault`), checked 2026-12-27
+- Linux: ["kernel_lockdown(7)"](https://man7.org/linux/man-pages/man7/kernel_lockdown.7.html), checked 2026-12-29
+- NIST: ["CM-6: Configuration Settings"](https://csf.tools/reference/nist-sp-800-53/r5/cm/cm-6/) (NIST SP 800-53 Rev. 5), checked 2026-12-29
+- Sidero Labs: ["Release v1.15.0"](https://github.com/siderolabs/talos/releases/tag/v1.15.0) (the lockdown and image garbage-collection defaults), checked 2026-12-29
 - Sidero Labs: ["Deploy Cilium CNI"](https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium) (without kube-proxy), checked 2026-12-27
 - Sidero Labs: ["Disk Encryption"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/storage-and-disk-management/disk-encryption) (keys derived from the TPM), checked 2026-12-27
 - Sidero Labs: ["Ingress Firewall"](https://docs.siderolabs.com/talos/v1.14/networking/ingress-firewall), checked 2026-12-27
