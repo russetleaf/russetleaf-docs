@@ -103,7 +103,7 @@ A rule never lives only in an agent's private memory. Only these are kept in mem
 - **Progress and session state:** what is in progress, open questions, next steps and pending decisions (decisions themselves go in the decision log).
 - **Habits of one tool's chat interface** that mean nothing to a person or another tool.
 - **Rules already enforced by code,** with a pointer to the code; the decision behind it is still in the decision log.
-- **Personal matters outside the project,** which never go in the public repo.
+- **Personal matters outside the project,** which never go in the public repo: the operator's personal accounts and devices, and anything the operator says is private.
 - **Anything the operator says is for memory only.**
 
 ## Rule index
