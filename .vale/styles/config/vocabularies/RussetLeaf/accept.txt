@@ -327,3 +327,4 @@ Evidently's
 Radeon
 ROCm(?:'s)?
 SSM(?:'s)?
+kubesec
