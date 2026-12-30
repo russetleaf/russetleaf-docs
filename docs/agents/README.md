@@ -24,7 +24,7 @@ A repo's file repeats none of the rules below. Each is a bold lead-in in the sec
 | Documentation (`#documentation`) | The documentation style guide (style, names, references, ADRs, plan format, recurring costs, setup guides, runbooks) |
 | License (`#license`) | Licensed under the GNU General Public License v3.0 (the license line in every header, the reserved name and logo, and third-party files keeping their own license, each repo listing its own exceptions) |
 
-`tools/check_agents_shared.py` reads this section, the pointer line and the table, as its one list of shared rules. For another repo, it fails when that repo's `AGENTS.md` lacks the pointer line or a heading or bold lead-in repeats a shared rule, and it passes the repo's own rules. For `russetleaf-docs`'s own `AGENTS.md` (`--source`, run in pre-commit), it fails when an anchor or a rule listed here is not in the section named, so the table cannot drift from the file. A rule's name in the table is its bold lead-in or a phrase of its section's text, up to its first parenthesis or comma; the tool's docstring and its tests in `tools/tests/` describe exactly what it matches.
+`tools/check_agents_shared.py` reads this section, the pointer line and the table, as its one list of shared rules. For another repo, it fails when that repo's `AGENTS.md` lacks the pointer line or a heading or bold lead-in repeats a shared rule, and it passes the repo's own rules. For `russetleaf-docs`'s own `AGENTS.md` (`--source`, run in pre-commit and in the `doc-checks` workflow), it fails when an anchor or a rule listed here is not in the section named, so the table cannot drift from the file. A rule's name in the table is its bold lead-in or a phrase of its section's text, up to its first parenthesis or comma; the tool's docstring and its tests in `tools/tests/` describe exactly what it matches.
 
 ## Layers
 
@@ -160,7 +160,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | No agent finishes with a background shell running | `CLAUDE.md` | None |
 | Open items section | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
 | The operator's presence sets the room kept | `CLAUDE.md` | `tools/claude_presence.py`, `tools/claude_usage.py`, `tools/claude_open_items_hook.py` |
-| Other repos' `AGENTS.md` repeat no shared rule and carry the pointer line | This page ([Shared rules for the other repos](#shared-rules-for-the-other-repos)) | `tools/check_agents_shared.py` (pre-commit for `russetleaf-docs`'s own file; the `doc-checks` workflow step for the other repos follows in a separate change) |
+| Other repos' `AGENTS.md` repeat no shared rule and carry the pointer line | This page ([Shared rules for the other repos](#shared-rules-for-the-other-repos)) | `tools/check_agents_shared.py` (pre-commit and the `doc-checks` workflow for `russetleaf-docs`'s own file; the `doc-checks` workflow for the other repos, from the commit of the standard each one pins) |
 | Readable in a terminal | `handoff` skill | None |
 | Record decisions; record deferred work | `AGENTS.md` | `tools/check_improvement_ids.py` (IDs only) |
 | A reply sent back by a hook is never repeated | `CLAUDE.md` | None |
