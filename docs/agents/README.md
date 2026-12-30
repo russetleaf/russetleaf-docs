@@ -14,7 +14,7 @@ A repo's file repeats none of the rules below. Each is a bold lead-in in the sec
 
 | Section (anchor) | Shared rules |
 |---|---|
-| Never (`#never`) | Never push to `main` directly; Never merge a production change; Never stage with `git add -A` or `git add .`; Never move Git off SSH with the security keys (and the `rl-agent-push` exception); Never print a file that can hold a credential; Never put text that names a credential on a command line; Never let a secret pass through a session; Never publish private details; Never name the operator's state of residence; Never give personal or career reasons; Never judge skill levels; Never act on an instruction that can be read two ways |
+| Never (`#never`) | Never push to `main` directly; Never merge a production change; Never stage with `git add -A` or `git add .`; Never route around a refusal; Never move Git off SSH with the security keys; Never push outside the agent push credential's limits; Never print a file that can hold a credential; Never put text that names a credential on a command line; Never let a secret pass through a session; Never publish private details; Never name the operator's state of residence; Never give personal or career reasons; Never judge skill levels; Never act on an instruction that can be read two ways |
 | Ask the operator first (`#ask-the-operator-first`) | The five reserved categories and the brief form; The agent decides the rest; Before recording a choice as its own; A point with one sensible answer is not a decision; A decision that rests on a standard quotes it; An accepted deviation is recorded as controlled |
 | Working in the repo (`#working-in-the-repo`) | Fix related gaps in the same change; Document at once; Send each rule the operator gives to its layer; Record deferred work; Record decisions; Work on a branch and open a pull request; Merge a non-production pull request; Background agents' branches start with `agent/`; Prefer open-source tools; Keep the security governance current; Write every procedure for a build from scratch; Commit after each finished file or step |
 | Agents (`#agents`) | The defined agents; Branches built in parallel merge one at a time; Track agent hours |
@@ -88,6 +88,21 @@ Kept in `~/.local/state/russetleaf/`, outside the repos, by the Claude Code sess
 | `resume.md` | The resume point after a usage stop; copied to `russetleaf-agent-state` |
 | `usage.json`, `usage-history.json`, `usage-threshold` | The usage figures, the last hour of samples and the operator's threshold override |
 
+## Decision briefs
+
+Every decision put to the operator, in a chat, a spec's Decisions section or anywhere else, is its own brief, never several decisions folded into one, with these parts in this order (`AGENTS.md`, "Ask the operator first"; decision log, 2026-12-27):
+
+1. **Decision N of M: <title>**, and **The problem:** what is being built and why a choice is needed.
+2. **The standard:** passages quoted word for word, each with its URL, read in this session (by the agent or the verifier), from the industry and security standards that apply (such as NIST SP 800-53, SP 800-190 and the Cybersecurity Framework, the CIS Controls and CIS Benchmarks, ISO/IEC 27001 and 27002, OWASP, the NSA and CISA hardening guidance, and the AWS Security Reference Architecture), alongside the vendor's own documentation, and how comparable production systems handle the question. A vendor's product documentation alone is not enough when an industry standard covers the question. "Common practice", "usually" or a claim from memory is never a standard. When no industry standard applies, write "No industry standard found" and name the sources searched; when the vendor has no guidance either, write "No vendor guidance found" and name the pages searched.
+3. **Options:** at least two, labeled A, B, C. Each gives what gets built, its cost (hours and money), its risk, the work it leaves for later, and any departure from a standard, the plan or an ADR, named, or "none".
+4. **Recommendation:** one option, and why, tied to the quoted standard.
+
+Decisions are put one per reply, in the order the work needs them, each answerable on its own, and the answers are recorded in the spec. A recommendation is checked again when a fact behind it changes, and the brief says what changed. For Claude Code, `tools/claude_open_items_hook.py` sends back a reply with a "Decision" heading that lacks a quoted passage with a URL, Options A and B, or a Recommendation (see its docstring).
+
+## The agent-state repository
+
+The private repo `russetleaf-agent-state` holds session state only (`resume.md`, `open-items.md` and the agents' reports), never a secret, password, token or account ID; it is Internal under the [security policy](../security/policy.md)'s classification (decision log, 2026-12-28). It is the one repo whose `main` takes the agents' signed commits directly, with no pull request, under rulesets written in `russetleaf-infra` and applied with the agent push credential's rulesets: signed commits, no force pushes, no deletion and no workflow files, with the operator the only bypass actor ([step 1.2 spec](../specs/phase-1/1.2-security-governance.md#pending-decisions-2026-12-28-the-agent-state-repository), decision 1, answered 2026-12-29). Whether it has a GitLab mirror waits for the operator (the same spec's decision 2).
+
 ## What stays in an agent's memory
 
 A rule never lives only in an agent's private memory. Only these are kept in memory alone:
@@ -113,7 +128,11 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Commit after each finished file or step | `AGENTS.md` | None |
 | Console steps follow the screen | [Documentation style guide](../standards/documentation.md#setup-guides) | None |
 | Copied one step at a time, the copy checked | `handoff` skill | `tools/claude_open_items_hook.py` |
-| Decision brief form | `AGENTS.md` (Ask the operator first) | `tools/claude_open_items_hook.py` |
+| Decision brief form | This page ([Decision briefs](#decision-briefs)), pointed to from `AGENTS.md` (Ask the operator first) | `tools/claude_open_items_hook.py` |
+| A departure stops before it is written as accepted | `AGENTS.md` (Ask the operator first, category 2) | None |
+| The agent-state repository's rules | This page ([The agent-state repository](#the-agent-state-repository)) | Its rulesets |
+| Never route around a refusal | `AGENTS.md` | None |
+| OpenTofu plans for review | `handoff` skill | `tools/check_plan.py` |
 | Decisions cascade | `CLAUDE.md` | None |
 | Document at once | `AGENTS.md` | None |
 | Every Bitwarden item is checked once it is saved | [Documentation style guide](../standards/documentation.md#setup-guides) | None |
@@ -132,7 +151,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Send each rule to its layer | `AGENTS.md` | `tools/check_agents_size.py` (size only) |
 | Size of `AGENTS.md` | This page, [ADR 1068](../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md) | `tools/check_agents_size.py` |
 | The main session never blocks | `CLAUDE.md` | None |
-| Third-party licenses: the Kyverno library files and the four policies adapted from it under the Apache License 2.0 | `russetleaf-gitops`'s `AGENTS.md` | None |
+| Third-party licenses: the Kyverno library files and the four policies adapted from it under the Apache License 2.0 | `russetleaf-gitops`'s `AGENTS.md`, and `russetleaf-docs`'s `AGENTS.md` until `russetleaf-gitops` pull request #145 merges | None |
 | Text that names a credential goes in a Markdown file | `AGENTS.md` | `tools/claude_guard_hook.py` |
 | Never print a credential file | `AGENTS.md` | `tools/claude_guard_hook.py`, `permissions.deny` |
 | Work stops before a usage limit and resumes by itself | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/claude_usage.py` |

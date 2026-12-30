@@ -250,7 +250,7 @@ def option_label(letter):
 OPTION_A, OPTION_B = option_label('A'), option_label('B')
 
 RULE_OPEN = (
-    'AGENTS.md (hand-offs, "Open items are listed until they are done"): every reply ends with '
+    'CLAUDE.md ("Every reply ends with an Open items section"): every reply ends with '
     'an "Open items" section holding the next three action items for the operator, as numbered '
     'or bulleted lines (decisions first, ranked by what they unblock, then hand-offs; "1. None" '
     'when there are none), the line "Independent background work: <n running>", a "Pace:" line '
@@ -278,17 +278,16 @@ POINTER_REASON = (
 )
 BACKGROUND_REASON = (
     'The Open items section has no "Independent background work: <n running>" line. '
-    'AGENTS.md (hand-offs, "Background work is paced to the usage windows"): count the '
+    'CLAUDE.md ("Background work is paced to the usage windows"): count the '
     'substantive background agents running (scanner runs, watchers and waits do not count) and write the '
     'line in the Open items section.'
 )
 RULE = (
-    'AGENTS.md (hand-offs, "Background work is paced to the usage windows"): "while work that '
-    'needs neither the operator nor the cluster exists, the coding agent keeps usage of each '
-    'window the status line reports (the five-hour and the seven-day) close to the share of '
-    'that window elapsed, aiming at about 95% by the reset; when usage of the more binding '
-    'window is more than 5 points behind its elapsed share, it starts a batch from the '
-    'scanner\'s list sized to close the gap, and when ahead, starts none."'
+    'CLAUDE.md ("Background work is paced to the usage windows"): "while work that needs '
+    'neither the operator nor the cluster exists, the agent keeps the five-hour and seven-day '
+    'usage close to the pacing target, starting a batch from the scanner\'s list when behind '
+    'and none when ahead." The pacing target is each window\'s elapsed share x 95%; a batch '
+    'is due when the binding window is more than 5 points behind it (this hook\'s docstring).'
 )
 COUNT_REASON = (
     'The "Independent background work:" line has no number of agents running. Write the '
@@ -319,8 +318,8 @@ SCANNER_FIRST = (
 )
 
 SSH_REASON = (
-    'The reply mentions `ssh -T git@github.com` but no code block ends with it. AGENTS.md '
-    '(hand-offs, "Copied one step at a time"): when your next action needs the SSH '
+    'The reply mentions `ssh -T git@github.com` but no code block ends with it. The handoff '
+    'skill ("Copy and check"): when your next action needs the SSH '
     'connection, `ssh -T git@github.com` is the last line of the step\'s copied block, or '
     'a block of its own, shown and copied with wl-copy; never ask for it in prose. Copy it '
     'now and show the block. If the reply only discusses the rule and asks for nothing, '
@@ -331,10 +330,9 @@ COPY_REASON = (
     'console, untagged or <pre> block), but this turn did not write that block\'s exact text to '
     'a file, copy that file with `wl-copy -n < <file>`, and then check the clipboard against the '
     'same file in the plain form `wl-paste -n | cmp -s - <file> && echo copied`, with no `||` '
-    'fallback. AGENTS.md '
-    '(hand-offs, "Copied one step at a time"): every step with commands is copied in the reply '
-    'that gives it, and "the copy is checked, never assumed: after `wl-copy`, the agent compares '
-    'the clipboard with what it copied (`wl-paste -n | cmp -s - <file>`)". Write the block\'s '
+    'fallback. The handoff skill '
+    '("Copy and check"): every step with commands is copied in the reply '
+    'that gives it, and "the copy is checked, never assumed". Write the block\'s '
     'exact text to a file with the Write tool (or a `cat > <file> <<\'EOF\'` here-document), '
     'copy it (`wl-copy -n < <file> >/dev/null 2>&1`, a literal path), check it with '
     '`wl-paste -n | cmp -s - <file> && echo copied`, and say it is on the clipboard. A block '
@@ -343,8 +341,8 @@ COPY_REASON = (
 )
 WRAP_REASON = (
     'A block for the operator to run is not wrapped as a whole in the logging wrapper: {first}. '
-    'AGENTS.md (hand-offs, "Safe to paste"): "Every copied block that does not prompt is '
-    'wrapped so that its output also goes to a log the agent reads". Wrap every command of the '
+    'The handoff skill ("Copy and check"): "Every copied block that does not prompt is '
+    'logged". Wrap every command of the '
     'block in one `{{ <commands>; }} 2>&1 | tee ~/.local/state/russetleaf/handoff/<name>.log`, '
     'so the operator replies `next` without pasting; only `ssh -T git@github.com` may follow '
     'the wrapper, as the block\'s last line. One command that prompts (sudo, ssh-add, read, '
@@ -354,8 +352,8 @@ WRAP_REASON = (
     'check the copy.'
 )
 DECISION_REASON = (
-    'The reply puts a decision to the operator that is not in the fixed form. AGENTS.md '
-    '(engineering practice, "Decision briefs follow a fixed form, checked before sending"): '
+    'The reply puts a decision to the operator that is not in the fixed form. The agent '
+    'setup README ("Decision briefs"), pointed to from AGENTS.md ("Ask the operator first"): '
     'each decision is its own brief with the problem; the standard, quoted word for word '
     'with its URL and read in this session; options labelled A and B (and C), each with '
     'what gets built, its cost, its risk, the work left for later and any departure; and a '
@@ -364,22 +362,22 @@ DECISION_REASON = (
 )
 ANSWER_REASON = (
     'The reply written out at the end ("{line}") answers decision {step}, but this reply does '
-    'not contain that decision\'s full brief. AGENTS.md (hand-offs, "Copied one step at a '
-    'time"): "The reply written out may answer a decision only when the same message contains '
+    'not contain that decision\'s full brief. The handoff skill ("Copy and '
+    'check"): the reply written out may answer a decision only when the same message contains '
     'that decision\'s full brief; otherwise it names something that needs no decision, such '
-    'as `next`, `ssh open` or a request for the next brief." {found} Either give the brief '
+    'as `next`, `ssh open` or a request for the next brief. {found} Either give the brief '
     'in this reply, under a heading containing "Decision" that names step {step}, with the '
     'standard quoted word for word with its URL, Options A and B, and a Recommendation; or '
     'change the reply line to one that answers nothing, such as a request for the brief.'
 )
 NEXT_REASON = (
-    'The reply gives a step but does not end with the next reply written out. AGENTS.md '
-    '(hand-offs, "Copied one step at a time"): every message ends with that next reply '
+    'The reply gives a step but does not end with the next reply written out. The handoff '
+    'skill ("Copy and check"): every message ends with that next reply '
     'written out (for example "Reply: **next**"), after the Open items section.'
 )
 USAGE_REASON = (
     'Claude usage calls for the stop in the {windows} window ({basis}; {figures}). '
-    'AGENTS.md (hand-offs, "Work resumes by itself after a usage limit"): stop every background '
+    'CLAUDE.md ("Work stops before a usage limit and resumes by itself"): stop every background '
     'agent now (each commits and pushes its work, to a wip/ branch when its own cannot take a '
     'fast-forward, and reports its next steps), rewrite and push the resume point '
     '(~/.local/state/russetleaf/resume.md and open-items.md, to russetleaf-agent-state), and '
