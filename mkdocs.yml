@@ -5,8 +5,11 @@ repo_url: https://github.com/russetleaf/russetleaf-docs
 repo_name: russetleaf/russetleaf-docs
 edit_uri: edit/main/docs/
 # Dot-folders are left out of the site by default; .well-known holds security.txt (RFC 9116).
+# Drafts whose name or place waits on a pending decision are listed by exact path, so they stay
+# out of the site (and are linked by their full GitHub URL) until the decision is answered.
 exclude_docs: |
   !.well-known/
+  runbooks/personal-data-breach.md
 copyright: 'Copyright &copy; 2026 Steven Scully &middot; Licensed under the <a href="https://github.com/russetleaf/russetleaf-docs/blob/main/LICENSE">GNU GPL v3.0</a>, except the RussetLeaf name and logo, which are reserved'
 
 theme:
@@ -76,8 +79,6 @@ nav:
       - A credential may have leaked: runbooks/credential-leak.md
       - Break-glass kit compromised: runbooks/break-glass-kit-compromise.md
       - Forensics drill on EKS: runbooks/forensics-drill-eks.md
-      # Placement pending the operator: step 5.12 spec, decision 20 (this repository or russetleaf-gitops).
-      - A personal data breach (placement pending): runbooks/personal-data-breach.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
       - Roll back Kyverno when it blocks deployments: runbooks/rollback-kyverno.md

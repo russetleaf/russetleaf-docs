@@ -1219,14 +1219,14 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 - A leak that reached the cluster's administrator credentials, the state passphrase with a copy of the state, or the internal CA root: SEV1, handled by the operator at once, with the incident thread in `#rl-critical`.
 - A provider's own breach: follow the provider's notice, and rotate every credential with that provider.
 - If a revocation fails or the provider's console is unreachable: the provider's support, with the account's recovery details from the break-glass kit.
-- A leaked credential that reads personal data (the database restore key, the database passwords, an admin's account): the [personal data breach runbook](personal-data-breach.md) as well, whose deadlines (72 hours for the supervisory authorities, 30 days for New York residents) run from the moment the operator becomes aware.
+- A leaked credential that reads personal data (the database restore key, the database passwords, an admin's account): the [personal data breach runbook](https://github.com/russetleaf/russetleaf-docs/blob/main/docs/runbooks/personal-data-breach.md) as well, whose deadlines (72 hours for the supervisory authorities, 30 days for New York residents) run from the moment the operator becomes aware.
 
 ## Related
 
 - [ADR 1061](../phase-1-russetleaf-dev/adr/1061-credential-rotation.md): when credentials change.
 - [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md): incident response and the runbook index.
 - [Break-glass kit compromise](break-glass-kit-compromise.md).
-- [Personal data breach](personal-data-breach.md).
+- [Personal data breach](https://github.com/russetleaf/russetleaf-docs/blob/main/docs/runbooks/personal-data-breach.md).
 - [Disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md).
 - `docs/runbooks/rotate-cluster-ca.md` in `russetleaf-gitops` (step 7.2).
 
