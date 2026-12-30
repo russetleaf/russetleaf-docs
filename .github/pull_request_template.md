@@ -9,7 +9,7 @@
 
 ## Change
 
-A change to the reusable workflows, this repo's workflows, the Renovate preset or the shared scripts is a production change ([ADR 1063](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1063-change-management/)), and so is a pull request that records a production change made by hand: a setup guide or runbook updated for a console, router or account setting, opened before the change and merged once it is verified; for any other change, write "Not a production change" and delete the list.
+A change to the reusable workflows, this repo's workflows, the Renovate preset or the shared scripts is a production change ([ADR 1063](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1063-change-management/)), and so is a pull request that records a production change made by hand: a setup guide or runbook updated for a console, router or account setting, opened before the change and merged once it is verified. For any other change, replace this paragraph and the list with only the one line "Not a production change", with nothing else in the section, and give the reasons in **Summary**; any other text here counts as a production change, which only the operator merges.
 
 - **Type:** <!-- standard (name the catalog entry), normal or emergency (link the incident thread) -->
 - **Risk:** <!-- low, medium or high, and why; high: can take the site down or lose data, changes a security control, touches Talos, etcd, Cilium, Argo CD, storage or the databases, or cannot be undone -->
