@@ -78,7 +78,10 @@ nav:
       - Forensics drill on EKS: runbooks/forensics-drill-eks.md
       - Roll back a broken Cilium change: runbooks/rollback-cilium.md
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
+      - Rollback drill on EKS: runbooks/rollback-drill-eks.md
   - Exercise program: exercises.md
+  - Chaos experiments:
+      - "Node disk fill": chaos/node-disk-fill.md
   - Security:
       - Security policy: security/policy.md
       - Risk register: security/risk-register.md
@@ -347,4 +350,5 @@ nav:
       - "Phase 3 step 5.5: Register EKS with the Argo CD hub": specs/phase-3/5.5-register-eks-with-the-argo-cd-hub.md
   - Templates:
       - ADR template: adr/0000-template.md
+      - Postmortem template: postmortems/TEMPLATE.md
       - Step spec template: specs/TEMPLATE.md
