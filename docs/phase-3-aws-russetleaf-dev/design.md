@@ -208,7 +208,7 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | Item | Assumed sizing | Est. monthly cost (USD) |
 |---|---|---|
 | EKS control plane | 1 cluster ($0.10/hr) | ~$73 |
-| EKS worker nodes (EC2) | Karpenter general pool, ~3 × t3.medium equivalent across AZs (spot can lower this), plus a small managed node group for Karpenter | ~$91–$120 |
+| EKS worker nodes (EC2) | Karpenter general pool, ~3 × t3.medium equivalent across AZs (spot can lower this), plus a small managed node group for Karpenter; and WordPress's dedicated pool `web` (Phase 3 step 1.4 decision 2: C), ~3 × `large` nodes, one per AZ, about $0.031 (spot) to $0.077 (on demand) an hour each for a `c6a.large` | ~$160–$290 |
 | EBS for worker nodes | 3 × 20 GB gp3 | ~$5 |
 | RDS for MariaDB | db.t4g.medium, Multi-AZ (same price as RDS for MySQL); GuardDuty RDS Protection's login monitoring on it, about $1 per vCPU a month (~$2, Phase 3 step 1.6 decision 3) | ~$95–$97 |
 | RDS storage | 50 GB gp3, Multi-AZ | ~$12 |
@@ -236,9 +236,9 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | CloudTrail + GuardDuty | Organization trail (management events); GuardDuty, with EKS audit-log monitoring (EKS Protection, a few cents a month, Phase 3 step 1.4 decision 3) | ~$1–5 |
 | Security Hub + Config + KMS | Organization-wide standards; focused Config recording; KMS keys for logs and backups | ~$5–15 |
 | Alerting (SNS, Amazon Q Developer in chat applications, Slack free plan) | CloudWatch alarms and budget alerts to Slack | $0 |
-| **Total** | | **~$516–$578 / month; ~$509–$571 from February 2027** |
+| **Total** | | **~$586–$748 / month; ~$579–$741 from February 2027** |
 
-The last two rows (CloudTrail and GuardDuty; Security Hub, Config and KMS) are organization-wide services, already counted in the on-premises environment's always-on cost; without them, the demo stack alone is about **$510–$555 / month** if left running, and about **$503–$548** from February 2027, when AWS WAF's pricing changes ([AWS WAF pricing](https://aws.amazon.com/waf/pricing/): "Web ACL, rule, rule group, capacity, body inspection, CAPTCHA, and Challenge charges are removed."). GuardDuty RDS Protection's ~$2 a month in the RDS row is billed only while the instance exists, so it counts toward the demo stack, not the organization-wide rows, and falls within the totals' rounding. GuardDuty EKS Protection (decided on 2026-12-29) is billed per million EKS audit-log events analyzed ($1.60 a million for the first 100 million in `us-east-1`), and only the demo cluster produces them, so it adds a few cents a month at 20 demo hours, after a 30-day free trial in each Region; it stays in the CloudTrail and GuardDuty row's range, leaves the totals unchanged, and is checked on the first bill.
+The last two rows (CloudTrail and GuardDuty; Security Hub, Config and KMS) are organization-wide services, already counted in the on-premises environment's always-on cost; without them, the demo stack alone is about **$580–$725 / month** if left running, and about **$573–$718** from February 2027, when AWS WAF's pricing changes ([AWS WAF pricing](https://aws.amazon.com/waf/pricing/): "Web ACL, rule, rule group, capacity, body inspection, CAPTCHA, and Challenge charges are removed."). GuardDuty RDS Protection's ~$2 a month in the RDS row is billed only while the instance exists, so it counts toward the demo stack, not the organization-wide rows, and falls within the totals' rounding. GuardDuty EKS Protection (decided on 2026-12-29) is billed per million EKS audit-log events analyzed ($1.60 a million for the first 100 million in `us-east-1`), and only the demo cluster produces them, so it adds a few cents a month at 20 demo hours, after a 30-day free trial in each Region; it stays in the CloudTrail and GuardDuty row's range, leaves the totals unchanged, and is checked on the first bill.
 
 GuardDuty EKS Runtime Monitoring stays off (Phase 3 step 1.4's decision 4, 2026-12-29), since Falco is the runtime detection control; it is billed per vCPU monitored and would have added roughly $10–$20/month at this size, so it adds nothing to the totals.
 
@@ -308,15 +308,15 @@ Each demo creates a new RDS instance, so content needs a plan:
 
 ### Short AWS demos
 
-The full AWS design costs roughly **$0.80 an hour** while running (about $0.10 of it the second and third NAT gateways and their addresses, added on 2026-12-29, and about $0.003 GuardDuty RDS Protection on the database, decided on 2026-12-29 and to be checked on the first bill). From February 2027, the ALB's web ACL costs $0.01 an hour instead of about $0.02 (AWS WAF's new pricing), about $0.20 less at 20 demo hours, within the rounding of the figures below. Run `tofu apply` in `envs/aws`, run the end-to-end verification (Phase 3 step 5.2), then tear it down. The `demo-up` and `demo-down` GitHub Actions workflows in `russetleaf-infra` do this in the right order, and a scheduled safety-net workflow alerts (or tears down) if the stack is left running too long; see [Building it from scratch](../overview.md#building-it-from-scratch). The always-on edge (`envs/aws-edge`) is never destroyed, so aws.russetleaf.dev switches to its offline page automatically.
+The full AWS design costs roughly **$0.90 an hour** while running (about $0.10 of it the second and third NAT gateways and their addresses, added on 2026-12-29; about $0.003 GuardDuty RDS Protection on the database, decided on 2026-12-29 and to be checked on the first bill; and about $0.09 WordPress's dedicated node pool, three `large` spot nodes at about $0.031 an hour each, up to about $0.23 if Karpenter falls back to on demand, decided on 2026-12-29 and measured with Infracost and OpenCost in Phase 3 step 2.3). From February 2027, the ALB's web ACL costs $0.01 an hour instead of about $0.02 (AWS WAF's new pricing), about $0.20 less at 20 demo hours, within the rounding of the figures below. Run `tofu apply` in `envs/aws`, run the end-to-end verification (Phase 3 step 5.2), then tear it down. The `demo-up` and `demo-down` GitHub Actions workflows in `russetleaf-infra` do this in the right order, and a scheduled safety-net workflow alerts (or tears down) if the stack is left running too long; see [Building it from scratch](../overview.md#building-it-from-scratch). The always-on edge (`envs/aws-edge`) is never destroyed, so aws.russetleaf.dev switches to its offline page automatically.
 
 | Demo time per month | Est. cost |
 |---|---|
-| 5 hours | ~$4 |
-| 10 hours | ~$8 |
-| 20 hours | ~$16 |
+| 5 hours | ~$5 |
+| 10 hours | ~$9 |
+| 20 hours | ~$18 |
 
-Together with the on-premises environment (about $38–59 a month always on, of which the $4 GitHub Team plan, the $21 of Google Workspace licenses and the domain's ~$1 are outside the AWS budget), the total is about **$56–77 a month** at 20 demo hours, with the cost report's ~$1 of Cost Explorer requests (Phase 3 step 4.2, pending), under the project's $85 monthly ceiling across all suppliers ([ADR 3006](adr/3006-on-demand-demo-stack.md)'s Update of 2026-12-29). If the AWS accounts are new, their free-tier credits can cover some of this.
+Together with the on-premises environment (about $38–59 a month always on, of which the $4 GitHub Team plan, the $21 of Google Workspace licenses and the domain's ~$1 are outside the AWS budget), the total is about **$58–79 a month** at 20 demo hours, with the cost report's ~$1 of Cost Explorer requests (Phase 3 step 4.2, pending), under the project's $85 monthly ceiling across all suppliers ([ADR 3006](adr/3006-on-demand-demo-stack.md)'s Update of 2026-12-29). If the AWS accounts are new, their free-tier credits can cover some of this.
 
 > [!NOTE]
 > Set an AWS Budget with an email alert (for example, at $25) so a forgotten `tofu destroy` does not run up a bill. NAT Gateways and RDS are the most expensive items to leave running.
@@ -345,7 +345,7 @@ These parts of Phase 1's shared platform sections apply only to the EKS site.
 
 The shared runbook ([ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md); the Phase 1 design's [Compromised containers](../phase-1-russetleaf-dev/design.md#compromised-containers)) gains an EKS section:
 
-- **Hold the stack:** annotate the node `karpenter.sh/do-not-disrupt: "true"` so consolidation leaves it alone, and set the **forensic hold** (a `ForensicHold=true` tag set by the `forensic-hold` workflow). While it is set, `demo-down` refuses to run and the safety net alerts without tearing down. A held stack still costs about $0.80 an hour, so the hold is released as soon as capture is done.
+- **Hold the stack:** annotate the node `karpenter.sh/do-not-disrupt: "true"` so consolidation leaves it alone, and set the **forensic hold** (a `ForensicHold=true` tag set by the `forensic-hold` workflow). While it is set, `demo-down` refuses to run and the safety net alerts without tearing down. A held stack still costs about $0.90 an hour, so the hold is released as soon as capture is done.
 - **More can be captured than on premises:** whole-node memory with **AVML** through **SSM Session Manager** (its policy attached to the node role only during an incident; on the Bottlerocket nodes decided in Phase 3 step 0.2, the session reaches Bottlerocket's control container, and AVML runs from its admin container, enabled for the incident), uploaded straight to the evidence bucket, and an **EBS snapshot** of the node's volume, tagged `ForensicHold=true`.
 - **Isolate the node:** swap its security groups for an **isolation security group** with no rules, and turn on termination protection.
 - **Spot nodes** can be reclaimed with two minutes' warning, so memory is captured first.
@@ -356,7 +356,7 @@ Built and rehearsed in Phase 3 step 5.1c.
 ### Runtime security and compliance scanning
 
 - **kube-bench** (on EKS here; the on-premises cluster runs it too, monthly, with Sidero Labs' skip list for Talos; see [ADR 3001](adr/3001-kube-bench-eks-only.md)) audits the worker nodes against the **CIS Kubernetes Benchmark** with the **EKS profile**. It runs on **every demo**, as a step in the `demo-up` workflow (not a CronJob, since the cluster only lives a few hours):
-    - **one Job per node pool** (the managed node group and the Karpenter general pool), each cleaning itself up afterwards
+    - **one Job per node pool** (the managed node group, the Karpenter general pool and WordPress's dedicated pool `web`), each cleaning itself up afterwards
     - **JSON and text output**: the JSON reaches **Loki** automatically through Alloy (a Grafana panel shows pass/fail/warn counts per demo and node pool); both are kept as workflow artifacts
     - a summary committed to `docs/security/kube-bench-eks-<date>.md`, compared with the `eks` section of `docs/security/kube-bench-accepted.yaml` (accepted findings, each with a reason; Phase 1 step 7.2 creates the file with its `onprem` section) so only **new** failures stand out
     - counts posted to `#rl-security`, flagging new failures
@@ -370,7 +370,8 @@ Built and rehearsed in Phase 3 step 5.1c.
 ### Node autoscaling (Karpenter)
 
 - **Node autoscaling** with **Karpenter** instead of fixed managed node groups. A small managed node group runs Karpenter itself; Karpenter then creates EC2 nodes directly from a **NodePool**:
-    - a **general pool** (spot and on-demand, several instance types) for WordPress and platform services, with **consolidation** to remove idle or underused nodes
+    - a **general pool** (spot and on-demand, several instance types) for the platform services, with **consolidation** to remove idle or underused nodes
+    - a **dedicated pool `web` for WordPress**, tainted so only WordPress and the node agents run there (host pinning by sensitivity, NIST SP 800-190 §4.3.4; Phase 3 step 1.4 spec, decision 2: C, in place of EKS isolated pods, [ADR 1009](../phase-1-russetleaf-dev/adr/1009-gvisor-sandboxing.md))
     - **spot interruption handling** through an SQS queue fed by EventBridge, so pods move before AWS reclaims a spot node
 
 ### Encryption in transit
@@ -415,7 +416,7 @@ AWS has no separate staging: aws.russetleaf.dev is already temporary, its OpenTo
 
 | Report | How | Where |
 |---|---|---|
-| **Per-demo actual cost** (AWS) | A **daily** scheduled workflow in `russetleaf-infra` (Cost Explorer data lags ~24 hours) checks for recent demo usage, queries **Cost Explorer** grouped by the `Site` and `Stack` tags, and compares the result with the hours the demo ran and the ~$0.80/hour estimate | "Last demo: $X for Y hours ($Z/hour)" posted to `#rl-costs`, and recorded in the AWS plan's decision log |
+| **Per-demo actual cost** (AWS) | A **daily** scheduled workflow in `russetleaf-infra` (Cost Explorer data lags ~24 hours) checks for recent demo usage, queries **Cost Explorer** grouped by the `Site` and `Stack` tags, and compares the result with the hours the demo ran and the ~$0.90/hour estimate | "Last demo: $X for Y hours ($Z/hour)" posted to `#rl-costs`, and recorded in the AWS plan's decision log |
 
 ### Updates
 
