@@ -67,11 +67,11 @@ Part 1 checks each of these:
 3. Check the terminal's width and that the session does not exist yet:
 
     ```bash
-    tput cols
+    stty size
     tmux has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
     ```
 
-    **Expected:** a number of at least `160`, and `no rl-console session`. If the number is smaller, maximize the terminal window and run the step again. If it says `rl-console exists`, Part 2 attaches to it instead of building it, and Part 3 still applies.
+    **Expected:** two numbers, the terminal's rows then its columns, the columns at least `160`, and `no rl-console session`. If the columns are fewer, maximize the terminal window and run the step again. If it says `rl-console exists`, Part 2 attaches to it instead of building it, and Part 3 still applies.
 
 4. Preview the `tmux` commands without running them:
 

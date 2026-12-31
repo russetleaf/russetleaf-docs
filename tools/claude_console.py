@@ -402,7 +402,8 @@ def fit_items(lines, rows, cols):
 
 def decisions_text(now, cols, rows=None):
     """Pane 3's text: the pace and waiting approvals first, so they always show, then as many
-    ranked Decisions items as fit the pane's rows (the whole list when rows is None)."""
+    ranked Decisions items as fit the pane's rows less one spare row (the whole list when rows
+    is None)."""
     out = [pace_line(now)]
     out += waiting_lines(read_json(STATE_DIR / 'waiting-runs.json'), now)
     out.append('')
@@ -414,7 +415,8 @@ def decisions_text(now, cols, rows=None):
     if lines is None:
         out.append(f'Decisions: {NO_DATA}')
         return '\n'.join(out)
-    room = None if rows is None else rows - screen_rows(out, cols) - 1  # the heading's row
+    # One row for the heading and one spare, since watch may keep the pane's last row empty.
+    room = None if rows is None else rows - screen_rows(out, cols) - 2
     if room is None:
         items, total = decision_items(lines, chars=max(40, 2 * cols - 2))
     else:

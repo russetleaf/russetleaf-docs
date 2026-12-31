@@ -195,7 +195,7 @@ class DecisionsTest(ConsoleTest):
         lines = text.splitlines()
         self.assertEqual(lines[0], 'Pace: test')
         self.assertTrue(lines[1].startswith('Waiting approvals: 1'))
-        self.assertLessEqual(self.mod.screen_rows(lines, 50), 20)
+        self.assertLessEqual(self.mod.screen_rows(lines, 50), 19)  # one row spare for watch
         heading = next(x for x in lines if x.startswith('Decisions:'))
         shown = [x for x in lines if x[:1].isdigit()]
         self.assertEqual(heading, f'Decisions: first {len(shown)} of 19 shown')
