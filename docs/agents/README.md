@@ -158,7 +158,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Lookups the agent can do are not handed over | `handoff` skill | None |
 | Merge a non-production pull request; never a production change | `AGENTS.md` | `tools/claude_guard_hook.py` (defense in depth; the complete control is the merge gate of decision brief 259, option D, in progress), the `main` rulesets |
 | No agent finishes with a background shell running | `CLAUDE.md` | None |
-| Nothing ends with no way back (a resume scheduled before a turn ends with nothing running) | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/claude_usage.py` |
+| Nothing ends with no way back (a resume scheduled before a turn ends with no agent, command or monitor running) | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/claude_usage.py` |
 | Open items section | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
 | The operator's presence sets the room kept | `CLAUDE.md` | `tools/claude_presence.py`, `tools/claude_usage.py`, `tools/claude_open_items_hook.py` |
 | Other repos' `AGENTS.md` repeat no shared rule and carry the pointer line | This page ([Shared rules for the other repos](#shared-rules-for-the-other-repos)) | `tools/check_agents_shared.py` (pre-commit for `russetleaf-docs`'s own file; the `doc-checks` workflow step for the other repos follows in a separate change) |
