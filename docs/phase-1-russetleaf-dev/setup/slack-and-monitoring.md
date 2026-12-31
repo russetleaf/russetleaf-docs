@@ -217,23 +217,24 @@ Two free services watch the platform from outside, so a dead cluster or a broken
     unset url
     ```
 
-    Expected: `ok`, and the test message in `#rl-security`. Then:
+    Expected: `ok`, and the test message in `#rl-security`. Then create the environment `slack-security`, limited to `main`, in the browser, signed in on `https://github.com` as the operator's personal GitHub account, which owns the organization: the operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D). If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). GitHub's page: [managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+
+    1. Open `https://github.com/russetleaf/russetleaf-docs`; under the repository name, click **Settings**; in the left sidebar, click **Environments**. **Expected:** the **Environments** page. If it already lists `slack-security`, click it and go on with sub-step 3.
+    2. Click **New environment**, type the name `slack-security`, and click **Configure environment**. **Expected:** the environment's page, with its protection rules.
+    3. In the **Deployment branches** dropdown (the screen may label it **Deployment branches and tags**: an on-screen check), select **Selected branches and tags**. Click **Add deployment branch or tag rule**; in the **Ref type** dropdown, click **Branch**; type the name pattern `main`; click **Add rule**. Add no reviewer. **Expected:** after a reload, the page lists one rule, the branch `main`, and no required reviewer.
+
+    Then set the secret. **Pending merge-gate 2026-12-31 decision 1** ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132)): this block passes a secret value to `gh` and still runs it with the operator's own sign-in; it stays as it is until that decision settles how a by-hand `gh` job in `rl-operator` receives a value that must not be shown, and is not handed over before then:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    gh api -X PUT repos/russetleaf/russetleaf-docs/environments/slack-security --input - \
-      <<<'{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
-    gh api -X POST repos/russetleaf/russetleaf-docs/environments/slack-security/deployment-branch-policies \
-      -f name=main -f type=branch
     bw sync      # the CLI's copy of the vault does not include items added since its last sync
     url="$(bw get notes "Slack russetleaf #rl-security - incoming webhook")" && [ -n "${url}" ] \
       && printf '%s' "${url}" | gh secret set SLACK_WEBHOOK_URL --env slack-security -R russetleaf/russetleaf-docs \
       && echo "SLACK_WEBHOOK_URL set" || echo "SLACK_WEBHOOK_URL not set"
     unset url
-    gh secret list --env slack-security -R russetleaf/russetleaf-docs     # SLACK_WEBHOOK_URL
     ```
 
-    Expected: two JSON objects (the environment and the `main` branch policy), `Syncing complete.`, `SLACK_WEBHOOK_URL set`, then the list with `SLACK_WEBHOOK_URL`. Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
+    Expected: `Syncing complete.`, then `SLACK_WEBHOOK_URL set`. Then check the secret in the browser: reload the environment's page of sub-step 3 (`https://github.com/russetleaf/russetleaf-docs` → **Settings** → **Environments** → `slack-security`). **Expected:** under **Environment secrets**, one secret, `SLACK_WEBHOOK_URL`, updated today ([using secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) names the section but not how the list is shown: an on-screen check). Then lock the CLI, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -243,13 +244,12 @@ Two free services watch the platform from outside, so a dead cluster or a broken
 
     Expected: `Your vault is locked.`
 
-6. **Run the workflow once by hand,** after the pull request that adds it is merged (it runs from `main`, the only branch the environment allows), which posts the last seven days' advisories, one message per day that has any:
+6. **Run the workflow once by hand,** after the pull request that adds it is merged (it runs from `main`, the only branch the environment allows), which posts the last seven days' advisories, one message per day that has any. In the browser ([manually running a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow), [viewing workflow run history](https://docs.github.com/en/actions/how-tos/monitor-workflows/view-workflow-run-history)):
 
-    ```bash
-    gh workflow run advisory-feed.yml -R russetleaf/russetleaf-docs
-    ```
+    1. **Start it:** open `https://github.com/russetleaf/russetleaf-docs/actions/workflows/advisory-feed.yml`, the repository's **Actions** tab with the `advisory-feed` workflow selected in the left sidebar (or open `https://github.com/russetleaf/russetleaf-docs`, click **Actions** under the repository name, and click `advisory-feed` in the left sidebar). Above the list of workflow runs, click **Run workflow**; in the **Branch** dropdown, leave `main`; click **Run workflow**. **Expected:** within a few seconds, a new run at the top of the list, started by the operator's account (where the new run appears is an on-screen check: GitHub's page does not say).
+    2. **Follow it:** click the new run's name. **Expected:** after about a minute, the run's summary, at `https://github.com/russetleaf/russetleaf-docs/actions/runs/<number>`, shows a green check and the status **Success** (the screen's wording is an on-screen check). A red cross instead: click the failed job, read the failed step's log, and bring it to the session.
 
-    After a minute, `gh run list --workflow advisory-feed.yml -R russetleaf/russetleaf-docs --limit 1` shows the run as `completed` and `success`. From then on it runs every hour at minute 23 (UTC) and posts each day since its last successful run, up to yesterday, at most seven: GitHub starts scheduled runs late or drops them under load, so a dropped run is made up by the next one, and the runs that find every day posted post nothing. A gap longer than seven days is covered by running it by hand again.
+    From then on it runs every hour at minute 23 (UTC) and posts each day since its last successful run, up to yesterday, at most seven: GitHub starts scheduled runs late or drops them under load, so a dropped run is made up by the next one, and the runs that find every day posted post nothing. A gap longer than seven days is covered by running it by hand again.
 
 To stop a webhook that has leaked, create a new one, replace the Bitwarden item and the secret, then remove the old URL on the same **Incoming Webhooks** page with the trash icon at the end of its row under **Webhook URLs for Your Workspace** (as the screen showed it on 2026-12-02; [ADR 1061](../adr/1061-credential-rotation.md)). Revoking the bot token also removes its webhooks, but stops the bot too. <!-- style: allow -->
 
@@ -424,7 +424,7 @@ The test for step 0.1:
 - [ ] The workspace has only invited members, `#rl-critical` and `#rl-security` are private, and under **Admin → Workspace settings → Security**, **Two-factor authentication for email sign-in** requires two-factor authentication with **Authenticator apps only**.
 - [ ] Bitwarden has both services' logins, and Slack's password and backup codes.
 - [ ] Step 2.1b: the Amazon Q Developer console in `russetleaf-security-tooling` lists the workspace, and the configurations `rl-security` and `rl-critical` with the `AWSDenyAll` guardrail; a GuardDuty sample finding of medium severity or above appears in `#rl-security`, and a break-glass sign-in in both channels.
-- [ ] Step 1.2: `/feed list` in `#rl-security` lists the Kubernetes and WordPress feeds; the `advisory-feed` workflow's last run succeeded, and `#rl-security` shows its messages (or the run's log says `Nothing to report` for each of the seven days); `gh api repos/russetleaf/russetleaf-docs/environments/slack-security/deployment-branch-policies --jq '.branch_policies[].name'` returns only `main`.
+- [ ] Step 1.2: `/feed list` in `#rl-security` lists the Kubernetes and WordPress feeds; the `advisory-feed` workflow's last run succeeded, and `#rl-security` shows its messages (or the run's log says `Nothing to report` for each of the seven days); the environment `slack-security` on `https://github.com/russetleaf/russetleaf-docs` → **Settings** → **Environments** lists only the branch `main` under its deployment branches, and `SLACK_WEBHOOK_URL` under **Environment secrets**.
 - [ ] Step 4.4: the healthchecks.io check `rl-onprem alertmanager` shows **up**, with a ping in the last minute, and the Better Stack monitor for `https://russetleaf.dev` shows **Up**.
 - [ ] `/github subscribe list features` in `#rl-deploys` lists each repo with exactly `pulls`, `releases` and `deployments`, and the organization's **Settings → GitHub Apps → Configure** next to **Slack** shows **Only select repositories**, with only the project's repos.
 
@@ -452,6 +452,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Slack: ["Guide to apps in Slack"](https://slack.com/help/articles/360001537467-Guide-to-apps-in-Slack) (adding an app to a channel from the **Agents & apps** tab), checked 2026-11-16
 - Slack: ["chat.postMessage API method"](https://docs.slack.dev/reference/methods/chat.postMessage), checked 2026-11-12
 - GitHub: ["Reviewing and modifying installed GitHub Apps"](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps) (an app's repository access on the organization), checked 2026-11-30
+- GitHub: ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets), ["Manually running a workflow"](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) and ["Viewing workflow run history"](https://docs.github.com/en/actions/how-tos/monitor-workflows/view-workflow-run-history) (Part 5, steps 5 and 6, in the browser), checked 2026-12-31
 - GitHub: ["GitHub integration for Slack (the integrations/slack repository: installing, signing in, subscribing and the default event types)"](https://github.com/integrations/slack), checked 2026-11-16
 - Slack: ["Add apps to your Slack workspace"](https://slack.com/help/articles/202035138-Add-apps-to-your-Slack-workspace), checked 2026-11-16
 - Healthchecks.io: ["Frequently Asked Questions (authentication mechanisms)"](https://healthchecks.io/faq/), checked 2026-11-16
