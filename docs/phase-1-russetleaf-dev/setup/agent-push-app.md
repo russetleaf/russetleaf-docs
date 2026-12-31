@@ -15,7 +15,7 @@ The private key is the App's only credential: GitHub keeps only its public half,
 Have these ready:
 
 - **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), signed in on `https://github.com` in the browser, with a YubiKey. GitHub may ask to confirm access (its **sudo mode**) before creating the App or a key; GitHub's App pages do not say whether it does, so this is checked on the screen: choose the security key, touch the YubiKey (no PIN); if GitHub asks for the account's password instead, it is in the Bitwarden item `GitHub personal - operator login`.
-- **The GitHub CLI** signed in as the operator, with the `read:org` scope (or `admin:org`), to read the App's IDs and the organization's installations. Listing the installations needs an owner: "The authenticated user must be an organization owner to use this endpoint." GitHub's page also says that "OAuth app tokens and personal access tokens (classic) need the admin:read scope to use this endpoint" ([list app installations for an organization](https://docs.github.com/en/rest/orgs/orgs#list-app-installations-for-an-organization)); GitHub's list of scopes has no `admin:read`, and the `gh` token with `read:org` listed the installations on 2026-12-24 and 2026-12-29.
+- **No GitHub CLI sign-in:** the operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D), so this guide's GitHub checks are made in the browser, and the App's IDs are read from GitHub's API as the App itself, with a JSON Web Token signed by the downloaded key (Part 5).
 - **`secret-tool`** (Ubuntu's `libsecret-tools`) and **`python3-cryptography`**, both installed by `scripts/workstation/setup-ubuntu.sh`. Part 1 checks for them.
 - **The shared clone of `russetleaf-docs`** at `~/GitHub/russetleaf-docs`, kept detached at an up-to-date `origin/main`, with `tools/agent_push_token.py`, which mints and revokes a token for the check in Part 5.
 - **The workstation's desktop session unlocked,** so the GNOME login keyring is unlocked.
@@ -37,21 +37,23 @@ Names used in this guide, from the [naming standard](../../standards/naming.md):
 
 Read-only: the signed-in account owns the organization, the App does not exist yet, and the tools are installed.
 
-1. **Check the account, the App and the tools:**
+1. **Check the account and the App,** in the browser, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). GitHub's pages give the click paths, not the addresses; if an address below does not open the page, follow the click path:
+
+    1. **The account owns the organization:** open `https://github.com/orgs/russetleaf/people`, the organization's **People** page (from `https://github.com`: profile picture → **Your organizations** → `russetleaf` → **People** under the organization name, as [maintaining ownership continuity for your organization](https://docs.github.com/en/organizations/managing-peoples-access-to-your-organization-with-roles/maintaining-ownership-continuity-for-your-organization) gives it). **Expected:** the operator's account listed with the role **Owner** (how the page shows the role is an on-screen check: GitHub's page does not describe it). Any other role: the account is not an owner of `russetleaf`; stop. <!-- style: allow -->
+    2. **The App does not exist yet:** open `https://github.com/organizations/russetleaf/settings/apps`, the organization's **Settings** → **Developer settings** → **Registered GitHub Apps** (GitHub's page, [modifying a GitHub App registration](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration), calls the item **GitHub Apps**). **Expected:** the organization's own Apps, without `russetleaf-agent-push`.
+    3. **The App is not installed:** open `https://github.com/organizations/russetleaf/settings/installations`, the organization's **Settings** → **GitHub Apps** under "Third-party Access" in the sidebar (the screen showed **Installed GitHub Apps** on 2026-12-30; [reviewing and modifying installed GitHub Apps](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps)). **Expected:** the installed Apps, without `russetleaf-agent-push`.
+
+    If the App already exists, go on with the first part it still lacks instead of creating it again. A private App owned by another account is not listed, so GitHub may still refuse the name in Part 2; App names are unique across GitHub.
+
+    Then **check the tools**, in a terminal (read-only):
 
     ```bash
-    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
-    me="$(gh api user --jq .login)"
-    gh api "orgs/russetleaf/memberships/${me}" --jq '"russetleaf role: \(.role)"'
-    slug="$(gh api apps/russetleaf-agent-push --jq .slug 2>/dev/null)"
-    [ "${slug}" = russetleaf-agent-push ] && echo "russetleaf-agent-push: exists" || echo "russetleaf-agent-push: does not exist"
-    gh api orgs/russetleaf/installations --jq '.installations[].app_slug'
     command -v secret-tool || echo "secret-tool: NOT installed"
     python3 -I -c 'import cryptography; print("cryptography", cryptography.__version__)'
     git -C ~/GitHub/russetleaf-docs ls-files --error-unmatch tools/agent_push_token.py
     ```
 
-    **Expected:** signed in as the operator's account, with `read:org` or `admin:org` among the token's scopes (if neither, run `gh auth refresh -s read:org`, which opens the browser for GitHub's device sign-in); `russetleaf role: admin`, which is an organization owner; `russetleaf-agent-push: does not exist` (on a missing App, `gh api` writes GitHub's `{"message":"Not Found",…,"status":"404"}` body to standard output and `gh: Not Found (HTTP 404)` to standard error, tried on 2026-12-29, so the command compares the slug rather than trusting the exit status); the installed Apps, without `russetleaf-agent-push` (`gh: Not Found (HTTP 404)` or `HTTP 403` instead means the signed-in account is not an owner of `russetleaf` or the token lacks `read:org`: sign in as the owner, or run `gh auth refresh -s read:org`, then run the step again); a path ending in `secret-tool`; `cryptography` and a version; and `tools/agent_push_token.py`. If the App already exists, go on with the first part it still lacks instead of creating it again. A private App owned by another account is also not found, so GitHub may still refuse the name in Part 2; App names are unique across GitHub.
+    **Expected:** a path ending in `secret-tool`; `cryptography` and a version; and `tools/agent_push_token.py`.
 
 2. **Install the missing tools,** only if step 1 printed `secret-tool: NOT installed` or no `cryptography` version. `sudo` asks for a YubiKey touch (the key blinks; no PIN), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
 
@@ -77,14 +79,8 @@ GitHub's page: [registering a GitHub App](https://docs.github.com/en/apps/creati
 
         **The merge gate's permissions** (the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#decisions)'s decisions 3, 4 and 10, answered A, B and A by the operator on 2026-12-30; granted with the merge gate's build, not before): this App also serves agents' pull requests, with no second App. Under **Repository permissions**, also set **Pull requests** to **Read and write**, and **Actions**, **Checks**, **Commit statuses** and **Issues** to **Read-only**; under **Organization permissions**, set **Projects** to **Read-only**. Never set **Checks** or **Commit statuses** to **Read and write**, so the App cannot set the required check `merge-gate` itself. Part 4's **Expected** then reads `"permissions":{"actions":"read","checks":"read","contents":"write","issues":"read","metadata":"read","organization_projects":"read","pull_requests":"write","statuses":"read"}` (the keys may come in another order). The steps that add these permissions to an App already created are in the agent merge gate setup guide, drafted in [pull request #928](https://github.com/russetleaf/russetleaf-docs/pull/928). Push tokens keep **Contents** write alone, as Part 5's check expects; only the tokens of `rl-agent-gh` carry the other permissions, each limited to what its one call needs.
     - **Where can this GitHub App be installed?:** **Only on this account**.
-4. Click **Create GitHub App**. **Expected:** the App's settings page, showing **App ID** and **Client ID** (the section's name, **General** or **Basic information**, is not in GitHub's page; check on the screen); nothing needs copying, since Part 5 reads both from GitHub's API. If GitHub reports that the name is already in use, stop: the name is taken by another account, and a new name needs the naming standard and the spec changed first.
-5. **Check the App exists** (read-only):
-
-    ```bash
-    gh api apps/russetleaf-agent-push --jq .slug
-    ```
-
-    **Expected:** `russetleaf-agent-push`. If it prints `{"message":"Not Found",…,"status":"404"}` and `gh: Not Found (HTTP 404)` (the output `gh api` gave for a missing App on 2026-12-29), the App was not created: repeat steps 1 to 4.
+4. Click **Create GitHub App**. **Expected:** the App's settings page, showing **App ID** and **Client ID** (the section's name, **General** or **Basic information**, is not in GitHub's page; check on the screen); nothing needs copying now: Part 5, step 1 copies the **Client ID** from this page, and reads the App ID from GitHub's API. If GitHub reports that the name is already in use, stop: the name is taken by another account, and a new name needs the naming standard and the spec changed first.
+5. **Check the App exists** (read-only): open `https://github.com/organizations/russetleaf/settings/apps`, the organization's **Settings** → **Developer settings** → **Registered GitHub Apps**. **Expected:** `russetleaf-agent-push` listed, with **Edit** next to it. If it is not listed, the App was not created: repeat steps 1 to 4.
 
 ## Part 3: Generate the key
 
@@ -100,32 +96,54 @@ GitHub's page: [installing your own GitHub App](https://docs.github.com/en/apps/
 1. On the App's settings (as in Part 3, step 1), in the left sidebar, click **Install App**, then **Install** next to `russetleaf`.
 2. Select **Only select repositories**, and under **Select repositories**, choose these five, in turn: `russetleaf-agent-state`, `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra`, `russetleaf-wordpress`. These are the repositories of decision 2 and of the rulesets in [`russetleaf-infra` pull request #108](https://github.com/russetleaf/russetleaf-infra/pull/108); `russetleaf-onprem-jobs` is not one of them. The page lists the App's permissions: read and write access to code, and read access to metadata.
 3. Click **Install**. **Expected:** the installation's settings page in the organization, listing the five repositories under **Only select repositories**.
-4. **Check the installation:**
-
-    ```bash
-    gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-agent-push") | {repository_selection, permissions, events}'
-    ```
-
-    **Expected:** one line, `{"repository_selection":"selected","permissions":{"contents":"write","metadata":"read"},"events":[]}` (the keys may come in another order). Any other permission means Part 2's form was saved with it. Fix it before going on: on the App's settings (as in Part 3, step 1), in the left sidebar, click **Permissions & events**, set each extra permission back to **No access**, and click **Save changes** (GitHub's [modifying a GitHub App registration](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration)). Where a change needs the installation's approval, the request comes by email: "GitHub will send an email to each organization owner or user, notifying them of the request to update the app's permissions"; approve it from that email's link. Run this step's command again. **Expected:** the line above.
+4. **Check the installation,** in the browser ([reviewing and modifying installed GitHub Apps](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps)): open `https://github.com/organizations/russetleaf/settings/installations` (from `https://github.com`: profile picture → **Your organizations** → **Settings** next to `russetleaf` → **GitHub Apps** under "Third-party Access"), and click **Configure** next to `russetleaf-agent-push`. **Expected:** under **Permissions**, read and write access to code and read access to metadata, and nothing else (the wording of each line is an on-screen check: GitHub's page says only to review the permissions there); under **Repository access**, **Only select repositories**, with exactly the five repositories of step 2. Any other permission means Part 2's form was saved with it. Fix it before going on: on the App's settings (as in Part 3, step 1), in the left sidebar, click **Permissions & events**, set each extra permission back to **No access**, and click **Save changes** (GitHub's [modifying a GitHub App registration](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration)). Where a change needs the installation's approval, the request comes by email: "GitHub will send an email to each organization owner or user, notifying them of the request to update the app's permissions"; approve it from that email's link. Another list of repositories: correct it on the **Configure** page and save it. Then reload the **Configure** page. **Expected:** as above. Part 5, step 3 checks the same from GitHub's API: `tools/agent_push_token.py` refuses a token that grants more than **Contents** write and **Metadata** read. <!-- style: allow -->
 
 ## Part 5: Store the key in the keyring, and check it
 
 `secret-tool store` reads the secret from standard input when it is not a terminal: "The password will be the contents of stdin until EOF" ([secret-tool(1)](https://manpages.ubuntu.com/manpages/noble/man1/secret-tool.1.html)), so the key goes in from the file with its line breaks, never through the screen or the clipboard. The keyring is the desktop session's login keyring, encrypted on disk and unlocked at sign-in.
 
-1. **Store the key,** with the App ID and the installation ID as two more attributes, `app-id` and `installation-id`, read from GitHub's API in the same block; `tools/agent_push_token.py` and `rl-agent-push` read the IDs from these attributes. If the login keyring is locked, GNOME asks for the password of the keyring, which is the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`; otherwise nothing prompts:
+1. **Store the key,** with the App ID and the installation ID as two more attributes, `app-id` and `installation-id`; `tools/agent_push_token.py` and `rl-agent-push` read the IDs from these attributes. The IDs are read from GitHub's API as the App itself, with a JSON Web Token signed in memory by the downloaded key: "You must use a JWT to access this endpoint." ([REST API endpoints for GitHub Apps](https://docs.github.com/en/rest/apps/apps), for `GET /app` and `GET /app/installations`), so no `gh` sign-in is needed. The token's issuer is the App's Client ID: `iss` is "The client ID or application ID of your GitHub App.", and "Use of the client ID is recommended." ([generating a JSON Web Token (JWT) for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)). <!-- style: allow -->
+
+    First note the Client ID, which identifies the App and is not a secret. GitHub: "You can find your app's IDs on the settings page for your GitHub App." (the same page); that it is on the **General** page, labeled **Client ID**, is an on-screen check. It is kept in memory in `/dev/shm` for the next block, since a logged block's variables do not reach the next one. Run this block alone, not logged, since it waits at a prompt: <!-- style: allow -->
 
     ```bash
+    read -r -p "russetleaf-agent-push Client ID: " cid
+    ```
+
+    **Expected:** the prompt `russetleaf-agent-push Client ID:`, waiting. In the browser, open the App's settings (as in Part 3, step 1, which ends at **Edit** next to `russetleaf-agent-push`), copy the value shown under **Client ID** on the **General** page, paste it at the prompt and press Enter. **Expected:** the prompt returns, with no output. Then run this block, also not logged, since its `unset` is for the terminal:
+
+    ```bash
+    printf '%s\n' "${cid}" >/dev/shm/rl-russetleaf-agent-push-client-id
+    unset cid
+    ```
+
+    **Expected:** no output. Then store the key. Reading the App's own record with its key also shows that the Client ID and the file belong together; the block stops if the file, the App or its installation is not found. If the login keyring is locked, GNOME asks for the password of the keyring, which is the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`; otherwise nothing prompts:
+
+    ```bash
+    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
     pem="$(ls -t ~/Downloads/russetleaf-agent-push.*.private-key.pem 2>/dev/null | head -n 1)"
-    aid="$(gh api apps/russetleaf-agent-push --jq .id 2>/dev/null)"
-    iid="$(gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-agent-push") | .id' 2>/dev/null)"
+    cid="$(cat /dev/shm/rl-russetleaf-agent-push-client-id 2>/dev/null)"
+    aid="" iid=""
+    if [ -n "${pem}" ] && [ -n "${cid}" ]; then
+      now="$(date +%s)"
+      hp="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "${cid}" | b64url)"
+      sig="$(printf '%s' "${hp}" | openssl dgst -sha256 -sign "${pem}" | b64url)"
+      aid="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+        | curl -s -H 'Accept: application/vnd.github+json' --header @- https://api.github.com/app \
+        | jq -r 'select(.slug == "russetleaf-agent-push") | .id')"
+      iid="$(printf 'Authorization: Bearer %s.%s\n' "${hp}" "${sig}" \
+        | curl -s -H 'Accept: application/vnd.github+json' --header @- https://api.github.com/app/installations \
+        | jq -r '.[]? | select(.account.login == "russetleaf") | .id')"
+    fi
     [ -n "${pem}" ] && [[ "${aid}" =~ ^[0-9]+$ ]] && [[ "${iid}" =~ ^[0-9]+$ ]] \
       && secret-tool store --label='GitHub russetleaf-agent-push - app private key' \
         service russetleaf-agent-push kind private-key app-id "${aid}" installation-id "${iid}" < "${pem}" \
       && echo "stored from ${pem##*/}, app-id ${aid}, installation-id ${iid}" \
-      || echo "NOT stored: no key file in ~/Downloads, an ID not found, or secret-tool failed"
+      || echo "NOT stored: key file $([ -n "${pem}" ] && echo found || echo MISSING), app $([ -n "${aid}" ] && echo read || echo NOT READ), installation $([ -n "${iid}" ] && echo found || echo NOT FOUND)"
+    rm -f /dev/shm/rl-russetleaf-agent-push-client-id
     ```
 
-    **Expected:** `stored from russetleaf-agent-push.<date>.private-key.pem, app-id <number>, installation-id <number>`. If it prints `NOT stored`, check Part 3's download and Part 4's installation, then run the step again.
+    **Expected:** `stored from russetleaf-agent-push.<date>.private-key.pem, app-id <number>, installation-id <number>`; the App ID is the number the App's **General** page shows under **App ID** (an on-screen check). If it prints `NOT stored`: `key file MISSING` means Part 3's download is not in `~/Downloads`; `app NOT READ` means the Client ID is not this App's, or the file is not its newest key; `installation NOT FOUND` means Part 4 is not done; all three found means `secret-tool` failed (the keyring locked). Fix the cause, then run this step again from the `read` block.
 
 2. **Check the item: found.** One item has the label and the attributes, and it holds an RSA key; only the labels, the attributes and the size are shown, never the key:
 
@@ -167,24 +185,17 @@ ls ~/Downloads/russetleaf-agent-push.*.private-key.pem 2>/dev/null || echo "no k
 
 The App ID and the installation ID are not secret: GitHub shows the App ID on the App's settings page and returns both from its API. On the workstation they are kept as the keyring item's attributes `app-id` and `installation-id` (Part 5), where `rl-agent-push` reads them. The rulesets in `russetleaf-infra` name the App by its App ID as a bypass actor, which CI reads from the repository's Actions variable `AGENT_PUSH_APP_ID` ([`russetleaf-infra` pull request #108](https://github.com/russetleaf/russetleaf-infra/pull/108)).
 
-1. **Check first** (read-only):
+The variable is set in the browser, signed in as the operator's personal GitHub account, since the operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D). GitHub's page: [store information in variables](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables).
+
+1. **Check first** (read-only). In a terminal, print the App ID that Part 5 stored, which GitHub's API returned to the App itself:
 
     ```bash
-    gh variable get AGENT_PUSH_APP_ID -R russetleaf/russetleaf-infra 2>&1
-    gh api apps/russetleaf-agent-push --jq '"App ID: \(.id)"'
+    secret-tool search --all service russetleaf-agent-push kind private-key 2>&1 | grep -E '^attribute\.app-id = '
     ```
 
-    **Expected:** an error that the variable is not found (or, if it already exists, the App ID, in which case skip step 2), then `App ID:` and a number.
+    **Expected:** one line, `attribute.app-id = <number>`, the same number the App's **General** page shows under **App ID** (on the App's settings, as in Part 3, step 1; an on-screen check). Then, in the browser, open `https://github.com/russetleaf/russetleaf-infra`; under the repository name, click **Settings**; in the sidebar's "Security and quality" section (an on-screen check: other GitHub pages name the section differently), select **Secrets and variables**, then click **Actions**; click the **Variables** tab. **Expected:** the repository's variables, without `AGENT_PUSH_APP_ID` (if it is listed with the App ID, skip step 2; with another value, click its edit button, an on-screen check, and set the App ID as in step 2).
 
-2. **Set the variable,** from GitHub's API so no number is typed by hand ([`gh variable set`](https://cli.github.com/manual/gh_variable_set): `--body`, "The value for the variable"):
-
-    ```bash
-    gh variable set AGENT_PUSH_APP_ID -R russetleaf/russetleaf-infra --body "$(gh api apps/russetleaf-agent-push --jq .id)"
-    [ "$(gh variable get AGENT_PUSH_APP_ID -R russetleaf/russetleaf-infra)" = "$(gh api apps/russetleaf-agent-push --jq .id)" ] \
-      && echo "AGENT_PUSH_APP_ID: matches the App ID" || echo "AGENT_PUSH_APP_ID: DIFFERS"
-    ```
-
-    **Expected:** `✓ Created variable AGENT_PUSH_APP_ID for russetleaf/russetleaf-infra` (only in a terminal: `gh` prints the confirmation only when its output is a terminal, so a logged or piped run shows none), then `AGENT_PUSH_APP_ID: matches the App ID`. CI's `plan-github` job on [`russetleaf-infra` pull request #108](https://github.com/russetleaf/russetleaf-infra/pull/108) can now plan; its review and apply follow that pull request's own change procedure.
+2. **Set the variable,** on the same **Variables** tab: click **New repository variable**; in the **Name** field, type `AGENT_PUSH_APP_ID`; in the **Value** field, type the number step 1 printed after `attribute.app-id = `; click **Add variable**. **Expected:** `AGENT_PUSH_APP_ID` listed under the repository variables, with the same number step 1 printed (that the list shows the value is an on-screen check). CI's `plan-github` job on [`russetleaf-infra` pull request #108](https://github.com/russetleaf/russetleaf-infra/pull/108) can now plan; its review and apply follow that pull request's own change procedure.
 
 ## Part 8: Test push
 
@@ -194,14 +205,16 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
 
     ```bash
     command -v rl-agent-push || echo "rl-agent-push: NOT installed"
-    gh api repos/russetleaf/russetleaf-docs/rulesets --jq '.[].name'
     [ -e "${XDG_RUNTIME_DIR}/rl-agent-test-app" ] && echo "worktree path: IN USE" || echo "worktree path: free"
     git -C ~/GitHub/russetleaf-docs rev-parse --verify --quiet refs/heads/agent/test-app || echo "local agent/test-app: does not exist"
-    name="$(gh api repos/russetleaf/russetleaf-docs/branches/agent/test-app --jq .name 2>/dev/null)"
-    [ "${name}" = agent/test-app ] && echo "GitHub agent/test-app: exists" || echo "GitHub agent/test-app: does not exist"
     ```
 
-    **Expected:** `~/.local/bin/rl-agent-push`; the ruleset names, among them `agent-branches`, `agent-branch-rules`, `main`, `main-updates` and `tags`; `worktree path: free`; `local agent/test-app: does not exist`; and `GitHub agent/test-app: does not exist`. Anything else is left from an earlier test: remove it as in step 4 first.
+    **Expected:** `~/.local/bin/rl-agent-push`; `worktree path: free`; and `local agent/test-app: does not exist`. Then, in the browser, signed in as the operator's personal GitHub account (the operator keeps no `gh` sign-in for routine work):
+
+    1. **The rulesets:** open `https://github.com/russetleaf/russetleaf-docs/rules`, the repository's active rulesets (GitHub's [managing rulesets for a repository](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository) says the active rulesets are shown by adding `/rules` to the repository's address). **Expected:** among the rulesets listed, `agent-branches`, `agent-branch-rules`, `main`, `main-updates` and `tags` (how the page lists them is an on-screen check).
+    2. **No test branch on GitHub:** open `https://github.com/russetleaf/russetleaf-docs`; from the file tree view on the left, select the branch dropdown menu, then click **View all branches**; click **All**, and type `agent/test-app` in the search field on the top right ([viewing branches in your repository](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-branches-in-your-repository/viewing-branches-in-your-repository); its search is "a simple, case-insensitive, sub-string search on the branch name"). **Expected:** no branch named `agent/test-app` (the screen's wording for an empty result is an on-screen check). <!-- style: allow -->
+
+    Anything else is left from an earlier test: remove it as in step 4 first.
 
 2. **Make the test commit and push it with the App.** Git signs the commit with the Git signing key through the desktop session's SSH agent; if the agent does not hold the key, it asks for the key's passphrase, from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
 
@@ -212,7 +225,7 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
     (cd "${XDG_RUNTIME_DIR}/rl-agent-test-app" && rl-agent-push agent/test-app)
     ```
 
-    **Expected:** the commit is made; `rl-agent-push` reports the push of `agent/test-app` without asking for a YubiKey touch. Then `gh api repos/russetleaf/russetleaf-docs/branches/agent/test-app --jq .commit.commit.verification.verified` prints `true`, and the repository's activity view (`https://github.com/russetleaf/russetleaf-docs/activity`) shows the push by `russetleaf-agent-push[bot]`.
+    **Expected:** the commit is made; `rl-agent-push` reports the push of `agent/test-app` without asking for a YubiKey touch. Then, in the browser, open `https://github.com/russetleaf/russetleaf-docs/commits/agent/test-app`, the branch's commit history (an on-screen check: the address is the screen's, not GitHub's page's). **Expected:** the top commit, "Test push by the GitHub App russetleaf-agent-push", marked **Verified** (GitHub "marks the commit or tag "Verified" or "Partially verified."", [about commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification); **Partially verified** or no mark is a failure); and the repository's activity view (`https://github.com/russetleaf/russetleaf-docs/activity`) shows the push by `russetleaf-agent-push[bot]`.
 
 3. **Try a push to `main`, which must be refused:**
 
@@ -234,10 +247,10 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
 
 ## Checks
 
-- [ ] `gh api orgs/russetleaf/installations` lists `russetleaf-agent-push` with `repository_selection` `selected` and only `contents: write` and `metadata: read` (Part 4).
+- [ ] The organization's installed GitHub Apps (`https://github.com/organizations/russetleaf/settings/installations` → **Configure** next to `russetleaf-agent-push`) show **Only select repositories**, the five repositories, and only read and write access to code and read access to metadata (Part 4).
 - [ ] One keyring item has the label `GitHub russetleaf-agent-push - app private key` and the attributes `service` `russetleaf-agent-push`, `kind` `private-key`, `app-id` and `installation-id`; its fingerprint matches the App's only key on GitHub; and `tools/agent_push_token.py check` mints and revokes a token for each of the five repositories (Part 5).
 - [ ] No `russetleaf-agent-push.*.private-key.pem` is left in `~/Downloads` (Part 6).
-- [ ] `gh variable get AGENT_PUSH_APP_ID -R russetleaf/russetleaf-infra` prints the App ID (Part 7).
+- [ ] `russetleaf-infra`'s **Settings** → **Secrets and variables** → **Actions** → **Variables** tab lists `AGENT_PUSH_APP_ID` with the App ID (Part 7).
 - [ ] `rl-agent-push agent/test-app` pushes a commit that shows **Verified**, and `rl-agent-push main` is refused (Part 8).
 
 ## If something goes wrong
@@ -253,6 +266,9 @@ The official pages these steps follow, each checked on the date shown. When a pa
 
 - GitHub: ["Registering a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) and ["Installing your own GitHub App"](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app), checked 2026-12-29
 - GitHub: ["Modifying a GitHub App registration"](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration) (**Permissions & events**, **Save changes**, the approval email), checked 2026-12-29
-- GitHub CLI: ["gh variable set"](https://cli.github.com/manual/gh_variable_set), checked 2026-12-29
+- GitHub: ["Store information in variables"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables) (Part 7: **New repository variable**, **Name**, **Value**, **Add variable**), checked 2026-12-31
+- GitHub: ["Reviewing and modifying installed GitHub Apps"](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps) (Parts 1 and 4: **GitHub Apps** under "Third-party Access", **Configure**, **Permissions**, **Repository access**), ["Maintaining ownership continuity for your organization"](https://docs.github.com/en/organizations/managing-peoples-access-to-your-organization-with-roles/maintaining-ownership-continuity-for-your-organization) (Part 1: the **People** page), checked 2026-12-31 <!-- style: allow -->
+- GitHub: ["Generating a JSON Web Token (JWT) for a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app) and ["REST API endpoints for GitHub Apps"](https://docs.github.com/en/rest/apps/apps) (Part 5, step 1: `GET /app` and `GET /app/installations`), checked 2026-12-31
+- GitHub: ["Managing rulesets for a repository"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository), ["Viewing branches in your repository"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-branches-in-your-repository/viewing-branches-in-your-repository) and ["About commit signature verification"](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) (Part 8), checked 2026-12-31
 - Ubuntu: [secret-tool(1)](https://manpages.ubuntu.com/manpages/noble/man1/secret-tool.1.html), `libsecret-tools` 0.21.4 on Ubuntu 24.04, checked 2026-12-29
 - The JSON Web Token, the token's creation and its revocation follow the GitHub pages quoted in `tools/agent_push_token.py`'s header, checked 2026-12-29
