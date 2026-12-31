@@ -172,7 +172,7 @@ From then on, a change goes to a branch, is pushed, and is merged once its check
 
     **Expected:** `Identity added: <file> (<host> russetleaf git signing)`.
 
-2. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+2. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN). Use a branch name that does not start with `agent/`: that prefix is kept for the coding agents' branches ([naming standard](../../standards/naming.md)):
 
     ```bash
     git switch -c <branch>
@@ -180,7 +180,7 @@ From then on, a change goes to a branch, is pushed, and is merged once its check
     git push -u origin <branch>
     ```
 
-    **Expected:** `Switched to a new branch '<branch>'`, the commit's summary line, and the push ending `set up to track 'origin/<branch>'`. Use a branch name that does not start with `agent/`: that prefix is kept for the coding agents' branches ([naming standard](../../standards/naming.md)).
+    **Expected:** `Switched to a new branch '<branch>'`, the commit's summary line, and the push ending `set up to track 'origin/<branch>'`.
 
 3. **Print the address of the pull request form** (read-only), built from the repo's folder and the branch's name:
 
@@ -207,7 +207,7 @@ From then on, a change goes to a branch, is pushed, and is merged once its check
     git log -1 --format='%h %s'
     ```
 
-    **Expected:** `Switched to branch 'main'`; `main` fast-forwarded; the newest commit is the squashed change, whose subject is the pull request's title (GitHub usually adds ` (#<n>)`).
+    **Expected:** `Switched to branch 'main'`; `main` fast-forwarded; the newest commit is the squashed change, whose subject is the pull request's title (GitHub usually adds `(#<n>)` after a space).
 
 ## Part 9: Limit the actions workflows can use
 
