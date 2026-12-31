@@ -430,7 +430,7 @@ The thief holds the identity, encrypted with its passphrase (on the USB stick an
     ```
 
     **Expected:** `age-identity.txt.age`, `age-recipient.txt` and `gnupg`. Go straight on to Part 15, in the same terminal.
-10. **After Part 15, and from step 2.5 on,** give the new recipient to the cluster's backup job, and make a fresh copy to Cloudflare R2; check that it decrypts with the new key (the setup guide's **Using the key**). The R2 copies encrypted to the old key can be read by anyone with both the old identity and access to the bucket: replace the R2 credentials, and delete the old copies once fresh ones exist, rather than waiting for them to expire (35 days).
+10. **After Part 15, and from step 2.5 on,** give the new recipient to the cluster's backup job, and make a fresh copy to Cloudflare R2; check that it decrypts with the new key (the setup guide's **Using the key**). The R2 copies encrypted to the old key can be read by anyone with both the old identity and access to the bucket: replace the R2 credentials, so the bucket can be reached only with the new ones. The old copies cannot be deleted sooner: the bucket lock rule keeps every object for 30 days, and they are deleted 35 days after upload ([ADR 1018](../phase-1-russetleaf-dev/adr/1018-disaster-recovery.md)), so the last copy encrypted to the old key is gone 35 days after the first fresh copy. Removing or shortening the lock rule to delete them sooner would weaken the control that decision sets, so it is not part of this runbook.
 11. **Delete the retired item** once no copy encrypted to the old key remains: in the Bitwarden desktop app, delete `age russetleaf (retired v<n>) - backups key`, then delete it from the app's trash too. Check, with the CLI unlocked:
 
     ```bash

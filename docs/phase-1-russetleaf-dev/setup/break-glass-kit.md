@@ -505,18 +505,26 @@ Once the restore or the drill is done, delete the folder (`rm -rf /dev/shm/rl-ki
     age --decrypt "/media/${USER}/RL-KIT/age-identity.txt.age" | age-keygen -y | cmp -s - "/media/${USER}/RL-KIT/age-recipient.txt" && echo "The backup key matches its recipient" || echo "The backup key does NOT match its recipient"
     ```
 
-    `age` asks `Enter passphrase:` (the file is decrypted with its passphrase alone): paste the **Passphrase** field of `age russetleaf - backups key`, then clear the clipboard with `wl-copy --clear`. **Expected:** `The backup key matches its recipient`. The identity is decrypted only into the pipe to `age-keygen -y`, which prints its recipient. Then generate a fresh kit file (Part 2, step 1), and compare its Bitwarden items with the cloud copy's, without printing either:
+    `age` asks `Enter passphrase:` (the file is decrypted with its passphrase alone): paste the **Passphrase** field of `age russetleaf - backups key`, then clear the clipboard with `wl-copy --clear`. **Expected:** `The backup key matches its recipient`. The identity is decrypted only into the pipe to `age-keygen -y`, which prints its recipient. Then generate a fresh kit file (Part 2, step 1), download the kit file from Google Drive and from OneDrive to `~/Downloads` (as in Part 3, step 4, where the browser names the second one with a number), and compare each copy's Bitwarden items with the fresh file's, without printing either; `gpg` asks for the kit passphrase once, through `pinentry`, typed from memory:
 
     ```bash
     RL_KIT=/dev/shm/rl-kit
     export GNUPGHOME="${RL_KIT}/gnupg"
+    gpgconf --reload gpg-agent
     items='/^==== /,/^---- end of the Bitwarden items ----$/p'
-    gpg --decrypt russetleaf-break-glass-kit.txt.gpg | sed -n "${items}" >"${RL_KIT}/kit-cloud.txt"
     sed -n "${items}" "${RL_KIT}/kit.txt" >"${RL_KIT}/kit-now.txt"
-    cmp -s "${RL_KIT}/kit-cloud.txt" "${RL_KIT}/kit-now.txt" && echo "The kit is current" || echo "The kit is stale: refresh it"
+    n=0
+    for f in ~/Downloads/russetleaf-break-glass-kit*.gpg; do
+      [ -e "${f}" ] || continue
+      gpg --decrypt "${f}" | sed -n "${items}" >"${RL_KIT}/kit-cloud.txt"
+      cmp -s "${RL_KIT}/kit-cloud.txt" "${RL_KIT}/kit-now.txt" && echo "${f}: current" && n=$((n + 1)) || echo "${f}: stale"
+    done
+    rm -f "${RL_KIT}/kit-cloud.txt" "${RL_KIT}/kit-now.txt"
+    echo "${n} current"
+    [ "${n}" -eq 2 ] && rm ~/Downloads/russetleaf-break-glass-kit*.gpg && echo "Downloads removed"
     ```
 
-    A stale kit means a refresh was missed: refresh it as above.
+    **Expected:** a `current` line for each of the two copies, then `2 current` and `Downloads removed`. A `stale` line means a refresh was missed: refresh the kit as above. Fewer than two lines means the browser saved the copies elsewhere: find them before going on (the copies are deleted only when both are current).
 
 ## Replacing the backup key
 
