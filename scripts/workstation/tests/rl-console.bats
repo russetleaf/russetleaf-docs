@@ -161,13 +161,13 @@ exit 0"
   [ "${output}" = "0" ]
 }
 
-@test "--test starts Claude Code without the Agent and CronCreate tools and with the scheduler off" {
+@test "--test starts Claude Code without the Agent, CronCreate, ScheduleWakeup, RemoteTrigger and Monitor tools and with the scheduler off" {
   setup_console
   run_isolated "${SCRIPT}" --test --no-attach -C "${REPO}"
   [ "${status}" -eq 0 ]
   run grep '^new-session ' "${TMUX_LOG}"
   [ "${#lines[@]}" -eq 1 ]
-  [[ "${lines[0]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate" ]]
+  [[ "${lines[0]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
   # The other panes and the hooks' settings are unchanged: only pane 1's command differs
   run grep -c -e disallowedTools -e CLAUDE_CODE_DISABLE_CRON "${TMUX_LOG}"
   [ "${output}" = "1" ]
@@ -177,7 +177,7 @@ exit 0"
   make_isolated_bin
   run_isolated "${SCRIPT}" --dry-run --test -C /nowhere
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 claude --session-id "*" --disallowedTools Agent CronCreate"* ]]
+  [[ "${output}" == *"env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 claude --session-id "*" --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor"* ]]
 }
 
 @test "the conversation pane follows the session Claude Code is started with" {
