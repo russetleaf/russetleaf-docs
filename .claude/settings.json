@@ -135,6 +135,22 @@
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_open_items_hook.py\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py\"",
+            "timeout": 5
           }
         ]
       }
@@ -142,6 +158,7 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_usage.py\" statusline"
+    "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/claude_usage.py\" statusline",
+    "refreshInterval": 15
   }
 }

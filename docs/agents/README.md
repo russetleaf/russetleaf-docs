@@ -81,6 +81,8 @@ Configured in `.claude/settings.json`; each module's docstring and its tests in 
 | `PostToolUse` | `*` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py" busy` | Claude Code hook: record when Claude is working, for the Timewarrior idle job. |
 | `Stop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py" done` | Claude Code hook: record when Claude is working, for the Timewarrior idle job. |
 | `Stop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_open_items_hook.py"` | Claude Code Stop hook: send a reply back if it breaks the reply and hand-off rules. |
+| `Stop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py"` | Claude Code SubagentStop and Stop hook: write the session's running background work to state files. |
+| `SubagentStop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py"` | Claude Code SubagentStop and Stop hook: write the session's running background work to state files. |
 | `statusLine` | None | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_usage.py" statusline` | Claude Code status line and hook: record the subscription's usage so the coding agent can act on it. |
 
 <!-- END GENERATED hooks -->
