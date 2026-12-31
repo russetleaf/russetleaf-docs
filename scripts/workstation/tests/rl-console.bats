@@ -53,6 +53,7 @@ exit 0"
   [[ "${output}" == *"Usage: rl-console.sh"* ]]
   [[ "${output}" == *"--no-attach"* ]]
   [[ "${output}" == *"--dry-run"* ]]
+  [[ "${output}" == *"--test"* ]]
   [[ "${output}" == *"-C|--repo PATH"* ]]
   [[ "${output}" == *"Exit codes:"* ]]
 }
@@ -150,6 +151,33 @@ exit 0"
   # No global option is set, so ~/.tmux.conf and the other sessions are left alone
   run grep -e ' -g' -e 'set-option -s' "${TMUX_LOG}"
   [ "${status}" -ne 0 ]
+}
+
+@test "without --test, Claude Code is started with every tool and the scheduler on" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -c -e disallowedTools -e CLAUDE_CODE_DISABLE_CRON "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "--test starts Claude Code without the Agent and CronCreate tools and with the scheduler off" {
+  setup_console
+  run_isolated "${SCRIPT}" --test --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep '^new-session ' "${TMUX_LOG}"
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "${lines[0]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate" ]]
+  # The other panes and the hooks' settings are unchanged: only pane 1's command differs
+  run grep -c -e disallowedTools -e CLAUDE_CODE_DISABLE_CRON "${TMUX_LOG}"
+  [ "${output}" = "1" ]
+}
+
+@test "--test with --dry-run prints the restricted command" {
+  make_isolated_bin
+  run_isolated "${SCRIPT}" --dry-run --test -C /nowhere
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 claude --session-id "*" --disallowedTools Agent CronCreate"* ]]
 }
 
 @test "the conversation pane follows the session Claude Code is started with" {

@@ -24,6 +24,11 @@ set -Eeuo pipefail
 # pane 1 is the session's first pane and a pane that exits at once would end the session before
 # remain-on-exit is set. A second run attaches to the session and changes nothing.
 #
+# --test starts pane 1 for a trial session that must not take over the coordinator's work:
+# Claude Code gets --disallowedTools Agent CronCreate (it cannot start a subagent or schedule a
+# task) and CLAUDE_CODE_DISABLE_CRON=1 (the scheduler is off). Every project hook still runs,
+# since the guard hook is a security control.
+#
 # This program is licensed under the terms of the GNU General Public License v3.0.
 
 ########################################
@@ -55,13 +60,14 @@ function init_script() {
   attach="true"
   dry_run="false"
   repo="${HOME}/GitHub/russetleaf-docs"
+  test_mode="false"
   pane_id=""
 }
 
 ########################################
 # Parse script parameters
 # Globals:
-#   no_color, verbose, attach, dry_run, repo (set)
+#   no_color, verbose, attach, dry_run, repo, test_mode (set)
 # Arguments:
 #   $@ (optional): Options passed to the script
 ########################################
@@ -81,6 +87,9 @@ function parse_params() {
         ;;
       --dry-run)
         dry_run="true"
+        ;;
+      --test)
+        test_mode="true"
         ;;
       -C | --repo)
         if [[ $# -eq 0 || -z "$1" ]]; then
@@ -111,8 +120,8 @@ function parse_params() {
 ########################################
 function usage() {
   cat <<EOF
-Usage: ${SCRIPT_NAME} [-h|--help] [--no-attach] [--dry-run] [-C|--repo PATH]
-                     [-n|--no-color] [-v|--verbose]
+Usage: ${SCRIPT_NAME} [-h|--help] [--no-attach] [--dry-run] [--test]
+                     [-C|--repo PATH] [-n|--no-color] [-v|--verbose]
 
 Opens the tmux session ${SESSION}: Claude Code in focus view on the left of the top row, the
 conversation beside it, and the decisions, the background agents and the open items on the
@@ -122,6 +131,9 @@ Available options:
   -h|--help       Display help
   --no-attach     Build the session and leave it detached
   --dry-run       Print the tmux commands without running them
+  --test          Start Claude Code for a trial run: the Agent and CronCreate tools
+                  are denied (--disallowedTools) and the scheduler is off
+                  (CLAUDE_CODE_DISABLE_CRON=1); every project hook still runs
   -C|--repo PATH  The russetleaf-docs clone to work in (default: ~/GitHub/russetleaf-docs)
   -n|--no-color   Turn off text colors (also off when NO_COLOR is set, or the
                   output is not a terminal)
@@ -276,23 +288,33 @@ function title_pane() {
 ########################################
 # Build the session: five panes in the work window, then the shell window
 # Globals:
-#   SESSION, WINDOW, CONSOLE_TOOL, repo (read)
+#   SESSION, WINDOW, CONSOLE_TOOL, repo, test_mode (read)
 #   pane_id (set by tmux_pane)
 # Arguments:
 #   None
 ########################################
 function build_session() {
   local session_id cols lines target claude bottom conversation agents items
+  local -a claude_cmd
 
   log_step "Building the tmux session ${SESSION}"
   session_id="$(new_session_id)"
   read -r cols lines < <(terminal_size)
   target="=${SESSION}:${WINDOW}"
 
+  claude_cmd=(env CLAUDE_CODE_NO_FLICKER=1)
+  if [[ "${test_mode}" == "true" ]]; then
+    claude_cmd+=(CLAUDE_CODE_DISABLE_CRON=1)
+  fi
+  claude_cmd+=(claude --session-id "${session_id}" --settings '{"viewMode":"focus"}')
+  if [[ "${test_mode}" == "true" ]]; then
+    # Last, since the option takes every argument after it as a rule
+    claude_cmd+=(--disallowedTools Agent CronCreate)
+  fi
+
   # 1 claude (the whole window, until it is split)
   tmux_pane "%claude" new-session -d -P -F '#{pane_id}' -s "${SESSION}" -n "${WINDOW}" \
-    -c "${repo}" -x "${cols}" -y "${lines}" \
-    env CLAUDE_CODE_NO_FLICKER=1 claude --session-id "${session_id}" --settings '{"viewMode":"focus"}'
+    -c "${repo}" -x "${cols}" -y "${lines}" "${claude_cmd[@]}"
   claude="${pane_id}"
   # Set before the other panes start, so a pane whose command fails at once stays open
   tmux_cmd set-option -w -t "${target}" remain-on-exit failed
