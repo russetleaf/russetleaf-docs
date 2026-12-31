@@ -9,7 +9,9 @@ DORA's (https://dora.dev/guides/dora-metrics/), as the spec's "Approach" sets th
     `production`) or, without one, its merge time, marked `time_source="merge"`
   - its changes are the code repo's pull requests between the release tag the previous
     deployment ran and the one it runs (GitHub's compare of the two tags; with squash merges each
-    commit is one pull request), plus the GitOps pull request itself
+    commit is one pull request), plus the GitOps pull request itself; the first deployment
+    measured compares with the tag production ran at --go-live (the last overlay commit before
+    it), and only the service's first deployment ever, with no earlier tag, counts no code changes
   - change lead time: from a change's first commit (committer date) to its deployment's time;
     the month's median and 90th percentile
   - deployment frequency: the month's deployments, and the median time between them
@@ -205,6 +207,22 @@ def changes_between(get, code_repo, previous_tag, tag):
     return changes
 
 
+def release_tag_before(get, opts, since):
+    """The release tag production ran at `since`: the tag the overlay names at the last commit
+    on the GitOps repo's `main` that changed it before `since`, or None when there is none (the
+    service's first deployment ever, which has no earlier release to compare with).
+
+    The spec counts a deployment's changes from "the release tag the previous production
+    deployment ran", so the first deployment measured compares with the last one before
+    --go-live rather than counting none of its code changes."""
+    repo = opts["gitops_repo"]
+    path = urllib.parse.quote(opts["overlay_path"])
+    commits = get(f"/repos/{repo}/commits?sha=main&path={path}&until={iso(since)}&per_page=1")
+    if not commits:
+        return None
+    return release_tag_at(get, repo, commits[0]["sha"], opts["tag_file"], opts["tag_pattern"])
+
+
 def collect(get, opts, since):
     """The records of every deployment since `since`, oldest first, as plain JSON-ready dicts."""
     repo = opts["gitops_repo"]
@@ -228,7 +246,7 @@ def collect(get, opts, since):
             "record_at": record_time(get, repo, sha) if opts["time_source"] == "record" else None,
             "release_tag": release_tag_at(get, repo, sha, opts["tag_file"], opts["tag_pattern"]),
         })
-    previous_tag = None
+    previous_tag = release_tag_before(get, opts, since) if deployments else None
     for deployment in deployments:
         deployment["changes"] = changes_between(get, opts["code_repo"], previous_tag,
                                                 deployment["release_tag"])

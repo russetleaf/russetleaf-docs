@@ -76,6 +76,9 @@ class CollectTest(unittest.TestCase):
             # Newest first, as GitHub lists commits.
             f"/repos/{GITOPS}/commits?sha=main&path={path}"
             f"&since=2027-03-01T05:00:00Z": [commit("g2"), commit("g1")],
+            # No overlay commit before go-live: the service's first deployment ever.
+            f"/repos/{GITOPS}/commits?sha=main&path={path}"
+            f"&until=2027-03-01T05:00:00Z&per_page=1": [],
             f"/repos/{GITOPS}/commits/g1/pulls": [
                 {"number": 10, "merged_at": "2027-03-02T15:00:00Z", "merge_commit_sha": "g1",
                  "title": "Promote v1.0.0", "body": "", "labels": [{"name": "change"}]}],
@@ -117,8 +120,28 @@ class CollectTest(unittest.TestCase):
         classified = dm.classify(self.records, opts(time_source="merge"))
         self.assertEqual([d["time_source"] for d in classified], ["merge", "merge"])
 
+    def test_first_deployment_compares_with_the_tag_before_go_live(self):
+        # Production ran v0.9.0 at go-live (overlay commit g0, before it), so the first
+        # deployment measured counts the code changes from v0.9.0 to v1.0.0.
+        path = "apps/wordpress/overlays/onprem"
+        tag_file = "apps/wordpress/overlays/onprem/kustomization.yaml"
+        routes = dict(self.routes)
+        routes[f"/repos/{GITOPS}/commits?sha=main&path={path}"
+               f"&until=2027-03-01T05:00:00Z&per_page=1"] = [commit("g0")]
+        routes[f"/repos/{GITOPS}/contents/{tag_file}?ref=g0"] = kustomization("v0.9.0")
+        routes[f"/repos/{CODE}/compare/v0.9.0...v1.0.0"] = {"total_commits": 1,
+                                                           "commits": [commit("c0")]}
+        routes[f"/repos/{CODE}/commits/c0/pulls"] = [
+            {"number": 39, "merged_at": "2027-02-27T00:00:00Z"}]
+        routes[f"/repos/{CODE}/pulls/39/commits"] = [commit("z", "2027-02-26T12:00:00Z")]
+        go_live = dt.datetime(2027, 3, 1, tzinfo=NY)
+        records = dm.collect(fake_get(routes), opts(), go_live)
+        self.assertEqual(records[0]["changes"],
+                         [{"ref": f"{CODE}#39", "first_commit_at": "2027-02-26T12:00:00Z"}])
+        self.assertEqual([c["ref"] for c in records[1]["changes"]], [f"{CODE}#40", f"{CODE}#41"])
+
     def test_release_compare_and_squash_merged_changes(self):
-        self.assertEqual(self.records[0]["changes"], [])  # no previous tag
+        self.assertEqual(self.records[0]["changes"], [])  # no tag before go-live
         changes = self.records[1]["changes"]
         self.assertEqual([c["ref"] for c in changes], [f"{CODE}#40", f"{CODE}#41"])
         # The earliest committer date of pull request 41's commits.
