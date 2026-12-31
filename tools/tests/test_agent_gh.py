@@ -140,7 +140,8 @@ class AgentGhTest(unittest.TestCase):
         return path.read_text() if path.exists() else ""
 
     def test_each_command_asks_only_for_its_own_permissions(self):
-        cases = {("pr", "create", "--title", "t", "--body-file", "b"): {"pull_requests": "write"},
+        cases = {("pr", "create", "--title", "t", "--body-file", "b"): {"pull_requests": "write",
+                                                                        "contents": "read"},
                  ("pr", "edit", "12", "--add-label", "x"): {"pull_requests": "write"},
                  ("pr", "comment", "12", "--body-file", "b"): {"pull_requests": "write"},
                  ("pr", "checks", "12"): {"pull_requests": "read", "checks": "read",
@@ -169,6 +170,15 @@ class AgentGhTest(unittest.TestCase):
         for command in ("pr view", "pr list", "pr checks", "run list", "run view", "issue list"):
             with self.subTest(command=command):
                 self.assertEqual(set(ag.PERMISSIONS[command].values()), {"read"})
+
+    def test_pr_create_reads_contents_and_never_writes_them(self):
+        # Decided A, 2026-12-30: the base repository's default branch is read first, which
+        # a private repo files under Contents read.
+        self.assertEqual(ag.PERMISSIONS["pr create"], {"pull_requests": "write",
+                                                       "contents": "read"})
+        for command in ("pr edit", "pr comment"):
+            with self.subTest(command=command):
+                self.assertNotIn("contents", ag.PERMISSIONS[command])
 
     def test_each_run_logs_its_own_command(self):
         self.main(["run", "view", "123", "--log-failed"])
