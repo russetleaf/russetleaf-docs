@@ -220,9 +220,73 @@ aws iam list-users --query 'Users[].UserName' --output text
 
 ### Part C12: ADR 1034 checks
 
-Each test's manifest is the one used on premises, tried there first; each is removed by its cleanup line.
+Each test's manifest is the one used on premises, tried there first, except the fork bomb's, which is given in full below and tried on premises with the on-premises node selector; each is removed by its cleanup line.
 
-- **Fork bomb:** a test pod `forkbomb-test`, in a temporary namespace of the same name, `forkbomb-test` (the [naming standard](../standards/naming.md)'s rule for a temporary test pod that tests the node itself), with restricted Pod Security and default-deny, runs a fork bomb (`sh -c 'f(){ f | f & }; f'`, in the image the on-premises test uses, recorded here when it is tried there) and stops at the PID limit set by `settings.kubernetes.pod-pids-limit`; during the run, `kubectl --context rl-use1 get nodes` shows every node `Ready`, and the other pods on the node keep running. Cleanup: `kubectl --context rl-use1 delete namespace forkbomb-test`.
+- **Fork bomb:** a test pod `forkbomb-test`, in a temporary namespace of the same name, `forkbomb-test` (the [naming standard](../standards/naming.md)'s rule for a temporary test pod that tests the node itself), with restricted Pod Security and default-deny, runs a fork bomb (`f(){ f | f & }; f`) that stops at the kubelet's per-pod PID limit.
+    - **Where it runs:** on a node of the Karpenter node pool `general` (`nodeSelector` `karpenter.sh/nodepool: general`), where ordinary workloads run, so the test shows the limit protecting workload neighbors, and the managed node group `rl-use1-sys`, which holds the cluster's own components, stays out of its reach.
+    - **Its resources:** CPU and memory requests equal to their limits, `250m` and `1Gi`, so the pod is in the Guaranteed QoS class and the shells retrying their forks cannot take more than a quarter of a core or starve the other pods. [ADR 1026](../phase-1-russetleaf-dev/adr/1026-cpu-limits.md) sets no CPU limits by default and keeps them "where a specific neighbor needs protecting"; this test pod is that exception, since its purpose is to load the node while its neighbors keep running, and it lives only for the check. The memory limit is set so that the PID limit, not memory, stops the bomb: the on-premises try confirms that the container is not `OOMKilled` before the PID limit is reached, and raises the value here if it is.
+    - **Where the limit comes from:** on the Bottlerocket managed nodes, `pod-pids-limit = ${var.pod_pids_limit}` under `[settings.kubernetes]` in the user data (`modules/eks-cluster/node_group.tf` in `russetleaf-infra`, line 74 on the branch `agent/p3-envs-aws-eks`, not yet merged), the variable's default being `4096`, the same as on premises ([ADR 1034](../phase-1-russetleaf-dev/adr/1034-kubernetes-threat-model-coverage.md)); on the Karpenter nodes, the same setting in the `EC2NodeClass`'s Bottlerocket user data ([step 2.3 spec](../specs/phase-3/2.3-karpenter-nodepool.md)); were the AL2023 fallback built instead, the kubelet's `podPidsLimit` in the `nodeadm` node configuration. The check reads the value the kubelet on the pod's node actually runs with, rather than the value in the code.
+    - **Its process:** the container's main shell waits 60 seconds, so the node and the pods beside it are recorded before the bomb starts, then starts the bomb in the background and replaces itself with `sleep` (`exec`, no fork), so the container's main process outlives the bomb; without it, the container would end, taking the bomb with it, as soon as the first shell returned.
+
+```bash
+kubectl --context rl-use1 create namespace forkbomb-test
+kubectl --context rl-use1 label namespace forkbomb-test pod-security.kubernetes.io/enforce=restricted
+kubectl --context rl-use1 apply -f - <<'EOF'
+apiVersion: v1
+kind: Pod
+metadata:
+  name: forkbomb-test
+  namespace: forkbomb-test
+spec:
+  nodeSelector:
+    karpenter.sh/nodepool: general
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: forkbomb
+      image: <shell image with sh, sleep and cat, from the build>
+      command: ["sh", "-c", "sleep 60; f(){ f | f & }; f & exec sleep 3600"]
+      resources:
+        requests:
+          cpu: 250m
+          memory: 1Gi
+        limits:
+          cpu: 250m
+          memory: 1Gi
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+EOF
+kubectl --context rl-use1 -n forkbomb-test wait --for=condition=Ready pod/forkbomb-test --timeout=50s
+kubectl --context rl-use1 -n forkbomb-test get pod forkbomb-test -o jsonpath='{.spec.nodeName} {.status.qosClass}{"\n"}'
+kubectl --context rl-use1 get pods -A --field-selector spec.nodeName=<node, from the previous command> -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,PHASE:.status.phase,RESTARTS:.status.containerStatuses[*].restartCount'
+```
+
+Then, once two minutes have passed since the pod was created:
+
+```bash
+kubectl --context rl-use1 get --raw /api/v1/nodes/<node>/proxy/configz | jq '.kubeletconfig.podPidsLimit'
+kubectl --context rl-use1 get --raw /api/v1/nodes/<node>/proxy/stats/summary | jq '.pods[] | select(.podRef.name == "forkbomb-test") | .process_stats'
+kubectl --context rl-use1 -n forkbomb-test logs forkbomb-test --tail=5
+kubectl --context rl-use1 -n forkbomb-test exec forkbomb-test -- cat /sys/fs/cgroup/pids.current /sys/fs/cgroup/pids.max
+kubectl --context rl-use1 -n forkbomb-test get pod forkbomb-test -o jsonpath='{.status.phase} {.status.containerStatuses[0].restartCount} {.status.containerStatuses[0].state}{"\n"}'
+kubectl --context rl-use1 get nodes
+kubectl --context rl-use1 get pods -A --field-selector spec.nodeName=<node> -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,PHASE:.status.phase,RESTARTS:.status.containerStatuses[*].restartCount'
+```
+
+- **Fork bomb, expected:**
+    - **Before the bomb:** the pod is `Ready` on a node of the pool `general`, in the QoS class `Guaranteed`; the list of the other pods on that node, with their restart counts, is kept as evidence.
+    - **The limit reached:** the kubelet's `podPidsLimit` reads `4096`; the pod's `process_count` (the kubelet's summary API, field `process_stats.process_count`) is at or just under it and never above it; the log shows the shells' failed forks, `Resource temporarily unavailable` (the text of `EAGAIN`: the kernel's [cgroup v2 documentation](https://docs.kernel.org/admin-guide/cgroup-v2.html), PID controller, read 2026-12-30: fork and clone "will return -EAGAIN if the creation of a new process would cause a cgroup policy to be violated").
+    - **The cgroup files:** `pids.current`, "The number of processes currently in the cgroup and its descendants" (the same page), reads close to the limit. The kubelet applies the limit to the pod's cgroup ("the kubelet applies to the Pod's cgroup", Kubernetes, [Process ID Limits And Reservations](https://kubernetes.io/docs/concepts/policy/pid-limiting/), read 2026-12-30), the parent of the container's, so the container's own `pids.max` may read `max`; the comparison is with `podPidsLimit` above. The `exec` itself needs a process inside the pod, so it may fail with `Resource temporarily unavailable`; that failure is recorded as further evidence that the limit holds, and the summary API's count stands on its own.
+    - **The node and its neighbors:** the pod is `Running`, with restart count `0` and no `OOMKilled` state; every node is `Ready`; every pod on the node in the first list is still there, `Running` (or `Succeeded` for a finished Job), with the same restart count as before.
+    - **Cleanup:** `kubectl --context rl-use1 delete namespace forkbomb-test`.
+
 - **Persistence alarm:** a CronJob created by hand in a temporary namespace of its own, never in `default` (CIS Kubernetes Benchmark control 5.7.4), with restricted Pod Security and default-deny like the fork bomb's (`kubectl --context rl-use1 create namespace <test namespace>`, then `kubectl --context rl-use1 -n <test namespace> create cronjob <test CronJob> --image=<curl image, from the build> --schedule='*/5 * * * *' -- true`) raises `KubeWorkloadCreatedOutsideArgoCD`, its CloudWatch alarm reaching Slack; the alarm's state is read with `aws cloudwatch describe-alarms --alarm-names <the alarm's name, from the build> --query 'MetricAlarms[].{name:AlarmName,state:StateValue,since:StateUpdatedTimestamp}'`. If Kyverno refuses the CronJob before it is stored, the on-premises try records which object the test uses instead. Cleanup: `kubectl --context rl-use1 delete namespace <test namespace>`. **The names are PENDING** the [step 4.1 spec](../specs/phase-3/4.1-security-review.md#decisions)'s decision 4 (the naming rule for Kubernetes test objects other than pods): the naming standard names temporary test pods only, so a rule is proposed to the operator first, by the standard's own rule. At decision 4's recommendation (A), `<test CronJob>` is `persistence-test` and `<test namespace>` is `persistence-test`; under B both are `cron-test`.
 - **Impersonation:** Kyverno rejects a Role that grants `impersonate` (`kubectl --context rl-use1 apply --dry-run=server -f <the on-premises test Role>`). Without the file, the same Role is `kubectl --context rl-use1 -n default create role impersonate-test --verb=impersonate --resource=users --dry-run=server`; the kubectl reference documents `--verb`, `--resource` and `--dry-run=server` but does not list which verbs and resources it accepts, so this form is tried on premises first.
 - **Exfiltration test:** the on-premises test, run from a WordPress pod, is blocked.
@@ -435,7 +499,7 @@ The second runbook's AWS WAF section, a tighter rate-based rule on `/wp-login.ph
 
 Each finding type GuardDuty lists for EKS Protection, against the MITRE ATT&CK for Containers technique it detects. These go into the ATT&CK detection map, `docs/security/attack-coverage.md`, once that file exists ([step 4.1 spec](../specs/phase-3/4.1-security-review.md#tasks)); until then this table holds them.
 
-- **Finding types:** AWS, EKS Protection finding types (<https://docs.aws.amazon.com/guardduty/latest/ug/guardduty-finding-types-eks-audit-logs.html>), read 2026-12-29: "The following findings are specific to Amazon EKS resources and have a **resource\_type** of `EKSCluster`." Each finding's feature is "EKS audit logs". The **Severity** column is each type's default severity on the same page. Checked again on 2026-12-30, twice, the second time while a second draft of this checklist was compared with this one: the page lists 33 finding types, and the 33 rows below match them name for name and severity for severity, the two starred severities included ("This finding's default severity is Medium. However, if a RoleBinding or ClusterRoleBinding involves the ClusterRoles `admin` or `cluster-admin`, the severity is High"; "The default severity is Low. However, if the workload contains a potentially suspicious image name, such as a known pentest tool, or a container running a potentially suspicious command at launch, such as reverse shell commands, then the severity of this finding type will be considered as Medium").
+- **Finding types:** AWS, EKS Protection finding types (<https://docs.aws.amazon.com/guardduty/latest/ug/guardduty-finding-types-eks-audit-logs.html>), read 2026-12-29: "The following findings are specific to Amazon EKS resources and have a **resource\_type** of `EKSCluster`." Each finding's feature is "EKS audit logs". The **Severity** column is each type's default severity on the same page. Checked again on 2026-12-30: the page lists 33 finding types, and the 33 rows below match them name for name and severity for severity, the two starred severities included ("This finding's default severity is Medium. However, if a RoleBinding or ClusterRoleBinding involves the ClusterRoles `admin` or `cluster-admin`, the severity is High"; "The default severity is Low. However, if the workload contains a potentially suspicious image name, such as a known pentest tool, or a container running a potentially suspicious command at launch, such as reverse shell commands, then the severity of this finding type will be considered as Medium").
 - **Runtime Monitoring finding types are not in the table:** AWS, GuardDuty Runtime Monitoring finding types (<https://docs.aws.amazon.com/guardduty/latest/ug/findings-runtime-monitoring.html>), read 2026-12-30, lists the `Runtime/` types, generated "based on the operating system-level behavior from Amazon EC2 hosts and containers in your Amazon EKS clusters"; Runtime Monitoring is off and Falco is the runtime control ([step 1.4 spec](../specs/phase-3/1.4-eks-cluster.md#decisions), decision 4: B), so no `Runtime/` type is expected on this cluster. None of the 33 EKS Protection types appears on that page.
 - **Techniques:** MITRE ATT&CK, Containers matrix (<https://attack.mitre.org/matrices/enterprise/containers/>), version 20, read 2026-12-29. Since version 19, ATT&CK splits Defense Evasion into Stealth (TA0005) and Defense Impairment (TA0112): MITRE ATT&CK, Updates, April 2026 (<https://attack.mitre.org/resources/updates/updates-april-2026/>), read 2026-12-30: "The biggest changes in ATT&CK v19 are the split of the Defense Evasion Tactic in Enterprise ATT&CK into the Stealth and Defense Impairment Tactics". GuardDuty's finding names keep the older `DefenseEvasion` prefix.
 - **Mapping method:** the part of the name before the colon is GuardDuty's threat purpose, which names the ATT&CK tactic; the technique is chosen from the finding's description. The technique column is a draft for the verifier to check against each technique's page before the map is filed.
@@ -528,4 +592,4 @@ Each command's options and the output fields its `--query` reads were checked on
 
 - **Corrected:** C3's expected result, which relied on `encryptionConfig` listing `secrets`; the reference warns that from Kubernetes 1.28 that field "no longer affects which resources are encrypted", so the check now compares `provider.keyArn` with the key behind the alias. C18's ALB sampled requests now give the command's required options (`--web-acl-arn`, `--rule-metric-name`, `--scope`, `--time-window`, `--max-items`) and the three-hour limit; C18 reads the edge's attachment from the distribution, since `get-web-acl-for-resource` does not take a CloudFront distribution. C10 reads the proxy's `DefaultAuthScheme` as well as `Auth[].IAMAuth`, since the reference gives both.
 - **Documented, as written:** `eks describe-cluster` (C14's `cluster.platformVersion` from the Amazon EKS platform versions page's own example, read 2026-12-30), `list-access-entries`, `list-associated-access-policies`, `list-pod-identity-associations`; `securityhub get-findings` (`AwsAccountId`, `SeverityLabel`, `RecordState`, `WorkflowStatus`, `ComplianceSecurityControlId`); `inspector2 enable`, `disable`, `list-coverage` (`resourceType`, `scanMode` in the output), `list-findings` (`resourceType`, `findingStatus`); `ec2 describe-managed-prefix-lists` (`prefix-list-name`); `rds describe-db-instances` (`MasterUserSecret`), `describe-db-proxies` (`RequireTLS`); `elasticache describe-replication-groups` ("valid for Valkey or Redis OSS only"); `logs start-query` (epoch seconds; its `queryId` goes to `get-query-results`, whose own page was not read); `kms describe-key` (an alias name with `alias/`; `KeyManager` `CUSTOMER`); `ec2 describe-instances` (`instance-state-name`; `MetadataOptions`), `describe-security-groups` (`IpPermissions[].PrefixListIds`); `iam list-users`; `wafv2 list-web-acls` (`--scope CLOUDFRONT` with `--region us-east-1`), `get-web-acl` (`WebACL.Rules[].Name`); `secretsmanager describe-secret` (`NextRotationDate`); `cloudwatch describe-alarms`; `guardduty get-member-detectors`, `get-detector` (`EKS_AUDIT_LOGS` in `Features`), `list-findings` (`resource.resourceType`, `service.archived`), `create-sample-findings`; `wafv2 get-web-acl-for-resource`, `get-sampled-requests`; `cloudfront get-distribution` (`Distribution.DistributionConfig.WebACLId`); `kubectl run` (`--rm` needs `-i`, which every use has; `--dry-run=server`), `kubectl create cronjob`, `kubectl exec` (`TYPE/NAME` runs in the first pod; `-c`).
-- **Not documented on the pages read:** `kubectl create role --verb=impersonate --resource=users` (C12's fallback; the page documents the flags but lists no accepted verbs or resources), so it is tried on premises first. Not checked here: `cilium-dbg encrypt status` and `hubble observe` (Cilium's documentation), `gh workflow run` and `gh run list` (the GitHub CLI's), `aws s3 ls`, `dig`, `nc`, `jq` and `curl`; the verifier covers them with the rest of the procedure.
+- **Not documented on the pages read:** `kubectl create role --verb=impersonate --resource=users` (C12's fallback; the page documents the flags but lists no accepted verbs or resources), so it is tried on premises first. Not checked here: `cilium-dbg encrypt status` and `hubble observe` (Cilium's documentation), `gh workflow run` and `gh run list` (the GitHub CLI's), C12's fork-bomb commands `kubectl label`, `kubectl wait`, `kubectl logs`, `kubectl get pods --field-selector spec.nodeName=` and `kubectl get --raw` through the node proxy (the kubelet's `configz` and `stats/summary`; the summary's `process_stats.process_count` field was read on 2026-12-30 in the kubelet's `stats/v1alpha1` API types, <https://github.com/kubernetes/kubelet/blob/master/pkg/apis/stats/v1alpha1/types.go>), `aws s3 ls`, `dig`, `nc`, `jq` and `curl`; the verifier covers them with the rest of the procedure.
