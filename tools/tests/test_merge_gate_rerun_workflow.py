@@ -7,9 +7,10 @@ pull_request runs of `merge-gate.yml` report the required check `merge-gate`, an
 `merge-gate-rerun.yml`, whose one job, `merge-gate-rerun`, re-runs them. GitHub reports a job
 skipped by a condition as "Success" even when it is a required check, so the review must not
 start `merge-gate.yml` at all. The re-run job holds `actions: write` only, on the job; the
-workflow grants nothing at its top level. Decision 20 (pending the operator, built with its
-recommended option C): every pull_request run of the head commit is re-run, whatever its
-conclusion, with the endpoint that re-runs a whole run.
+workflow grants nothing at its top level. Decision 20 (answered C plus E by the operator on
+2026-12-30): every pull_request run of the head commit is re-run, whatever its conclusion, with
+the endpoint that re-runs a whole run (C), and the gate's concurrency group holds the head commit
+(E).
 """
 import re
 import unittest
@@ -59,6 +60,18 @@ class MergeGateTriggersTest(unittest.TestCase):
         self.assertEqual(block(self.text, 'permissions', 0).split(),
                          ['contents:', 'read', 'pull-requests:', 'read'])
         self.assertNotIn('write', self.text)
+
+    def test_each_head_commit_has_its_own_concurrency_group(self):
+        """Decision 20, option E: a re-run of an older commit's run cannot cancel a newer one."""
+        concurrency = block(self.text, 'concurrency', 0)
+        self.assertIsNotNone(concurrency)
+        self.assertRegex(
+            concurrency,
+            r'(?m)^  group: merge-gate-\$\{\{ github\.repository \}\}'
+            r'-\$\{\{ github\.event\.pull_request\.number \}\}'
+            r'-\$\{\{ github\.event_name \}\}'
+            r'-\$\{\{ github\.event\.pull_request\.head\.sha \}\}$')
+        self.assertRegex(concurrency, r'(?m)^  cancel-in-progress: true$')
 
 
 class MergeGateRerunWorkflowTest(unittest.TestCase):

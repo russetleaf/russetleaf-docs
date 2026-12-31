@@ -79,10 +79,21 @@ permissions:
   contents: read
   pull-requests: read
 
-# One group per pull request and event: a newer run cancels an older run of the same event.
-# merge-gate-rerun.yml re-runs this workflow's runs one at a time for that reason.
+# One group per pull request, event and head commit (merge-gate decision 20, answered C plus E
+# by the operator on 2026-12-30): a newer run cancels an older run of the same event on the same
+# commit, so merge-gate-rerun.yml still re-runs this workflow's runs one at a time. A push no
+# longer cancels the running gate of the commit it replaces; that run finishes within
+# timeout-minutes and reports its row on the old commit, which no longer decides the merge.
+# The head commit is in the group so that a re-run of an older commit's run, started by a review
+# after a newer push, cannot cancel the newer commit's run. That holds only if a re-run keeps its
+# original event's payload, so its github.event.pull_request.head.sha is the commit it was first
+# run for: GitHub's "Re-running workflows and jobs" names only GITHUB_SHA and GITHUB_REF, and on
+# pull_request GITHUB_SHA is the merge ref's commit. Untested; checked on the first re-run of an
+# older commit's run after a newer push, from that re-run's HEAD_SHA log line. If a re-run takes
+# the newer payload, it joins the newer commit's group and cancels its run, which fails closed,
+# and the case comes back to the operator.
 concurrency:
-  group: merge-gate-${{ github.repository }}-${{ github.event.pull_request.number }}-${{ github.event_name }}
+  group: merge-gate-${{ github.repository }}-${{ github.event.pull_request.number }}-${{ github.event_name }}-${{ github.event.pull_request.head.sha }}
   cancel-in-progress: true
 
 jobs:

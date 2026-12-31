@@ -12,26 +12,28 @@ name: merge-gate-rerun
 # even if it is a required check." (GitHub, Control jobs with conditions). A merge-gate job
 # skipped on the review event would report a passing `merge-gate` on the head commit.
 #
-# Which runs are re-run (decision 20, PENDING the operator; built with its recommended option C):
+# Which runs are re-run (decision 20, answered C plus E by the operator on 2026-12-30; option C):
 # every pull_request run of merge-gate.yml for the head commit the review names, oldest first,
 # whatever its conclusion, one at a time. Every one, since each is a `merge-gate` row on the
 # commit (an opened and an edited event make two); whatever the conclusion, so a dismissed or
 # superseded approval fails a run that had passed; one at a time, since merge-gate.yml's
-# concurrency group cancels an older run of the same event when a newer one starts. A re-run
-# keeps the original event's GITHUB_SHA and GITHUB_REF (GitHub, Re-running workflows and jobs;
-# on pull_request these are the merge ref and its commit). That it also keeps the payload, so
+# concurrency group cancels an older run of the same event and commit when a newer one starts.
+# A re-run keeps the original event's GITHUB_SHA and GITHUB_REF (GitHub, Re-running workflows and
+# jobs; on pull_request these are the merge ref and its commit). That it also keeps the payload, so
 # the gate's HEAD_SHA (github.event.pull_request.head.sha) stays the commit it was first run for, is
 # the project's reading, not yet tested by a re-run after a newer push (decision 20). The gate
 # reads the pull request and its reviews through the API when it runs, so it judges the current
 # reviews; a later push starts a new run of its own commit.
 #
-# A known case (decision 20, the review of 2026-12-30): a re-run joins merge-gate.yml's
-# concurrency group of the same pull request and event, so a re-run of the reviewed commit that
-# starts after a newer push's run began cancels that newer run. It fails closed, and the newer
-# commit's `merge-gate` row shows canceled: on a production change until the operator approves
-# that commit, whose review re-runs it; on a non-production change, which needs no review, until
-# someone reviews the newer commit or the operator re-runs the run by hand, so the agent's merge
-# waits on the operator.
+# The third case (decision 20, option E): a re-run of the reviewed commit that starts after a
+# newer push's run began. merge-gate.yml's concurrency group holds the head commit, so if a
+# re-run keeps its original event's payload it joins its own commit's group and cannot cancel
+# the newer commit's run, and E closes the case. Untested; checked on the first re-run of an
+# older commit's run after a newer push, from that re-run's HEAD_SHA log line. If the re-run
+# takes the newer payload instead, it joins the newer commit's group and cancels its run: that
+# fails closed, the newer commit's `merge-gate` row shows canceled (on a non-production change,
+# which needs no review, until someone reviews it or the operator re-runs it by hand), and the
+# case comes back to the operator.
 #
 # A reusable workflow: russetleaf-docs runs it on its own pull requests through the trigger
 # below, and each of the other four repositories calls it from a workflow of the same name:
