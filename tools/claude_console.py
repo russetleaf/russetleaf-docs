@@ -75,11 +75,15 @@ Subcommands:
                 closing (the connection-sharing master for git@github.com, which the workstation's
                 ssh_config keeps with ControlMaster, was running at the last check and is not now,
                 by `ssh -O check`, which "check[s] that the master process is running" (ssh(1))
-                and opens no connection); a new first item in open-items.md's Decisions section;
-                and a task in background-tasks.json (version 2) newly marked needs_you, in flight or
-                in "recent". Each new
-                event sends one notify-send notification (critical for a usage stop and the SSH
-                connection, normal otherwise), only when pane 1 ("1 claude") is not the active
+                and opens no connection); a new first item in open-items.md's Decisions section
+                (compared by decision_key(): the item's marker and its headline, its bold title
+                or the text before its first ": ", ", " or " (", so an edit to its estimate or
+                waited time is not new); and a task in
+                background-tasks.json (version 2) newly marked needs_you, in flight or in
+                "recent". Each new event sends one notify-send notification (critical for a usage
+                stop, normal otherwise: the SSH master also ends 10 minutes after every burst of
+                pushes, and the console cannot see whether a push waits), only when pane 1
+                ("1 claude") is not the active
                 pane of the work window, that window is not the current one, or no client is
                 attached; an event while pane 1 is on screen is recorded and not sent. What was
                 seen is saved in console-notified.json, so each event notifies once; on the first
@@ -808,6 +812,30 @@ def first_decision():
     return items[0]
 
 
+DECISION_KEY_WORDS = 8
+BOLD_TITLE = re.compile(r'^\*\*(.+?)\*\*')
+HEADLINE_END = re.compile(r'[:.,;]\s| \(| - | \u2014 ')
+
+
+def decision_key(item):
+    """A key for a ranked item that stays the same while only its details change (an estimate, a
+    waited time, a run's state): the item's marker (its ID, such as "0a1n.", or its rank) and its
+    headline: its bold title when it starts with one, else its text up to the first ": ", ". ",
+    ", ", "; ", " (", " - " or em dash, at most DECISION_KEY_WORDS words. None for None."""
+    if item is None:
+        return None
+    found = ITEM.match(item)
+    marker = found.group(1) if found else ''
+    rest = item[found.end():].strip() if found else item.strip()
+    bold = BOLD_TITLE.match(rest)
+    if bold:
+        title = bold.group(1).strip()
+    else:
+        end = HEADLINE_END.search(rest)
+        title = ' '.join((rest[:end.start()] if end else rest).split()[:DECISION_KEY_WORDS])
+    return f'{marker} {title}'.strip()
+
+
 def needs_you_tasks(now):
     """{'<session>:<task id>': description} for each task that needs the operator (version 2):
     in flight, or in "recent" (an agent that stopped while marked needs_you, for RECENT_SECONDS
@@ -828,8 +856,9 @@ def needs_you_tasks(now):
 def current_events(now):
     """What the notifications are about, now: usage stops, the SSH state, the first decision and
     the agents that need the operator."""
-    return {'usage_stops': usage_stops(now), 'ssh': ssh_state(), 'first_decision': first_decision(),
-            'needs_you': needs_you_tasks(now)}
+    first = first_decision()
+    return {'usage_stops': usage_stops(now), 'ssh': ssh_state(), 'first_decision': first,
+            'first_decision_key': decision_key(first), 'needs_you': needs_you_tasks(now)}
 
 
 def new_events(before, now_state):
@@ -843,12 +872,18 @@ def new_events(before, now_state):
                 events.append(('critical', 'RussetLeaf: usage stop',
                                f'The {window} window calls for the usage stop: the agents stop and '
                                'restart after its reset.'))
+    # Normal urgency: the shared connection also ends 10 minutes after every burst of pushes
+    # (ControlPersist 10m), so a closing is news only when a push is waiting, which the console
+    # cannot see; GNOME lets a normal notification go after a few seconds.
     if before.get('ssh') == 'open' and now_state['ssh'] == 'closed':
-        events.append(('critical', 'RussetLeaf: SSH connection closed',
-                       'Pushes over SSH wait until the connection is opened again with ssh -T git@github.com.'))
-    if 'first_decision' in before and now_state['first_decision'] \
-            and now_state['first_decision'] != before['first_decision']:
-        events.append(('normal', 'RussetLeaf: new first decision', now_state['first_decision']))
+        events.append(('normal', 'RussetLeaf: SSH connection closed',
+                       'A push waiting on SSH needs the connection opened again with ssh -T git@github.com.'))
+    # The first item is new only when its key changes, so an edit to its estimate or waited time
+    # is not; a file saved before the key was kept is keyed from its saved text
+    if 'first_decision' in before and now_state['first_decision']:
+        old_key = before.get('first_decision_key', decision_key(before['first_decision']))
+        if now_state['first_decision_key'] != old_key:
+            events.append(('normal', 'RussetLeaf: new first decision', now_state['first_decision']))
     if 'needs_you' in before:
         for key, what in now_state['needs_you'].items():
             if key not in before['needs_you']:

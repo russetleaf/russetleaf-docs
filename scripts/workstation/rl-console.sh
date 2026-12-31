@@ -22,16 +22,20 @@ set -Eeuo pipefail
 # respawn-pane); ~/.tmux.conf is left alone. Claude Code must be on PATH first, since a first
 # pane that exits at once would end the session. A second run attaches and changes nothing.
 #
-# With no rl-console session, when the last build's Claude Code session ID (saved in
-# console-session in the state folder) still has its transcript, the launcher offers to resume it
-# (I1-239; default yes, also without a terminal): `claude --resume <id>` in pane 1, with
-# --settings and --disallowedTools passed again, and pane 2 following the same ID. --new and
-# --resume skip the question.
+# With no rl-console session, when the last build's Claude Code session ID of the same kind
+# (a normal build's in console-resume, a --test build's in console-resume-test, both in the
+# state folder) still has its transcript, the launcher offers to resume it (I1-239; default yes,
+# also without a terminal): `claude --resume <id>` in pane 1, with --settings and
+# --disallowedTools passed again, and pane 2 following the same ID. --new and --resume skip the
+# question. The two kinds are kept apart, so a --test build never resumes the coordinator's
+# conversation with RL_CONSOLE_TEST=1, and a normal build never resumes a trial conversation.
 #
 # --test starts pane 1 for a trial session that must not take over the coordinator's work:
 # --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor and
 # CLAUDE_CODE_DISABLE_CRON=1 (the scheduler off), and RL_CONSOLE_TEST=1, which marks the session
-# for the hooks (their handling is pending the operator). Every project hook still runs.
+# for the hooks (how they treat it is pending the operator: quiet-interface decision 6 of 6,
+# the console test session's exemption). Every project hook still runs. Each build writes
+# console-session, the session ID and "test=1" or "test=0", for the hooks.
 #
 # This program is licensed under the terms of the GNU General Public License v3.0.
 
@@ -58,9 +62,12 @@ function init_script() {
   # the client when it attaches
   readonly DEFAULT_COLS=200
   readonly DEFAULT_LINES=50
-  # The last build's Claude Code session ID, for --resume (I1-239)
+  # The last build's Claude Code session ID and whether it used --test, for the hooks; and the
+  # last session ID of each kind of build, for the offer to resume (I1-239)
   readonly STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/russetleaf"
   readonly SESSION_FILE="${STATE_DIR}/console-session"
+  readonly RESUME_FILE="${STATE_DIR}/console-resume"
+  readonly RESUME_TEST_FILE="${STATE_DIR}/console-resume-test"
   # Claude Code's transcripts: <projects>/<repo path, each character other than a letter or digit
   # written as "-">/<session id>.jsonl
   readonly PROJECTS_DIR="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/projects"
@@ -163,9 +170,13 @@ Available options:
                   ScheduleWakeup, RemoteTrigger and Monitor tools are removed
                   (--disallowedTools) and the scheduler is off
                   (CLAUDE_CODE_DISABLE_CRON=1); RL_CONSOLE_TEST=1 marks the
-                  session for the hooks; every project hook still runs
+                  session for the hooks (how they treat it is pending the
+                  operator: quiet-interface decision 6 of 6); every project
+                  hook still runs
   --new           Start a new Claude Code session without asking
-  --resume        Resume the last build's Claude Code session without asking
+  --resume        Resume the last build's Claude Code session without asking;
+                  a --test build resumes only the last --test build's session,
+                  and a normal build only the last normal build's
   -C|--repo PATH  The russetleaf-docs clone to work in (default: ~/GitHub/russetleaf-docs)
   -n|--no-color   Turn off text colors (also off when NO_COLOR is set, or the
                   output is not a terminal)
@@ -174,7 +185,8 @@ Available options:
 Exit codes:
   0    Success
   64   Invalid option or missing argument
-  66   --resume found no saved session, or its transcript is gone
+  66   --resume found no saved session of the same kind (--test or not),
+       or its transcript is gone
   69   tmux or Claude Code (claude) is not installed or not on PATH
        (scripts/workstation/setup-ubuntu.sh installs both)
   78   The repo is not a russetleaf-docs clone with ${CONSOLE_TOOL}
@@ -319,20 +331,52 @@ function title_pane() {
 }
 
 ########################################
-# The session ID the last build saved, when the file's first line is one UUID
+# The file that keeps the last session ID of this kind of build: console-resume-test for a
+# --test build, console-resume otherwise
 # Globals:
-#   SESSION_FILE, UUID_RE (read)
+#   test_mode, RESUME_FILE, RESUME_TEST_FILE (read)
+# Arguments:
+#   None
+# Outputs:
+#   Writes the path to stdout
+########################################
+function resume_file() {
+  if [[ "${test_mode}" == "true" ]]; then
+    printf '%s\n' "${RESUME_TEST_FILE}"
+  else
+    printf '%s\n' "${RESUME_FILE}"
+  fi
+}
+
+########################################
+# The session ID the last build of this kind (--test or not) saved, when it is one UUID: read
+# from the kind's own file, or, when that is missing (a build before the kinds were kept
+# apart), from console-session only when its test line matches this build (no line is test=0)
+# Globals:
+#   test_mode, SESSION_FILE, UUID_RE (read)
 # Arguments:
 #   None
 # Outputs:
 #   Writes the ID to stdout, or nothing
 ########################################
 function saved_session_id() {
-  local id=""
+  local file id="" flag="" want="test=0"
 
-  if [[ -r "${SESSION_FILE}" ]]; then
-    id="$(<"${SESSION_FILE}")"
+  if [[ "${test_mode}" == "true" ]]; then
+    want="test=1"
+  fi
+  file="$(resume_file)"
+  if [[ -r "${file}" ]]; then
+    id="$(<"${file}")"
     id="${id%%$'\n'*}"
+  elif [[ -r "${SESSION_FILE}" ]]; then
+    {
+      read -r id || true
+      read -r flag || true
+    } <"${SESSION_FILE}"
+    if [[ "${flag:-test=0}" != "${want}" ]]; then
+      id=""
+    fi
   fi
   if [[ "${id}" =~ ${UUID_RE} ]]; then
     printf '%s\n' "${id}"
@@ -357,11 +401,11 @@ function transcript_exists() {
 }
 
 ########################################
-# Choose between a new Claude Code session and the last build's: --new and --resume decide;
-# otherwise ask, default yes, when a resumable session exists (without a terminal to ask on,
-# the default is taken)
+# Choose between a new Claude Code session and the last build's of the same kind: --new and
+# --resume decide; otherwise ask, default yes, when a resumable session exists (without a
+# terminal to ask on, the default is taken)
 # Globals:
-#   resume_choice, dry_run, SESSION_FILE, ERR_NO_SESSION (read)
+#   resume_choice, dry_run, ERR_NO_SESSION (read)
 #   resume_id (set: the session ID to resume, or empty for a new session)
 # Arguments:
 #   None
@@ -378,7 +422,7 @@ function choose_session() {
   id="$(saved_session_id)"
   if [[ -z "${id}" ]] || ! transcript_exists "${id}"; then
     if [[ "${resume_choice}" == "resume" ]]; then
-      die "${ERR_NO_SESSION}" "nothing to resume: ${SESSION_FILE} names no session whose transcript is still in Claude Code's project folder; run without --resume for a new session"
+      die "${ERR_NO_SESSION}" "nothing to resume: $(resume_file) names no session whose transcript is still in Claude Code's project folder; run without --resume for a new session"
     fi
     return 0
   fi
@@ -401,16 +445,18 @@ function choose_session() {
 }
 
 ########################################
-# Save the session ID pane 1 is started with, for the next build's offer to resume, and on a
-# second line whether the build used --test ("test=1" or "test=0"), so a hook can tell the
-# console's trial session from any other (not in a dry run)
+# Save the session ID pane 1 is started with (not in a dry run): in console-session, with a
+# second line saying whether the build used --test ("test=1" or "test=0"), so a hook can tell
+# the console's trial session from any other; and in the kind's own file (resume_file), for the
+# next build of the same kind to offer to resume, so a --test build never replaces the
+# coordinator's saved session
 # Globals:
 #   dry_run, test_mode, STATE_DIR, SESSION_FILE (read)
 # Arguments:
 #   $1 (required): Session ID
 ########################################
 function save_session_id() {
-  local test_flag=0
+  local test_flag=0 file
 
   if [[ "${dry_run}" == "true" ]]; then
     return 0
@@ -421,6 +467,9 @@ function save_session_id() {
   mkdir -p "${STATE_DIR}"
   printf '%s\ntest=%s\n' "$1" "${test_flag}" >"${SESSION_FILE}.tmp"
   mv -f "${SESSION_FILE}.tmp" "${SESSION_FILE}"
+  file="$(resume_file)"
+  printf '%s\n' "$1" >"${file}.tmp"
+  mv -f "${file}.tmp" "${file}"
 }
 
 ########################################

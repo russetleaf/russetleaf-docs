@@ -311,7 +311,7 @@ exit 0"
   setup_console
   save_last_session with-transcript
   printf '%s\ntest=1\n' "${SAVED_ID}" >"${XDG_STATE_HOME}/russetleaf/console-session"
-  run_isolated "${SCRIPT}" --resume --no-attach -C "${REPO}"
+  run_isolated "${SCRIPT}" --resume --test --no-attach -C "${REPO}"
   [ "${status}" -eq 0 ]
   grep -q -- " claude --resume ${SAVED_ID} " "${TMUX_LOG}"
 }
@@ -319,10 +319,61 @@ exit 0"
 @test "--resume with --test passes --disallowedTools again" {
   setup_console
   save_last_session with-transcript
+  printf '%s\n' "${SAVED_ID}" >"${XDG_STATE_HOME}/russetleaf/console-resume-test"
   run_isolated "${SCRIPT}" --resume --test --no-attach -C "${REPO}"
   [ "${status}" -eq 0 ]
   run grep '^new-session ' "${TMUX_LOG}"
   [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
+}
+
+@test "a build saves its session ID for the next build of its own kind only" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  claude_id="$(sed -n 's/.* --session-id \([0-9a-f-]*\) .*/\1/p' "${TMUX_LOG}")"
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-resume")" = "${claude_id}" ]
+  [ ! -e "${XDG_STATE_HOME}/russetleaf/console-resume-test" ]
+}
+
+@test "a --test build leaves the coordinator's saved session in place" {
+  setup_console
+  save_last_session with-transcript
+  printf '%s\n' "${SAVED_ID}" >"${XDG_STATE_HOME}/russetleaf/console-resume"
+  run_isolated "${SCRIPT}" --test --new --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  claude_id="$(sed -n 's/.* --session-id \([0-9a-f-]*\) .*/\1/p' "${TMUX_LOG}")"
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-resume")" = "${SAVED_ID}" ]
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-resume-test")" = "${claude_id}" ]
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${claude_id}"$'\n'"test=1" ]
+}
+
+@test "after a --test build, a plain run resumes the coordinator's session, not the trial's" {
+  setup_console
+  save_last_session with-transcript
+  printf '%s\n' "${SAVED_ID}" >"${XDG_STATE_HOME}/russetleaf/console-resume"
+  printf '%s\ntest=1\n' "1a2b3c4d-1111-4222-8333-444455556666" >"${XDG_STATE_HOME}/russetleaf/console-session"
+  run_isolated "${SCRIPT}" --resume --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep '^new-session ' "${TMUX_LOG}"
+  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 claude --resume ${SAVED_ID} "* ]]
+}
+
+@test "--test never resumes the coordinator's session" {
+  setup_console
+  save_last_session with-transcript
+  printf '%s\n' "${SAVED_ID}" >"${XDG_STATE_HOME}/russetleaf/console-resume"
+  run_isolated "${SCRIPT}" --resume --test --no-attach -C "${REPO}"
+  [ "${status}" -eq 66 ]
+  [[ "${output}" == *"console-resume-test names no session"* ]]
+  [ ! -e "${TMUX_LOG}" ] || ! grep -q '^new-session ' "${TMUX_LOG}"
+}
+
+@test "a plain run never resumes a trial session saved before the kinds were kept apart" {
+  setup_console
+  save_last_session with-transcript
+  printf '%s\ntest=1\n' "${SAVED_ID}" >"${XDG_STATE_HOME}/russetleaf/console-session"
+  run_isolated "${SCRIPT}" --resume --no-attach -C "${REPO}"
+  [ "${status}" -eq 66 ]
 }
 
 @test "--new starts a new session even when one can be resumed" {

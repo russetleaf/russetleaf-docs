@@ -544,6 +544,46 @@ class NotifyTest(ConsoleTest):
         self.mod.notify_check(NOW)
         self.assertEqual(len(self.sent()), 1)
 
+    def test_the_ssh_closing_is_a_normal_notification(self):
+        self.mod.notify_check(NOW)
+        self.ssh_code = 255
+        self.mod.notify_check(NOW)
+        sent = self.sent()
+        self.assertEqual([c[3] for c in sent], ['RussetLeaf: SSH connection closed'])
+        self.assertEqual(sent[0][2], '--urgency=normal')
+
+    def test_an_edit_to_the_first_items_details_is_not_a_new_first_decision(self):
+        self.write_state('open-items.md', '## Decisions\n\n0a1n. **Brief 300: the agent push App.** '
+                                          'Estimate 5 min, waited 1 h.\n')
+        self.mod.notify_check(NOW)
+        self.write_state('open-items.md', '## Decisions\n\n0a1n. **Brief 300: the agent push App.** '
+                                          'Estimate 10 min, waited 2 h.\n')
+        self.mod.notify_check(NOW)
+        self.write_state('open-items.md', '## Decisions\n\n0a1n. I1-213 built: the plan lock, waited 1 h\n')
+        self.mod.notify_check(NOW)
+        self.write_state('open-items.md', '## Decisions\n\n0a1n. I1-213 built: the plan lock, waited 3 h\n')
+        self.mod.notify_check(NOW)
+        self.assertEqual([c[3] for c in self.sent()], ['RussetLeaf: new first decision'])
+        self.assertEqual(self.sent()[0][4], '0a1n. I1-213 built: the plan lock, waited 1 h')
+
+    def test_the_decision_key(self):
+        key = self.mod.decision_key
+        self.assertEqual(key('0a1n. **Brief 300.** Estimate 5 min'), '0a1n. Brief 300.')
+        self.assertEqual(key('1. Brief 300'), '1. Brief 300')
+        self.assertEqual(key('2. one two three four five six seven eight nine ten'),
+                         '2. one two three four five six seven eight')
+        self.assertEqual(key('0a1d. I1-213 built: infra branch, waited 2 h'), '0a1d. I1-213 built')
+        self.assertEqual(key('3. Merge #1128 (waited 2 h)'), '3. Merge #1128')
+        self.assertNotEqual(key('1. Brief 300'), key('2. Brief 300'))
+        self.assertIsNone(key(None))
+
+    def test_a_state_saved_without_the_key_is_keyed_from_its_text(self):
+        self.write_state('console-notified.json', {'version': 1, 'usage_stops': [], 'ssh': 'open',
+                                                   'first_decision': '1. Brief 300, waited 1 h', 'needs_you': {}})
+        self.decisions('Brief 300, waited 2 h')
+        self.mod.notify_check(NOW)
+        self.assertEqual(self.sent(), [])
+
     def test_a_first_decision_of_none_is_not_sent(self):
         self.decisions('Brief 300')
         self.mod.notify_check(NOW)
