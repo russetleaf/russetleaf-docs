@@ -273,6 +273,9 @@ GitHub CLI's pages: [`gh auth logout`](https://cli.github.com/manual/gh_auth_log
 
 Carry out steps 1 to 7 each time a by-hand `gh` job is needed; nothing is stored between jobs. While the job runs, a terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` keeps the token in `~rl-operator/.config/gh/hosts.yml` (mode `0600`, in the `0750` home folder) until step 6 signs out and revokes it.
 
+> [!IMPORTANT]
+> **Pending the operator:** how the blocks run in the `rl-operator` terminal are logged and checked is decision 3 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31. Its recommended option is the way these steps are written: the blocks are not logged, since the agent cannot read `rl-operator`'s home, and the operator checks each block's output against its **Expected** on the screen and replies `next`, or writes out the line that differs. Until it is answered, these steps are not handed over.
+
 1. **Open a terminal as `rl-operator`.** `sudo` asks for a touch of a YubiKey (`Please touch the device.`), then for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login` ([workstation YubiKey setup guide](workstation-yubikey.md), Part 2):
 
     ```bash
@@ -291,7 +294,7 @@ Carry out steps 1 to 7 each time a by-hand `gh` job is needed; nothing is stored
 
     **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text). If `gh` reports a sign-in, a previous job was not signed out: carry out steps 6 and 7 first.
 
-3. **Sign `gh` in as the operator,** in the same terminal. `gh` asks for its minimum scopes, "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." ([`gh auth login`](https://cli.github.com/manual/gh_auth_login)), which Part 8's checks need and no more; add `--scopes admin:org` only for a job whose own steps say it reads or changes organization settings:
+3. **Sign `gh` in as the operator,** in the same terminal. The web flow asks for `repo`, `read:org` and `gist`, which Part 8's checks need and no more. The manual does not document the web flow's scopes (its line "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." is about a token passed with `--with-token`, [`gh auth login`](https://cli.github.com/manual/gh_auth_login)); `gh`'s source sets them: `minimumScopes := []string{"repo", "read:org", "gist"}` and `scopes := append(minimumScopes, additionalScopes...)` ([`internal/authflow/flow.go`](https://raw.githubusercontent.com/cli/cli/trunk/internal/authflow/flow.go)); add `--scopes admin:org` only for a job whose own steps say it reads or changes organization settings:
 
     ```bash
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web

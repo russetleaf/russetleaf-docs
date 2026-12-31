@@ -17,10 +17,10 @@ To add a record in Cloudflare: **Account home → russetleaf.dev → DNS → Rec
 
 ## A by-hand `gh` job in `rl-operator`
 
-The operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 11, answered D): the steps GitHub offers a page for are made in the browser, and the few that need the GitHub CLI (Part 10, step 3, and Part 16, step 4) run as a by-hand job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach, signed in at the start of the job and signed out at the end, nothing stored. A value that must not be shown, such as an ARN read from OpenTofu, is piped from the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator`: "If a command is specified, it is passed to the shell as a simple command using the -c option" ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)). The manual does not say what happens to standard input; `sudo` passes it to the command in practice, and the part's own checks show that each value arrived. The job uses two terminals: the **`rl-operator` terminal**, opened in step 1, and the operator's own terminal, where the part's other blocks run.
+The operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 11, answered D): the steps GitHub offers a page for are made in the browser, and the few that need the GitHub CLI (Part 10, step 3, and Part 16, step 4) run as a by-hand job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach, signed in at the start of the job and signed out at the end, nothing stored. A value that must not be shown, such as an ARN read from OpenTofu, is piped from the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator`: "If a command is specified, it is passed to the shell as a simple command using the -c option" ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)). sudo(8) does not say that the command receives `sudo`'s standard input; [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/) supports it indirectly, under `log_input`: "If the standard input is not connected to the user's terminal, due to I/O redirection or because the command is part of a pipeline, that input is also logged." `sudo` passes it to the command in practice, and the part's own checks show that each value arrived. The job uses two terminals: the **`rl-operator` terminal**, opened in step 1, and the operator's own terminal, where the part's other blocks run.
 
 > [!IMPORTANT]
-> **Pending the operator:** piping a value that must not be shown through `sudo -iu rl-operator` (Part 16, step 4) is decision 1, and how a clone of `russetleaf-docs` reaches `rl-operator` (Part 10, step 3) is decision 2, of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31; Part 16, step 4, is written here with decision 1's recommended option. Until each is answered, its step is not handed over.
+> **Pending the operator:** piping a value that must not be shown through `sudo -iu rl-operator` (Part 16, step 4) is decision 1, how a clone of `russetleaf-docs` reaches `rl-operator` (Part 10, step 3) is decision 2, and how the blocks run in the `rl-operator` terminal (steps 1 to 7 here, and the same blocks in each job) are logged and checked is decision 3, of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31. The steps are written with each decision's recommended option; under decision 3's, the blocks in the `rl-operator` terminal are not logged, since the agent cannot read `rl-operator`'s home, and the operator checks each block's output against its **Expected** on the screen and replies `next`, or writes out the line that differs. Until each is answered, the steps it covers are not handed over.
 
 1. **Open the `rl-operator` terminal:** open a new terminal window. `sudo` asks for a touch of a YubiKey, with the line `Please touch the device.`, then for the workstation login password, with the prompt `[sudo] password for <user>:` (the operator's own user name), the password from the Bitwarden item `rl-onprem-ws01 - login` ([workstation YubiKey setup guide](workstation-yubikey.md), Part 2):
 
@@ -40,7 +40,7 @@ The operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../
 
     **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text). If `gh` reports a sign-in, an earlier job was not signed out: carry out steps 6 and 7 first.
 
-3. **Sign `gh` in as the operator,** in the `rl-operator` terminal, with the scopes the part's own step names: `gh` asks for "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." ([`gh auth login`](https://cli.github.com/manual/gh_auth_login)), and `--scopes` asks for "Additional authentication scopes to request". For Part 16, run this block, with no `--scopes`:
+3. **Sign `gh` in as the operator,** in the `rl-operator` terminal, with the scopes the part's own step names. The manual does not document the scopes the web flow asks for: its line "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." is about a token passed with `--with-token` ([`gh auth login`](https://cli.github.com/manual/gh_auth_login)). `gh`'s source asks the web flow for the same three, plus any given with `--scopes` ("Additional authentication scopes to request"): `minimumScopes := []string{"repo", "read:org", "gist"}` and `scopes := append(minimumScopes, additionalScopes...)` ([`internal/authflow/flow.go`](https://raw.githubusercontent.com/cli/cli/trunk/internal/authflow/flow.go)). For Part 16, run this block, with no `--scopes`:
 
     ```bash
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
@@ -62,7 +62,7 @@ The operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../
 
     **Expected:** `Logged in to github.com account`, the operator's login and where the token is kept, with the scopes asked for (`project` among them for Part 10, step 3). The place is normally `(/home/rl-operator/.config/gh/hosts.yml)`; if it shows `(keyring)` instead, `gh` found a credential store, and step 7's check of `hosts.yml` then shows `no token` whether or not the sign-out worked, so step 7's first line, `You are not logged into any GitHub hosts`, is the check that decides.
 
-5. **Run the job:** the part's own steps. **Expected:** the result those steps give.
+5. **Run the job:** the part's own steps, written out there. **Expected:** for Part 16, step 4, its sub-step 7 lists the six `AWS_ROLE_AUDIT_` secrets, each updated within the last few minutes; for Part 10, step 3, its sub-step 8 ends without an error, and `https://github.com/orgs/russetleaf/projects/<number>` lists one issue per plan step, with the fields **Estimate**, **Actual hours**, **Start date** and **Target date**. Anything else: do not go on to the next part, but still carry out steps 6 and 7, so the token does not outlast the job.
 
 6. **Sign out,** in the `rl-operator` terminal; this revokes the token on GitHub:
 
@@ -266,7 +266,7 @@ From then on, a change goes to a branch, is pushed, and is merged once its check
     2. **Type the title and fill in the body:** in the title field, type the commit's summary line from step 2. In the description box, fill in the template's sections in place: **Summary**; **Links** (the issue and the spec, or `none`); **Change**, filled in for a production change, or, for any other change, replaced by only the line `Not a production change`, with the reasons in **Summary**; and the **Checklist**, each item ticked (`[x]`) or left empty with the reason under it. Replace every `<!-- ... -->` comment of the template with the text, and add no secret. **Expected:** the title field holds the title, and the description box holds the filled sections, with no `<!--` left in it.
     3. **Create it:** click **Create pull request** (GitHub's documentation writes it Create Pull Request), not **Create draft pull request** in the button's drop-down (written Create Draft Pull Request there). **Expected:** the pull request's page opens, at `https://github.com/russetleaf/<repo>/pull/<n>`, with the pull request open and its checks starting at the bottom of the page.
     4. **Wait for the checks:** on that page, scroll down to the bottom of the pull request and watch the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check. Once the [agent merge gate](agent-merge-gate.md) is set up, its `merge-gate` row (`merge-gate / merge-gate` outside `russetleaf-docs`) passes by itself, as the operator's own change from a branch that does not start with `agent/` ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 8, answered A); no approval is needed, and GitHub does not let an author approve their own pull request. If a check fails, nothing is merged: fix the cause on the same branch, push it, and wait for the checks again.
-    5. **Merge it,** once every check is green, on the same page: scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**; type a commit message or accept the default message if prompted; if the account has more than one email address associated with it (only verified addresses appear in the list), click the email address drop-down menu and select the address to use as the Git author email address; then click **Confirm squash and merge**. **Expected:** the pull request shows **Merged** (an on-screen check: GitHub's page does not describe the screen after the merge). If the page then offers **Delete branch**, click it; **Expected:** the branch shown as deleted.
+    5. **Merge it,** once every check is green, on the same page: scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**; type a commit message or accept the default message if prompted; if the account has more than one email address associated with it, click the email address drop-down menu and select the address to use as the Git author email address; then click **Confirm squash and merge**. **Expected:** the pull request shows **Merged** (an on-screen check: GitHub's page does not describe the screen after the merge). If the page then offers **Delete branch**, click it; **Expected:** the branch shown as deleted.
 
 5. **Bring the clone's `main` up to date;** `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
@@ -312,12 +312,12 @@ The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step,
 
 2. **Link the board to `russetleaf-docs`,** in the browser ([adding a project to a repository](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-your-project/adding-your-project-to-a-repository)): open `https://github.com/russetleaf/russetleaf-docs`, click the **Projects** tab, then **Link a project**; in the search bar, type `RussetLeaf Phase 1 roadmap`, and click the board. **Expected:** the repo's **Projects** tab lists `RussetLeaf Phase 1 roadmap`. <!-- style: allow -->
 
-3. **Fill the board,** as a by-hand `gh` job in `rl-operator` ([A by-hand `gh` job in `rl-operator`](#a-by-hand-gh-job-in-rl-operator), written out here). The script, `tools/plan_to_issues.py`, creates the fields **Estimate** (text), **Actual hours** (number), **Start date** and **Target date** (dates), adds every step's issue, and sets its estimate and its milestone's start and latest dates; run again, it changes only values that differ. It runs with the operator's `project` token, so it runs from a copy of `russetleaf-docs` that agents in the operator's own account cannot change: the files of one commit of `main`, downloaded in `rl-operator` from GitHub at the commit's full ID, read from GitHub's own page. Every block of this step runs in the `rl-operator` terminal, which is not logged, so a variable set in one block lasts into the next.
+3. **Fill the board,** as a by-hand `gh` job in `rl-operator` ([A by-hand `gh` job in `rl-operator`](#a-by-hand-gh-job-in-rl-operator), written out here). The script, `tools/plan_to_issues.py`, creates the fields **Estimate** (text), **Actual hours** (number), **Start date** and **Target date** (dates), adds every step's issue, and sets its estimate and its milestone's start and latest dates; run again, it changes only values that differ. It runs with the operator's `project` token, so it runs from a copy of `russetleaf-docs` that agents in the operator's own account cannot change: the files of one commit of `main`, downloaded in `rl-operator` from GitHub at the commit's full ID, read from GitHub's own page. Every block of this step runs in the `rl-operator` terminal, and is not logged (see the note below), so the commit ID read in sub-step 5 lasts into sub-step 7; each block that sets or moves to something for later blocks holds only `cd` or `unset` lines.
 
     > [!IMPORTANT]
-    > **Pending the operator:** how a copy of `russetleaf-docs` reaches the account `rl-operator` is decision 2 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31, written here as its recommended option; until it is answered, this step is not handed over.
+    > **Pending the operator:** how a copy of `russetleaf-docs` reaches the account `rl-operator` is decision 2, and how the blocks run in the `rl-operator` terminal are logged and checked is decision 3, of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31; this step is written with decision 2's recommended option, and with decision 3's recommended option, under which the operator checks each block's output against its **Expected** on the screen and replies `next`, or writes out the line that differs. Until both are answered, this step is not handed over.
 
-    1. **Open the `rl-operator` terminal:** open a new terminal window. `sudo` asks for a touch of a YubiKey, with the line `Please touch the device.`, then for the workstation login password, with the prompt `[sudo] password for <user>:`, the password from the Bitwarden item `rl-onprem-ws01 - login`:
+    1. **Open the `rl-operator` terminal:** open a new terminal window. `sudo` asks for a touch of a YubiKey, with the line `Please touch the device.`, then for the workstation login password, with the prompt `[sudo] password for <user>:` (the operator's own user name), the password from the Bitwarden item `rl-onprem-ws01 - login`:
 
         ```bash
         sudo -iu rl-operator
@@ -365,28 +365,43 @@ The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step,
 
         ```bash
         if printf '%s' "${sha}" | grep -Eqx '[0-9a-f]{40}'; then
-          d="$(mktemp -d -p ~)" && curl -fsSL "https://api.github.com/repos/russetleaf/russetleaf-docs/tarball/${sha}" | tar -xz -C "${d}" \
-            && cd "${d}"/russetleaf-russetleaf-docs-"${sha:0:7}" && pwd && ls tools/plan_to_issues.py
+          rm -rf ~/rl-docs-job && mkdir -m 0700 ~/rl-docs-job \
+            && curl -fsSL "https://api.github.com/repos/russetleaf/russetleaf-docs/tarball/${sha}" | tar -xz -C ~/rl-docs-job \
+            && ls -d ~/rl-docs-job/russetleaf-russetleaf-docs-"${sha:0:7}" \
+            && mv ~/rl-docs-job/russetleaf-russetleaf-docs-"${sha:0:7}" ~/rl-docs-job/src \
+            && ls ~/rl-docs-job/src/tools/plan_to_issues.py
         else
           echo "not a full commit ID: run sub-step 5 again"
         fi
         ```
 
-        **Expected:** a folder path ending `russetleaf-russetleaf-docs-` and the ID's first seven characters (the archive's top folder takes the owner, the repository and the short ID, an on-screen check: GitHub's page does not name it), then `tools/plan_to_issues.py`. Anything else: nothing is run; go on to sub-step 9.
-
-    8. **Run the script,** from that folder. The agent writes the board's number from step 1 into the block before handing it over:
+        Then move into the files, in a block of its own, so the terminal stays there for sub-step 8:
 
         ```bash
-        number=<number>     # the board's number from step 1, written in by the agent
-        python3 tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project "${number}" --apply
+        cd ~/rl-docs-job/src
+        ```
+
+        **Expected:** from the first block, a folder path ending `russetleaf-russetleaf-docs-` and the ID's first seven characters (GitHub: "The name of the repository is part of the directory structure inside the archive.", and "An archive of a commit ID will always have the same file contents whenever it's requested", [downloading source code archives](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives); that the top folder is the owner, the repository and the short ID joined by hyphens is an on-screen check, since the page does not give the full name), then `/home/rl-operator/rl-docs-job/src/tools/plan_to_issues.py`; from the second, no output. Anything else: nothing is run; go on to sub-step 9.
+
+    8. **Run the script,** from that folder. The agent writes the board's number from step 1 in place of `<number>` before handing the block over:
+
+        ```bash
+        python3 tools/plan_to_issues.py --phase-dir docs/phase-1-russetleaf-dev --repo russetleaf/russetleaf-docs --project <number> --apply
         ```
 
         **Expected:** the script's lines for each field, issue and value it creates or changes, ending without an error. The board's default workflows set the **Status** of closed issues to **Done**; set the step in progress to **In Progress** on the board.
 
-    9. **Delete the folder and sign `gh` out;** the logout revokes the token on GitHub:
+    9. **Delete the folder and sign `gh` out;** the logout revokes the token on GitHub. First leave the folder and clear the commit ID, in a block of its own:
 
         ```bash
-        cd ~ && [ -n "${d}" ] && rm -rf "${d}"; unset d sha number
+        cd ~
+        unset sha
+        ```
+
+        **Expected:** no output. Then delete the folder and sign out:
+
+        ```bash
+        rm -rf ~/rl-docs-job
         gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
         ```
 
@@ -397,9 +412,10 @@ The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step,
         ```bash
         gh auth status 2>&1 | head -n 1
         if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
+        [ -e ~/rl-docs-job ] && echo "rl-docs-job: LEFT" || echo "rl-docs-job: deleted"
         ```
 
-        **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check), and `hosts.yml: no token`. If a token is left, run sub-step 9 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account; close the window.
+        **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check), `hosts.yml: no token` and `rl-docs-job: deleted`. If a token or the folder is left, run sub-step 9's second block again. Then type `exit`. **Expected:** the prompt returns to the operator's own account; close the window.
 
 4. Add the **Roadmap** view by hand, since GitHub's API cannot create views. Open `https://github.com/orgs/russetleaf/projects/<number>`. GitHub's documentation puts **Rename view** in the **View** menu; on screen it is in the view tab's arrow menu.
     1. To the right of the **View 1** tab, select **New view**. The new view, **View 2**, is saved by itself.
@@ -439,7 +455,7 @@ A recurring cause behind incidents or failed changes, reviewed monthly (ADR 1063
 
 ## Part 12: The `apply` and `plan` environments in `russetleaf-infra` (step 2.1)
 
-OpenTofu's apply jobs run in a GitHub environment named `apply`, which each account's `rl-<account code>-github-apply` role trusts through its OIDC subject `environment:apply` ([step 2.1 spec](../../specs/phase-1/2.1-opentofu-bootstrap.md)). It is created, with its protection, before any role trusts it, because "Running a workflow that references an environment that does not exist will create an environment with the referenced name", and GitHub does not say what protection that one has. Its protection is a required reviewer, the operator, and deployment limited to `main`; **Prevent self-review** stays off, since the operator is the only reviewer and also starts the runs. Required reviewers and deployment branch rules are available because the repo is public: "If you are on a GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories." ([deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)). From step 2.4 the environment is code in `russetleaf-infra/envs/github/`.
+OpenTofu's apply jobs run in a GitHub environment named `apply`, which each account's `rl-<account code>-github-apply` role trusts through its OIDC subject `environment:apply` ([step 2.1 spec](../../specs/phase-1/2.1-opentofu-bootstrap.md)). It is created, with its protection, before any role trusts it, because "Running a workflow that references an environment that does not exist will create an environment with the referenced name", and, unless it comes from a Pages build, "the newly created environment will not have any protection rules or secrets configured." ([managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)). Its protection is a required reviewer, the operator, and deployment limited to `main`; **Prevent self-review** stays off, since the operator is the only reviewer and also starts the runs. Required reviewers and deployment branch rules are available because the repo is public: "If you are on a GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories." ([deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)). From step 2.4 the environment is code in `russetleaf-infra/envs/github/`.
 
 The environment is made in the browser, on the repo's **Settings → Environments** page ([managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)); creating one needs admin access to the repo, which the organization's owner has.
 
@@ -504,14 +520,21 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     Select **Create GitHub App**.
 3. **Install each app** on the organization: on its settings, **Install App** → **Install** next to `russetleaf` → **All repositories** (every repo's rulesets and environments are managed, including repos created later) → **Install**.
 4. **Make each app's key:** on its settings (profile picture → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to the app), select **Credentials** in the left sidebar, then **Key pairs**, then **New key**. The browser downloads a `.pem` file, named `<app>.<date>.private-key.pem`.
-5. **Unlock the Bitwarden CLI** if `bw status | jq -r .status` does not print `unlocked`, in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory:
+5. **Check the Bitwarden CLI** in the project's data folder (read-only); the block sets the data folder itself, since a logged block's variables do not reach the terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    **Expected:** `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account ([Bitwarden CLI sign-in](account-sign-in.md)). Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-    **Expected:** the prompt `Master password:`, then nothing.
+    **Expected:** the prompt `Master password:`, then nothing; running the check block again prints `project vault: yes` and `Bitwarden unlocked`.
 
 6. **Note each app's Client ID,** which identifies the app and is not a secret. GitHub: "You can find your app's IDs on the settings page for your GitHub App." ([generating a JSON Web Token (JWT) for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)); that it is on the **General** page, labeled **Client ID**, is an on-screen check. Each value is kept in memory in `/dev/shm` for step 7, since a logged block's variables do not reach the next one. For each app, first run its block, in a block of its own, not logged, since it waits at a prompt; then copy the Client ID from the app's settings page and paste it at the prompt:
 
@@ -533,9 +556,10 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 
     Step 7 checks each value against the app's own record, so a wrong one is caught there.
 
-7. **Save each key in Bitwarden,** as a **Note** item named `GitHub <app> - app private key`, the key in the note and custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API as the app itself, with a JSON Web Token signed by the downloaded key in memory: "You must use a JWT to access this endpoint." ([REST API endpoints for GitHub Apps](https://docs.github.com/en/rest/apps/apps), for `GET /app` and `GET /app/installations`). Reading the app's own record with its key also shows that the Client ID of step 6 and the file belong together; the command stops for an app whose file, Client ID or IDs are missing:
+7. **Save each key in Bitwarden,** as a **Note** item named `GitHub <app> - app private key`, the key in the note and custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API as the app itself, with a JSON Web Token signed by the downloaded key in memory: "You must use a JWT to access this endpoint." ([REST API endpoints for GitHub Apps](https://docs.github.com/en/rest/apps/apps), for `GET /app` and `GET /app/installations`). Reading the app's own record with its key also shows that the Client ID of step 6 and the file belong together; the command stops for an app whose file, Client ID or IDs are missing. The key reaches `jq` from its file (`--rawfile`, which "reads in the named file and binds its content to the given global variable", [jq manual](https://jqlang.org/manual/)), never on a command line:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
     for app in russetleaf-opentofu-read russetleaf-opentofu; do
       pem="$(ls -t ~/Downloads/${app}.*.private-key.pem 2>/dev/null | head -n 1)"
@@ -554,7 +578,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
       fi
       echo "${app}: key file $([ -n "${pem}" ] && echo found || echo MISSING), app $([ -n "${ids}" ] && echo read || echo NOT READ), installation $([ -n "${inst}" ] && echo found || echo NOT FOUND)"
       [ -n "${pem}" ] && [ -n "${ids}" ] && [ -n "${inst}" ] && bw get template item \
-        | jq --arg n "GitHub ${app} - app private key" --arg notes "$(cat "${pem}")" \
+        | jq --arg n "GitHub ${app} - app private key" --rawfile notes "${pem}" \
              --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
           '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
            | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
@@ -570,6 +594,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 8. **Check each item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): it is **found** by its exact name, with its note and each field filled, and it **works**: a short-lived installation token minted with the key from the item (signed in memory, never written to disk) has the app's permissions. Only the permissions are printed, never the token, which is revoked at once:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
     for app in russetleaf-opentofu-read russetleaf-opentofu; do
       n="GitHub ${app} - app private key"
@@ -595,6 +620,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 10. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button); the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     for app in russetleaf-opentofu-read russetleaf-opentofu; do
       sid="rl/org/github/${app#russetleaf-}-app"
       n="GitHub ${app} - app private key"
@@ -613,6 +639,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 11. **Put the `#rl-security` webhook in Secrets Manager,** in the secret `rl/org/slack/security-webhook` that `bootstrap/` also creates, for the weekly drift check (`opentofu-drift` posts to `#rl-security` when it finds drift or fails; [step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 6). The URL comes from the Bitwarden item `Slack russetleaf #rl-security - incoming webhook` ([Slack and monitoring setup guide](slack-and-monitoring.md#part-5-security-advisories-in-rl-security), Part 5), piped so it is never shown or on a command line; in the same terminal, signed in and unlocked as in step 10:
 
     ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
     aws secretsmanager describe-secret --profile rl-shared-admin --region us-east-1 \
       --secret-id rl/org/slack/security-webhook --query Name --output text \
@@ -689,9 +716,9 @@ The `prowler` workflow in `russetleaf-infra` signs in to each member account wit
 4. **Set the six secrets, as a by-hand `gh` job in `rl-operator`** ([A by-hand `gh` job in `rl-operator`](#a-by-hand-gh-job-in-rl-operator), written out here). Sub-steps 1 to 4 and 9 to 10 run in the **`rl-operator` terminal**, a new window; sub-steps 5 to 8 run in the operator's own terminal, the one of steps 1 to 3.
 
     > [!IMPORTANT]
-    > **Pending the operator:** piping the values through `sudo -iu rl-operator` is decision 1 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31, written here as its recommended option, with `sudo -k` at the end; until it is answered, this step is not handed over.
+    > **Pending the operator:** piping the values through `sudo -iu rl-operator` is decision 1, and how the blocks run in the `rl-operator` terminal (sub-steps 1 to 4, 9 and 10) are logged and checked is decision 3, of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31. This step is written with decision 1's recommended option, with `sudo -k` at the end, and with decision 3's, under which those blocks are not logged and the operator checks their output against each **Expected** on the screen and replies `next`, or writes out the line that differs. Until both are answered, this step is not handed over.
 
-    1. **Open the `rl-operator` terminal:** open a new terminal window. `sudo` asks for a touch of a YubiKey, with the line `Please touch the device.`, then for the workstation login password, with the prompt `[sudo] password for <user>:`, the password from the Bitwarden item `rl-onprem-ws01 - login`:
+    1. **Open the `rl-operator` terminal:** open a new terminal window. `sudo` asks for a touch of a YubiKey, with the line `Please touch the device.`, then for the workstation login password, with the prompt `[sudo] password for <user>:` (the operator's own user name), the password from the Bitwarden item `rl-onprem-ws01 - login`:
 
         ```bash
         sudo -iu rl-operator
@@ -709,7 +736,7 @@ The `prowler` workflow in `russetleaf-infra` signs in to each member account wit
 
         **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check). If `gh` reports a sign-in, an earlier job was not signed out: carry out sub-steps 9 and 10 first.
 
-    3. **Sign `gh` in as the operator,** in the `rl-operator` terminal, with no `--scopes`: the job needs `repo`, among "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." ([`gh auth login`](https://cli.github.com/manual/gh_auth_login)):
+    3. **Sign `gh` in as the operator,** in the `rl-operator` terminal, with no `--scopes`: the job needs `repo`, which the web flow asks for by itself. The manual does not document the web flow's scopes (its "minimum required scopes" line is about a token passed with `--with-token`, [`gh auth login`](https://cli.github.com/manual/gh_auth_login)); `gh`'s source sets them: `minimumScopes := []string{"repo", "read:org", "gist"}` and `scopes := append(minimumScopes, additionalScopes...)` ([`internal/authflow/flow.go`](https://raw.githubusercontent.com/cli/cli/trunk/internal/authflow/flow.go)):
 
         ```bash
         gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
@@ -740,18 +767,18 @@ The `prowler` workflow in `russetleaf-infra` signs in to each member account wit
         for c in backup logs onprem policytest security shared; do
           v="$(direnv exec bootstrap tofu -chdir=bootstrap output -no-color -json audit_roles | jq -er --arg c "${c}" '.[$c]')" \
             && [ -n "${v}" ] \
-            && printf '%s' "${v}" | sudo -iu rl-operator gh secret set "AWS_ROLE_AUDIT_${c^^}" --repo russetleaf/russetleaf-infra \
+            && printf '%s' "${v}" | sudo -n -iu rl-operator gh secret set "AWS_ROLE_AUDIT_${c^^}" --repo russetleaf/russetleaf-infra \
             || echo "FAILED ${c}"
         done
         unset v
         ```
 
-        **Expected:** no output and no error. `gh secret set` prints its confirmation only when its output is a terminal, so in a logged block it prints nothing. A line `FAILED <code>` means that secret was not set: run step 2 again to find why, then this block; if `gh` reports that it is not signed in, the `rl-operator` terminal's sign-in (sub-step 3) is missing. If `sudo` asks for the touch and the password again, the cached credentials of sub-step 5 have expired: give them.
+        **Expected:** no output and no error. `gh secret set` prints its confirmation only when its output is a terminal, so in a logged block it prints nothing. A line `FAILED <code>` means that secret was not set: run step 2 again to find why, then this block; if `gh` reports that it is not signed in, the `rl-operator` terminal's sign-in (sub-step 3) is missing. `sudo -n` never prompts, so no later line of the block is taken as an answer: "Avoid prompting the user for input of any kind." "If a password is required for the command to run, sudo will display an error message and exit." ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/), `-n`). An error from `sudo` that a password is required, beside `FAILED <code>` lines, means the cached credentials of sub-step 5 have expired: carry out sub-step 5 again, then this block.
 
     7. **Check the secrets** (names and dates only; GitHub never returns a secret's value):
 
         ```bash
-        sudo -iu rl-operator gh secret list --repo russetleaf/russetleaf-infra --json name,updatedAt \
+        sudo -n -iu rl-operator gh secret list --repo russetleaf/russetleaf-infra --json name,updatedAt \
           --jq '.[] | select(.name | startswith("AWS_ROLE_AUDIT_")) | "\(.name) \(.updatedAt)"'
         ```
 

@@ -156,10 +156,10 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
     2. Click **New environment**, type the name `renovate`, and click **Configure environment**. **Expected:** the environment's page, with its protection rules.
     3. In the **Deployment branches** dropdown (the screen may label it **Deployment branches and tags**), select **Selected branches and tags**. Click **Add deployment branch or tag rule**; in the **Ref type** dropdown select **Branch**, type the name pattern `main`, and click **Add rule**. Add no reviewer. **Expected:** after a reload, the page lists one rule, the branch `main`, and no required reviewer.
 
-2. **Add the two secrets** from the Bitwarden item, as a by-hand `gh` job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach and signed in only for the job, since the operator keeps no `gh` sign-in for routine work. The values are piped from Bitwarden in the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator` ("If a command is specified, it is passed to the shell as a simple command using the -c option", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so the key is never shown, copied or put on a command line. The manual does not say what happens to standard input; `sudo` passes it to the command in practice, and sub-steps 4 and 6 show that each value arrived:
+2. **Add the two secrets** from the Bitwarden item, as a by-hand `gh` job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach and signed in only for the job, since the operator keeps no `gh` sign-in for routine work. The values are piped from Bitwarden in the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator` ("If a command is specified, it is passed to the shell as a simple command using the -c option", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so the key is never shown, copied or put on a command line. sudo(8) does not say that the command receives `sudo`'s standard input; [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/) supports it indirectly, under `log_input`: "If the standard input is not connected to the user's terminal, due to I/O redirection or because the command is part of a pipeline, that input is also logged." `sudo` passes it to the command in practice, and sub-steps 4 and 5 show that each value arrived:
 
     > [!IMPORTANT]
-    > **Pending the operator:** piping the values through `sudo -iu rl-operator` is decision 1 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31, written here as its recommended option, with `sudo -k` at the end; until it is answered, this step is not handed over.
+    > **Pending the operator:** piping the values through `sudo -iu rl-operator` is decision 1, and how the blocks run in the `rl-operator` terminal (sub-steps 1, 2 and 7) are logged and checked is decision 3, of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31. This step is written with decision 1's recommended option, with `sudo -k` at the end, and with decision 3's, under which those blocks are not logged and the operator checks their output against each **Expected** on the screen and replies `next`, or writes out the line that differs. Until both are answered, this step is not handed over.
 
     1. **Open the `rl-operator` terminal:** open a new terminal window, and run this; `sudo` asks for a touch of a YubiKey, with the line `Please touch the device.`, then for the workstation login password, with the prompt `[sudo] password for <user>:` (the operator's own user name), the password from the Bitwarden item `rl-onprem-ws01 - login` ([workstation YubiKey setup guide](workstation-yubikey.md), Part 2):
 
@@ -182,7 +182,7 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
         gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
         ```
 
-        `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser. Press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, open `https://github.com/login/device`. If GitHub asks to sign in first, sign in as the operator's personal GitHub account: the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). Type the code from the terminal (type it rather than copy it, so the clipboard is not used), and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen); if GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login (on screen; not in the manual). A terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` may also print a warning that it stored the token in plain text ("If a credential store is not found or there is an issue using it gh will fallback to writing the token to a plain text file.", [`gh auth login`](https://cli.github.com/manual/gh_auth_login)): expected here, since the file is in `rl-operator`'s home folder, out of agents' reach, and sub-step 7 revokes the token. The scopes `gh` asks for by itself, "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`.", include `repo`, which setting a repository's environment secret needs.
+        `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser. Press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, open `https://github.com/login/device`. If GitHub asks to sign in first, sign in as the operator's personal GitHub account: the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). Type the code from the terminal (type it rather than copy it, so the clipboard is not used), and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen); if GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login (on screen; not in the manual). A terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` may also print a warning that it stored the token in plain text ("If a credential store is not found or there is an issue using it gh will fallback to writing the token to a plain text file.", [`gh auth login`](https://cli.github.com/manual/gh_auth_login)): expected here, since the file is in `rl-operator`'s home folder, out of agents' reach, and sub-step 7 revokes the token. The scopes the web flow asks for by itself include `repo`, which setting a repository's environment secret needs. The manual does not document them (its line "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." is about a token passed with `--with-token`); `gh`'s source sets them: `minimumScopes := []string{"repo", "read:org", "gist"}` and `scopes := append(minimumScopes, additionalScopes...)` ([`internal/authflow/flow.go`](https://raw.githubusercontent.com/cli/cli/trunk/internal/authflow/flow.go)).
 
     3. **Let the operator's own terminal run `sudo`:** in the terminal from Part 2 (not the `rl-operator` terminal), in a block of its own, not logged, since `sudo` asks for a touch of a YubiKey (`Please touch the device.`), then for the workstation login password (`[sudo] password for <user>:`, from the Bitwarden item `rl-onprem-ws01 - login`): "Update the user's cached credentials, authenticating the user if necessary." ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/), `-v`). The record is kept for this terminal only ("One time stamp record is used for each terminal", [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/), `timestamp_type`), for up to 15 minutes on this workstation (the build's default, unless `/etc/sudoers` sets another). Until sub-step 6 ends it, anything run in this terminal can use `sudo` without a touch: run only this step's blocks in it:
 
@@ -198,16 +198,16 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
         export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
         item="GitHub russetleaf-renovate - app private key"
         cid="$(bw get item "${item}" | jq -r '.fields[] | select(.name == "Client ID") | .value')" && [ -n "${cid}" ] \
-          && printf '%s' "${cid}" | sudo -iu rl-operator gh secret set RENOVATE_APP_CLIENT_ID --env renovate -R russetleaf/russetleaf-docs \
+          && printf '%s' "${cid}" | sudo -n -iu rl-operator gh secret set RENOVATE_APP_CLIENT_ID --env renovate -R russetleaf/russetleaf-docs \
           && echo "RENOVATE_APP_CLIENT_ID set" || echo "RENOVATE_APP_CLIENT_ID not set"
         key="$(bw get notes "${item}")" && [ -n "${key}" ] \
-          && printf '%s\n' "${key}" | sudo -iu rl-operator gh secret set RENOVATE_APP_PRIVATE_KEY --env renovate -R russetleaf/russetleaf-docs \
+          && printf '%s\n' "${key}" | sudo -n -iu rl-operator gh secret set RENOVATE_APP_PRIVATE_KEY --env renovate -R russetleaf/russetleaf-docs \
           && echo "RENOVATE_APP_PRIVATE_KEY set" || echo "RENOVATE_APP_PRIVATE_KEY not set"
         unset cid key
-        sudo -iu rl-operator gh secret list --env renovate -R russetleaf/russetleaf-docs
+        sudo -n -iu rl-operator gh secret list --env renovate -R russetleaf/russetleaf-docs
         ```
 
-        **Expected:** `RENOVATE_APP_CLIENT_ID set`, `RENOVATE_APP_PRIVATE_KEY set`, then the list with both names, `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY`, each with the date it was updated. A `not set` line means the vault is locked or in the wrong data folder (Part 2, step 2's check), the item lacks that field, or `gh` in `rl-operator` is not signed in (sub-step 2). If `sudo` asks for the touch and the password again, the cached credentials of sub-step 3 have expired: give them.
+        **Expected:** `RENOVATE_APP_CLIENT_ID set`, `RENOVATE_APP_PRIVATE_KEY set`, then the list with both names, `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY`, each with the date it was updated. A `not set` line means the vault is locked or in the wrong data folder (Part 2, step 2's check), the item lacks that field, or `gh` in `rl-operator` is not signed in (sub-step 2). `sudo -n` never prompts, so no later line of the block is taken as an answer: "Avoid prompting the user for input of any kind." "If a password is required for the command to run, sudo will display an error message and exit." ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/), `-n`). An error from `sudo` that a password is required, beside `not set` lines, means the cached credentials of sub-step 3 have expired: carry out sub-step 3 again, then this block.
 
     5. **Check the environment's secrets in the browser:** reload the `renovate` environment's page of step 1. **Expected:** under **Environment secrets**, the two names (that the page lists names and never values is an on-screen check).
 
@@ -229,15 +229,20 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 
         **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual); `You are not logged into any GitHub hosts. To log in, run: gh auth login`; and `hosts.yml: no token`. If the logout exits with an error, the token was not revoked ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again, without `--no-revoke`. Then type `exit`. **Expected:** the prompt returns to the operator's own account; close the window.
 
-3. **Lock the Bitwarden CLI**, in a block of its own, not logged, since `unset` must act on the terminal itself:
+3. **Lock the Bitwarden CLI.** First lock it, in a logged block that sets the data folder itself:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw lock
+    ```
+
+    Expected: `Your vault is locked.` Then clear the session from the terminal itself, in a block of its own, not logged, since `unset` must act on the terminal:
+
+    ```bash
     unset BW_SESSION
     ```
 
-    Expected: `Your vault is locked.`
+    Expected: no output.
 
 ## Part 5: The first run and the onboarding pull requests
 
