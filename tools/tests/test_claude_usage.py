@@ -578,3 +578,31 @@ class ActivityLineTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ConsoleTestPromptTest(unittest.TestCase):
+    """The prompt line is left out of the console's test session (RL_CONSOLE_TEST=1)."""
+
+    def run_prompt(self, value):
+        import subprocess
+        import sys
+        env = dict(os.environ, XDG_STATE_HOME=tempfile.mkdtemp())
+        env.pop('RL_CONSOLE_TEST', None)
+        if value is not None:
+            env['RL_CONSOLE_TEST'] = value
+        return subprocess.run([sys.executable, SPEC.origin, 'prompt'], input='{}', capture_output=True,
+                              text=True, env=env, timeout=30, check=False)
+
+    def test_nothing_in_the_test_session(self):
+        done = self.run_prompt('1')
+        self.assertEqual((done.returncode, done.stdout), (0, ''))
+
+    def test_the_line_in_any_other_session(self):
+        for value in (None, '0', ''):
+            done = self.run_prompt(value)
+            self.assertEqual(done.returncode, 0, value)
+            self.assertIn('Usage:', json.loads(done.stdout)['hookSpecificOutput']['additionalContext'], value)
+
+    def test_the_name_matches_the_stop_hook(self):
+        module = load_module(tempfile.mkdtemp())
+        self.assertEqual(module.CONSOLE_TEST_ENV, 'RL_CONSOLE_TEST')

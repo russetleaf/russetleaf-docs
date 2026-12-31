@@ -2575,3 +2575,75 @@ class StaleRunTest(unittest.TestCase):
             result = self.decide(line)
             self.assertIn('Open items: 0 approvals waiting written, 1 runs wait - write 1.', result['short'])
             self.assertIsNone(self.decide(line.replace('0 approvals waiting', '1 approval waiting')))
+
+
+class ConsoleTestSessionTest(unittest.TestCase):
+    """RL_CONSOLE_TEST=1: the console's test session gets the safety checks only (first run of the
+    console, 2026-12-31)."""
+
+    def setUp(self):
+        self.dir = Path(STATE_HOME) / 'russetleaf'
+        self.dir.mkdir(parents=True, exist_ok=True)
+        # A window over its stop: the coordinator would be sent the usage stop on any reply.
+        (self.dir / 'usage.json').write_text(json.dumps({
+            'five_hour_used_percentage': 95.0, 'five_hour_resets_at': RESET,
+            'seven_day_used_percentage': 40.0, 'seven_day_resets_at': RESET + 86400,
+            'saved_at': NOW - 60}), encoding='utf-8')
+        for name in ('open-items-last.json', 'stop-input-sample.json'):
+            (self.dir / name).unlink(missing_ok=True)
+        patcher = mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: '1'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        (self.dir / 'usage.json').unlink(missing_ok=True)
+
+    def decide(self, reply, lines=()):
+        path = transcript([entry('user', 'how do I copy out of tmux?')] + list(lines))
+        return decide({'transcript_path': path, 'last_assistant_message': reply,
+                       'background_tasks': [], 'session_crons': []}, now=NOW)
+
+    def test_the_name_is_fixed_for_the_launcher(self):
+        self.assertEqual(hook.CONSOLE_TEST_ENV, 'RL_CONSOLE_TEST')
+
+    def test_a_plain_reply_passes_without_open_items_pace_or_usage_stop(self):
+        self.assertIsNone(self.decide('Select with the mouse while holding Shift.'))
+        self.assertFalse((self.dir / 'open-items-last.json').exists())
+        self.assertFalse((self.dir / 'stop-input-sample.json').exists())
+
+    def test_an_empty_reply_and_a_bounce_pass(self):
+        self.assertIsNone(self.decide(''))
+        self.assertIsNone(decide({'stop_hook_active': True, 'last_assistant_message': 'x'}, now=NOW))
+
+    def test_the_same_reply_is_sent_back_in_a_normal_session(self):
+        with mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: ''}):
+            result = self.decide('Select with the mouse while holding Shift.')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Usage stop', result['short'])
+
+    def test_only_the_value_1_marks_the_test_session(self):
+        for value in ('0', 'true', 'yes', ' 1'):
+            with mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: value}):
+                self.assertFalse(hook.console_test_session(), value)
+        self.assertTrue(hook.console_test_session())
+
+    def test_an_uncopied_block_is_still_sent_back(self):
+        result = self.decide(MERGE)
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn(hook.COPY_REASON, result['reason'])
+        self.assertNotIn('Usage stop', result['short'])
+        self.assertNotIn('Open items', result['short'])
+
+    def test_a_decision_brief_out_of_form_is_still_sent_back(self):
+        result = self.decide('**Decision 1 of 2: the terminal**\n\nPick one.')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Decision brief', result['short'])
+
+    def test_a_reply_line_answering_a_decision_is_still_checked(self):
+        result = self.decide('Done.\n\nReply: 4.7: C')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Reply line', result['short'])
+
+    def test_no_waiting_runs_lookup(self):
+        with mock.patch.object(hook, 'start_lookup', side_effect=AssertionError('lookup started')):
+            self.assertIsNone(self.decide('Plain answer.'))

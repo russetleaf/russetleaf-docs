@@ -31,7 +31,10 @@ Two modes:
               the session waits on agents.
   prompt      (UserPromptSubmit hook) Adds one line to Claude's context with the saved figures,
               how old they are, the pacing plan and the stop rule, and, when a stop is due,
-              the order to stop the agents and when to schedule their restart.
+              the order to stop the agents and when to schedule their restart. Nothing in the
+              console's test session (RL_CONSOLE_TEST=1, CONSOLE_TEST_ENV, set by
+              scripts/workstation/rl-console.sh --test), which runs no agents; see
+              tools/claude_open_items_hook.py.
 
 Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catch-up, answered
 2026-12-30; pace_plan()):
@@ -146,6 +149,8 @@ PRESENT = {'mode': 'present', 'return_at': None, 'why': 'present'}
 # Stop hook saves.
 OPEN_ITEMS_FILE = 'open-items.md'
 TASKS_FILE = 'background-tasks.json'
+# Set to 1 by scripts/workstation/rl-console.sh --test for the console's own Claude Code session.
+CONSOLE_TEST_ENV = 'RL_CONSOLE_TEST'
 WAITING_FILE = 'waiting-runs.json'
 DECISIONS_SECTION = re.compile(r'^##\s+Decisions\b', re.IGNORECASE)
 NEXT_H2 = re.compile(r'^##\s')
@@ -753,6 +758,8 @@ def main():
                 print(second)
         elif mode == 'prompt':
             payload = read_payload()
+            if os.environ.get(CONSOLE_TEST_ENV) == '1':
+                return 0
             print(json.dumps({'hookSpecificOutput': {
                 'hookEventName': 'UserPromptSubmit',
                 'additionalContext': prompt_context(load(), threshold_override(), now,

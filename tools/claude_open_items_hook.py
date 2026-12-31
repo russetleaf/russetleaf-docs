@@ -303,6 +303,27 @@ check", "Writing each step"); checked on every reply:
   write the cache, as it can edit the hook, so a forged cache could hide a run until the next
   operator message.
 
+The console's test session. The console's own Claude Code session (pane 1 of `rl-console`,
+started by scripts/workstation/rl-console.sh) is not the coordinator: it runs no background
+agents and schedules no jobs (the launcher sets CLAUDE_CODE_DISABLE_CRON=1 for it), yet on its
+first run, 2026-12-31, this hook sent it the coordinator's demands (the usage stop and the full
+Open items section). The launcher's --test mode therefore also sets the environment variable
+RL_CONSOLE_TEST=1 (CONSOLE_TEST_ENV; any other value, or none, is a normal session), which
+Claude Code passes to its hooks ("A hook process inherits the parent environment.",
+https://code.claude.com/docs/en/hooks#environment-variables-a-hook-inherits, read 2026-12-31).
+In such a session the hook keeps only the safety checks on what the operator is given: the
+copy and logging checks of a block to run (handoff_problems()), the decision-brief form
+(decision_problems()) and the written reply that answers a decision (answer_problems()). It
+skips the coordinator's duties: the Open items line and section, the quiet agent-only turn, the
+idle-capacity count, the pace line and the agent floor, the usage stop, the resume check
+("Nothing ends with no way back", which asks for a CronCreate job the session cannot make) and
+the waiting-approvals lookup; and it writes none of the coordinator's state (open-items-last.json,
+stop-input-sample.json, waiting-runs.json), so a test session cannot change what the coordinator's
+next reply is checked against. A reason it does send back is still written to hook-reason.md.
+The variable relaxes only this hook: the guard hook (tools/claude_guard_hook.py) and every other
+check are unchanged, and an agent cannot set it for a session already running, since a hook
+inherits the environment of the Claude Code process, not of the agent's commands.
+
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
 session's transcript; the transcript also gives the tool calls Claude made in the turn,
@@ -405,6 +426,8 @@ LAST_COPY = 'open-items-last.json'
 SITTING_GAP = getattr(presence_mod, 'IDLE_AFTER', 30 * 60)
 # The full text of the last reasons, for the agent to read when the one line is not enough.
 REASON_FILE = 'hook-reason.md'
+# Set to 1 by scripts/workstation/rl-console.sh --test for the console's own Claude Code session.
+CONSOLE_TEST_ENV = 'RL_CONSOLE_TEST'
 REASON_FILE_TEXT = '~/.local/state/russetleaf/' + REASON_FILE
 # On an agent-only turn, the only text allowed: a line about a usage stop or a closed SSH
 # connection (quiet-interface decision 3, B, 2026-12-31), and, until the operator answers decision
@@ -2783,18 +2806,31 @@ def finish_lookup(lookup):
     return box.get('result', ([], [f'the lookup did not finish within {WAITING_TIMEOUT + 1} s'], None))
 
 
+def console_test_session():
+    """True when the session is the console's test session: CONSOLE_TEST_ENV is exactly "1"."""
+    return os.environ.get(CONSOLE_TEST_ENV) == '1'
+
+
 def decide(data, now=None):
     """The hook's output for its input: None to let the stop through, or a block."""
     now = time.time() if now is None else now
     path = data.get('transcript_path') or ''
-    save_input_sample(data, now)
+    test = console_test_session()
+    if not test:
+        save_input_sample(data, now)
     if data.get('stop_hook_active'):
-        note_bounced_reply(data, path, now)
+        if not test:
+            note_bounced_reply(data, path, now)
         return None
     reply, calls = read_turn(path) if path else (None, None)
     last = data.get('last_assistant_message')
     if isinstance(last, str) and last.strip():
         reply = last
+    if test:
+        # The console's test session: only the safety checks, never the coordinator's duties.
+        if not reply:
+            return None
+        return block(handoff_problems(reply, calls) + decision_problems(reply) + answer_problems(reply), now)
     presence = presence_now(now, path)
     quiet = agent_turn(path)
     lookup = None
