@@ -37,6 +37,100 @@ def transcript(lines):
     return f.name
 
 
+# Wake sources, in the formats Claude Code records (samples from session transcripts of
+# 2026-12-29 and 2026-12-30).
+def iso(seconds):
+    """Unix seconds as a transcript timestamp."""
+    return time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(seconds))
+
+
+def stamped(kind, content, when=None, result=None):
+    data = {'type': kind, 'message': {'role': kind, 'content': content}}
+    if when is not None:
+        data['timestamp'] = iso(when)
+    if result is not None:
+        data['toolUseResult'] = result
+    return json.dumps(data)
+
+
+def tool_call(call_id, name, args, when=None):
+    return stamped('assistant', [{'type': 'tool_use', 'id': call_id, 'name': name, 'input': args}], when)
+
+
+def tool_result(call_id, text, when=None, result=None, error=False):
+    block = {'type': 'tool_result', 'tool_use_id': call_id, 'content': text}
+    if error:
+        block['is_error'] = True
+    return stamped('user', [block], when, result)
+
+
+def cron_create(cron, job='2f76259b', recurring=False, when=None, prompt='Pace check: resume', next_fire=None):
+    """A CronCreate call and its result; next_fire (Unix seconds) goes in toolUseResult."""
+    args = {'cron': cron, 'prompt': prompt}
+    if not recurring:
+        args['recurring'] = False
+    kind = 'recurring job' if recurring else 'one-shot task'
+    text = (f'Scheduled {kind} {job} ({cron}). Next run: soon. Session-only (not written to disk, dies '
+            'when Claude exits). ' + ('Auto-expires after 30 days.' if recurring else
+                                      'It will fire once then auto-delete.'))
+    result = None
+    if next_fire is not None:
+        result = {'id': job, 'humanSchedule': cron, 'recurring': recurring, 'durable': False,
+                  'nextFireAt': next_fire * 1000}
+    return [tool_call('c' + job, 'CronCreate', args, when), tool_result('c' + job, text, when, result)]
+
+
+def cron_delete(job='2f76259b'):
+    return [tool_call('d' + job, 'CronDelete', {'id': job}),
+            tool_result('d' + job, f'Cancelled job {job}.', result={'id': job})]
+
+
+def wakeup(delay, when, stop=False, call_id='w1'):
+    args = {'delaySeconds': delay, 'reason': 'pace'}
+    if stop:
+        args['stop'] = True
+    return [tool_call(call_id, 'ScheduleWakeup', args, when), tool_result(call_id, 'Wakeup scheduled.', when)]
+
+
+def shell_launch(task='bl0bjrrw5'):
+    return [tool_call('s' + task, 'Bash', {'command': 'sleep 600', 'run_in_background': True}),
+            tool_result('s' + task, f'Command running in background with ID: {task}. Output is being '
+                        f'written to: /tmp/tasks/{task}.output. You will be notified when it completes.',
+                        result={'backgroundTaskId': task})]
+
+
+def monitor_start(task='blvot0kc5', when=None, timeout_ms=300000, persistent=False, details=True):
+    """A Monitor call and its result, as recorded on 2026-11-28."""
+    text = (f'Monitor started (task {task}, expires in 5m unless the source ends first; you get one notice '
+            'at expiry \u2014 re-arm if you still need the watch). You will be notified on each event.')
+    result = {'taskId': task, 'timeoutMs': timeout_ms, 'persistent': persistent} if details else None
+    return [tool_call('m' + task, 'Monitor', {'command': 'until false; do sleep 15; done',
+                                              'description': 'Wait for CI'}, when),
+            tool_result('m' + task, text, when, result)]
+
+
+def monitor_expired(task='blvot0kc5', queued=False):
+    text = (f'<task-notification>\n<task-id>{task}</task-id>\n<summary>Monitor event: "Wait for CI"</summary>\n'
+            '<event>[Monitor expired after 5m with no events delivered. Re-arm it if you still need the '
+            'watch.]</event>\n</task-notification>')
+    if queued:
+        return json.dumps({'type': 'queue-operation', 'operation': 'remove', 'content': text})
+    return json.dumps({'type': 'user', 'origin': {'kind': 'task-notification'}, 'message': {'role': 'user',
+                                                                                         'content': text}})
+
+
+def shell_note(task='bl0bjrrw5', status='completed'):
+    return json.dumps({'type': 'user', 'origin': {'kind': 'task-notification'}, 'turnOrigin': 'task_notification',
+                       'message': {'role': 'user', 'content': f'<task-notification>\n<task-id>{task}</task-id>\n'
+                                   f'<status>{status}</status>\n<summary>Background command done</summary>\n'
+                                   '</task-notification>'}})
+
+
+# A background shell command still running: a wake source, for transcripts whose test is about
+# something else.
+WAKE = shell_launch('bwake0001')
+
+
 class HeadingTest(unittest.TestCase):
     def test_headings_accepted(self):
         for text in ['Done.\n\n## Open items\n\n- push', 'Done.\n\n**Open items:** none',
@@ -741,6 +835,23 @@ class RealCountTest(unittest.TestCase):
                                            'content': '{"success":true,"resumedAgentId":"' + AGENTS[0] + '"}'}])])
         self.assertEqual(hook.running_agents(path), {AGENTS[0]})
 
+    def test_notice_absorbed_mid_turn_ends_the_agent(self):
+        # A notice that arrives while a turn runs is recorded only as a queue-operation entry and
+        # a queued_command attachment, never as a user entry (found on 2026-12-30).
+        note = (f'<task-notification>\n<task-id>{AGENTS[0]}</task-id>\n<status>completed</status>\n'
+                '</task-notification>')
+        handback = f'<agent-message from="{AGENTS[1]}">[Subagent hand-back] done</agent-message>'
+        path = transcript([launch(a) for a in AGENTS[:3]] + [
+            json.dumps({'type': 'queue-operation', 'operation': 'remove', 'content': note,
+                        'reason': 'absorbed_mid_turn'}),
+            json.dumps({'type': 'attachment', 'attachment': {'type': 'queued_command', 'prompt': handback}})])
+        self.assertEqual(hook.running_agents(path), {AGENTS[2]})
+
+    def test_a_queued_operator_prompt_without_a_notice_ends_nothing(self):
+        path = transcript([launch(AGENTS[0]), json.dumps({'type': 'queue-operation', 'operation': 'enqueue',
+                                                          'content': f'what is {AGENTS[0]} doing?'})])
+        self.assertEqual(hook.running_agents(path), {AGENTS[0]})
+
     def test_shell_tasks_are_not_agents(self):
         path = transcript([notification('bwd4vz39d'), entry('user', 'Background command finished')])
         self.assertEqual(hook.running_agents(path), set())
@@ -893,8 +1004,14 @@ class UsageStopTest(unittest.TestCase):
             data['transcript_path'] = transcript(lines)
         return hook.decide(data, now=NOW)
 
-    def agent_lines(self):
-        return [tagged('<task-notification>done</task-notification>', origin='task-notification')]
+    def agent_lines(self, wake=True):
+        """An agent-only turn; with wake, a background command running (so the resume check
+        passes)."""
+        return (WAKE if wake else []) + [tagged('<task-notification>done</task-notification>',
+                                                origin='task-notification')]
+
+    # A one-shot resume for 19:21 New York, the restart one minute after the reset at RESET.
+    RESTART_CRON = cron_create('21 19 28 12 *', when=NOW - 30)
 
     def test_over_threshold_blocks_an_agent_turn(self):
         self.save()
@@ -963,7 +1080,24 @@ class UsageStopTest(unittest.TestCase):
     def test_stopped_line_in_the_reply_passes(self):
         self.save()
         reply = 'Agents stopped at threshold: 4 agents; restart 2026-12-28 19:21 New York.'
-        self.assertIsNone(self.decide(reply, self.agent_lines()))
+        self.assertIsNone(self.decide(reply, self.RESTART_CRON + self.agent_lines(wake=False)))
+
+    def test_stopped_line_without_a_scheduled_restart_blocks(self):
+        # Nothing ends with no way back (2026-12-30): the stop recorded, nothing to wake the session.
+        self.save()
+        reply = 'Agents stopped at threshold: 4 agents; restart 2026-12-28 19:21 New York.'
+        result = self.decide(reply, self.agent_lines(wake=False))
+        self.assertIn('Nothing will wake this session', result['reason'])
+        self.assertIn('2026-12-28 19:26 New York or earlier', result['reason'])
+        self.assertIn('until the restart at 19:21 New York', result['reason'])
+        self.assertNotIn('calls for the stop', result['reason'])
+
+    def test_restart_scheduled_after_the_deadline_blocks(self):
+        self.save()
+        reply = 'Agents stopped at threshold: 4 agents.'
+        late = cron_create('51 19 28 12 *', when=NOW - 30)
+        result = self.decide(reply, late + self.agent_lines(wake=False))
+        self.assertIn('The resume scheduled for 2026-12-28 19:51 New York is after that', result['reason'])
 
     def stopped_entry(self, when):
         return json.dumps({'type': 'assistant', 'timestamp': when, 'message': {
@@ -972,7 +1106,7 @@ class UsageStopTest(unittest.TestCase):
 
     def test_stopped_line_earlier_in_the_window_passes(self):
         self.save()
-        lines = [self.stopped_entry('2026-12-28T22:00:00Z')] + self.agent_lines()
+        lines = [self.stopped_entry('2026-12-28T22:00:00Z')] + self.RESTART_CRON + self.agent_lines(wake=False)
         self.assertIsNone(self.decide('', lines))
 
     def test_stopped_line_before_the_window_blocks(self):
@@ -1072,7 +1206,7 @@ class PaceTest(unittest.TestCase):
 
     def test_behind_with_a_fresh_scanner_line_accepted(self):
         self.save()
-        self.assertIsNone(self.decide(floor_reply(0, SCANNER_LINE), [OPERATOR]))
+        self.assertIsNone(self.decide(floor_reply(0, SCANNER_LINE), WAKE + [OPERATOR]))
 
     def test_no_work_line_without_the_scanner_time_refused(self):
         self.save()
@@ -1089,15 +1223,15 @@ class PaceTest(unittest.TestCase):
 
     def test_week_ahead_of_its_line_accepted(self):
         self.save(seven=55.0)  # 1.9 windows ahead: the step gives a floor of 0
-        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+        self.assertIsNone(self.decide(floor_reply(0), WAKE + [OPERATOR]))
 
     def test_five_hour_window_at_its_ceiling_accepted(self):
         self.save(five=75.0)  # the week behind, but the five-hour window is at its 75% ceiling
-        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+        self.assertIsNone(self.decide(floor_reply(0), WAKE + [OPERATOR]))
 
     def test_five_hour_window_ahead_of_its_line_accepted_with_the_week_on_its_line(self):
         self.save(five=20.0, seven=50.0)  # the week on its line; the five-hour line is 9.5%
-        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
+        self.assertIsNone(self.decide(floor_reply(0), WAKE + [OPERATOR]))
 
     def test_five_hour_window_ahead_of_its_line_refused_with_the_week_behind(self):
         self.save(five=20.0)  # the week behind: only the ceiling and the stops limit the agents
@@ -1219,14 +1353,14 @@ class PaceFloorTest(unittest.TestCase):
 
     def test_agent_only_turn_with_a_fresh_no_work_line_accepted(self):
         self.save()
-        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        lines = WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         self.assertIsNone(self.decide(SCANNER_LINE.lstrip('- '), lines))
         self.assertIsNotNone(self.decide(OLD_SCANNER_LINE.lstrip('- '), lines))
 
     def test_ahead_accepted(self):
         self.save(seven=55.0)
-        self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
-        self.assertIsNone(self.decide('Merged.', [OPERATOR, reply_entry('x' + END), DONE_NOTE]))
+        self.assertIsNone(self.decide(floor_reply(0), WAKE + [OPERATOR]))
+        self.assertIsNone(self.decide('Merged.', WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]))
 
     def test_stale_or_missing_usage_never_blocks(self):
         agent_lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
@@ -1307,7 +1441,8 @@ class PaceFloorTest(unittest.TestCase):
         # A window that calls for the stop orders the agents stopped; the floor never asks for more.
         self.save()  # a floor of 11, with the operator's fixed threshold of 10% reached
         (self.dir / 'usage-threshold').write_text('10\n', encoding='utf-8')
-        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        restart = cron_create('21 19 28 12 *', when=NOW - 30)  # one minute after the reset
+        lines = restart + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         result = self.decide('Agents stopped at threshold: none running; restart 19:21.', lines)
         self.assertIsNone(result)
 
@@ -1589,3 +1724,379 @@ class WaitingOncePerPromptTest(unittest.TestCase):
         self.cache.write_text('not json', encoding='utf-8')
         self.decide(path)
         self.assertEqual(self.lookups(), 1)
+
+
+# The incident of 2026-12-30, at NOW: the week 2 points ahead of its line, the five-hour window
+# 15% used against its line of 9% with an hour left, so the pace holds; the hold lifts when the
+# line comes within 5 points, at NOW + 1350 s (18:42:30 New York), and the deadline is 5 minutes
+# later, 18:47:30.
+LIFT = NOW + 1350
+RESUME = 'Nothing will wake this session'
+
+
+class ResumeScheduledTest(unittest.TestCase):
+    """Nothing ends with no way back (the operator's order, decision log, 2026-12-30)."""
+
+    def setUp(self):
+        self.dir = Path(STATE_HOME) / 'russetleaf'
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        for name in ('usage.json', 'usage-history.json', 'usage-threshold', 'presence-override',
+                     'independent-work.md'):
+            (self.dir / name).unlink(missing_ok=True)
+
+    def save(self, five=15.0, seven=52.0, saved=NOW - 60):
+        (self.dir / 'usage.json').write_text(json.dumps({
+            'five_hour_used_percentage': five, 'five_hour_resets_at': RESET,
+            'seven_day_used_percentage': seven, 'seven_day_resets_at': SEVEN_RESET,
+            'saved_at': saved}), encoding='utf-8')
+
+    def decide(self, lines, reply=None):
+        return hook.decide({'last_assistant_message': floor_reply(0) if reply is None else reply,
+                            'transcript_path': transcript(lines)}, now=NOW)
+
+    def blocked(self, lines, reply=None):
+        result = self.decide(lines, reply)
+        self.assertIsNotNone(result)
+        self.assertIn(RESUME, result['reason'])
+        return result['reason']
+
+    def test_the_hold_lifts_when_the_line_comes_within_the_slack(self):
+        self.save()
+        record = hook.usage.load()
+        self.assertIn('ahead of its line', hook.usage.pace_plan(record, [], NOW)['hold'])
+        self.assertEqual(hook.usage.hold_lifts_at(record, [], NOW), LIFT)
+
+    def test_the_incident_blocks_with_the_deadline_and_the_remedy(self):
+        self.save()
+        reason = self.blocked([OPERATOR])
+        self.assertIn('no resume is scheduled for 2026-12-28 18:47 New York or earlier', reason)
+        self.assertIn('the pace holds, and lifts or must be checked again by about 18:42 New York', reason)
+        self.assertIn('one-shot CronCreate job (recurring false) for 2026-12-28 18:47 New York, cron '
+                      '"47 18 28 12 *"', reason)
+        self.assertIn('"' + hook.RESUME_PROMPT + '"', reason)
+        self.assertIn('or start background agents now if the pace allows', reason)
+
+    def test_one_shot_cron_by_the_deadline_passes(self):
+        self.save()
+        for cron in ('45 18 28 12 *', '47 18 28 12 *', '25 18 28 12 *'):
+            self.assertIsNone(self.decide(cron_create(cron, when=NOW - 30) + [OPERATOR]), cron)
+
+    def test_one_shot_cron_after_the_deadline_blocks(self):
+        self.save()
+        reason = self.blocked(cron_create('55 18 28 12 *', when=NOW - 30) + [OPERATOR])
+        self.assertIn('The resume scheduled for 2026-12-28 18:55 New York is after that', reason)
+
+    def test_cron_deleted_blocks(self):
+        self.save()
+        self.blocked(cron_create('45 18 28 12 *', when=NOW - 30) + cron_delete() + [OPERATOR])
+
+    def test_failed_cron_create_blocks(self):
+        self.save()
+        lines = [tool_call('cx', 'CronCreate', {'cron': '45 18 28 12 *', 'prompt': 'x', 'recurring': False}),
+                 tool_result('cx', 'Error: too many jobs', error=True)]
+        self.blocked(lines + [OPERATOR])
+
+    def test_one_shot_whose_time_passed_blocks(self):
+        self.save()
+        self.blocked(cron_create('10 18 28 12 *', when=NOW - 3600) + [OPERATOR])
+        # The result's nextFireAt, when given, is the fire time.
+        self.blocked(cron_create('45 18 28 12 *', when=NOW - 3600, next_fire=NOW - 60) + [OPERATOR])
+
+    def test_one_shot_fired_by_a_scheduled_turn_blocks(self):
+        self.save()
+        fired = tagged('Pace check: resume', turn_origin='scheduled', meta=True)
+        self.blocked(cron_create('45 18 28 12 *', when=NOW - 30) + [fired, reply_entry('Resumed.'), OPERATOR])
+        # Another job's tick does not fire it.
+        self.assertIsNone(self.decide(cron_create('45 18 28 12 *', when=NOW - 30) + [TICK, OPERATOR]))
+
+    def test_next_fire_from_the_result_is_used(self):
+        self.save()
+        self.assertIsNone(self.decide(cron_create('garbage', when=NOW - 30, next_fire=NOW + 600) + [OPERATOR]))
+        self.blocked(cron_create('45 18 28 12 *', when=NOW - 30, next_fire=NOW + 3600) + [OPERATOR])
+
+    def test_recurring_cron_passes(self):
+        self.save()
+        lines = cron_create('3,13,23,33,43,53 * * * *', job='2544b767', recurring=True, when=NOW - 600)
+        self.assertIsNone(self.decide(lines + [OPERATOR]))
+
+    def test_recurring_cron_expired_or_too_rare_blocks(self):
+        self.save()
+        old = cron_create('*/10 * * * *', job='2544b767', recurring=True, when=NOW - 31 * 86400)
+        self.blocked(old + [OPERATOR])
+        daily = cron_create('0 9 * * *', job='2544b768', recurring=True, when=NOW - 600)
+        self.blocked(daily + [OPERATOR])
+
+    def test_schedule_wakeup(self):
+        self.save()
+        self.assertIsNone(self.decide(wakeup(1200, NOW - 60) + [OPERATOR]))
+        self.blocked(wakeup(600, NOW - 3600) + [OPERATOR])
+        self.blocked(wakeup(1200, NOW - 60) + wakeup(0, NOW - 30, stop=True, call_id='w2') + [OPERATOR])
+        # The delay is clamped to an hour: due 19:19, after the deadline.
+        self.blocked(wakeup(7200, NOW - 60) + [OPERATOR])
+
+    def test_running_agent_passes(self):
+        self.save()
+        self.assertIsNone(self.decide([launch(AGENTS[0]), OPERATOR]))
+        # A watcher's end wakes the session too, though it is not counted against the floor.
+        watcher = [agent_call(AGENTS[1], 'general-purpose', 'Watch CI on #900'), launch(AGENTS[1])]
+        self.assertIsNone(self.decide(watcher + [OPERATOR]))
+        self.blocked([launch(AGENTS[0]), notification(AGENTS[0]), OPERATOR])
+
+    def test_background_shell(self):
+        self.save()
+        self.assertIsNone(self.decide(shell_launch() + [OPERATOR]))
+        self.blocked(shell_launch() + [shell_note(), OPERATOR])
+        self.blocked(shell_launch() + [shell_note(status='failed'), OPERATOR])
+        self.assertIsNone(self.decide(shell_launch() + [shell_note(status='running'), OPERATOR]))
+        stopped = [tool_call('k1', 'TaskStop', {'task_id': 'bl0bjrrw5'}),
+                   tool_result('k1', '{"message":"Successfully stopped task: bl0bjrrw5 (sleep 600)"}')]
+        self.blocked(shell_launch() + stopped + [OPERATOR])
+        # A notice absorbed mid-turn is recorded only as a queue-operation entry.
+        queued = json.dumps({'type': 'queue-operation', 'operation': 'remove', 'reason': 'absorbed_mid_turn',
+                             'content': '<task-notification>\n<task-id>bl0bjrrw5</task-id>\n'
+                                        '<status>completed</status>\n</task-notification>'})
+        self.blocked(shell_launch() + [queued, OPERATOR])
+
+    def test_floor_above_zero_blocks_with_30_minutes(self):
+        self.save(five=10.0, seven=45.0)  # a floor of 11
+        reason = self.blocked([OPERATOR])
+        self.assertIn('behind the pace', reason)
+        self.assertIn('no resume is scheduled for 2026-12-28 18:50 New York or earlier', reason)
+        self.assertIn('the pace allows agents now: floor 11, ceiling 15', reason)
+        self.assertIn('cron "50 18 28 12 *"', reason)
+
+    def test_floor_zero_without_a_hold_blocks_with_30_minutes(self):
+        self.save(five=5.0, seven=55.0)  # the week ahead: floor 0, ceiling 4, no hold
+        self.assertIn('2026-12-28 18:50 New York or earlier', self.blocked([OPERATOR]))
+
+    def test_scanner_line_relaxes_the_deadline_to_60_minutes(self):
+        self.save(five=10.0, seven=45.0)
+        reply = floor_reply(0, SCANNER_LINE)
+        reason = self.blocked([OPERATOR], reply)
+        self.assertNotIn('behind the pace', reason)
+        self.assertIn('2026-12-28 19:20 New York or earlier', reason)
+        self.assertIn('a rescan within 60 minutes', reason)
+        self.assertIsNone(self.decide(cron_create('15 19 28 12 *', when=NOW - 30) + [OPERATOR], reply))
+
+    def test_suggested_minute_avoids_the_half_hour(self):
+        self.assertEqual(hook.resume_minute(NOW + 600, NOW), NOW + 600 - 60)  # 18:30 becomes 18:29
+        self.assertEqual(hook.resume_minute(NOW + 630, NOW), NOW + 600 - 60)
+        self.assertEqual(hook.resume_minute(NOW + 660, NOW), NOW + 660)
+
+    def test_away_is_no_exception(self):
+        self.save()
+        (self.dir / 'presence-override').write_text(json.dumps({'mode': 'away', 'until': None, 'set_at': NOW}),
+                                                    encoding='utf-8')
+        self.blocked([OPERATOR])
+
+    def test_stale_or_missing_usage_never_blocks(self):
+        self.assertIsNone(self.decide([OPERATOR]))
+        self.save(saved=NOW - 6 * 3600 - 1)
+        self.assertIsNone(self.decide([OPERATOR]))
+        (self.dir / 'usage.json').write_text('not json', encoding='utf-8')
+        self.assertIsNone(self.decide([OPERATOR]))
+
+    def test_unreadable_or_missing_transcript_never_blocks(self):
+        self.save()
+        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(0)}, now=NOW))
+        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(0),
+                                       'transcript_path': '/nonexistent/t.jsonl'}, now=NOW))
+
+    def test_an_error_never_blocks(self):
+        self.save()
+        with mock.patch.object(hook, 'wake_sources', side_effect=RuntimeError('boom')):
+            self.assertIsNone(self.decide([OPERATOR]))
+
+    def test_never_blocks_twice_in_a_row(self):
+        self.save()
+        self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': floor_reply(0),
+                                       'transcript_path': transcript([OPERATOR])}, now=NOW))
+
+    def test_stop_due_and_not_recorded_keeps_the_stop_rule(self):
+        self.save(five=95.0)
+        reason = self.decide([OPERATOR])['reason']
+        self.assertIn('calls for the stop', reason)
+        self.assertNotIn(RESUME, reason)
+
+    def test_agent_only_turn_still_checked(self):
+        self.save()
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        for reply in ('Merged.', ''):
+            self.assertIn(RESUME, hook.decide({'last_assistant_message': reply,
+                                               'transcript_path': transcript(lines)}, now=NOW)['reason'])
+        self.assertIn(RESUME, hook.decide({'transcript_path': transcript(lines)}, now=NOW)['reason'])
+
+    def test_unparseable_cron_passes(self):
+        self.save()
+        for cron in ('every day at noon', '0 12 * JAN *', '60 * * * *', '* * *', '0 12 ? * *'):
+            self.assertIsNone(self.decide(cron_create(cron, when=NOW - 30) + [OPERATOR]), cron)
+
+    def test_one_shot_fired_by_its_system_entry_blocks(self):
+        self.save()
+        fired = json.dumps({'type': 'system', 'subtype': 'scheduled_task_fire', 'taskId': '2f76259b',
+                            'content': 'Running scheduled task (Dec 28 6:45pm)'})
+        self.blocked(cron_create('45 18 28 12 *', when=NOW - 30) + [fired, OPERATOR])
+
+    def test_running_monitor_passes_until_it_ends(self):
+        self.save()
+        self.assertIsNone(self.decide(monitor_start(when=NOW - 60) + [OPERATOR]))
+        # Its timeout has passed, its expiry notice came (queued or not), or TaskStop stopped it.
+        self.blocked(monitor_start(when=NOW - 600) + [OPERATOR])
+        self.blocked(monitor_start(when=NOW - 60) + [monitor_expired(), OPERATOR])
+        self.blocked(monitor_start(when=NOW - 60) + [monitor_expired(queued=True), OPERATOR])
+        stopped = [tool_call('k2', 'TaskStop', {'task_id': 'blvot0kc5'}),
+                   tool_result('k2', '{"message":"Successfully stopped task: blvot0kc5 (until false)"}')]
+        self.blocked(monitor_start(when=NOW - 60) + stopped + [OPERATOR])
+        # A persistent monitor runs until it ends; without toolUseResult, the text's "expires in 5m".
+        self.assertIsNone(self.decide(monitor_start(when=NOW - 3600, persistent=True) + [OPERATOR]))
+        self.assertIsNone(self.decide(monitor_start(when=NOW - 60, details=False) + [OPERATOR]))
+        self.blocked(monitor_start(when=NOW - 600, details=False) + [OPERATOR])
+
+    def test_scanner_line_does_not_push_back_the_restart(self):
+        # A stop recorded, the five-hour window resetting at 18:30: the restart at 18:31 sets a
+        # deadline of 18:36, which a scanner run that found nothing does not move to 19:20.
+        (self.dir / 'usage.json').write_text(json.dumps({
+            'five_hour_used_percentage': 95.0, 'five_hour_resets_at': NOW + 600,
+            'seven_day_used_percentage': 52.0, 'seven_day_resets_at': SEVEN_RESET, 'saved_at': NOW - 60}),
+            encoding='utf-8')
+        reply = floor_reply(0, SCANNER_LINE + '- Agents stopped at threshold: none running.\n')
+        reason = self.blocked([OPERATOR], reply)
+        self.assertIn('2026-12-28 18:36 New York or earlier', reason)
+        self.assertNotIn('rescan', reason)
+
+
+class TranscriptScanTest(unittest.TestCase):
+    """The shared, incremental reading of the transcript and the readers that read from its end
+    (review of #1120: the hook took 10.5 s of its 10 on a 381 MB transcript)."""
+
+    def setUp(self):
+        self.saved = hook.SCAN_BUDGET, hook.SCAN_CHECK
+        hook.SCAN_MEMO.clear()
+
+    def tearDown(self):
+        hook.SCAN_BUDGET, hook.SCAN_CHECK = self.saved
+        hook.SCAN_MEMO.clear()
+
+    def append(self, path, lines):
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write('\n'.join(lines) + '\n')
+
+    def test_a_later_stop_reads_only_the_lines_appended(self):
+        path = transcript([launch(a) for a in AGENTS[:3]] + [notification(AGENTS[0])])
+        self.assertEqual(hook.running_agents(path), set(AGENTS[1:3]))
+        self.append(path, [notification(AGENTS[1]), launch(AGENTS[3])])
+        hook.SCAN_MEMO.clear()
+        with mock.patch.object(hook.json, 'loads', wraps=json.loads) as loads:
+            self.assertEqual(hook.running_agents(path), {AGENTS[2], AGENTS[3]})
+        self.assertEqual(loads.call_count, 3)  # the saved scan, then the two lines appended
+
+    def test_a_changed_prefix_is_read_again_from_the_start(self):
+        path = transcript([launch(a) for a in AGENTS[:3]])
+        self.assertEqual(hook.running_agents(path), set(AGENTS[:3]))
+        Path(path).write_text('\n'.join([launch(AGENTS[5])] * 4) + '\n', encoding='utf-8')
+        hook.SCAN_MEMO.clear()
+        self.assertEqual(hook.running_agents(path), {AGENTS[5]})
+
+    def test_a_line_still_being_written_waits(self):
+        path = transcript([launch(AGENTS[0])])
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(notification(AGENTS[0])[:-5])
+        self.assertEqual(hook.running_agents(path), {AGENTS[0]})
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(notification(AGENTS[0])[-5:] + '\n')
+        hook.SCAN_MEMO.clear()
+        self.assertEqual(hook.running_agents(path), set())
+
+    def test_an_unreadable_saved_scan_is_read_again(self):
+        path = transcript([launch(AGENTS[0])])
+        hook.running_agents(path)
+        Path(hook.scan_file(path)).write_text('not json', encoding='utf-8')
+        hook.SCAN_MEMO.clear()
+        self.assertEqual(hook.running_agents(path), {AGENTS[0]})
+
+    def test_the_budget_stops_the_pass_and_the_next_stop_goes_on(self):
+        hook.SCAN_BUDGET, hook.SCAN_CHECK = -1, 2
+        path = transcript([launch(a) for a in AGENTS[:7]] + [notification(AGENTS[0])])
+        results = []
+        for _ in range(10):
+            hook.SCAN_MEMO.clear()
+            results.append(hook.running_agents(path))
+            if results[-1] is not None:
+                break
+        self.assertIsNone(results[0])
+        self.assertEqual(results[-1], set(AGENTS[1:7]))
+
+    def test_the_turn_is_read_from_the_end(self):
+        # 2,000 earlier replies; the readers of the last turn parse only the lines back to the
+        # last operator prompt and the reply before it.
+        old = [reply_entry(f'old {n}') for n in range(2000)]
+        path = transcript(old + [OPERATOR, reply_entry('Done.')])
+        with mock.patch.object(hook.json, 'loads', wraps=json.loads) as loads:
+            self.assertEqual(hook.read_turn(path), ('Done.', []))
+            self.assertFalse(hook.agent_turn(path))
+            self.assertIsNone(hook.prompt_key(path))  # the operator's prompt has no uuid or timestamp
+        self.assertLess(loads.call_count, 10)
+
+    def test_backward_readers_match_the_forward_rules(self):
+        for lines, kinds in (([OPERATOR, reply_entry('x'), DONE_NOTE], ['agent']),
+                             ([reply_entry('x'), OPERATOR, DONE_NOTE], ['operator', 'agent']),
+                             ([OPERATOR, DONE_NOTE, reply_entry('x')], ['operator', 'agent']),
+                             ([OPERATOR, reply_entry('x'), DONE_NOTE, HANDBACK, reply_entry('y')],
+                              ['agent', 'agent']),
+                             ([], [])):
+            self.assertEqual(hook.turn_inputs(transcript(lines) if lines else transcript([''])), kinds, lines)
+
+    def test_blocks_split_lines_correctly(self):
+        lines = [json.dumps({'type': 'user', 'n': n, 'pad': 'x' * (n % 7)}) for n in range(300)]
+        path = transcript(lines)
+        got = [json.loads(line)['n'] for line in hook.reverse_lines(path, block=97)]
+        self.assertEqual(got, list(range(299, -1, -1)))
+
+
+class CronNextTest(unittest.TestCase):
+    """The cron parser reads New York local time, as CronCreate does."""
+
+    def ny(self, seconds):
+        return hook.usage.ny_time(seconds, with_date=True)
+
+    def test_pinned_one_shot(self):
+        self.assertEqual(self.ny(hook.cron_next('1 17 31 12 *', NOW)), '2026-12-31 17:01')
+        self.assertEqual(self.ny(hook.cron_next('21 23 28 12 *', NOW)), '2026-12-28 23:21')
+
+    def test_steps_lists_and_ranges(self):
+        self.assertEqual(self.ny(hook.cron_next('*/15 * * * *', NOW)), '2026-12-28 18:30')
+        self.assertEqual(self.ny(hook.cron_next('3,13,23,33,43,53 * * * *', NOW)), '2026-12-28 18:23')
+        self.assertEqual(self.ny(hook.cron_next('0 9-17/4 * * *', NOW)), '2026-12-29 09:00')
+        self.assertEqual(self.ny(hook.cron_next('5/20 * * * *', NOW)), '2026-12-28 18:25')
+
+    def test_days_of_the_week(self):
+        # NOW is Monday 2026-12-28; Sunday is 0 or 7.
+        self.assertEqual(self.ny(hook.cron_next('30 8 * * 0', NOW)), '2027-01-03 08:30')
+        self.assertEqual(self.ny(hook.cron_next('30 8 * * 7', NOW)), '2027-01-03 08:30')
+        self.assertEqual(self.ny(hook.cron_next('0 9 * * 1-5', NOW)), '2026-12-29 09:00')
+        # Day of the month and day of the week both restricted: either matches.
+        self.assertEqual(self.ny(hook.cron_next('0 12 1 * 1', NOW)), '2027-01-01 12:00')
+
+    def test_daylight_saving_time(self):
+        # 2027-03-14: 02:00 EST jumps to 03:00 EDT. A time in the skipped hour is read an hour
+        # later, and the day's times are in order of the instant.
+        before = hook.cron_next('0 0 14 3 *', NOW)  # midnight that day
+        self.assertEqual(self.ny(hook.cron_next('30 2 14 3 *', before)), '2027-03-14 03:30')
+        self.assertEqual(self.ny(hook.cron_next('0,30 2,3 14 3 *', before)), '2027-03-14 03:00')
+        # From 01:00 EST, the first of 02:00 (read 03:00 EDT), 02:30, 03:00 and 03:30 is two hours
+        # after midnight, at 03:00 EDT.
+        self.assertEqual(hook.cron_next('0,30 2,3 14 3 *', before + 3600) - before, 2 * 3600)
+        # 2027-11-07: 01:30 happens twice; the first, in EDT, is the one read.
+        first = hook.cron_next('30 1 7 11 *', NOW)
+        self.assertEqual(time.strftime('%H:%M', time.gmtime(first)), '05:30')
+
+    def test_strictly_after(self):
+        self.assertEqual(hook.cron_next('20 18 28 12 *', NOW - 1), NOW)
+        self.assertEqual(self.ny(hook.cron_next('20 18 28 12 *', NOW)), '2027-12-28 18:20')
+
+    def test_unparseable_gives_none(self):
+        for cron in ('', 'x', '* * * *', '60 * * * *', '0 24 * * *', '0 12 * JAN *', '*/0 * * * *',
+                     '0 12 31 2 *', None):
+            self.assertIsNone(hook.cron_next(cron, NOW), cron)
