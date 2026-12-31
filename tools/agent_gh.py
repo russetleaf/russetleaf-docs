@@ -68,7 +68,9 @@ commits (--fill, -f and the like: the pull-request template is the body) or has 
 squash (--merge, --rebase), or names no --squash. Then it:
 
   1. mints an installation token for that one repository with only the permissions the command
-     needs (PERMISSIONS, decisions 4 B and 10 A): Pull requests write for `pr create`,
+     needs (PERMISSIONS, decisions 4 B and 10 A): Pull requests write and Contents read for
+     `pr create` (it first reads the base repository's default branch, which GitHub files
+     under Contents read in a private repo; decided A, 2026-12-30); Pull requests write for
      `pr edit` and `pr comment`; Pull requests read, Checks read and Commit statuses read for
      `pr checks`; Pull requests write and Contents write for `pr merge`, as decision 4's brief
      and the spec name them (Pull requests write is dropped only if a later test shows
@@ -196,10 +198,12 @@ OWNER = ap.OWNER
 # agent-merge-gate spec's Approach (d), as the operator answered decision 4 (B, 2026-12-30), and
 # the reads of decision 10 (A, 2026-12-30), each read-only. The merge token holds Pull requests
 # write and Contents write, as decision 4's brief and the spec name them; Pull requests write is
-# dropped only if a later test shows `gh pr merge` does not need it. Never Checks or Commit
-# statuses write.
+# dropped only if a later test shows `gh pr merge` does not need it. The `pr create` token also
+# holds Contents read, since the base repository's default branch is read before anything is
+# created, and a private repo files that under Contents read (decided A, 2026-12-30). Never
+# Checks or Commit statuses write.
 PERMISSIONS = {
-    "pr create": {"pull_requests": "write"},
+    "pr create": {"pull_requests": "write", "contents": "read"},
     "pr edit": {"pull_requests": "write"},
     "pr comment": {"pull_requests": "write"},
     "pr checks": {"pull_requests": "read", "checks": "read", "statuses": "read"},
