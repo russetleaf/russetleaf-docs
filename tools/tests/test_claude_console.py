@@ -330,6 +330,104 @@ class AgentsTest(ConsoleTest):
         self.assertLessEqual(len(line), 40)
 
 
+class AgentsAttentionTest(ConsoleTest):
+    """background-tasks.json version 2: the contract with tools/claude_tasks_hook.py (I1-237)."""
+
+    def save_v2(self, sessions, version=2):
+        self.write_state('background-tasks.json', {'version': version, 'sessions': sessions})
+
+    def session(self, tasks, saved_at=NOW - 60, recent=None):
+        entry = {'saved_at': saved_at, 'event': 'Stop', 'tasks': tasks}
+        if recent is not None:
+            entry['recent'] = recent
+        return entry
+
+    RUNNING = {'id': 'a1', 'type': 'subagent', 'agent_type': 'prep', 'status': 'running',
+               'description': 'Build the console', 'attention': None}
+    WAITING = {'id': 'b2', 'type': 'subagent', 'agent_type': 'prep', 'status': 'running',
+               'description': 'Push the branch', 'attention': 'needs_you',
+               'attention_reason': 'push waits for the SSH connection'}
+    FAILED = {'id': 'c3', 'type': 'shell', 'status': 'failed', 'description': 'CI watch',
+              'attention': 'error', 'attention_reason': 'exit code 1'}
+
+    def test_needs_you_first_then_error_then_running_with_reasons(self):
+        self.save_v2({'11111111-aaaa': self.session([self.RUNNING, self.WAITING], recent=[self.FAILED])})
+        lines = self.mod.agents_text(NOW, 80).splitlines()
+        self.assertEqual(lines[0], 'Background work: 1 running (1 prep), 1 needs you, 1 error, listed 1 min ago')
+        self.assertEqual(lines[1], '> subagent prep [NEEDS YOU] Push the branch')
+        self.assertEqual(lines[2], '    push waits for the SSH connection')
+        self.assertEqual(lines[3], '> shell [ERROR] CI watch')
+        self.assertEqual(lines[4], '    exit code 1')
+        self.assertEqual(lines[5], '- subagent prep [running] Build the console')
+        self.assertEqual(len(lines), 6)
+
+    def test_ansi_marks_needs_you_in_reverse_video_and_error_in_bold(self):
+        self.save_v2({'11111111-aaaa': self.session([self.RUNNING, self.WAITING], recent=[self.FAILED])})
+        lines = self.mod.agents_text(NOW, 80, ansi=True).splitlines()
+        self.assertEqual(lines[1], '\033[1;7m> subagent prep [NEEDS YOU] Push the branch\033[0m')
+        self.assertEqual(lines[2], '\033[1;7m    push waits for the SSH connection\033[0m')
+        self.assertEqual(lines[3], '\033[1m> shell [ERROR] CI watch\033[0m')
+        self.assertEqual(lines[5], '- subagent prep [running] Build the console')
+        self.assertNotIn('\033', self.mod.agents_text(NOW, 80))
+
+    def test_version_1_ignores_attention_and_recent(self):
+        self.save_v2({'11111111-aaaa': self.session([self.RUNNING, self.WAITING], recent=[self.FAILED])},
+                     version=1)
+        lines = self.mod.agents_text(NOW, 80).splitlines()
+        self.assertEqual(lines[0], 'Background work: 2 running (2 prep), listed 1 min ago')
+        self.assertEqual(lines[1], '- subagent prep [running] Build the console')
+        self.assertEqual(lines[2], '- subagent prep [running] Push the branch')
+        self.assertEqual(len(lines), 3)
+
+    def test_a_file_without_a_version_reads_as_version_1(self):
+        self.write_state('background-tasks.json', {'sessions': {'s': self.session([self.WAITING])}})
+        self.assertIn('[running] Push the branch', self.mod.agents_text(NOW, 80))
+
+    def test_an_unknown_attention_value_shows_as_running(self):
+        self.save_v2({'s': self.session([dict(self.RUNNING, attention='later')])})
+        self.assertIn('- subagent prep [running] Build the console', self.mod.agents_text(NOW, 80))
+
+    def test_recent_errors_older_than_an_hour_are_left_out(self):
+        old = dict(self.FAILED, ended_at=NOW - 3700)
+        fresh = dict(self.FAILED, id='d4', description='Lint', ended_at=NOW - 600)
+        self.save_v2({'s': self.session([], recent=[old, fresh])})
+        text = self.mod.agents_text(NOW, 80)
+        self.assertNotIn('CI watch', text)
+        self.assertIn('> shell [ERROR] Lint', text)
+        self.assertIn('    exit code 1; ended 10 min ago', text)
+
+    def test_a_recent_task_with_no_attention_shows_as_finished(self):
+        done = {'id': 'e5', 'type': 'subagent', 'agent_type': 'reviewer', 'status': 'completed',
+                'description': 'Review', 'attention': None}
+        self.save_v2({'s': self.session([], recent=[done])})
+        lines = self.mod.agents_text(NOW, 80).splitlines()
+        self.assertEqual(lines[0], 'Background work: 0 running, listed 1 min ago')
+        self.assertEqual(lines[1], '- subagent reviewer [finished] Review')
+
+    def test_the_session_with_an_agent_waiting_comes_first(self):
+        self.save_v2({'11111111-aaaa': self.session([self.RUNNING], saved_at=NOW - 30),
+                      '22222222-bbbb': self.session([self.WAITING], saved_at=NOW - 600)})
+        lines = self.mod.agents_text(NOW, 80).splitlines()
+        self.assertEqual(lines[1], 'Session 22222222: 1 running, listed 10 min ago')
+        self.assertEqual(lines[2], '> subagent prep [NEEDS YOU] Push the branch')
+        self.assertEqual(lines[4], 'Session 11111111: 1 running, listed 30 s ago')
+
+    def test_lines_fit_the_pane_and_no_command_is_shown(self):
+        task = dict(self.WAITING, description='x ' * 200, attention_reason='y ' * 200, command='rm -rf /')
+        self.save_v2({'s': self.session([task])})
+        for line in self.mod.agents_text(NOW, 40).splitlines()[1:]:
+            self.assertLessEqual(len(line), 40)
+        self.assertNotIn('rm -rf', self.mod.agents_text(NOW, 40))
+
+    def test_command_line_option(self):
+        self.save_v2({'s': self.session([self.WAITING])})
+        env = {**os.environ, 'XDG_STATE_HOME': str(self.state), 'COLUMNS': '80'}
+        res = subprocess.run([sys.executable, str(TOOL), 'agents', '--ansi'], env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=20, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('\033[1;7m> subagent prep [NEEDS YOU]', res.stdout)
+
+
 class OpenItemsTest(ConsoleTest):
     def test_wrap_indents_list_continuations(self):
         lines = self.mod.wrap_text('12. ' + 'word ' * 20 + '\n\nplain', 30)

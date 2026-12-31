@@ -39,15 +39,24 @@ Subcommands:
                 open-items.md: its first 15 ranked items, each cut to two lines of the pane when
                 they all fit, otherwise as many as fit the pane's height (LINES, from watch), one
                 line each, under a heading "Decisions: first N of M shown".
-  agents        Pane 4 (under `watch`). The background work Claude Code reported to the hooks,
+  agents        Pane 4 (under `watch -c`). The background work Claude Code reported to the hooks,
                 from background-tasks.json, written by tools/claude_tasks_hook.py on Stop and
-                SubagentStop in the form {"version": 1, "sessions": {<session id>: {"saved_at":
-                <Unix seconds>, "event": ..., "tasks": [...]}}}: one line per task (type, agent
-                type, status, description), grouped by session when more than one session is
-                listed, and how old the list is (the newest saved_at). The file keeps no
-                scheduled wakeups and no finished tasks, so the pane shows neither. "no data yet"
-                when the file is missing or not in that form (until the hook is installed and
-                has run).
+                SubagentStop in the form {"version": 1 | 2, "sessions": {<session id>:
+                {"saved_at": <Unix seconds>, "event": ..., "tasks": [...], "recent": [...]}}}: one
+                line per task (type, agent type, state, description), grouped by session when
+                more than one session is listed, and how old the list is (the newest saved_at).
+                Version 2 (the contract with the hook, I1-237) gives each task "attention": null,
+                "needs_you" or "error" and "attention_reason" (short text, never a command line),
+                and each session "recent": the tasks that ended failed or killed in the last 60
+                minutes, each with "attention": "error" (and "ended_at" when the hook gives it;
+                a recent task older than RECENT_SECONDS by it is left out, and one with no
+                attention shows as finished). The lines are sorted needs you first, then error,
+                then running; a needs-you or error line starts with ">" and its label in capitals,
+                its reason on the next line, and with --ansi it is in bold reverse video (needs
+                you) or bold (error), which watch -c shows. A version 1 file shows its tasks as
+                running, since it has no attention. The file keeps no scheduled wakeups, so the
+                pane shows none. "no data yet" when the file is missing or not in that form
+                (until the hook is installed and has run).
   openitems     Pane 5. The whole of open-items.md in a scrollable viewer that reloads the file
                 when it changes and keeps the scroll position: arrow keys, j and k, Page Up and
                 Page Down, space and b, g and G (top and end), and the mouse wheel; q or Ctrl+C
@@ -102,8 +111,8 @@ NEXT_H2 = re.compile(r'^##\s')
 ITEM = re.compile(r'^\s*(\d+[a-z0-9]*[.)]|[-*+])\s')
 MAX_DECISIONS = 15
 
-# agents: the shape tools/claude_tasks_hook.py writes
-TASKS_VERSION = 1
+# agents: tasks that ended in an error stay listed this long (background-tasks.json version 2)
+RECENT_SECONDS = 3600
 
 
 # Shared ---------------------------------------------------------------------------------------
@@ -438,11 +447,32 @@ def decisions_text(now, cols, rows=None):
 
 # agents ---------------------------------------------------------------------------------------
 
+# The attention states of background-tasks.json version 2, most urgent first, with the label
+# pane 4 shows and the terminal style that makes the line stand out under `watch -c`.
+ATTENTION = {
+    'needs_you': ('NEEDS YOU', '\033[1;7m'),  # bold, reverse video
+    'error': ('ERROR', '\033[1m'),  # bold
+}
+ATTENTION_ORDER = {'needs_you': 0, 'error': 1}
+PLAIN = '\033[0m'
+
+
+def attention_of(task, version):
+    """'needs_you', 'error' or None: a task's attention in a version 2 file; None in version 1."""
+    if version < 2:
+        return None
+    value = task.get('attention')
+    return value if value in ATTENTION else None
+
+
 def tasks_data(data):
-    """[(session id, saved_at, tasks)], newest first, from background-tasks.json as
-    tools/claude_tasks_hook.py writes it, or None when the file is not in that form."""
+    """(version, [(session id, saved_at, tasks, recent)]), sessions newest first, from
+    background-tasks.json as tools/claude_tasks_hook.py writes it, or None when the file is not in
+    that form. Version 1 has no attention and no "recent" list, so both are left out of it."""
     if not isinstance(data, dict) or not isinstance(data.get('sessions'), dict):
         return None
+    version = data.get('version')
+    version = version if isinstance(version, int) and not isinstance(version, bool) and version > 0 else 1
     sessions = []
     for session, entry in data['sessions'].items():
         if not isinstance(entry, dict):
@@ -450,45 +480,108 @@ def tasks_data(data):
         saved = stamp_seconds(entry.get('saved_at'))
         tasks = entry.get('tasks')
         tasks = [t for t in tasks if isinstance(t, dict)] if isinstance(tasks, list) else []
-        sessions.append((str(session), saved, tasks))
+        recent = entry.get('recent') if version >= 2 else None
+        recent = [t for t in recent if isinstance(t, dict)] if isinstance(recent, list) else []
+        sessions.append((str(session), saved, tasks, recent))
     sessions.sort(key=lambda s: s[1] or 0, reverse=True)
-    return sessions
+    return version, sessions
 
 
-def task_line(task, cols):
-    """One task: type, agent type, status and description."""
+def session_rows(tasks, recent, version, now):
+    """[(rank, attention, task, ended)]: the tasks in flight and those that ended in the last
+    RECENT_SECONDS, needs_you first, then error, then the rest, each group in the file's order."""
+    rows = []
+    for task in tasks:
+        state = attention_of(task, version)
+        rows.append((ATTENTION_ORDER.get(state, 2), state, task, False))
+    for task in recent:
+        ended = stamp_seconds(task.get('ended_at'))
+        if ended is not None and now - ended > RECENT_SECONDS:
+            continue
+        state = attention_of(task, version)
+        rows.append((ATTENTION_ORDER.get(state, 3), state, task, True))
+    rows.sort(key=lambda row: row[0])
+    return rows
+
+
+def task_lines(task, cols, state=None, ended=False, now=None, ansi=False):
+    """A task's line (type, agent type, status, description) and, for needs_you or error, the
+    reason on a second line; both marked with the label, and in bold or reverse video with ansi."""
     kind = str(task.get('type') or '?')
     if task.get('agent_type'):
         kind += f' {task["agent_type"]}'
-    status = str(task.get('status') or '')
-    what = task.get('description') or task.get('name') or task.get('command') or task.get('id') or ''
-    head = f'- {kind} [{status}] ' if status else f'- {kind} '
-    return head + shorten(what, max(10, cols - len(head)))
+    if state is not None:
+        label = ATTENTION[state][0]
+    elif ended:
+        label = 'finished'
+    else:
+        label = str(task.get('status') or '')
+    what = task.get('description') or task.get('name') or task.get('id') or ''
+    mark = '>' if state is not None else '-'
+    head = f'{mark} {kind} [{label}] ' if label else f'{mark} {kind} '
+    lines = [head + shorten(what, max(10, cols - len(head)))]
+    if state is not None:
+        reason = task.get('attention_reason')
+        ended_at = stamp_seconds(task.get('ended_at')) if ended else None
+        if ended_at is not None and now is not None:
+            reason = f'{reason}; ' if reason else ''
+            reason += f'ended {age_text(now - ended_at)} ago'
+        if reason:
+            lines.append('    ' + shorten(reason, max(10, cols - 4)))
+        if ansi:
+            style = ATTENTION[state][1]
+            lines = [f'{style}{line}{PLAIN}' for line in lines]
+    return lines
 
 
-def agents_text(now, cols):
-    """Pane 4's text."""
+def task_line(task, cols):
+    """One task's first line, unmarked."""
+    return task_lines(task, cols)[0]
+
+
+def agents_text(now, cols, ansi=False):
+    """Pane 4's text: one line per task in flight and per task that ended in an error in the last
+    hour, those that need the operator first, then the errors, then the running ones."""
     path = STATE_DIR / 'background-tasks.json'
-    sessions = tasks_data(read_json(path))
-    if sessions is None:
+    found = tasks_data(read_json(path))
+    if found is None:
         return (f'Background work: {NO_DATA} ({path.name} is written by tools/claude_tasks_hook.py '
                 'at the next stop of a session or an agent, once that hook is installed)')
-    running = [task for _, _, tasks in sessions for task in tasks]
-    newest = next((saved for _, saved, _ in sessions if saved is not None), None)
+    version, sessions = found
+    grouped = [(session, saved, session_rows(tasks, recent, version, now))
+               for session, saved, tasks, recent in sessions]
+    every = [row for _, _, rows in grouped for row in rows]
+    running = [task for _, state, task, ended in every if state is None and not ended]
+    needs = sum(1 for _, state, _, _ in every if state == 'needs_you')
+    errors = sum(1 for _, state, _, _ in every if state == 'error')
+    newest = next((saved for _, saved, _ in grouped if saved is not None), None)
     when = f', listed {age_text(now - newest)} ago' if newest is not None else ''
     by_type = {}
     for task in running:
         name = task.get('agent_type') or task.get('type') or '?'
         by_type[name] = by_type.get(name, 0) + 1
     counts = ', '.join(f'{n} {name}' for name, n in sorted(by_type.items()))
-    out = [f'Background work: {len(running)} running' + (f' ({counts})' if counts else '') + when]
-    if len(sessions) == 1:
-        out += [task_line(t, cols) for t in sessions[0][2]]
+    head = f'Background work: {len(running)} running' + (f' ({counts})' if counts else '')
+    if needs:
+        head += f', {needs} needs you'
+    if errors:
+        head += f', {errors} error' + ('s' if errors > 1 else '')
+    out = [head + when]
+
+    def rows_text(rows):
+        return [line for _, state, task, ended in rows
+                for line in task_lines(task, cols, state, ended, now, ansi)]
+
+    if len(grouped) == 1:
+        out += rows_text(grouped[0][2])
         return '\n'.join(out)
-    for session, saved, tasks in sessions:
+    # The sessions with an agent that needs the operator come first, then those with an error.
+    grouped.sort(key=lambda g: min((row[0] for row in g[2]), default=4))
+    for session, saved, rows in grouped:
         age = f', listed {age_text(now - saved)} ago' if saved is not None else ''
-        out.append(f'Session {session[:8]}: {len(tasks)} running{age}')
-        out += [task_line(t, cols) for t in tasks]
+        in_flight = sum(1 for _, _, _, ended in rows if not ended)
+        out.append(f'Session {session[:8]}: {in_flight} running{age}')
+        out += rows_text(rows)
     return '\n'.join(out)
 
 
@@ -625,7 +718,9 @@ def parse_args(argv):
     conv.add_argument('--history', type=int, default=HISTORY_MESSAGES,
                       help='messages shown from before the start (default 10)')
     sub.add_parser('decisions', help='pane 3: decisions, waiting approvals and pace')
-    sub.add_parser('agents', help='pane 4: background work')
+    agents = sub.add_parser('agents', help='pane 4: background work')
+    agents.add_argument('--ansi', action='store_true',
+                        help='mark needs-you and error lines in bold and reverse video (for watch -c)')
     items = sub.add_parser('openitems', help='pane 5: open-items.md, scrollable, reloading')
     items.add_argument('--once', action='store_true', help='print the file once and exit')
     items.add_argument('--interval', type=float, default=1.0, help='seconds between checks (default 1)')
@@ -641,7 +736,7 @@ def main(argv=None):
         if args.command == 'decisions':
             print(decisions_text(now, width(), height()))
         elif args.command == 'agents':
-            print(agents_text(now, width()))
+            print(agents_text(now, width(), ansi=args.ansi))
         elif args.command == 'openitems':
             return open_items(args)
     except KeyboardInterrupt:
