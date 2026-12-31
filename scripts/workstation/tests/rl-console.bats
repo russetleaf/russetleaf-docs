@@ -12,10 +12,47 @@
 source "${BATS_TEST_DIRNAME}/../../lib/bats-helpers.bash"
 
 SCRIPT="${BATS_TEST_DIRNAME}/../rl-console.sh"
+SAVED_ID="0b6c1f6e-2d4a-4f3e-9a7b-5c8d9e0f1a2b"
+
+########################################
+# Keep every test off the machine's state: the saved session ID and Claude Code's transcripts
+# are looked for under the test's own folder
+# Globals:
+#   BATS_TEST_TMPDIR (read)
+#   XDG_STATE_HOME, CLAUDE_CONFIG_DIR (set and exported)
+# Arguments:
+#   None
+########################################
+function setup() {
+  export XDG_STATE_HOME="${BATS_TEST_TMPDIR}/state"
+  export CLAUDE_CONFIG_DIR="${BATS_TEST_TMPDIR}/claude"
+}
+
+########################################
+# Save a session ID as the last build would, and optionally its transcript in Claude Code's
+# project folder for the repo
+# Globals:
+#   REPO, SAVED_ID, XDG_STATE_HOME, CLAUDE_CONFIG_DIR (read)
+# Arguments:
+#   $1 (optional): "with-transcript" to create the transcript too
+########################################
+function save_last_session() {
+  local real folder
+
+  mkdir -p "${XDG_STATE_HOME}/russetleaf"
+  printf '%s\n' "${SAVED_ID}" >"${XDG_STATE_HOME}/russetleaf/console-session"
+  if [[ "${1:-}" == "with-transcript" ]]; then
+    real="$(cd "${REPO}" && pwd -P)"
+    folder="${CLAUDE_CONFIG_DIR}/projects/${real//[^A-Za-z0-9]/-}"
+    mkdir -p "${folder}"
+    touch "${folder}/${SAVED_ID}.jsonl"
+  fi
+}
 
 ########################################
 # An isolated PATH with a stub tmux and a stub claude (never run: the stub tmux only records
-# the command line), a fake repo holding the console tool, and the stub's log
+# the command line), mkdir and mv for saving the session ID, a fake repo holding the console
+# tool, and the stub's log
 # Globals:
 #   BATS_TEST_TMPDIR (read)
 #   BIN (set by make_isolated_bin)
@@ -24,9 +61,12 @@ SCRIPT="${BATS_TEST_DIRNAME}/../rl-console.sh"
 #   $1 (optional): Exit code of the stub's has-session (default: 1, no session)
 ########################################
 function setup_console() {
-  local has="${1:-1}"
+  local has="${1:-1}" util
 
   make_isolated_bin
+  for util in mkdir mv; do
+    ln -s "$(command -v "${util}")" "${BIN}/${util}"
+  done
   REPO="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${REPO}/tools"
   touch "${REPO}/tools/claude_console.py"
@@ -227,4 +267,126 @@ exit 0"
   run script -q -e -c "env PATH='${BIN}' '${BIN}/bash' '${SCRIPT}' --no-attach -C '${REPO}'" /dev/null </dev/null
   [ "${status}" -eq 0 ]
   grep -q -- " -x 180 -y 40 " "${TMUX_LOG}"
+}
+
+@test "a build saves the session ID pane 1 is started with" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  claude_id="$(sed -n 's/.* --session-id \([0-9a-f-]*\) .*/\1/p' "${TMUX_LOG}")"
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${claude_id}" ]
+  [[ "${output}" == *"(Claude Code session ${claude_id}, new)"* ]]
+}
+
+@test "a dry run saves no session ID" {
+  make_isolated_bin
+  run_isolated "${SCRIPT}" --dry-run -C /nowhere
+  [ "${status}" -eq 0 ]
+  [ ! -e "${XDG_STATE_HOME}/russetleaf/console-session" ]
+}
+
+@test "with a resumable session and no terminal, the default resumes it: --resume and --settings in pane 1, pane 2 on the same ID" {
+  setup_console
+  save_last_session with-transcript
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"resuming the last console's Claude Code session"* ]]
+  [[ "${output}" == *"(Claude Code session ${SAVED_ID}, resumed)"* ]]
+  run grep '^new-session ' "${TMUX_LOG}"
+  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"}" ]]
+  [[ "${lines[0]}" != *"--session-id"* ]]
+  grep -q -- " conversation --follow --repo ${REPO} --session ${SAVED_ID}$" "${TMUX_LOG}"
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${SAVED_ID}" ]
+}
+
+@test "--resume with --test passes --disallowedTools again" {
+  setup_console
+  save_last_session with-transcript
+  run_isolated "${SCRIPT}" --resume --test --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep '^new-session ' "${TMUX_LOG}"
+  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
+}
+
+@test "--new starts a new session even when one can be resumed" {
+  setup_console
+  save_last_session with-transcript
+  run_isolated "${SCRIPT}" --new --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -c -e "--resume" "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" != "${SAVED_ID}" ]
+}
+
+@test "a saved ID whose transcript is gone builds a new session without asking" {
+  setup_console
+  save_last_session
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"resuming"* ]]
+  run grep -c -e "--resume" "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "--resume exits 66 when there is nothing to resume, before any pane is built" {
+  setup_console
+  run_isolated "${SCRIPT}" --resume --no-attach -C "${REPO}"
+  [ "${status}" -eq 66 ]
+  [[ "${output}" == *"nothing to resume"* ]]
+  run grep -c -e "new-session" "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "a saved file that holds no UUID is not resumed" {
+  setup_console
+  save_last_session with-transcript
+  printf 'not-a-uuid\n' >"${XDG_STATE_HOME}/russetleaf/console-session"
+  run_isolated "${SCRIPT}" --resume --no-attach -C "${REPO}"
+  [ "${status}" -eq 66 ]
+}
+
+@test "--new and --resume together exit 64" {
+  run "${SCRIPT}" --new --resume
+  [ "${status}" -eq 64 ]
+  [[ "${output}" == *"cannot be used together"* ]]
+}
+
+@test "on a terminal, the question is asked and n starts a new session" {
+  if ! command -v script >/dev/null 2>&1; then
+    skip "script (util-linux) is not installed"
+  fi
+  setup_console
+  save_last_session with-transcript
+  stub stty "40 180"
+  # script gives the launcher a pseudo-terminal and types its own standard input into it
+  run script -q -e -c "env PATH='${BIN}' '${BIN}/bash' '${SCRIPT}' --no-attach -C '${REPO}'" /dev/null <<<"n"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Resume the last console's Claude Code session ${SAVED_ID}? [Y/n]"* ]]
+  run grep -c -e "--resume" "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "on a terminal, Enter takes the default and resumes" {
+  if ! command -v script >/dev/null 2>&1; then
+    skip "script (util-linux) is not installed"
+  fi
+  setup_console
+  save_last_session with-transcript
+  stub stty "40 180"
+  run script -q -e -c "env PATH='${BIN}' '${BIN}/bash' '${SCRIPT}' --no-attach -C '${REPO}'" /dev/null <<<""
+  [ "${status}" -eq 0 ]
+  grep -q -- " claude --resume ${SAVED_ID} " "${TMUX_LOG}"
+}
+
+@test "a dry run asks nothing and previews a resume only with --resume" {
+  setup_console
+  save_last_session with-transcript
+  run_isolated "${SCRIPT}" --dry-run -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"claude --session-id "* ]]
+  [[ "${output}" != *"--resume"* ]]
+  run_isolated "${SCRIPT}" --dry-run --resume -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"claude --resume ${SAVED_ID} "* ]]
+  [[ "${output}" == *"(Claude Code session ${SAVED_ID}, resumed)"* ]]
 }

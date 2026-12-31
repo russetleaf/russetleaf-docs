@@ -34,7 +34,8 @@ The window `work` has two panes on top, splitting the width about 55 to 45, and 
 - **How the SSH check works:** the workstation's `~/.ssh/config` keeps one shared connection to GitHub open for 10 minutes after its last use (`ControlMaster auto`, `ControlPersist 10m`; [workstation YubiKey setup](workstation-yubikey.md)). Pane 4 runs `ssh -O check git@github.com`, which, by `ssh(1)`, asks the master process to "check that the master process is running"; it opens no connection and needs no touch of the security key. The notification is sent when the master was running at the last check and is not now.
 - **How the notification reaches the desktop from inside `tmux`:** `notify-send` talks to the desktop over the user's D-Bus session bus, named by `DBUS_SESSION_BUS_ADDRESS`. `tmux` gives its panes the environment of the shell that started the `tmux` server ("When the server is started, tmux copies the environment into the global environment", `tmux(1)`), so a server started from the desktop's terminal passes it on; when it is missing, the console names the session bus at `/run/user/<uid>/bus` (`$XDG_RUNTIME_DIR/bus`).
 - **The settings stay on this session:** mouse mode, the pane titles on the top borders, and `remain-on-exit failed` (a pane whose command fails stays open with its error) are set on `rl-console` only, and `remain-on-exit on` on pane 5 alone, so quitting it with `q` leaves the pane to be started again; `~/.tmux.conf` and the other `tmux` sessions are left alone.
-- **The script** is [`scripts/workstation/rl-console.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/rl-console.sh); `--help` lists its options (`--no-attach`, `--dry-run`, `--test`, `-C` or `--repo`, `--no-color` and `--verbose`). It checks that `tmux` and `claude` are on the `PATH` before it builds anything, since pane 1 is the session's first pane and a pane whose command fails at once would end the session.
+- **The script** is [`scripts/workstation/rl-console.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/rl-console.sh); `--help` lists its options (`--no-attach`, `--dry-run`, `--test`, `--new`, `--resume`, `-C` or `--repo`, `--no-color` and `--verbose`). It checks that `tmux` and `claude` are on the `PATH` before it builds anything, since pane 1 is the session's first pane and a pane whose command fails at once would end the session.
+- **The layout comes back after a reboot or a killed session:** each build saves pane 1's Claude Code session ID in `~/.local/state/russetleaf/console-session`. When no `rl-console` session exists, that ID is saved and its transcript is still in Claude Code's project folder (`~/.claude/projects/<clone path, each character other than a letter or digit written as "-">/<id>.jsonl`; Claude Code removes transcripts after 30 days by default), the script asks `Resume the last console's Claude Code session <id>? [Y/n]`. `Enter` or `y` rebuilds the five panes with `claude --resume <id>` in pane 1 and pane 2 following the same ID; `n` starts a new session. Without a terminal to ask on, the default, resume, is taken. `--new` starts a new session without asking, and `--resume` resumes without asking, exiting with code 66 when there is nothing to resume. By Claude Code's CLI reference, `--resume` resumes "a specific session by ID or name", and the ID stays the same, since only `--fork-session` would "create a new session ID instead of reusing the original"; `--settings` and `--disallowedTools` are passed again, since Claude Code's sessions page lists both among the flags to pass again "because Claude Code doesn't restore them". The resumed session does not restore its background shells and monitors ("Background Bash and monitor tasks aren't restored", the sessions page). The ID saved is the one the console was built with, so after `/clear` in pane 1 (a new session), the next resume returns to the conversation before the `/clear`.
 - **`--test` starts a trial session that cannot take over background work:** pane 1's Claude Code gets `--disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor`, so it cannot start a subagent, a monitor or a scheduled task, since by Claude Code's CLI reference "A bare tool name removes the matching tools from Claude's context", and `CLAUDE_CODE_DISABLE_CRON=1`, which, by Claude Code's scheduled-tasks page, disables "the scheduler entirely"; every project hook, the guard hook included, still runs.
 
 ## What to have ready
@@ -85,14 +86,14 @@ Part 1 checks each of these:
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh --dry-run --no-attach
     ```
 
-    **Expected:** a line `==> Building the tmux session rl-console`, then lines that each start with `tmux`: one `new-session` whose command ends with `claude --session-id <id> --settings \{\"viewMode\":\"focus\"\}`, the `set-option` lines for the window, four `split-window`, one `set-option -p -t %items remain-on-exit on`, the title lines (`select-pane -T` and `set-option -p ... @rl_title`), one `new-window` named `shell`, one `select-window -t =rl-console:work` and one `select-pane -t %claude`; then the line `Session rl-console built (Claude Code session <id>).` Nothing is created.
+    **Expected:** a line `==> Building the tmux session rl-console`, then lines that each start with `tmux`: one `new-session` whose command ends with `claude --session-id <id> --settings \{\"viewMode\":\"focus\"\}`, the `set-option` lines for the window, four `split-window`, one `set-option -p -t %items remain-on-exit on`, the title lines (`select-pane -T` and `set-option -p ... @rl_title`), one `new-window` named `shell`, one `select-window -t =rl-console:work` and one `select-pane -t %claude`; then the line `Session rl-console built (Claude Code session <id>, new).` Nothing is created, and no session ID is saved; a dry run asks no question and previews a resume only with `--resume`.
 
 ## Part 2: Open the console
 
-1. Open the console:
+1. Open the console with a new Claude Code session (`--new` skips the question about resuming an earlier console's session, which Part 3, step 10, shows):
 
     ```bash
-    ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh
+    ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh --new
     ```
 
     **Expected:** the terminal shows the `tmux` session with five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until Claude Code writes the session's transcript, then `== session <id> ==` (either may show at first). Pane 3 shows a `Pace:` line and a `Waiting approvals:` line at its top, then a `Decisions:` line and the ranked items. Pane 4 shows `Background work: no data yet` until Claude Code's first reply in this session or another, since `tools/claude_tasks_hook.py` writes `background-tasks.json` when a session or an agent stops; then `Background work:` with the tasks. Pane 5 shows the top of `open-items.md` with a status line at its bottom that starts `q quits · prefix+z zooms`; the status line is cut to the pane's width, and the rest of it (the lines in view, the keys, the file's name and the time it was reloaded) shows when the pane is zoomed.
@@ -168,6 +169,16 @@ Part 1 checks each of these:
 
     **Expected:** no output from the first command, and `no rl-console session` from the second.
 
+10. Bring the console back with its conversation, as after a reboot:
+
+    ```bash
+    ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh
+    ```
+
+    **Expected:** the line `==> Building the tmux session rl-console`, then the question `Resume the last console's Claude Code session <id>? [Y/n]`, with the ID of the session from Part 2. Press `Enter`.
+
+    **Expected:** the five panes in their layout; pane 1 shows the conversation from Part 2 (Claude Code may first show a "Resume this conversation?" dialog for a long conversation after a break: choose **Resume**), and pane 2 shows `== session <id> ==` with the same ID and the messages from Part 2. End the console again as in step 9.
+
 ## If something goes wrong
 
 | Symptom | Cause and fix |
@@ -179,6 +190,8 @@ Part 1 checks each of these:
 | More flicker in pane 1 than outside `tmux` | Releases of `tmux` through the 3.6 series do not implement synchronized output, as Claude Code's fullscreen page says; Ubuntu 24.04 ships `tmux` 3.4 |
 | Pane 4 stays at `no data yet` | `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, at the next stop of a session or an agent, after Claude Code's first reply. If the file is still missing after a reply, check that the hook is installed (Part 1, step 2), and that `~/.local/state/russetleaf/background-tasks.json` exists with `ls -la ~/.local/state/russetleaf/` |
 | `notify --test` says the notification could not be sent, or pane 4's last line starts `Notifications:` | `notify-send` is missing or cannot reach the desktop's session bus. Check `command -v notify-send` (the package `libnotify-bin`, which `setup-ubuntu.sh` installs) and, in the window `shell`, `echo "${DBUS_SESSION_BUS_ADDRESS}"`, which names `unix:path=/run/user/<uid>/bus` on Ubuntu's desktop; if it names another address, the `tmux` server was started outside the desktop session: end the console, run `tmux kill-server` only when no other `tmux` session is needed, and open the console again from the desktop's terminal |
+| `rl-console.sh --resume` exits with code 66 | No session ID is saved in `~/.local/state/russetleaf/console-session`, or Claude Code no longer holds its transcript (removed after 30 days by default): run the script without `--resume` for a new session |
+| Pane 1 shows `No conversation found with session ID` after a resume | The transcript was removed between the script's check and Claude Code's start: end the console and run the script with `--new` |
 | No notification arrives for an event | Pane 1 was on screen when it happened, so it was not sent (by design), or the event was seen before; `~/.local/state/russetleaf/console-notified.json` holds what was seen |
 
 ## References
@@ -188,9 +201,10 @@ Part 1 checks each of these:
 - Anthropic: ["Fullscreen rendering"](https://code.claude.com/docs/en/fullscreen), checked 2026-12-31
 - Anthropic: ["Hooks reference"](https://code.claude.com/docs/en/hooks), checked 2026-12-31
 - Anthropic: ["Interactive mode"](https://code.claude.com/docs/en/interactive-mode), checked 2026-12-31
+- Anthropic: ["Manage sessions"](https://code.claude.com/docs/en/sessions), resuming a session and the flags to pass again, checked 2026-12-31
 - Anthropic: ["Settings reference"](https://code.claude.com/docs/en/settings-reference), checked 2026-12-31
 - The `tmux` project: the manual page `tmux(1)` of `tmux` 3.4, as Ubuntu 24.04 installs it (`man tmux`), checked 2026-12-31
 - Kiro: ["kmux and themes"](https://kiro.dev/blog/kmux-and-themes/), the alerts that skip work already on screen, checked 2026-12-31
-- libnotify: the manual page `notify-send(1)`, as Ubuntu 24.04 installs it (`man notify-send`), checked 2026-12-31
+- The `libnotify` project: the manual page `notify-send(1)`, as Ubuntu 24.04 installs it (`man notify-send`), checked 2026-12-31
 - OpenSSH: the manual page `ssh(1)`, the `-O` option, as Ubuntu 24.04 installs it (`man ssh`), checked 2026-12-31
 - procps-ng: the manual page `watch(1)` of `watch` 4.0.4, the `-c` option, which interprets "ANSI color and style sequences" (`man watch`), checked 2026-12-31

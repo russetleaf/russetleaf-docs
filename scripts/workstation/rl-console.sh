@@ -13,24 +13,24 @@ set -Eeuo pipefail
 #                   both for this launch only, so the user settings are left alone
 #   2 conversation  tools/claude_console.py conversation --follow, for the session pane 1 starts
 #   3 decisions     the Decisions section, the runs waiting for approval and the pace line
-#   4 agents        the background work the hooks reported (background-tasks.json): needs you
-#                   and error first, in reverse video and bold, then running; after each drawing
-#                   it sends a desktop notification for a new event when pane 1 is not on
-#                   screen (agents --notify)
+#   4 agents        background-tasks.json: needs you and error first, then running; it also
+#                   sends the desktop notifications when pane 1 is not on screen (--notify)
 #   5 open items    the whole of open-items.md, scrollable, reloading when it changes
 #
-# A second window, "shell", holds a spare shell. tmux's prefix + z zooms a pane to the full
-# window and back. Mouse mode, the pane titles on the top borders and remain-on-exit failed (a
-# pane whose command fails stays open with its error) are set on this session only, and
-# remain-on-exit on for pane 5, so quitting it with q leaves the pane for respawn-pane;
-# ~/.tmux.conf is left alone. Claude Code must be on PATH before the session is built, since
-# pane 1 is the session's first pane and a pane that exits at once would end the session before
-# remain-on-exit is set. A second run attaches to the session and changes nothing.
+# A second window, "shell", holds a spare shell. Mouse mode, the pane titles and remain-on-exit
+# failed are set on this session only (remain-on-exit on for pane 5, so q leaves it for
+# respawn-pane); ~/.tmux.conf is left alone. Claude Code must be on PATH first, since a first
+# pane that exits at once would end the session. A second run attaches and changes nothing.
+#
+# With no rl-console session, when the last build's Claude Code session ID (saved in
+# console-session in the state folder) still has its transcript, the launcher offers to resume it
+# (I1-239; default yes, also without a terminal): `claude --resume <id>` in pane 1, with
+# --settings and --disallowedTools passed again, and pane 2 following the same ID. --new and
+# --resume skip the question.
 #
 # --test starts pane 1 for a trial session that must not take over the coordinator's work:
-# Claude Code gets --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor (it
-# cannot start a subagent, a monitor or a scheduled task) and CLAUDE_CODE_DISABLE_CRON=1 (the
-# scheduler is off). Every project hook still runs, since the guard hook is a security control.
+# --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor and
+# CLAUDE_CODE_DISABLE_CRON=1 (the scheduler off). Every project hook still runs.
 #
 # This program is licensed under the terms of the GNU General Public License v3.0.
 
@@ -51,11 +51,19 @@ function init_script() {
   # the client when it attaches
   readonly DEFAULT_COLS=200
   readonly DEFAULT_LINES=50
+  # The last build's Claude Code session ID, for --resume (I1-239)
+  readonly STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/russetleaf"
+  readonly SESSION_FILE="${STATE_DIR}/console-session"
+  # Claude Code's transcripts: <projects>/<repo path, each character other than a letter or digit
+  # written as "-">/<session id>.jsonl
+  readonly PROJECTS_DIR="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/projects"
+  readonly UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
   # Exit codes (any other non-zero code is that of a failed command)
-  readonly ERR_USAGE=64   # Invalid option or missing argument
-  readonly ERR_NO_TMUX=69 # tmux or Claude Code (claude) is not installed
-  readonly ERR_CONFIG=78  # The repo is not a russetleaf-docs clone with the console tool
+  readonly ERR_USAGE=64      # Invalid option or missing argument
+  readonly ERR_NO_SESSION=66 # --resume found no saved session, or its transcript is gone
+  readonly ERR_NO_TMUX=69    # tmux or Claude Code (claude) is not installed
+  readonly ERR_CONFIG=78     # The repo is not a russetleaf-docs clone with the console tool
 
   # Global variables
   no_color="false"
@@ -64,13 +72,15 @@ function init_script() {
   dry_run="false"
   repo="${HOME}/GitHub/russetleaf-docs"
   test_mode="false"
+  resume_choice="ask"
+  resume_id=""
   pane_id=""
 }
 
 ########################################
 # Parse script parameters
 # Globals:
-#   no_color, verbose, attach, dry_run, repo, test_mode (set)
+#   no_color, verbose, attach, dry_run, repo, test_mode, resume_choice (set)
 # Arguments:
 #   $@ (optional): Options passed to the script
 ########################################
@@ -93,6 +103,12 @@ function parse_params() {
         ;;
       --test)
         test_mode="true"
+        ;;
+      --new | --resume)
+        if [[ "${resume_choice}" != "ask" && "${resume_choice}" != "${param#--}" ]]; then
+          die "${ERR_USAGE}" "--new and --resume cannot be used together (see ${SCRIPT_NAME} --help)"
+        fi
+        resume_choice="${param#--}"
         ;;
       -C | --repo)
         if [[ $# -eq 0 || -z "$1" ]]; then
@@ -123,12 +139,14 @@ function parse_params() {
 ########################################
 function usage() {
   cat <<EOF
-Usage: ${SCRIPT_NAME} [-h|--help] [--no-attach] [--dry-run] [--test]
+Usage: ${SCRIPT_NAME} [-h|--help] [--no-attach] [--dry-run] [--test] [--new|--resume]
                      [-C|--repo PATH] [-n|--no-color] [-v|--verbose]
 
 Opens the tmux session ${SESSION}: Claude Code in focus view on the left of the top row, the
 conversation beside it, and the decisions, the background agents and the open items on the
-bottom row. When the session exists, attaches to it and changes nothing.
+bottom row. When the session exists, attaches to it and changes nothing. When it does not,
+and the last build's Claude Code session can still be resumed, asks whether to resume it
+(default yes) and rebuilds the five panes around it.
 
 Available options:
   -h|--help       Display help
@@ -138,6 +156,8 @@ Available options:
                   ScheduleWakeup, RemoteTrigger and Monitor tools are removed
                   (--disallowedTools) and the scheduler is off
                   (CLAUDE_CODE_DISABLE_CRON=1); every project hook still runs
+  --new           Start a new Claude Code session without asking
+  --resume        Resume the last build's Claude Code session without asking
   -C|--repo PATH  The russetleaf-docs clone to work in (default: ~/GitHub/russetleaf-docs)
   -n|--no-color   Turn off text colors (also off when NO_COLOR is set, or the
                   output is not a terminal)
@@ -146,6 +166,7 @@ Available options:
 Exit codes:
   0    Success
   64   Invalid option or missing argument
+  66   --resume found no saved session, or its transcript is gone
   69   tmux or Claude Code (claude) is not installed or not on PATH
        (scripts/workstation/setup-ubuntu.sh installs both)
   78   The repo is not a russetleaf-docs clone with ${CONSOLE_TOOL}
@@ -290,19 +311,124 @@ function title_pane() {
 }
 
 ########################################
+# The session ID the last build saved, when the file holds one UUID
+# Globals:
+#   SESSION_FILE, UUID_RE (read)
+# Arguments:
+#   None
+# Outputs:
+#   Writes the ID to stdout, or nothing
+########################################
+function saved_session_id() {
+  local id=""
+
+  if [[ -r "${SESSION_FILE}" ]]; then
+    id="$(<"${SESSION_FILE}")"
+  fi
+  if [[ "${id}" =~ ${UUID_RE} ]]; then
+    printf '%s\n' "${id}"
+  fi
+}
+
+########################################
+# Check that Claude Code still holds a session's transcript for the repo, so --resume can load
+# it (transcripts are removed after cleanupPeriodDays, 30 days by default)
+# Globals:
+#   repo, PROJECTS_DIR (read)
+# Arguments:
+#   $1 (required): Session ID
+# Returns:
+#   0 when the transcript exists, 1 otherwise
+########################################
+function transcript_exists() {
+  local real
+
+  real="$(cd "${repo}" 2>/dev/null && pwd -P)" || return 1
+  [[ -f "${PROJECTS_DIR}/${real//[^A-Za-z0-9]/-}/$1.jsonl" ]]
+}
+
+########################################
+# Choose between a new Claude Code session and the last build's: --new and --resume decide;
+# otherwise ask, default yes, when a resumable session exists (without a terminal to ask on,
+# the default is taken)
+# Globals:
+#   resume_choice, dry_run, SESSION_FILE, ERR_NO_SESSION (read)
+#   resume_id (set: the session ID to resume, or empty for a new session)
+# Arguments:
+#   None
+# Outputs:
+#   The question goes to stderr
+########################################
+function choose_session() {
+  local id answer=""
+
+  resume_id=""
+  if [[ "${resume_choice}" == "new" ]]; then
+    return 0
+  fi
+  id="$(saved_session_id)"
+  if [[ -z "${id}" ]] || ! transcript_exists "${id}"; then
+    if [[ "${resume_choice}" == "resume" ]]; then
+      die "${ERR_NO_SESSION}" "nothing to resume: ${SESSION_FILE} names no session whose transcript is still in Claude Code's project folder; run without --resume for a new session"
+    fi
+    return 0
+  fi
+  if [[ "${resume_choice}" == "ask" ]]; then
+    # A dry run asks nothing; it previews a resume only with --resume
+    if [[ "${dry_run}" == "true" ]]; then
+      return 0
+    fi
+    if [[ -t 0 ]]; then
+      read -r -p "Resume the last console's Claude Code session ${id}? [Y/n] " answer || true
+    else
+      log_ok "No terminal to ask on; resuming the last console's Claude Code session (the default; --new starts a new one)."
+    fi
+    case "${answer}" in
+      "" | [Yy] | [Yy][Ee][Ss]) ;;
+      *) return 0 ;;
+    esac
+  fi
+  resume_id="${id}"
+}
+
+########################################
+# Save the session ID pane 1 is started with, for the next build's offer to resume (not in a
+# dry run)
+# Globals:
+#   dry_run, STATE_DIR, SESSION_FILE (read)
+# Arguments:
+#   $1 (required): Session ID
+########################################
+function save_session_id() {
+  if [[ "${dry_run}" == "true" ]]; then
+    return 0
+  fi
+  mkdir -p "${STATE_DIR}"
+  printf '%s\n' "$1" >"${SESSION_FILE}.tmp"
+  mv -f "${SESSION_FILE}.tmp" "${SESSION_FILE}"
+}
+
+########################################
 # Build the session: five panes in the work window, then the shell window
 # Globals:
 #   SESSION, WINDOW, CONSOLE_TOOL, repo, test_mode (read)
 #   pane_id (set by tmux_pane)
 # Arguments:
-#   None
+#   $1 (optional): Claude Code session ID to resume; empty for a new session
 ########################################
 function build_session() {
-  local session_id cols lines target claude bottom conversation agents items
+  local resume_id="${1:-}"
+  local session_id cols lines target claude bottom conversation agents items how
   local -a claude_cmd
 
   log_step "Building the tmux session ${SESSION}"
-  session_id="$(new_session_id)"
+  if [[ -n "${resume_id}" ]]; then
+    session_id="${resume_id}"
+    how="resumed"
+  else
+    session_id="$(new_session_id)"
+    how="new"
+  fi
   read -r cols lines < <(terminal_size)
   target="=${SESSION}:${WINDOW}"
 
@@ -310,7 +436,13 @@ function build_session() {
   if [[ "${test_mode}" == "true" ]]; then
     claude_cmd+=(CLAUDE_CODE_DISABLE_CRON=1)
   fi
-  claude_cmd+=(claude --session-id "${session_id}" --settings '{"viewMode":"focus"}')
+  # A resume keeps the session's ID (a new ID needs --fork-session); --settings and
+  # --disallowedTools are passed again, since Claude Code does not restore them on resume
+  if [[ -n "${resume_id}" ]]; then
+    claude_cmd+=(claude --resume "${session_id}" --settings '{"viewMode":"focus"}')
+  else
+    claude_cmd+=(claude --session-id "${session_id}" --settings '{"viewMode":"focus"}')
+  fi
   if [[ "${test_mode}" == "true" ]]; then
     # Kept last; nothing follows it
     claude_cmd+=(--disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor)
@@ -353,7 +485,8 @@ function build_session() {
   tmux_cmd new-window -d -t "=${SESSION}:" -n shell -c "${repo}"
   tmux_cmd select-window -t "${target}"
   tmux_cmd select-pane -t "${claude}"
-  log_ok "Session ${SESSION} built (Claude Code session ${session_id})."
+  save_session_id "${session_id}"
+  log_ok "Session ${SESSION} built (Claude Code session ${session_id}, ${how})."
 }
 
 ########################################
@@ -376,7 +509,8 @@ function main() {
   if [[ "${dry_run}" != "true" ]] && tmux has-session -t "=${SESSION}" 2>/dev/null; then
     log_ok "Session ${SESSION} exists; attaching."
   else
-    build_session
+    choose_session
+    build_session "${resume_id}"
   fi
   if [[ "${attach}" == "true" ]]; then
     attach_session
