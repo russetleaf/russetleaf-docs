@@ -20,7 +20,7 @@ name: merge-gate-rerun
 # concurrency group cancels an older run of the same event when a newer one starts. A re-run
 # keeps the original event's GITHUB_SHA and GITHUB_REF (GitHub, Re-running workflows and jobs;
 # on pull_request these are the merge ref and its commit). That it also keeps the payload, so
-# the gate's HEAD_SHA (github.event.pull_request.head.sha) stays the commit first run for, is
+# the gate's HEAD_SHA (github.event.pull_request.head.sha) stays the commit it was first run for, is
 # the project's reading, not yet tested by a re-run after a newer push (decision 20). The gate
 # reads the pull request and its reviews through the API when it runs, so it judges the current
 # reviews; a later push starts a new run of its own commit.
