@@ -522,7 +522,7 @@ Once the restore or the drill is done, delete the folder (`rm -rf /dev/shm/rl-ki
 
 The key is replaced when it may have been exposed (by the [break-glass kit compromise runbook](../../runbooks/break-glass-kit-compromise.md)), and on the interval in [Pending decision: how often the backup key is replaced](#pending-decision-how-often-the-backup-key-is-replaced) once the operator sets one. Copies already in R2 stay encrypted to the old key, so its identity is kept, as a retired key ([naming standard](../../standards/naming.md#bitwarden)), until the last of them has expired (35 days after the cluster stops using its recipient):
 
-1. **Retire the current item:** in the Bitwarden desktop app, rename `age russetleaf - backups key` to `age russetleaf (retired v<n>) - backups key`, `<n>` being the generation it was (`v1` for the first key), and add to its notes the date it was retired and the date to delete it, 35 days after step 4. Then rename its files on the USB stick, with the stick plugged in:
+1. **Retire the current item:** in the Bitwarden desktop app, rename `age russetleaf - backups key` to `age russetleaf (retired v<n>) - backups key`, `<n>` being the generation it was (`v1` for the first key), and add to its notes the date it was retired and the date to delete it, 35 days after step 4. Then rename its files on the USB stick, with the stick plugged in (the files' names follow the item's `retired v<n>`; the naming standard has no rule for files yet, so this form is option A of [decision 12 of step 2.5's spec](../../specs/phase-1/2.5-disaster-recovery-copies.md#pending-decisions-2026-12-31-the-backup-key), pending the operator):
 
     ```bash
     n=1      # the generation of the key being retired
