@@ -338,6 +338,61 @@ class PlanTest(unittest.TestCase):
         self.assertIn('agents: floor 11, ceiling 15', text)
 
 
+class HoldLiftsTest(unittest.TestCase):
+    """When the pace's hold lifts, the latest time a resume may be scheduled for (the
+    operator's order, decision log, 2026-12-30)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.mod = load_module(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def lifts(self, rec, presence=None):
+        return self.mod.hold_lifts_at(rec, [], NOW, presence)
+
+    def test_no_hold_gives_none(self):
+        self.assertIsNone(self.lifts(record(week=45.0)))  # behind: agents due
+        self.assertIsNone(self.lifts(record(week=55.0, five=5.0)))  # ahead: floor 0, no hold
+        self.assertIsNone(self.lifts(record(saved=NOW - 7 * HOUR)))  # stale: no plan
+
+    def test_at_the_ceiling_lifts_at_the_five_hour_reset(self):
+        rec = record(five=80.0)
+        self.assertEqual(self.mod.pace_plan(rec, [], NOW)['hold_kind'], 'ceiling')
+        self.assertEqual(self.lifts(rec), NOW + 3 * HOUR)
+
+    def test_ahead_of_the_line_lifts_when_the_line_comes_within_the_slack(self):
+        # The week 2 points ahead (52% at a 49.95% line), so the week's own line passes it only
+        # after the five-hour reset. Five-hour target 48 / 16.8 / 0.25 = 11.43%; 15% used is
+        # within 5 points of the line once the elapsed share reaches 10 / 11.43 = 0.875, that
+        # is 0.125 x 5 hours = 2250 s before the reset an hour from now.
+        rec = record(five=15.0, five_left=HOUR, week=52.0)
+        self.assertEqual(self.mod.pace_plan(rec, [], NOW)['hold_kind'], 'line')
+        self.assertEqual(self.lifts(rec), NOW + HOUR - 2250)
+
+    def test_ahead_of_the_line_capped_at_the_reset(self):
+        rec = record(five=40.0, five_left=HOUR, week=52.0)  # 35 points over a 11.43% target
+        self.assertEqual(self.lifts(rec), NOW + HOUR)
+
+    def test_week_falling_behind_its_line_lifts_the_line_hold_first(self):
+        # The week at 50% against a 49.95% line: the line passes 50% in 302 seconds, when the
+        # week is behind and only the ceiling limits the agents.
+        rec = record(five=20.0, five_left=HOUR, week=50.0)
+        self.assertEqual(self.mod.pace_plan(rec, [], NOW)['hold_kind'], 'line')
+        lifts = self.lifts(rec)
+        self.assertEqual(lifts, int(NOW + 84 * HOUR - 7 * 86400 * (1 - 50.0 / 99.9)))
+        self.assertIsNone(self.mod.pace_plan(rec, [], lifts + 1)['hold'])
+
+    def test_week_used_up_lifts_at_the_seven_day_reset(self):
+        rec = record(five=5.0, week=100.0)
+        self.assertEqual(self.mod.pace_plan(rec, [], NOW)['hold_kind'], 'week')
+        self.assertEqual(self.lifts(rec), NOW + 84 * HOUR)
+
+    def test_no_five_hour_reset_gives_none(self):
+        self.assertIsNone(self.lifts(record(five=80.0, five_left=None)))
+
+
 class StopTest(unittest.TestCase):
     """Stops only on readings (brief 293, option A item 5)."""
 

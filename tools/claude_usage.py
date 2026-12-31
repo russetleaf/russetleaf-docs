@@ -47,7 +47,8 @@ Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catc
    own line (its target, at most the ceiling, times the window's elapsed share), floor and
    ceiling are 0; while the week is behind its line, the ceiling and the stops on readings
    are the only limits. This replaces the floor of
-   max(4, ceil(gap / 2)).
+   max(4, ceil(gap / 2)). hold_lifts_at() gives the moment a hold lifts with no agent
+   running, which the Stop hook uses as the latest time a resume may be scheduled for.
 4. **Ceiling and catch-up:** agents are held to 75% of the five-hour window, so the operator
    always has room. When the five-hour target needs more, the week is catching up: the
    ceiling becomes 75 plus the points the week is behind its line, at most 95. The reserve
@@ -68,8 +69,8 @@ Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catc
 
 Figures older than 6 hours, a missing record and a window whose reset has passed never stop
 the agents and set no floor. The Stop hook, tools/claude_open_items_hook.py, imports
-threshold_override(), should_stop(), restart_text(), pace_plan(), plan_text(),
-current_presence() and load_history() from here, so the hook, the status bar and the prompt
+threshold_override(), should_stop(), restart_time(), restart_text(), pace_plan(),
+hold_lifts_at(), plan_text(), current_presence() and load_history() from here, so the hook, the status bar and the prompt
 line agree. Both modes always exit 0: a problem here never blocks the status line or a message.
 
 Usage (from .claude/settings.json):
@@ -315,25 +316,60 @@ def pace_plan(record, history, now, presence=None):
     five_stop = FIVE_STOP_HIGH if catching_up or mode == 'away' else FIVE_STOP
     step = BASE_AGENTS + KP * gap_windows(week, week_reset, now) + KI * integral(history or [], now, week_reset)
     floor = min(FLOOR_MAX, max(0, math.ceil(step)))
-    five_line, hold = None, None
+    five_line, hold, hold_kind = None, None, None
     if five is not None:
         elapsed = min(1.0, max(0.0, 1 - (five_reset - now) / WINDOW)) if five_reset is not None else 1.0
         five_line = min(ceiling, five_target) * elapsed
         if five >= ceiling:
-            hold = f'the five-hour window is at its {ceiling:.0f}% ceiling'
+            hold, hold_kind = f'the five-hour window is at its {ceiling:.0f}% ceiling', 'ceiling'
         elif gap <= 0 and five > five_line + PACE_SLACK:
             # The line hold applies only while the week is on or ahead of its line; behind it,
             # the ceiling and the stops on readings are the only limits.
-            hold = f'the five-hour window is ahead of its line ({five_line:.0f}%)'
+            hold, hold_kind = f'the five-hour window is ahead of its line ({five_line:.0f}%)', 'line'
     if per_window <= 0:
-        hold = 'the week is used up'
+        hold, hold_kind = 'the week is used up', 'week'
     if hold:
         floor = 0
     return {'week': week, 'line': line, 'gap': gap, 'windows_left': windows_left(week_reset, now),
             'budget': per_window, 'rate': rate, 'rate_source': source, 'five_target': five_target,
             'catching_up': catching_up, 'mode': mode, 'ceiling': ceiling, 'five_stop': five_stop,
-            'five': five, 'five_line': five_line, 'hold': hold, 'agents_floor': floor,
-            'agents_ceiling': 0 if hold else min(FLOOR_MAX, floor + AGENT_SPAN)}
+            'five': five, 'five_line': five_line, 'hold': hold, 'hold_kind': hold_kind,
+            'agents_floor': floor, 'agents_ceiling': 0 if hold else min(FLOOR_MAX, floor + AGENT_SPAN)}
+
+
+def hold_lifts_at(record, history, now, presence=None):
+    """When the plan's hold lifts, in Unix seconds, if no agent adds to the five-hour meter; None
+    when the plan does not hold (or has no plan) or the time cannot be known (no reset time).
+
+    - The week is used up: the seven-day reset.
+    - The five-hour window at its ceiling: the five-hour reset.
+    - The five-hour window ahead of its line: the moment the line, min(ceiling, five-hour
+      target) x the window's elapsed share, comes within PACE_SLACK of the reading, that is,
+      when the elapsed share reaches (five - PACE_SLACK) / min(ceiling, five-hour target),
+      or earlier if the week falls behind its target line first (which ends the line hold);
+      never later than the five-hour reset. The target is taken as it stands now; it grows
+      slowly as the windows left shrink, so the hold can lift a few minutes earlier."""
+    plan = pace_plan(record, history, now, presence)
+    if not plan or not plan['hold']:
+        return None
+    if plan['hold_kind'] == 'week':
+        return live(record, 'seven_day', now)[1]
+    five_reset = live(record, 'five_hour', now)[1]
+    if five_reset is None:
+        return None
+    if plan['hold_kind'] != 'line':
+        return int(five_reset)
+    pace = min(plan['ceiling'], plan['five_target'])
+    if pace <= 0:
+        return int(five_reset)
+    share = (plan['five'] - PACE_SLACK) / pace
+    lifts = five_reset - WINDOW * (1 - share) if share < 1 else five_reset
+    week_reset = live(record, 'seven_day', now)[1]
+    if week_reset is not None:
+        # The week's target line passes the week's reading (gap above 0) at this moment.
+        behind = week_reset - WEEK * (1 - plan['week'] / WEEK_AIM)
+        lifts = min(lifts, behind)
+    return int(min(five_reset, max(now, lifts)))
 
 
 def five_stop_for(plan, presence, five_reset):
