@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # The hook reads usage.json from the state directory; the tests never read the real one.
 STATE_HOME = tempfile.mkdtemp()
@@ -1455,3 +1456,136 @@ class WaitingApprovalsTest(unittest.TestCase):
         self.assertEqual(hook.waited_text(45 * 60), 'waiting 45 min')
         self.assertEqual(hook.waited_text(19 * 3600 + 59), 'waiting 19 h')
         self.assertEqual(hook.waited_text(None), 'waiting since an unknown time')
+
+
+def prompt(text, uuid=None, stamp=None):
+    """The operator's prompt with the uuid and timestamp Claude Code records."""
+    data = json.loads(tagged(text, 'human', 'human'))
+    if uuid:
+        data['uuid'] = uuid
+    if stamp:
+        data['timestamp'] = stamp
+    return json.dumps(data)
+
+
+TICK = tagged('Pace check (dispatcher tick):\n1. Compute the pace.', turn_origin='scheduled', meta=True)
+
+
+class FakePopen:
+    """A stand-in for subprocess.Popen that answers like the lookup and counts its calls."""
+    calls = []
+
+    def __init__(self, args, cwd=None, **_):
+        FakePopen.calls.append((os.path.basename(cwd), args))
+        self.repo = os.path.basename(cwd)
+        self.returncode = 0
+
+    def communicate(self, timeout=None):
+        return (INFRA_JSON if self.repo == 'russetleaf-infra' else '[]'), ''
+
+
+class WaitingOncePerPromptTest(unittest.TestCase):
+    """The lookup runs at most once per operator message (the operator's answer "A as refined",
+    2026-12-30); nothing is run: subprocess.Popen is replaced."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        for repo in ('russetleaf-docs', 'russetleaf-infra'):
+            os.makedirs(os.path.join(self.root, repo, '.git'))
+        self.saved = hook.CLONE_ROOT, hook.AGENT_GH
+        hook.CLONE_ROOT = self.root
+        hook.AGENT_GH = os.path.join(self.root, 'lookup')
+        Path(hook.AGENT_GH).write_text('#!/bin/sh\nexit 99\n', encoding='utf-8')
+        os.chmod(hook.AGENT_GH, 0o755)
+        FakePopen.calls = []
+        patcher = mock.patch.object(hook.subprocess, 'Popen', FakePopen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.cache = Path(hook.state_path(hook.WAITING_CACHE))
+        self.cache.unlink(missing_ok=True)
+
+    def tearDown(self):
+        hook.CLONE_ROOT, hook.AGENT_GH = self.saved
+        self.cache.unlink(missing_ok=True)
+
+    def decide(self, path, now=NOW):
+        return hook.decide({'last_assistant_message': 'Done.', 'transcript_path': path}, now=now)
+
+    def lookups(self):
+        return len(FakePopen.calls) // 2  # one call per clone, two clones
+
+    def write(self, path, lines):
+        Path(path).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+    def test_first_stop_looks_up_and_saves(self):
+        path = transcript([prompt('go', uuid='u-1')])
+        result = self.decide(path)
+        self.assertIn(INFRA_URL, result['reason'])
+        self.assertEqual(self.lookups(), 1)
+        saved = json.loads(self.cache.read_text(encoding='utf-8'))
+        self.assertEqual(saved['key'], f'{path}#u-1')
+        self.assertEqual(saved['runs'][0]['id'], INFRA_RUN)
+
+    def test_bounce_reuses_the_result(self):
+        lines = [prompt('go', uuid='u-1')]
+        path = transcript(lines)
+        self.decide(path)
+        self.write(path, lines + [reply_entry('Done.'), HOOK_FEEDBACK])
+        result = self.decide(path, now=NOW + 60)
+        self.assertEqual(self.lookups(), 1)
+        self.assertIn(INFRA_URL, result['reason'])
+
+    def test_tick_reuses_the_result(self):
+        lines = [prompt('go', uuid='u-1'), reply_entry('Done.')]
+        path = transcript(lines)
+        self.decide(path)
+        self.write(path, lines + [TICK])
+        result = self.decide(path, now=NOW + 600)
+        self.assertEqual(self.lookups(), 1)
+        self.assertIn(INFRA_URL, result['reason'])
+
+    def test_new_operator_prompt_looks_up_again(self):
+        lines = [prompt('go', uuid='u-1'), reply_entry('Done.'), TICK]
+        path = transcript(lines)
+        self.decide(path)
+        self.write(path, lines + [reply_entry('Tick.'), prompt('next', uuid='u-2')])
+        self.decide(path)
+        self.assertEqual(self.lookups(), 2)
+        self.assertEqual(json.loads(self.cache.read_text(encoding='utf-8'))['key'], f'{path}#u-2')
+
+    def test_timestamp_keys_a_prompt_with_no_uuid(self):
+        path = transcript([prompt('go', stamp='2026-12-30T15:00:00Z')])
+        self.assertEqual(hook.prompt_key(path), f'{path}#2026-12-30T15:00:00Z')
+
+    def test_reused_wait_measured_again(self):
+        lines = [prompt('go', uuid='u-1')]
+        path = transcript(lines)
+        self.decide(path)
+        self.write(path, lines + [reply_entry('Done.'), HOOK_FEEDBACK])
+        result = self.decide(path, now=NOW + 2 * 3600)
+        self.assertEqual(self.lookups(), 1)
+        self.assertIn('waiting 21 h', result['reason'])
+
+    def test_warnings_reused_too(self):
+        lines = [prompt('go', uuid='u-1')]
+        path = transcript(lines)
+        os.remove(hook.AGENT_GH)
+        self.assertIn('is not installed', self.decide(path)['systemMessage'])
+        Path(hook.AGENT_GH).write_text('#!/bin/sh\nexit 99\n', encoding='utf-8')
+        os.chmod(hook.AGENT_GH, 0o755)
+        self.write(path, lines + [reply_entry('Done.'), HOOK_FEEDBACK])
+        self.assertIn('is not installed', self.decide(path)['systemMessage'])
+        self.assertEqual(len(FakePopen.calls), 0)
+
+    def test_no_transcript_looks_up_every_time_and_saves_nothing(self):
+        hook.decide({'last_assistant_message': 'Done.'}, now=NOW)
+        hook.decide({'last_assistant_message': 'Done.'}, now=NOW)
+        self.assertEqual(self.lookups(), 2)
+        self.assertFalse(self.cache.exists())
+
+    def test_unreadable_cache_looks_up_again(self):
+        path = transcript([prompt('go', uuid='u-1')])
+        self.cache.parent.mkdir(parents=True, exist_ok=True)
+        self.cache.write_text('not json', encoding='utf-8')
+        self.decide(path)
+        self.assertEqual(self.lookups(), 1)

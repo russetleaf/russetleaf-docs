@@ -151,7 +151,18 @@ check", "Writing each step"); checked on every reply:
   (Claude Code's `systemMessage`) naming the repo and the cause instead. Not checked: that the
   reply names how long a run has waited, and runs in repos outside the five (decision log,
   2026-12-30: apply run #42 in russetleaf-infra waited about 19 hours unreported and blocked
-  the next apply through its concurrency group).
+  the next apply through its concurrency group). The lookup runs at most once per operator
+  message (the operator's answer "A as refined", 2026-12-30): its result (the runs with their
+  creation times, and the warnings) is saved to ~/.local/state/russetleaf/waiting-runs.json
+  (WAITING_CACHE) with a key made of the transcript's path and the operator prompt's entry
+  (its uuid, or its timestamp when it has none), and a later Stop with the same key (a reply
+  sent back and written again in the same turn, or a dispatcher "Pace check" tick, which is a
+  scheduled meta entry and never an operator prompt) reuses the saved result, with each wait
+  measured again from the run's creation time, instead of calling rl-agent-gh again. A Stop
+  with no readable transcript, or no operator prompt in it, runs the lookup and saves nothing.
+  A cache that cannot be read or written only costs a fresh lookup. Not guarded: an agent can
+  write the cache, as it can edit the hook, so a forged cache could hide a run until the next
+  operator message.
 
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
@@ -1275,6 +1286,8 @@ CLONE_ROOT = os.path.join(os.path.expanduser('~'), 'GitHub')
 AGENT_GH = os.path.join(os.path.expanduser('~'), '.local', 'bin', 'rl-agent-gh')
 WAITING_TIMEOUT = 6
 WAITING_FIELDS = 'databaseId,url,createdAt,workflowName'
+# The last lookup's result and the operator prompt it belongs to, in ~/.local/state/russetleaf/.
+WAITING_CACHE = 'waiting-runs.json'
 WAITING_REASON = (
     'GitHub Actions runs are waiting for a deployment approval and are not listed: {runs}. '
     'CLAUDE.md ("State files", open-items.md): a run waiting for an approval (an environment with '
@@ -1323,7 +1336,7 @@ def parse_runs(repo, out, now):
             continue
         created = created_seconds(item.get('createdAt'))
         runs.append({'repo': repo, 'id': item['databaseId'], 'url': str(item.get('url') or ''),
-                     'workflow': str(item.get('workflowName') or ''),
+                     'workflow': str(item.get('workflowName') or ''), 'created': created,
                      'waited': None if created is None else now - created})
     return runs
 
@@ -1375,6 +1388,65 @@ def waiting_runs(now):
             warnings.append(f'{repo}: rl-agent-gh gave no JSON list')
             continue
         runs += found
+    return runs, warnings
+
+
+def state_path(name):
+    """A file in ~/.local/state/russetleaf/."""
+    return os.path.join(str(usage.STATE_DIR), name) if usage is not None \
+        else os.path.expanduser(os.path.join('~/.local/state/russetleaf', name))
+
+
+def prompt_key(path):
+    """The key of the operator's last prompt in the transcript: its path and the prompt entry's
+    uuid (or timestamp), or None when the transcript cannot be read or holds no operator prompt.
+    Scheduled ticks and hook feedback are meta entries, never operator prompts."""
+    if not path:
+        return None
+    key = None
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(entry, dict) and input_kind(entry) == 'operator':
+                    mark = entry.get('uuid') or entry.get('timestamp')
+                    key = f'{path}#{mark}' if isinstance(mark, str) and mark else None
+    except OSError:
+        return None
+    return key
+
+
+def cached_waiting_runs(path, now):
+    """waiting_runs(now), run at most once per operator message (the operator's answer "A as
+    refined", 2026-12-30): a Stop with the same prompt key as the saved result reuses it, with
+    each wait measured again from the run's creation time."""
+    key = prompt_key(path)
+    cache = state_path(WAITING_CACHE)
+    if key is not None:
+        try:
+            with open(cache, encoding='utf-8') as f:
+                saved = json.load(f)
+            if isinstance(saved, dict) and saved.get('key') == key \
+                    and isinstance(saved.get('runs'), list) and isinstance(saved.get('warnings'), list):
+                runs = [dict(run, waited=None if not isinstance(run.get('created'), (int, float))
+                             else now - run['created'])
+                        for run in saved['runs'] if isinstance(run, dict) and 'id' in run]
+                return runs, [str(w) for w in saved['warnings']]
+        except (OSError, ValueError):
+            pass
+    runs, warnings = waiting_runs(now)
+    if key is not None:
+        try:
+            os.makedirs(os.path.dirname(cache), exist_ok=True)
+            temp = f'{cache}.{os.getpid()}.tmp'
+            with open(temp, 'w', encoding='utf-8') as f:
+                json.dump({'key': key, 'checked': now, 'runs': runs, 'warnings': warnings}, f)
+            os.replace(temp, cache)
+        except (OSError, ValueError, TypeError):
+            pass
     return runs, warnings
 
 
@@ -1455,8 +1527,9 @@ def decide(data, now=None):
         problems += pace_problems(reply, path, now, presence)
     warnings = []
     if not quiet:
-        # Runs waiting for an approval, on every operator turn (decision log, 2026-12-30).
-        runs, warnings = waiting_runs(now)
+        # Runs waiting for an approval, at most one lookup per operator message (decision log,
+        # 2026-12-30, "A as refined").
+        runs, warnings = cached_waiting_runs(path, now)
         problems += waiting_problems(reply, runs, open_items_decisions() if runs else None)
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
