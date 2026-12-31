@@ -29,7 +29,7 @@ NIST also says: "When possible, the purge sanitization method should be used ins
 | Device | What it holds | If disposed of without this runbook |
 |---|---|---|
 | A node | Talos's machine configuration (with the cluster's certificates and keys), etcd (every Kubernetes Secret), the database and volumes | The cluster's secrets and the site's data, if the key of the disk encryption is also recovered |
-| The workstation | The SSH and signing key handles, the Git and `gh` sessions, Bitwarden's local copy, downloads | Sessions and files usable to reach the project's accounts |
+| The workstation | The SSH and signing key handles, the Git sessions, any `gh` sign-in an unfinished by-hand job left in the account `rl-operator`, Bitwarden's local copy, downloads | Sessions and files usable to reach the project's accounts |
 | The router | The admin login, the WireGuard private keys and the network's configuration | Remote access to the server network until the keys are replaced |
 | A YubiKey | The FIDO2 credentials of every account it is registered with | A second factor for each account, if its PIN is known |
 | A USB stick | Whatever was copied to it, such as the encrypted `RL-KIT` | The encrypted data, open to offline attack |
