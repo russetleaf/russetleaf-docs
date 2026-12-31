@@ -14,7 +14,9 @@ set -Eeuo pipefail
 #   2 conversation  tools/claude_console.py conversation --follow, for the session pane 1 starts
 #   3 decisions     the Decisions section, the runs waiting for approval and the pace line
 #   4 agents        the background work the hooks reported (background-tasks.json): needs you
-#                   and error first, in reverse video and bold, then running
+#                   and error first, in reverse video and bold, then running; after each drawing
+#                   it sends a desktop notification for a new event when pane 1 is not on
+#                   screen (agents --notify)
 #   5 open items    the whole of open-items.md, scrollable, reloading when it changes
 #
 # A second window, "shell", holds a spare shell. tmux's prefix + z zooms a pane to the full
@@ -334,7 +336,7 @@ function build_session() {
   conversation="${pane_id}"
   # 4 agents and 5 open items: the bottom row in thirds
   tmux_pane "%agents" split-window -h -d -P -F '#{pane_id}' -l 67% -t "${bottom}" -c "${repo}" \
-    watch -c -t -n 5 python3 "${CONSOLE_TOOL}" agents --ansi
+    watch -c -t -n 5 python3 "${CONSOLE_TOOL}" agents --ansi --notify
   agents="${pane_id}"
   tmux_pane "%items" split-window -h -d -P -F '#{pane_id}' -l 50% -t "${agents}" -c "${repo}" \
     python3 "${CONSOLE_TOOL}" openitems

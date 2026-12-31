@@ -5,7 +5,9 @@
 The console keeps the conversation apart from the background work: Claude Code runs in pane 1,
 and this tool draws the other four from the session transcript and the state files in
 ~/.local/state/russetleaf/ (quiet-interface decisions 1, 2 and 4, answered 2026-12-31). It makes
-no Claude call, reads no credential and writes to no file, only to its terminal. It starts no
+no Claude call and reads no credential. It writes to its terminal, and only the notifier (agents
+--notify and notify, below) writes a file, console-notified.json, and starts processes: tmux
+list-panes, ssh -O check and notify-send, each with a 3-second timeout. Otherwise it starts no
 process of its own; pane 3 calls claude_usage.status_line() and claude_usage.current_presence(),
 which read the usage record, its history, presence.toml and presence-override. current_presence()
 is called with no transcript, so tools/claude_presence.py's idle check returns before its one
@@ -63,8 +65,31 @@ Subcommands:
                 quits with exit code 0. tmux's prefix + z zooms the pane to the full window. With
                 --once, or when the output is not a terminal, it prints the file once.
 
-Exit codes: 0 (also when pane 5 is quit with q or Ctrl+C), 130 when another pane is stopped with
-Ctrl+C, or 2 for a bad option (argparse).
+  notify        The desktop notifications of I1-238, after kmux's alerts, which skip "the alert
+                when the work is already on your screen" (https://kiro.dev/blog/kmux-and-themes/).
+                Pane 4 runs the check after each drawing (agents --notify, every 5 seconds), so
+                it lives and ends with the console and needs no process of its own. One check
+                reads four events: a usage stop (a window whose reading calls for it, by
+                claude_usage.should_stop(), the same rule as the stop itself); the SSH connection
+                closing (the connection-sharing master for git@github.com, which the workstation's
+                ssh_config keeps with ControlMaster, was running at the last check and is not now,
+                by `ssh -O check`, which "check[s] that the master process is running" (ssh(1))
+                and opens no connection); a new first item in open-items.md's Decisions section;
+                and a task in background-tasks.json (version 2) newly marked needs_you. Each new
+                event sends one notify-send notification (critical for a usage stop and the SSH
+                connection, normal otherwise), only when pane 1 ("1 claude") is not the active
+                pane of the work window, that window is not the current one, or no client is
+                attached; an event while pane 1 is on screen is recorded and not sent. What was
+                seen is saved in console-notified.json, so each event notifies once; on the first
+                check (no saved state) nothing is sent and the state is recorded. tmux gives its
+                panes the environment of the shell that started the tmux server, so when that held
+                no DBUS_SESSION_BUS_ADDRESS, notify-send is given the user's session bus,
+                unix:path=$XDG_RUNTIME_DIR/bus (/run/user/<uid>/bus). `notify` runs one check and
+                exits 1 when a notification could not be sent; `notify --test` sends a test
+                notification at once, whatever pane is active.
+
+Exit codes: 0 (also when pane 5 is quit with q or Ctrl+C), 1 when notify cannot send a
+notification, 130 when another pane is stopped with Ctrl+C, or 2 for a bad option (argparse).
 """
 import argparse
 import curses
@@ -705,6 +730,187 @@ def open_items(args):
         return 0
 
 
+# notify ---------------------------------------------------------------------------------------
+
+# I1-238: a desktop notification for what needs the operator, sent only when pane 1 is not on
+# screen, after kmux's alerts, which skip "the alert when the work is already on your screen".
+CONSOLE_SESSION = 'rl-console'
+CONSOLE_WINDOW = 'work'
+CLAUDE_PANE_TITLE = '1 claude'
+NOTIFIED_FILE = 'console-notified.json'
+NOTIFIED_VERSION = 1
+COMMAND_SECONDS = 3
+SSH_HOST = 'git@github.com'
+APP_NAME = 'rl-console'
+
+
+def run_quiet(command, env=None):
+    """(exit code, standard output) of a command with a timeout, or (None, '') when it cannot run."""
+    import subprocess  # here, so the panes that start no process never load it
+    try:
+        res = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                             timeout=COMMAND_SECONDS, env=env, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None, ''
+    return res.returncode, res.stdout
+
+
+def claude_pane_on_screen():
+    """True when pane 1 of rl-console is the active pane of the work window, that window is the
+    session's current window, and a client is attached; False otherwise (no tmux, no session,
+    no client)."""
+    code, out = run_quiet(['tmux', 'list-panes', '-t', f'={CONSOLE_SESSION}:{CONSOLE_WINDOW}', '-F',
+                           '#{session_attached} #{window_active} #{pane_active} #{@rl_title}'])
+    if code != 0:
+        return False
+    for line in out.splitlines():
+        parts = line.split(' ', 3)
+        if len(parts) == 4 and parts[3] == CLAUDE_PANE_TITLE:
+            attached, window_active, pane_active = parts[:3]
+            return attached not in ('', '0') and window_active == '1' and pane_active == '1'
+    return False
+
+
+def ssh_state():
+    """'open' when the SSH connection-sharing master for GitHub runs (ssh -O check, which opens
+    no connection and needs no touch of the security key), 'closed' when it does not, None when
+    ssh cannot be run."""
+    code, _ = run_quiet(['ssh', '-O', 'check', '-o', 'BatchMode=yes', SSH_HOST])
+    if code is None:
+        return None
+    return 'open' if code == 0 else 'closed'
+
+
+def usage_stops(now):
+    """['<window>:<reset>'] for each window whose reading calls for the usage stop now."""
+    if usage is None:
+        return []
+    try:
+        due = usage.should_stop(usage.load(), usage.load_history(), now, usage.threshold_override(),
+                                usage.current_presence(now))
+    except Exception:  # noqa: BLE001 - no notification rather than a stopped pane
+        return []
+    return sorted(f'{name}:{reset}' for name, reset, _, _ in due)
+
+
+def first_decision():
+    """The first ranked item of open-items.md's Decisions section, or None."""
+    try:
+        text = (STATE_DIR / 'open-items.md').read_text(encoding='utf-8')
+    except (OSError, ValueError):
+        return None
+    lines = decisions_section(text)
+    items, _ = decision_items(lines or [], limit=1, chars=500)
+    if not items or re.match(r'^\s*(\d+[a-z0-9]*[.)]|[-*+])\s+None\.?\s*$', items[0]):
+        return None
+    return items[0]
+
+
+def needs_you_tasks():
+    """{'<session>:<task id>': description} for each task that needs the operator (version 2)."""
+    found = tasks_data(read_json(STATE_DIR / 'background-tasks.json'))
+    if found is None:
+        return {}
+    version, sessions = found
+    return {f'{session}:{task.get("id") or task.get("description")}':
+            shorten(task.get('description') or task.get('id') or '', 120)
+            + (f' ({shorten(task["attention_reason"], 120)})' if task.get('attention_reason') else '')
+            for session, _, tasks, _ in sessions for task in tasks
+            if attention_of(task, version) == 'needs_you'}
+
+
+def current_events(now):
+    """What the notifications are about, now: usage stops, the SSH state, the first decision and
+    the agents that need the operator."""
+    return {'usage_stops': usage_stops(now), 'ssh': ssh_state(), 'first_decision': first_decision(),
+            'needs_you': needs_you_tasks()}
+
+
+def new_events(before, now_state):
+    """[(urgency, summary, body)] for what is new since the saved state. With no saved value for
+    a kind (the first run), nothing of that kind is new: the state is only recorded."""
+    events = []
+    if 'usage_stops' in before:
+        for key in now_state['usage_stops']:
+            if key not in before['usage_stops']:
+                window = key.split(':', 1)[0]
+                events.append(('critical', 'RussetLeaf: usage stop',
+                               f'The {window} window calls for the usage stop: the agents stop and '
+                               'restart after its reset.'))
+    if before.get('ssh') == 'open' and now_state['ssh'] == 'closed':
+        events.append(('critical', 'RussetLeaf: SSH connection closed',
+                       'Pushes over SSH wait until the connection is opened again with ssh -T git@github.com.'))
+    if 'first_decision' in before and now_state['first_decision'] \
+            and now_state['first_decision'] != before['first_decision']:
+        events.append(('normal', 'RussetLeaf: new first decision', now_state['first_decision']))
+    if 'needs_you' in before:
+        for key, what in now_state['needs_you'].items():
+            if key not in before['needs_you']:
+                events.append(('normal', 'RussetLeaf: an agent needs you', what))
+    return events
+
+
+def notify_env():
+    """The environment for notify-send: tmux gives its panes the environment of the shell that
+    started the tmux server, so when that held no DBUS_SESSION_BUS_ADDRESS, the user's session bus
+    at $XDG_RUNTIME_DIR/bus (/run/user/<uid>/bus) is named."""
+    env = dict(os.environ)
+    if not env.get('DBUS_SESSION_BUS_ADDRESS'):
+        runtime = env.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'
+        bus = Path(runtime) / 'bus'
+        if bus.exists():
+            env['DBUS_SESSION_BUS_ADDRESS'] = f'unix:path={bus}'
+    return env
+
+
+def send_notification(urgency, summary, body):
+    """Send one desktop notification with notify-send; True when it was sent."""
+    code, _ = run_quiet(['notify-send', f'--app-name={APP_NAME}', f'--urgency={urgency}', summary, body],
+                        env=notify_env())
+    return code == 0
+
+
+def save_notified(state):
+    """Write the notified state through a temporary file in the same folder."""
+    path = STATE_DIR / NOTIFIED_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
+    temp.write_text(json.dumps(dict(state, version=NOTIFIED_VERSION), indent=2) + '\n', encoding='utf-8')
+    temp.replace(path)
+
+
+def notify_check(now):
+    """Send a notification for each new event when pane 1 is not on screen, and save the state,
+    so each event notifies once; an event that happens while pane 1 is on screen is recorded and
+    not sent. An SSH state that cannot be read keeps the saved one. Returns a note for the pane
+    when a notification could not be sent, else None."""
+    saved = read_json(STATE_DIR / NOTIFIED_FILE)
+    before = saved if isinstance(saved, dict) and saved.get('version') == NOTIFIED_VERSION else {}
+    state = current_events(now)
+    if state['ssh'] is None and 'ssh' in before:
+        state['ssh'] = before['ssh']
+    events = new_events(before, state)
+    failed = 0
+    if events and not claude_pane_on_screen():
+        for urgency, summary, body in events:
+            if not send_notification(urgency, summary, body):
+                failed += 1
+    save_notified(state)
+    if failed:
+        return f'Notifications: {failed} could not be sent (notify-send failed or is not installed)'
+    return None
+
+
+def notify_test():
+    """Send one test notification at once, whatever pane is active; exit code 0 when sent."""
+    if send_notification('normal', 'RussetLeaf: console notifications work',
+                         'This test notification came from the console (claude_console.py notify --test).'):
+        print('Test notification sent.')
+        return 0
+    print('The test notification could not be sent: notify-send failed or is not installed.')
+    return 1
+
+
 # main -----------------------------------------------------------------------------------------
 
 def parse_args(argv):
@@ -721,6 +927,10 @@ def parse_args(argv):
     agents = sub.add_parser('agents', help='pane 4: background work')
     agents.add_argument('--ansi', action='store_true',
                         help='mark needs-you and error lines in bold and reverse video (for watch -c)')
+    agents.add_argument('--notify', action='store_true',
+                        help='after drawing, send a desktop notification for each new event (I1-238)')
+    notify = sub.add_parser('notify', help='check for new events and notify once; --test sends a test')
+    notify.add_argument('--test', action='store_true', help='send one test notification and exit')
     items = sub.add_parser('openitems', help='pane 5: open-items.md, scrollable, reloading')
     items.add_argument('--once', action='store_true', help='print the file once and exit')
     items.add_argument('--interval', type=float, default=1.0, help='seconds between checks (default 1)')
@@ -737,6 +947,17 @@ def main(argv=None):
             print(decisions_text(now, width(), height()))
         elif args.command == 'agents':
             print(agents_text(now, width(), ansi=args.ansi))
+            if args.notify:
+                note = notify_check(now)
+                if note:
+                    print(note)
+        elif args.command == 'notify':
+            if args.test:
+                return notify_test()
+            note = notify_check(now)
+            if note:
+                print(note)
+                return 1
         elif args.command == 'openitems':
             return open_items(args)
     except KeyboardInterrupt:

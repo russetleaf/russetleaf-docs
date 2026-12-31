@@ -134,7 +134,7 @@ exit 0"
   [ "${lines[5]}" = "set-option -t =rl-console: mouse on" ]
   [ "${lines[6]}" = "split-window -v -d -P -F #{pane_id} -l 40% -t %1 -c ${REPO} watch -t -n 10 python3 tools/claude_console.py decisions" ]
   [[ "${lines[7]}" == "split-window -h -d -P -F #{pane_id} -l 45% -t %1 -c ${REPO} python3 tools/claude_console.py conversation --follow --repo ${REPO} --session "* ]]
-  [ "${lines[8]}" = "split-window -h -d -P -F #{pane_id} -l 67% -t %2 -c ${REPO} watch -c -t -n 5 python3 tools/claude_console.py agents --ansi" ]
+  [ "${lines[8]}" = "split-window -h -d -P -F #{pane_id} -l 67% -t %2 -c ${REPO} watch -c -t -n 5 python3 tools/claude_console.py agents --ansi --notify" ]
   [ "${lines[9]}" = "split-window -h -d -P -F #{pane_id} -l 50% -t %4 -c ${REPO} python3 tools/claude_console.py openitems" ]
   [ "${lines[10]}" = "set-option -p -t %5 remain-on-exit on" ]
   [ "${lines[11]}" = "select-pane -t %1 -T 1 claude" ]

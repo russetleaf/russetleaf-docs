@@ -336,3 +336,4 @@ kubesec
 Kiro
 kmux(?:'s)?
 tmux(?:'s)?
+libnotify

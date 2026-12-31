@@ -24,12 +24,15 @@ The window `work` has two panes on top, splitting the width about 55 to 45, and 
 | `1 claude` | Claude Code in the fullscreen renderer and focus view: the last prompt, a one-line summary of tool calls and the final reply | `env CLAUDE_CODE_NO_FLICKER=1 claude --session-id <id> --settings '{"viewMode":"focus"}'` | Live |
 | `2 conversation` | The operator's messages and the replies that end them, in New York time; tool calls, task notices and turns started only by agents are left out, and a notice that arrives in the middle of the operator's turn does not hide that turn's reply | `python3 tools/claude_console.py conversation --follow --repo <repo> --session <id>` | Every second |
 | `3 decisions, approvals and pace` | First the usage and pace line of the status bar and the runs waiting for a deployment approval, so they always show; then the first 15 items of the **Decisions** section of `open-items.md`, two lines each when they all fit, otherwise as many as fit the pane, one line each, under `Decisions: first <n> of <m> shown` | `watch -t -n 10 python3 tools/claude_console.py decisions` | Every 10 seconds |
-| `4 agents` | The background work Claude Code last reported to the hooks (`background-tasks.json`), grouped by session when more than one is listed, with how old the list is: each agent as `NEEDS YOU` (stopped and waiting on the operator, in bold reverse video), `ERROR` (ended failed or killed in the last hour, in bold), running or finished, in that order, with the reason under each `NEEDS YOU` and `ERROR` line | `watch -c -t -n 5 python3 tools/claude_console.py agents --ansi` | Every 5 seconds |
+| `4 agents` | The background work Claude Code last reported to the hooks (`background-tasks.json`), grouped by session when more than one is listed, with how old the list is: each agent as `NEEDS YOU` (stopped and waiting on the operator, in bold reverse video), `ERROR` (ended failed or killed in the last hour, in bold), running or finished, in that order, with the reason under each `NEEDS YOU` and `ERROR` line | `watch -c -t -n 5 python3 tools/claude_console.py agents --ansi --notify` | Every 5 seconds |
 | `5 open items` | The whole of `open-items.md`, scrollable; `q` quits it | `python3 tools/claude_console.py openitems` | Reloads when the file changes, keeping the scroll position |
 
 - **Fullscreen and focus view are set for this launch only:** the environment variable `CLAUDE_CODE_NO_FLICKER=1` starts Claude Code in the fullscreen renderer, and `--settings '{"viewMode":"focus"}'` starts it in focus view, which "needs the fullscreen renderer" in the terminal. Neither changes `~/.claude/settings.json`. The console never switches renderers with `/tui fullscreen`, which Claude Code refuses while background work runs ("Cannot switch renderers while work is running in the background", on Claude Code's errors page); Part 2 uses only `/tui` with no argument, which, by the fullscreen page, prints "which renderer is active" and switches nothing.
 - **Pane 2 follows the session pane 1 starts:** the launcher gives Claude Code a new session ID with `--session-id` and passes the same ID, and the clone's path with `--repo`, to the conversation pane.
-- **Pane 4 needs the quiet-interface hooks:** `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, which the clone's `.claude/settings.json` runs on `Stop` and `SubagentStop`; without it, pane 4 shows `no data yet`.
+- **Pane 4 needs the quiet-interface hooks:** `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, which the clone's `.claude/settings.json` runs on `Stop` and `SubagentStop`; without it, pane 4 shows `no data yet`. The `NEEDS YOU` and `ERROR` states come from the file's version 2, which gives each task an `attention` (`null`, `needs_you` or `error`) and an `attention_reason`, and each session a `recent` list of the tasks that ended failed or killed in the last 60 minutes; with a version 1 file, pane 4 shows every task as running.
+- **Desktop notifications, only when pane 1 is not on screen:** after each drawing, pane 4 checks for four events and sends a desktop notification with `notify-send`, as the project's reminders do, for each new one: a usage stop (a window whose reading calls for it, by the same rule as the stop itself), the SSH connection to GitHub closing, a new first item in the **Decisions** section of `open-items.md`, and an agent newly marked `NEEDS YOU`. The usage stop and the SSH connection are sent as critical, which GNOME keeps on screen until dismissed. A notification is sent only when pane 1 is not the active pane of the window `work`, the window `shell` is current, or no terminal is attached; an event that happens while pane 1 is on screen is not sent, then or later. Each event notifies once: what was seen is kept in `~/.local/state/russetleaf/console-notified.json`, and the first check after that file is created sends nothing. The check runs in pane 4, so it starts and ends with the console and needs no process of its own.
+- **How the SSH check works:** the workstation's `~/.ssh/config` keeps one shared connection to GitHub open for 10 minutes after its last use (`ControlMaster auto`, `ControlPersist 10m`; [workstation YubiKey setup](workstation-yubikey.md)). Pane 4 runs `ssh -O check git@github.com`, which, by `ssh(1)`, asks the master process to "check that the master process is running"; it opens no connection and needs no touch of the security key. The notification is sent when the master was running at the last check and is not now.
+- **How the notification reaches the desktop from inside `tmux`:** `notify-send` talks to the desktop over the user's D-Bus session bus, named by `DBUS_SESSION_BUS_ADDRESS`. `tmux` gives its panes the environment of the shell that started the `tmux` server ("When the server is started, tmux copies the environment into the global environment", `tmux(1)`), so a server started from the desktop's terminal passes it on; when it is missing, the console names the session bus at `/run/user/<uid>/bus` (`$XDG_RUNTIME_DIR/bus`).
 - **The settings stay on this session:** mouse mode, the pane titles on the top borders, and `remain-on-exit failed` (a pane whose command fails stays open with its error) are set on `rl-console` only, and `remain-on-exit on` on pane 5 alone, so quitting it with `q` leaves the pane to be started again; `~/.tmux.conf` and the other `tmux` sessions are left alone.
 - **The script** is [`scripts/workstation/rl-console.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/rl-console.sh); `--help` lists its options (`--no-attach`, `--dry-run`, `--test`, `-C` or `--repo`, `--no-color` and `--verbose`). It checks that `tmux` and `claude` are on the `PATH` before it builds anything, since pane 1 is the session's first pane and a pane whose command fails at once would end the session.
 - **`--test` starts a trial session that cannot take over background work:** pane 1's Claude Code gets `--disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor`, so it cannot start a subagent, a monitor or a scheduled task, since by Claude Code's CLI reference "A bare tool name removes the matching tools from Claude's context", and `CLAUDE_CODE_DISABLE_CRON=1`, which, by Claude Code's scheduled-tasks page, disables "the scheduler entirely"; every project hook, the guard hook included, still runs.
@@ -124,7 +127,17 @@ Part 1 checks each of these:
 
     **Expected:** Claude Code moves the running command to the background, as outside `tmux`.
 
-5. Detach, leaving the console running: press `Ctrl+b`, then `d`.
+5. Check that a notification reaches the desktop from inside `tmux`: press `Ctrl+b`, then `n`, to go to the window `shell`, and run:
+
+    ```bash
+    python3 tools/claude_console.py notify --test
+    ```
+
+    **Expected:** the line `Test notification sent.`, and a desktop notification titled `RussetLeaf: console notifications work`. If it says the notification could not be sent, see [If something goes wrong](#if-something-goes-wrong). Press `Ctrl+b`, then `n`, again.
+
+    **Expected:** the window `work` is back, with its five panes.
+
+6. Detach, leaving the console running: press `Ctrl+b`, then `d`.
 
     **Expected:** the shell the console was opened from comes back, with the line `[detached (from session rl-console)]`. Run the script again to attach:
 
@@ -134,15 +147,15 @@ Part 1 checks each of these:
 
     **Expected:** the line `Session rl-console exists; attaching.`, then the five panes as they were, with Claude Code still running in pane 1.
 
-6. Start pane 5 again after quitting it with `q` (or `Ctrl+C`): select pane 5, press `Ctrl+b`, then `:`, type `respawn-pane` and press `Enter`.
+7. Start pane 5 again after quitting it with `q` (or `Ctrl+C`): select pane 5, press `Ctrl+b`, then `:`, type `respawn-pane` and press `Enter`.
 
     **Expected:** before the step, pane 5 shows `Pane is dead` with status 0; after it, the open-items list is back at its top.
 
-7. After `/clear` or a restart of Claude Code in pane 1, point pane 2 at the newest transcript: select pane 2, press `Ctrl+b`, then `:`, type `respawn-pane -k python3 tools/claude_console.py conversation --follow` and press `Enter`.
+8. After `/clear` or a restart of Claude Code in pane 1, point pane 2 at the newest transcript: select pane 2, press `Ctrl+b`, then `:`, type `respawn-pane -k python3 tools/claude_console.py conversation --follow` and press `Enter`.
 
     **Expected:** pane 2 starts again and shows `== session <id> ==` for the newest transcript of the clone; it then looks for a newer transcript every 10 seconds.
 
-8. End the console: in pane 1, type `/exit` and press `Enter`.
+9. End the console: in pane 1, type `/exit` and press `Enter`.
 
     **Expected:** Claude Code exits and pane 1 closes; the other four panes keep the session open, so the terminal stays in `tmux`. Press `Ctrl+b`, then `d`, to detach.
 
@@ -165,6 +178,8 @@ Part 1 checks each of these:
 | `/tui` names the classic renderer | `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` or `CLAUDE_CODE_NO_FLICKER=0` set in the shell starts the classic renderer even with `CLAUDE_CODE_NO_FLICKER=1` (the first row of the fullscreen page's table): unset it, end the console and open it again. In screen reader mode, Claude Code always uses the classic renderer ("In screen reader mode, Claude Code always uses the classic renderer", the fullscreen page) |
 | More flicker in pane 1 than outside `tmux` | Releases of `tmux` through the 3.6 series do not implement synchronized output, as Claude Code's fullscreen page says; Ubuntu 24.04 ships `tmux` 3.4 |
 | Pane 4 stays at `no data yet` | `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, at the next stop of a session or an agent, after Claude Code's first reply. If the file is still missing after a reply, check that the hook is installed (Part 1, step 2), and that `~/.local/state/russetleaf/background-tasks.json` exists with `ls -la ~/.local/state/russetleaf/` |
+| `notify --test` says the notification could not be sent, or pane 4's last line starts `Notifications:` | `notify-send` is missing or cannot reach the desktop's session bus. Check `command -v notify-send` (the package `libnotify-bin`, which `setup-ubuntu.sh` installs) and, in the window `shell`, `echo "${DBUS_SESSION_BUS_ADDRESS}"`, which names `unix:path=/run/user/<uid>/bus` on Ubuntu's desktop; if it names another address, the `tmux` server was started outside the desktop session: end the console, run `tmux kill-server` only when no other `tmux` session is needed, and open the console again from the desktop's terminal |
+| No notification arrives for an event | Pane 1 was on screen when it happened, so it was not sent (by design), or the event was seen before; `~/.local/state/russetleaf/console-notified.json` holds what was seen |
 
 ## References
 
@@ -175,3 +190,7 @@ Part 1 checks each of these:
 - Anthropic: ["Interactive mode"](https://code.claude.com/docs/en/interactive-mode), checked 2026-12-31
 - Anthropic: ["Settings reference"](https://code.claude.com/docs/en/settings-reference), checked 2026-12-31
 - The `tmux` project: the manual page `tmux(1)` of `tmux` 3.4, as Ubuntu 24.04 installs it (`man tmux`), checked 2026-12-31
+- Kiro: ["kmux and themes"](https://kiro.dev/blog/kmux-and-themes/), the alerts that skip work already on screen, checked 2026-12-31
+- libnotify: the manual page `notify-send(1)`, as Ubuntu 24.04 installs it (`man notify-send`), checked 2026-12-31
+- OpenSSH: the manual page `ssh(1)`, the `-O` option, as Ubuntu 24.04 installs it (`man ssh`), checked 2026-12-31
+- procps-ng: the manual page `watch(1)` of `watch` 4.0.4, the `-c` option, which interprets "ANSI color and style sequences" (`man watch`), checked 2026-12-31

@@ -428,6 +428,153 @@ class AgentsAttentionTest(ConsoleTest):
         self.assertIn('\033[1;7m> subagent prep [NEEDS YOU]', res.stdout)
 
 
+class NotifyTest(ConsoleTest):
+    """I1-238: notifications once per event, only when pane 1 is not on screen."""
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+        self.on_screen = False
+        self.ssh_code = 0
+        self.notify_code = 0
+        self.stops = []
+        self.mod.run_quiet = self.fake_run
+        self.mod.usage_stops = lambda now: list(self.stops)
+
+    def fake_run(self, command, env=None):
+        self.calls.append((command, env))
+        if command[0] == 'tmux':
+            pane1 = '1 1 1' if self.on_screen else '1 1 0'
+            return 0, f'{pane1} 1 claude\n1 1 {"0" if self.on_screen else "1"} 2 conversation\n'
+        if command[0] == 'ssh':
+            return self.ssh_code, ''
+        if command[0] == 'notify-send':
+            return self.notify_code, ''
+        return None, ''
+
+    def sent(self):
+        return [c for c, _ in self.calls if c[0] == 'notify-send']
+
+    def decisions(self, first):
+        self.write_state('open-items.md', f'# Open items\n\n## Decisions\n\n1. {first}\n2. Other\n\n## Next\n')
+
+    def waiting(self, ids):
+        tasks = [{'id': i, 'type': 'subagent', 'status': 'running', 'description': f'Task {i}',
+                  'attention': 'needs_you', 'attention_reason': 'a refused command'} for i in ids]
+        self.write_state('background-tasks.json',
+                         {'version': 2, 'sessions': {'s1': {'saved_at': NOW, 'tasks': tasks}}})
+
+    def test_the_first_check_records_and_sends_nothing(self):
+        self.decisions('Brief 300')
+        self.waiting(['a1'])
+        self.assertIsNone(self.mod.notify_check(NOW))
+        self.assertEqual(self.sent(), [])
+        saved = json.loads((self.state / 'russetleaf' / 'console-notified.json').read_text())
+        self.assertEqual(saved['first_decision'], '1. Brief 300')
+        self.assertEqual(saved['ssh'], 'open')
+        self.assertEqual(list(saved['needs_you']), ['s1:a1'])
+
+    def test_each_new_event_notifies_once(self):
+        self.decisions('Brief 300')
+        self.waiting([])
+        self.mod.notify_check(NOW)
+        self.decisions('Brief 301')
+        self.waiting(['a1'])
+        self.stops = ['five-hour:1798510000']
+        self.ssh_code = 255
+        self.mod.notify_check(NOW)
+        sent = self.sent()
+        summaries = [c[3] for c in sent]
+        self.assertEqual(summaries, ['RussetLeaf: usage stop', 'RussetLeaf: SSH connection closed',
+                                     'RussetLeaf: new first decision', 'RussetLeaf: an agent needs you'])
+        self.assertEqual(sent[0][2], '--urgency=critical')
+        self.assertEqual(sent[2][4], '1. Brief 301')
+        self.assertEqual(sent[3][4], 'Task a1 (a refused command)')
+        self.mod.notify_check(NOW + 5)
+        self.assertEqual(len(self.sent()), 4)
+
+    def test_nothing_is_sent_while_pane_1_is_on_screen_and_the_event_is_not_sent_later(self):
+        self.decisions('Brief 300')
+        self.mod.notify_check(NOW)
+        self.on_screen = True
+        self.decisions('Brief 301')
+        self.mod.notify_check(NOW)
+        self.assertEqual(self.sent(), [])
+        self.on_screen = False
+        self.mod.notify_check(NOW)
+        self.assertEqual(self.sent(), [])
+
+    def test_no_session_or_no_tmux_counts_as_not_on_screen(self):
+        self.mod.run_quiet = lambda command, env=None: (None, '') if command[0] == 'tmux' else (0, '')
+        self.assertFalse(self.mod.claude_pane_on_screen())
+        self.mod.run_quiet = lambda command, env=None: (0, '0 1 1 1 claude\n')
+        self.assertFalse(self.mod.claude_pane_on_screen())  # no client attached
+        self.mod.run_quiet = lambda command, env=None: (0, '1 0 1 1 claude\n')
+        self.assertFalse(self.mod.claude_pane_on_screen())  # the shell window is current
+        self.mod.run_quiet = lambda command, env=None: (0, '2 1 1 1 claude\n')
+        self.assertTrue(self.mod.claude_pane_on_screen())
+
+    def test_the_ssh_connection_notifies_only_on_closing(self):
+        self.ssh_code = 255
+        self.mod.notify_check(NOW)
+        self.mod.notify_check(NOW)
+        self.assertEqual(self.sent(), [])  # closed from the start: no change seen
+        self.ssh_code = 0
+        self.mod.notify_check(NOW)
+        self.ssh_code = 255
+        self.mod.notify_check(NOW)
+        self.assertEqual([c[3] for c in self.sent()], ['RussetLeaf: SSH connection closed'])
+
+    def test_an_ssh_state_that_cannot_be_read_keeps_the_saved_one(self):
+        self.mod.notify_check(NOW)
+        self.ssh_code = None
+        self.mod.notify_check(NOW)
+        saved = json.loads((self.state / 'russetleaf' / 'console-notified.json').read_text())
+        self.assertEqual(saved['ssh'], 'open')
+        self.ssh_code = 255
+        self.mod.notify_check(NOW)
+        self.assertEqual(len(self.sent()), 1)
+
+    def test_a_first_decision_of_none_is_not_sent(self):
+        self.decisions('Brief 300')
+        self.mod.notify_check(NOW)
+        self.write_state('open-items.md', '## Decisions\n\n1. None\n')
+        self.mod.notify_check(NOW)
+        self.assertEqual(self.sent(), [])
+
+    def test_a_failed_notification_is_reported(self):
+        self.decisions('Brief 300')
+        self.mod.notify_check(NOW)
+        self.decisions('Brief 301')
+        self.notify_code = 1
+        self.assertIn('could not be sent', self.mod.notify_check(NOW))
+
+    def test_the_session_bus_is_named_when_tmux_gave_none(self):
+        runtime = Path(self.tmp.name) / 'run'
+        runtime.mkdir()
+        (runtime / 'bus').touch()
+        os.environ.pop('DBUS_SESSION_BUS_ADDRESS', None)
+        os.environ['XDG_RUNTIME_DIR'] = str(runtime)
+        self.assertEqual(self.mod.notify_env()['DBUS_SESSION_BUS_ADDRESS'], f'unix:path={runtime}/bus')
+        os.environ['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=/elsewhere'
+        self.assertEqual(self.mod.notify_env()['DBUS_SESSION_BUS_ADDRESS'], 'unix:path=/elsewhere')
+
+    def test_the_test_notification(self):
+        with mock.patch('sys.stdout', new=io.StringIO()) as out:
+            self.assertEqual(self.mod.notify_test(), 0)
+        self.assertIn('Test notification sent', out.getvalue())
+        self.assertEqual(self.sent()[0][-2], 'RussetLeaf: console notifications work')
+
+    def test_usage_stops_come_from_should_stop(self):
+        mod = load_module(str(self.state), str(self.home))
+        fake = mock.Mock()
+        fake.should_stop.return_value = [('five-hour', 1798510000, 0, 'why')]
+        mod.usage = fake
+        self.assertEqual(mod.usage_stops(NOW), ['five-hour:1798510000'])
+        fake.should_stop.side_effect = ValueError('broken')
+        self.assertEqual(mod.usage_stops(NOW), [])
+
+
 class OpenItemsTest(ConsoleTest):
     def test_wrap_indents_list_continuations(self):
         lines = self.mod.wrap_text('12. ' + 'word ' * 20 + '\n\nplain', 30)
