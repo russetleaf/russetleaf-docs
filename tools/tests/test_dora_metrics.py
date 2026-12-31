@@ -90,7 +90,7 @@ class CollectTest(unittest.TestCase):
             f"/repos/{GITOPS}/contents/{tag_file}?ref=g1": kustomization("v1.0.0"),
             f"/repos/{GITOPS}/contents/{tag_file}?ref=g2": kustomization("v1.1.0"),
             # The release compare: three commits, two of them from one pull request.
-            f"/repos/{CODE}/compare/v1.0.0...v1.1.0": {"commits": [
+            f"/repos/{CODE}/compare/v1.0.0...v1.1.0": {"total_commits": 3, "commits": [
                 commit("c1"), commit("c2"), commit("c3")]},
             f"/repos/{CODE}/commits/c1/pulls": [{"number": 40, "merged_at": "2027-03-03T00:00:00Z"}],
             f"/repos/{CODE}/commits/c2/pulls": [{"number": 41, "merged_at": "2027-03-04T00:00:00Z"}],
@@ -314,6 +314,64 @@ class ErrorsAndOrderTest(unittest.TestCase):
 
         self.assertEqual(dm.paged(get, "/x", per_page=2, limit=3), [1, 2, 3, 4, 5, 6])
         self.assertEqual(requested, [1, 2, 3, 4])
+
+    def compare_pages(self, pages, total):
+        """A getter for one compare, answering page n from `pages`, and the pages it was asked."""
+        requested = []
+
+        def get(path):
+            match = re.fullmatch(rf"/repos/{CODE}/compare/v1\.0\.0\.\.\.v1\.1\.0"
+                                 r"\?per_page=(\d+)&page=(\d+)", path)
+            self.assertIsNotNone(match, path)  # every request carries per_page and page
+            requested.append(int(match.group(2)))
+            return {"total_commits": total, "commits": pages.get(requested[-1], [])}
+
+        return get, requested
+
+    def test_compare_pages_through_to_total_commits(self):
+        pages = {1: [commit("c1"), commit("c2")], 2: [commit("c3"), commit("c4")],
+                 3: [commit("c5")]}
+        get, requested = self.compare_pages(pages, total=5)
+        commits = dm.compare_commits(get, CODE, "v1.0.0", "v1.1.0", per_page=2)
+        self.assertEqual([c["sha"] for c in commits], ["c1", "c2", "c3", "c4", "c5"])
+        self.assertEqual(requested, [1, 2, 3])
+
+    def test_compare_stops_at_total_commits_on_a_full_page(self):
+        pages = {1: [commit("c1"), commit("c2")], 2: [commit("c3"), commit("c4")]}
+        get, requested = self.compare_pages(pages, total=4)
+        self.assertEqual(len(dm.compare_commits(get, CODE, "v1.0.0", "v1.1.0", per_page=2)), 4)
+        self.assertEqual(requested, [1, 2])
+
+    def test_compare_cut_short_of_total_commits_raises(self):
+        # GitHub's cap of 250 commits without paging, or any short list: fewer than total.
+        get, _ = self.compare_pages({1: [commit("c1"), commit("c2")], 2: [commit("c3")]},
+                                    total=300)
+        with self.assertRaisesRegex(RuntimeError, "returned 3 of its 300 commits"):
+            dm.compare_commits(get, CODE, "v1.0.0", "v1.1.0", per_page=2)
+
+    def test_compare_past_the_page_limit_raises(self):
+        get, _ = self.compare_pages({n: [commit(f"c{n}a"), commit(f"c{n}b")]
+                                     for n in range(1, 10)}, total=18)
+        with self.assertRaisesRegex(RuntimeError, "returned 6 of its 18 commits"):
+            dm.compare_commits(get, CODE, "v1.0.0", "v1.1.0", per_page=2, limit=3)
+
+    def test_compare_without_total_commits_raises(self):
+        get = lambda path: {"commits": [commit("c1")]}  # noqa: E731
+        with self.assertRaisesRegex(RuntimeError, "no total_commits"):
+            dm.compare_commits(get, CODE, "v1.0.0", "v1.1.0")
+
+    def test_changes_between_reads_every_page(self):
+        pages = {n: [commit(f"c{n}")] * 100 for n in (1, 2)}
+        pages[3] = [commit("c3")]
+        get, requested = self.compare_pages(pages, total=201)
+        pulls = {f"/repos/{CODE}/commits/c{n}/pulls": [] for n in (1, 2, 3)}
+
+        def routed(path):
+            return pulls[path] if path in pulls else get(path)
+
+        changes = dm.changes_between(routed, CODE, "v1.0.0", "v1.1.0")
+        self.assertEqual(requested, [1, 2, 3])
+        self.assertEqual(len(changes), 201)  # commits with no pull request count one each
 
     def test_previous_deployment_is_the_latest_by_time(self):
         # Merged 80 then 81, but 81's record comes first: by time, 80 is the last in March.

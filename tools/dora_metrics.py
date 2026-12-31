@@ -157,13 +157,40 @@ def record_time(get, repo, sha):
     return iso(min(times)) if times else None
 
 
+def compare_commits(get, repo, base, head, per_page=100, limit=50):
+    """Every commit of GitHub's compare of two refs, page by page.
+
+    GitHub's "Compare two commits" endpoint limits its list to 250 commits when called without
+    `per_page` or `page`, and says to "use a query parameter (per_page or page) to paginate the
+    results"; its response is an object whose `total_commits` gives the whole count. So every
+    request carries both parameters, pages are read until `total_commits` commits are in hand,
+    and a list that ends short of `total_commits`, or a response without it, raises rather than
+    return changes cut short."""
+    commits, total = [], None
+    for page in range(1, limit + 1):
+        compare = get(f"/repos/{repo}/compare/{base}...{head}?per_page={per_page}&page={page}")
+        if total is None:
+            total = compare.get("total_commits")
+            if not isinstance(total, int):
+                raise RuntimeError(f"{repo}: the compare of {base}...{head} gave no "
+                                   f"total_commits, so its commit list cannot be checked whole")
+        batch = compare.get("commits", [])
+        commits.extend(batch)
+        if len(commits) >= total or len(batch) < per_page:
+            break
+    if len(commits) != total:
+        raise RuntimeError(f"{repo}: the compare of {base}...{head} returned {len(commits)} of "
+                           f"its {total} commits; the changes would be incomplete, so no metrics "
+                           f"are computed from them")
+    return commits
+
+
 def changes_between(get, code_repo, previous_tag, tag):
     """The code repo's pull requests between two release tags, each with its first commit."""
     if not tag or not previous_tag or previous_tag == tag:
         return []
-    compare = get(f"/repos/{code_repo}/compare/{previous_tag}...{tag}")
     changes, seen = [], set()
-    for commit in compare.get("commits", []):
+    for commit in compare_commits(get, code_repo, previous_tag, tag):
         pull = pull_for_commit(get, code_repo, commit["sha"])
         if pull is None:
             # A commit with no pull request counts as its own change.
