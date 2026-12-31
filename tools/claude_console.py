@@ -11,9 +11,13 @@ Subcommands:
 
   conversation  Pane 2. The operator's messages and the replies that end them, from the
                 session transcript, skipping tool calls, task notices and turns started only by
-                agents (the open-items hook's input_kind() decides which inputs are the
-                operator's). A reply is the text of an assistant message whose stop reason is
-                end_turn, so a reply sent back by a Stop hook and written again shows both parts.
+                agents. Turns are classified as tools/claude_open_items_hook.py does (its
+                input_kind() and REPLY_ENDS): a turn is every input since the last reply ended,
+                and it is the operator's when any of those inputs is an operator message, so a
+                task notice arriving in the middle of the operator's turn does not hide its
+                reply. A reply is the text of an assistant message whose stop reason is end_turn
+                or stop_sequence; a reply sent back by a Stop hook and written again, with no new
+                input in between, belongs to the same turn and shows both parts.
                 Times are New York time. With --follow it keeps reading the transcript as it
                 grows, once a second. The transcript is
                 ~/.claude/projects/<repo path, each character other than a letter or digit
@@ -27,20 +31,22 @@ Subcommands:
                 long each has waited; and the status line's usage and pace line
                 (claude_usage.status_line()).
   agents        Pane 4 (under `watch`). The background work Claude Code reported to the hooks,
-                from background-tasks.json (written by tools/claude_tasks_hook.py on Stop and
-                SubagentStop): one line per task (type, agent type, status, description), the
-                session's scheduled wakeups, how old the list is, and the last five finished
-                tasks when the file keeps them. The file holds the Stop input's
-                `background_tasks` and `session_crons` arrays
-                (https://code.claude.com/docs/en/hooks#stop-input), as a list or under those
-                keys; "no data yet" when it is missing.
+                from background-tasks.json, written by tools/claude_tasks_hook.py on Stop and
+                SubagentStop in the form {"version": 1, "sessions": {<session id>: {"saved_at":
+                <Unix seconds>, "event": ..., "tasks": [...]}}}: one line per task (type, agent
+                type, status, description), grouped by session when more than one session is
+                listed, and how old the list is (the newest saved_at). The file keeps no
+                scheduled wakeups and no finished tasks, so the pane shows neither. "no data yet"
+                when the file is missing or not in that form (until the hook is merged and has
+                run).
   openitems     Pane 5. The whole of open-items.md in a scrollable viewer that reloads the file
                 when it changes and keeps the scroll position: arrow keys, j and k, Page Up and
-                Page Down, space and b, g and G (top and end), and the mouse wheel. tmux's
-                prefix + z zooms the pane to the full window. With --once, or when the output is
-                not a terminal, it prints the file once.
+                Page Down, space and b, g and G (top and end), and the mouse wheel; q or Ctrl+C
+                quits with exit code 0. tmux's prefix + z zooms the pane to the full window. With
+                --once, or when the output is not a terminal, it prints the file once.
 
-Exit codes: 0, or 2 for a bad option (argparse).
+Exit codes: 0 (also when pane 5 is quit with q or Ctrl+C), 130 when another pane is stopped with
+Ctrl+C, or 2 for a bad option (argparse).
 """
 import argparse
 import curses
@@ -87,9 +93,8 @@ NEXT_H2 = re.compile(r'^##\s')
 ITEM = re.compile(r'^\s*(\d+[a-z0-9]*[.)]|[-*+])\s')
 MAX_DECISIONS = 15
 
-# agents
-FINISHED_SHOWN = 5
-TIME_KEYS = ('updated', 'updated_at', 'written_at', 'saved_at', 'checked')
+# agents: the shape tools/claude_tasks_hook.py writes
+TASKS_VERSION = 1
 
 
 # Shared ---------------------------------------------------------------------------------------
@@ -185,11 +190,20 @@ def content_text(content):
     return REMINDER.sub('', '\n'.join(p for p in parts if isinstance(p, str))).strip()
 
 
+REPLY_ENDS = getattr(hook, 'REPLY_ENDS', None) or {'end_turn', 'stop_sequence'}
+
+
 class Conversation:
-    """Turns transcript entries into the conversation pane's messages."""
+    """Turns transcript entries into the conversation pane's messages.
+
+    A turn is every input since the last reply ended (the open-items hook's turn_inputs(), read
+    forward); it is the operator's when any of its inputs is the operator's (the reverse of the
+    hook's agent_turn()). A reply that ends with no input after it leaves the turn open, so a
+    reply sent back by a Stop hook and written again counts in the same turn."""
 
     def __init__(self):
-        self.turn = None  # 'operator', 'agent' or None before the first input seen
+        self.operator_turn = False  # an operator input seen in this turn
+        self.ended = True  # a reply ended and no input came since (or nothing read yet)
 
     def feed(self, entry):
         """A message ('operator' or 'reply', Unix time or None, text) for an entry, or None."""
@@ -198,15 +212,20 @@ class Conversation:
         kind = kind_of(entry)
         when = stamp_seconds(entry.get('timestamp'))
         if kind is not None:
-            self.turn = kind
+            if self.ended:  # the first input after a reply starts a new turn
+                self.operator_turn, self.ended = False, False
             if kind == 'operator':
+                self.operator_turn = True
                 text = content_text((entry.get('message') or {}).get('content'))
                 return ('operator', when, text) if text else None
             return None
-        if entry.get('type') != 'assistant' or self.turn != 'operator':
+        if entry.get('type') != 'assistant':
             return None
         message = entry.get('message') or {}
-        if message.get('stop_reason') != 'end_turn':
+        if message.get('stop_reason') not in REPLY_ENDS:
+            return None
+        self.ended = True
+        if not self.operator_turn:
             return None
         text = content_text(message.get('content'))
         return ('reply', when, text) if text else None
@@ -381,17 +400,20 @@ def decisions_text(now, cols):
 # agents ---------------------------------------------------------------------------------------
 
 def tasks_data(data):
-    """(running, crons, finished, updated) from background-tasks.json in any of its forms."""
-    if isinstance(data, list):
-        return [t for t in data if isinstance(t, dict)], [], [], None
-    if not isinstance(data, dict):
+    """[(session id, saved_at, tasks)], newest first, from background-tasks.json as
+    tools/claude_tasks_hook.py writes it, or None when the file is not in that form."""
+    if not isinstance(data, dict) or not isinstance(data.get('sessions'), dict):
         return None
-    running = data.get('background_tasks', data.get('tasks', []))
-    crons = data.get('session_crons', data.get('crons', []))
-    finished = data.get('finished', data.get('recent', []))
-    updated = next((stamp_seconds(data[k]) for k in TIME_KEYS if k in data), None)
-    keep = (lambda xs: [x for x in xs if isinstance(x, dict)] if isinstance(xs, list) else [])
-    return keep(running), keep(crons), keep(finished), updated
+    sessions = []
+    for session, entry in data['sessions'].items():
+        if not isinstance(entry, dict):
+            continue
+        saved = stamp_seconds(entry.get('saved_at'))
+        tasks = entry.get('tasks')
+        tasks = [t for t in tasks if isinstance(t, dict)] if isinstance(tasks, list) else []
+        sessions.append((str(session), saved, tasks))
+    sessions.sort(key=lambda s: s[1] or 0, reverse=True)
+    return sessions
 
 
 def task_line(task, cols):
@@ -408,34 +430,26 @@ def task_line(task, cols):
 def agents_text(now, cols):
     """Pane 4's text."""
     path = STATE_DIR / 'background-tasks.json'
-    parsed = tasks_data(read_json(path))
-    if parsed is None:
-        return f'Background work: {NO_DATA} ({path.name} is written at the next stop of the session or an agent)'
-    running, crons, finished, updated = parsed
-    if updated is None:
-        try:
-            updated = path.stat().st_mtime
-        except OSError:
-            updated = None
-    when = f', listed {age_text(now - updated)} ago' if updated is not None else ''
+    sessions = tasks_data(read_json(path))
+    if sessions is None:
+        return (f'Background work: {NO_DATA} ({path.name} is written by tools/claude_tasks_hook.py '
+                'at the next stop of the session or an agent, once that hook is merged)')
+    running = [task for _, _, tasks in sessions for task in tasks]
+    newest = next((saved for _, saved, _ in sessions if saved is not None), None)
+    when = f', listed {age_text(now - newest)} ago' if newest is not None else ''
     by_type = {}
     for task in running:
-        by_type[task.get('agent_type') or task.get('type') or '?'] = by_type.get(
-            task.get('agent_type') or task.get('type') or '?', 0) + 1
+        name = task.get('agent_type') or task.get('type') or '?'
+        by_type[name] = by_type.get(name, 0) + 1
     counts = ', '.join(f'{n} {name}' for name, n in sorted(by_type.items()))
     out = [f'Background work: {len(running)} running' + (f' ({counts})' if counts else '') + when]
-    out += [task_line(t, cols) for t in running]
-    if crons:
-        out.append('')
-        out.append(f'Scheduled wakeups: {len(crons)}')
-        for cron in crons:
-            kind = 'recurring' if cron.get('recurring') else 'one-shot'
-            head = f'- {cron.get("schedule", "?")} ({kind}) '
-            out.append(head + shorten(cron.get('prompt') or '', max(10, cols - len(head))))
-    if finished:
-        out.append('')
-        out.append('Finished (last five):')
-        out += [task_line(t, cols) for t in finished[-FINISHED_SHOWN:]]
+    if len(sessions) == 1:
+        out += [task_line(t, cols) for t in sessions[0][2]]
+        return '\n'.join(out)
+    for session, saved, tasks in sessions:
+        age = f', listed {age_text(now - saved)} ago' if saved is not None else ''
+        out.append(f'Session {session[:8]}: {len(tasks)} running{age}')
+        out += [task_line(t, cols) for t in tasks]
     return '\n'.join(out)
 
 
@@ -477,6 +491,14 @@ def file_text(path):
         return Path(path).read_text(encoding='utf-8', errors='replace')
     except OSError:
         return f'{NO_DATA}: {path} does not exist yet'
+
+
+QUIT_KEYS = (ord('q'), ord('Q'))
+
+
+def is_quit(key):
+    """True for a key that quits the viewer."""
+    return key in QUIT_KEYS
 
 
 def scroll(top, key, height, total):
@@ -521,10 +543,12 @@ def viewer(stdscr, path, interval):
         end = min(len(lines), top + height)
         status = (f' {Path(path).name} · reloaded {datetime.fromtimestamp(loaded, NEW_YORK):%H:%M:%S} · '
                   f'lines {top + 1 if lines else 0}-{end} of {len(lines)} · arrows, PgUp/PgDn, g/G, wheel · '
-                  'prefix+z zooms')
+                  'q quits · prefix+z zooms')
         stdscr.addnstr(rows - 1, 0, status.ljust(cols - 1), cols - 1, curses.A_REVERSE)
         stdscr.refresh()
         ch = stdscr.getch()
+        if is_quit(ch):
+            return 0
         if ch == curses.KEY_MOUSE:
             try:
                 _, _, _, _, state = curses.getmouse()
@@ -541,8 +565,10 @@ def open_items(args):
     if args.once or not sys.stdout.isatty():
         print(file_text(path))
         return 0
-    curses.wrapper(viewer, path, args.interval)
-    return 0
+    try:
+        return curses.wrapper(viewer, path, args.interval) or 0
+    except KeyboardInterrupt:  # Ctrl+C quits like q
+        return 0
 
 
 # main -----------------------------------------------------------------------------------------

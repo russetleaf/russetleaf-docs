@@ -18,8 +18,11 @@ set -Eeuo pipefail
 #
 # A second window, "shell", holds a spare shell. tmux's prefix + z zooms a pane to the full
 # window and back. Mouse mode, the pane titles on the top borders and remain-on-exit failed (a
-# pane whose command fails stays open with its error) are set on this session only; ~/.tmux.conf
-# is left alone. A second run attaches to the session and changes nothing.
+# pane whose command fails stays open with its error) are set on this session only, and
+# remain-on-exit on for pane 5, so quitting it with q leaves the pane for respawn-pane;
+# ~/.tmux.conf is left alone. Claude Code must be on PATH before the session is built, since
+# pane 1 is the session's first pane and a pane that exits at once would end the session before
+# remain-on-exit is set. A second run attaches to the session and changes nothing.
 #
 # This program is licensed under the terms of the GNU General Public License v3.0.
 
@@ -43,7 +46,7 @@ function init_script() {
 
   # Exit codes (any other non-zero code is that of a failed command)
   readonly ERR_USAGE=64   # Invalid option or missing argument
-  readonly ERR_NO_TMUX=69 # tmux is not installed
+  readonly ERR_NO_TMUX=69 # tmux or Claude Code (claude) is not installed
   readonly ERR_CONFIG=78  # The repo is not a russetleaf-docs clone with the console tool
 
   # Global variables
@@ -127,14 +130,16 @@ Available options:
 Exit codes:
   0    Success
   64   Invalid option or missing argument
-  69   tmux is not installed (scripts/workstation/setup-ubuntu.sh installs it)
+  69   tmux or Claude Code (claude) is not installed or not on PATH
+       (scripts/workstation/setup-ubuntu.sh installs both)
   78   The repo is not a russetleaf-docs clone with ${CONSOLE_TOOL}
   Any other non-zero code is that of the command that failed.
 EOF
 }
 
 ########################################
-# Check that tmux is installed and the repo holds the console tool (not in a dry run)
+# Check that tmux and Claude Code are installed and the repo holds the console tool (not in a
+# dry run)
 # Globals:
 #   dry_run, repo, CONSOLE_TOOL, ERR_NO_TMUX, ERR_CONFIG (read)
 # Arguments:
@@ -146,6 +151,9 @@ function check_requirements() {
   fi
   if ! command -v tmux >/dev/null 2>&1; then
     die "${ERR_NO_TMUX}" "tmux is not installed; run scripts/workstation/setup-ubuntu.sh"
+  fi
+  if ! command -v claude >/dev/null 2>&1; then
+    die "${ERR_NO_TMUX}" "Claude Code (claude) is not on PATH; run scripts/workstation/setup-ubuntu.sh, or open a new terminal if it was just installed"
   fi
   if [[ ! -f "${repo}/${CONSOLE_TOOL}" ]]; then
     die "${ERR_CONFIG}" "${repo} has no ${CONSOLE_TOOL}; give the russetleaf-docs clone with --repo"
@@ -226,7 +234,9 @@ function new_session_id() {
 }
 
 ########################################
-# The terminal's size, or the default when there is no terminal
+# The terminal's size, or the default when there is no terminal. It runs in a process
+# substitution, whose standard output is a pipe, so the terminal is looked for on standard input
+# and standard error, which stty reads
 # Globals:
 #   DEFAULT_COLS, DEFAULT_LINES (read)
 # Arguments:
@@ -237,8 +247,12 @@ function new_session_id() {
 function terminal_size() {
   local size=""
 
-  if [[ -t 1 ]] && command -v stty >/dev/null 2>&1; then
-    size="$(stty size 2>/dev/null </dev/tty || true)"
+  if command -v stty >/dev/null 2>&1; then
+    if [[ -t 0 ]]; then
+      size="$(stty size 2>/dev/null || true)"
+    elif [[ -t 2 ]]; then
+      size="$(stty size <&2 2>/dev/null || true)"
+    fi
   fi
   if [[ "${size}" =~ ^([0-9]+)\ ([0-9]+)$ && "${BASH_REMATCH[1]}" -gt 0 ]]; then
     printf '%s %s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}"
@@ -301,6 +315,8 @@ function build_session() {
   tmux_pane "%items" split-window -h -d -P -F '#{pane_id}' -l 50% -t "${agents}" -c "${repo}" \
     python3 "${CONSOLE_TOOL}" openitems
   items="${pane_id}"
+  # Pane 5 quits with q (exit code 0); the pane stays, for respawn-pane to start it again
+  tmux_cmd set-option -p -t "${items}" remain-on-exit on
 
   title_pane "${claude}" "1 claude"
   title_pane "${conversation}" "2 conversation"

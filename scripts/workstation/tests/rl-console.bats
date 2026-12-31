@@ -14,7 +14,8 @@ source "${BATS_TEST_DIRNAME}/../../lib/bats-helpers.bash"
 SCRIPT="${BATS_TEST_DIRNAME}/../rl-console.sh"
 
 ########################################
-# An isolated PATH with a stub tmux, a fake repo holding the console tool, and the stub's log
+# An isolated PATH with a stub tmux and a stub claude (never run: the stub tmux only records
+# the command line), a fake repo holding the console tool, and the stub's log
 # Globals:
 #   BATS_TEST_TMPDIR (read)
 #   BIN (set by make_isolated_bin)
@@ -32,6 +33,7 @@ function setup_console() {
   TMUX_LOG="${BATS_TEST_TMPDIR}/tmux.log"
   TMUX_COUNT="${BATS_TEST_TMPDIR}/tmux.count"
   export REPO TMUX_LOG TMUX_COUNT
+  stub claude "claude stub"
   # Each command that creates a pane prints a new pane ID, %1, %2 and so on
   stub_script tmux "printf '%s\\n' \"\$*\" >>\"\${TMUX_LOG}\"
 case \"\$1\" in
@@ -72,6 +74,15 @@ exit 0"
   run_isolated "${SCRIPT}" --no-attach
   [ "${status}" -eq 69 ]
   [[ "${output}" == *"tmux is not installed"* ]]
+}
+
+@test "it exits 69 when Claude Code is not on PATH, before any tmux command" {
+  setup_console
+  rm "${BIN}/claude"
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 69 ]
+  [[ "${output}" == *"Claude Code (claude) is not on PATH"* ]]
+  [ ! -s "${TMUX_LOG}" ]
 }
 
 @test "it exits 78 when the repo has no console tool" {
@@ -124,17 +135,18 @@ exit 0"
   [[ "${lines[7]}" == "split-window -h -d -P -F #{pane_id} -l 45% -t %1 -c ${REPO} python3 tools/claude_console.py conversation --follow --repo ${REPO} --session "* ]]
   [ "${lines[8]}" = "split-window -h -d -P -F #{pane_id} -l 67% -t %2 -c ${REPO} watch -t -n 5 python3 tools/claude_console.py agents" ]
   [ "${lines[9]}" = "split-window -h -d -P -F #{pane_id} -l 50% -t %4 -c ${REPO} python3 tools/claude_console.py openitems" ]
-  [ "${lines[10]}" = "select-pane -t %1 -T 1 claude" ]
-  [ "${lines[11]}" = "set-option -p -t %1 @rl_title 1 claude" ]
-  [ "${lines[12]}" = "select-pane -t %3 -T 2 conversation" ]
-  [ "${lines[14]}" = "select-pane -t %2 -T 3 decisions, approvals and pace" ]
-  [ "${lines[16]}" = "select-pane -t %4 -T 4 agents" ]
-  [ "${lines[18]}" = "select-pane -t %5 -T 5 open items" ]
-  [ "${lines[20]}" = "new-window -d -t =rl-console: -n shell -c ${REPO}" ]
-  [ "${lines[21]}" = "select-window -t =rl-console:work" ]
-  [ "${lines[22]}" = "select-pane -t %1" ]
-  [ "${lines[23]}" = "attach-session -t =rl-console" ]
-  [ "${#lines[@]}" -eq 24 ]
+  [ "${lines[10]}" = "set-option -p -t %5 remain-on-exit on" ]
+  [ "${lines[11]}" = "select-pane -t %1 -T 1 claude" ]
+  [ "${lines[12]}" = "set-option -p -t %1 @rl_title 1 claude" ]
+  [ "${lines[13]}" = "select-pane -t %3 -T 2 conversation" ]
+  [ "${lines[15]}" = "select-pane -t %2 -T 3 decisions, approvals and pace" ]
+  [ "${lines[17]}" = "select-pane -t %4 -T 4 agents" ]
+  [ "${lines[19]}" = "select-pane -t %5 -T 5 open items" ]
+  [ "${lines[21]}" = "new-window -d -t =rl-console: -n shell -c ${REPO}" ]
+  [ "${lines[22]}" = "select-window -t =rl-console:work" ]
+  [ "${lines[23]}" = "select-pane -t %1" ]
+  [ "${lines[24]}" = "attach-session -t =rl-console" ]
+  [ "${#lines[@]}" -eq 25 ]
   # No global option is set, so ~/.tmux.conf and the other sessions are left alone
   run grep -e ' -g' -e 'set-option -s' "${TMUX_LOG}"
   [ "${status}" -ne 0 ]
@@ -167,4 +179,24 @@ exit 0"
   [[ "${output}" == *"tmux set-option -w -t =rl-console:work remain-on-exit failed"* ]]
   [[ "${output}" == *"tmux attach-session -t =rl-console"* ]]
   [[ "${output}" != *"has-session"* ]]
+}
+
+@test "without a terminal, the session is built at the default size even when stty answers" {
+  setup_console
+  stub stty "40 180"
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null 2>/dev/null
+  [ "${status}" -eq 0 ]
+  grep -q -- " -x 200 -y 50 " "${TMUX_LOG}"
+}
+
+@test "on a terminal, the session is built at the terminal's size" {
+  if ! command -v script >/dev/null 2>&1; then
+    skip "script (util-linux) is not installed"
+  fi
+  setup_console
+  stub stty "40 180"
+  # script gives the launcher a pseudo-terminal on its standard input, output and error
+  run script -q -e -c "env PATH='${BIN}' '${BIN}/bash' '${SCRIPT}' --no-attach -C '${REPO}'" /dev/null </dev/null
+  [ "${status}" -eq 0 ]
+  grep -q -- " -x 180 -y 40 " "${TMUX_LOG}"
 }

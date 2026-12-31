@@ -15,6 +15,7 @@ from unittest import mock
 
 TOOL = Path(__file__).resolve().parents[1] / 'claude_console.py'
 SPEC = importlib.util.spec_from_file_location('claude_console', TOOL)
+TASKS_HOOK = Path(__file__).resolve().parents[1] / 'claude_tasks_hook.py'
 NOW = 1798500000.0  # 2026-12-28 18:20 New York
 
 
@@ -81,6 +82,21 @@ class ConversationTest(ConsoleTest):
         self.assertEqual([(who, text) for who, _, text in got],
                          [('operator', 'What is next?'), ('reply', 'The next brief is R46.'),
                           ('reply', 'Pace: on the line.'), ('operator', 'B, please')])
+
+    def test_a_notice_in_the_middle_of_the_operators_turn_keeps_its_reply(self):
+        conv = self.mod.Conversation()
+        entries = [operator('Run the checks'), assistant('Running.', stop='tool_use'), tool_result(),
+                   notice(), assistant('The checks pass.'),
+                   notice(), operator('And the build?'), assistant('It passes too.', stop='stop_sequence'),
+                   notice(), assistant('An agent finished.')]
+        got = [m for m in (conv.feed(e) for e in entries) if m]
+        self.assertEqual([(who, text) for who, _, text in got],
+                         [('operator', 'Run the checks'), ('reply', 'The checks pass.'),
+                          ('operator', 'And the build?'), ('reply', 'It passes too.')])
+
+    def test_reply_ends_come_from_the_hook(self):
+        self.assertIsNotNone(self.mod.hook)
+        self.assertEqual(self.mod.REPLY_ENDS, self.mod.hook.REPLY_ENDS)
 
     def test_replies_before_the_first_input_are_skipped(self):
         conv = self.mod.Conversation()
@@ -214,36 +230,62 @@ class AgentsTest(ConsoleTest):
     def test_no_file_says_no_data(self):
         self.assertIn('no data yet', self.mod.agents_text(NOW, 80))
 
-    def test_stop_input_arrays_with_their_age(self):
-        self.write_state('background-tasks.json', {
-            'updated': NOW - 90,
-            'background_tasks': [
-                {'id': 'a1', 'type': 'subagent', 'agent_type': 'prep', 'status': 'running',
-                 'description': 'Build the console'},
-                {'id': 'b2', 'type': 'shell', 'status': 'running', 'description': 'CI watch',
-                 'command': 'gh run watch'}],
-            'session_crons': [{'id': 'c1', 'schedule': '1 9 * * *', 'recurring': False,
-                               'prompt': 'Resume from resume.md'}],
-            'finished': [{'id': f'f{i}', 'type': 'subagent', 'agent_type': 'reviewer',
-                          'status': 'completed', 'description': f'Review {i}'} for i in range(7)]})
+    TASKS = [{'id': 'a1', 'type': 'subagent', 'agent_type': 'prep', 'status': 'running',
+              'description': 'Build the console'},
+             {'id': 'b2', 'type': 'shell', 'status': 'running', 'description': 'CI watch',
+              'command': 'gh run watch'},
+             {'id': 'c3', 'type': 'subagent', 'agent_type': 'reviewer', 'status': 'completed',
+              'description': 'Review done'}]
+
+    def save_stop(self, session, tasks, saved_at, event='Stop'):
+        """Write background-tasks.json as tools/claude_tasks_hook.py does for one Stop input: by
+        calling the hook when it is in tools/, otherwise in its exact shape (version 1, one entry
+        per session with saved_at, event and the tasks in flight, each with id, type, status,
+        description and agent_type only)."""
+        data = {'session_id': session, 'hook_event_name': event, 'background_tasks': tasks}
+        if TASKS_HOOK.exists():
+            spec = importlib.util.spec_from_file_location('claude_tasks_hook', TASKS_HOOK)
+            tasks_hook = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(tasks_hook)
+            tasks_hook.update_tasks(data, tasks_hook.running_tasks(data), saved_at)
+            return
+        path = self.state / 'russetleaf' / 'background-tasks.json'
+        saved = json.loads(path.read_text()) if path.exists() else {'version': 1, 'sessions': {}}
+        kept = [{k: str(t[k]) for k in ('id', 'type', 'status', 'description', 'agent_type') if t.get(k) is not None}
+                for t in tasks if str(t.get('status') or '').lower() not in {'completed', 'failed', 'killed', 'stopped'}]
+        saved['sessions'][session] = {'saved_at': saved_at, 'event': event, 'tasks': kept}
+        path.write_text(json.dumps(saved, indent=2) + '\n', encoding='utf-8')
+
+    def test_the_hooks_file_with_its_age(self):
+        self.save_stop('11111111-aaaa', self.TASKS, NOW - 90)
         text = self.mod.agents_text(NOW, 80)
         self.assertIn('Background work: 2 running (1 prep, 1 shell), listed 1 min ago', text)
         self.assertIn('- subagent prep [running] Build the console', text)
         self.assertIn('- shell [running] CI watch', text)
-        self.assertIn('Scheduled wakeups: 1', text)
-        self.assertIn('- 1 9 * * * (one-shot) Resume from resume.md', text)
-        self.assertIn('Review 6', text)
-        self.assertNotIn('Review 1', text)
+        self.assertNotIn('Review done', text)
+        self.assertNotIn('Session ', text)
+        self.assertNotIn('gh run watch', text)
 
-    def test_a_bare_list_uses_the_file_time(self):
-        path = self.write_state('background-tasks.json', [{'type': 'monitor', 'description': 'tail'}])
-        os.utime(path, (NOW - 30, NOW - 30))
+    def test_two_sessions_are_grouped_and_the_newest_gives_the_age(self):
+        self.save_stop('11111111-aaaa', self.TASKS[:1], NOW - 600)
+        self.save_stop('22222222-bbbb', self.TASKS[1:2], NOW - 30, event='SubagentStop')
         text = self.mod.agents_text(NOW, 80)
-        self.assertIn('Background work: 1 running (1 monitor), listed 30 s ago', text)
+        lines = text.splitlines()
+        self.assertEqual(lines[0], 'Background work: 2 running (1 prep, 1 shell), listed 30 s ago')
+        self.assertEqual(lines[1], 'Session 22222222: 1 running, listed 30 s ago')
+        self.assertEqual(lines[2], '- shell [running] CI watch')
+        self.assertEqual(lines[3], 'Session 11111111: 1 running, listed 10 min ago')
+        self.assertEqual(lines[4], '- subagent prep [running] Build the console')
 
-    def test_an_empty_list(self):
-        self.write_state('background-tasks.json', {'background_tasks': [], 'session_crons': []})
-        self.assertTrue(self.mod.agents_text(NOW, 80).startswith('Background work: 0 running'))
+    def test_nothing_in_flight(self):
+        self.save_stop('11111111-aaaa', [], NOW - 5)
+        self.assertEqual(self.mod.agents_text(NOW, 80), 'Background work: 0 running, listed 5 s ago')
+
+    def test_another_shape_says_no_data(self):
+        self.write_state('background-tasks.json', {'background_tasks': [{'type': 'shell'}]})
+        self.assertIn('no data yet', self.mod.agents_text(NOW, 80))
+        self.write_state('background-tasks.json', [{'type': 'monitor', 'description': 'tail'}])
+        self.assertIn('no data yet', self.mod.agents_text(NOW, 80))
 
     def test_unreadable_json_says_no_data(self):
         self.write_state('background-tasks.json', '{not json')
@@ -279,6 +321,45 @@ class OpenItemsTest(ConsoleTest):
         self.assertEqual(scroll(10, 'wheel-down', 20, 100), 13)
         self.assertEqual(scroll(79, 'wheel-down', 20, 100), 80)
         self.assertIsNone(scroll(10, ord('q'), 20, 100))
+
+    def test_q_quits(self):
+        self.assertTrue(self.mod.is_quit(ord('q')))
+        self.assertTrue(self.mod.is_quit(ord('Q')))
+        self.assertFalse(self.mod.is_quit(ord('j')))
+        self.assertFalse(self.mod.is_quit(-1))
+
+    def test_viewer_returns_0_on_q(self):
+        path = self.write_state('open-items.md', '# Open items\n\n' + 'line\n' * 50)
+
+        class Screen:
+            def __init__(self):
+                self.keys = [ord('j'), -1, ord('q')]
+                self.drawn = []
+
+            def getmaxyx(self):
+                return (10, 60)
+
+            def timeout(self, ms):
+                pass
+
+            def erase(self):
+                pass
+
+            def addnstr(self, y, x, text, n, *attr):
+                self.drawn.append(text)
+
+            def refresh(self):
+                pass
+
+            def getch(self):
+                return self.keys.pop(0)
+
+        screen = Screen()
+        with mock.patch.object(self.mod.curses, 'curs_set'), mock.patch.object(self.mod.curses, 'use_default_colors'), \
+                mock.patch.object(self.mod.curses, 'mousemask'):
+            self.assertEqual(self.mod.viewer(screen, path, 1.0), 0)
+        self.assertTrue(any('q quits' in text for text in screen.drawn))
+        self.assertEqual(screen.keys, [])
 
     def test_file_key_changes_when_the_file_is_replaced(self):
         path = self.write_state('open-items.md', 'one\n')
