@@ -532,7 +532,7 @@ The key is replaced when it may have been exposed (by the [break-glass kit compr
     ls "${kit_usb}"
     ```
 
-    **Expected:** the listing shows `age-identity-retired-v1.txt.age` and `age-recipient-retired-v1.txt`, and no `age-identity.txt.age`.
+    **Expected:** the listing shows `age-identity-retired-v1.txt.age` and `age-recipient-retired-v1.txt`, and no `age-identity.txt.age` or `age-recipient.txt`.
 2. **Create the new key:** run the setup lines in [Before starting](#before-starting), then [Part 1](#part-1-create-the-backup-key), which makes a new item `age russetleaf - backups key`.
 3. **Refresh the whole kit with the new key, in the same sitting:** until the kit is refreshed, the new identity exists only in `/dev/shm`, and Part 4, step 6 deletes that folder. In this order:
     1. [Part 2](#part-2-the-kit-file-and-the-printed-copy), steps 1 to 5: the kit file generated again (it now holds the new item, and not the retired one), Bitwarden's four lines added, the new encrypted identity appended, the kit printed, and the new key copied to the stick (step 5; the retired files keep their new names).
