@@ -105,7 +105,7 @@ class UpdateTasksTest(StateTestCase):
     def test_writes_the_json_without_commands(self):
         tasks_hook.handle(stop_input(), NOW)
         saved = self.saved()
-        self.assertEqual(saved['version'], 1)
+        self.assertEqual(saved['version'], 2)
         entry = saved['sessions']['s-main-0001']
         self.assertEqual((entry['saved_at'], entry['event']), (NOW, 'Stop'))
         self.assertEqual(self.ids(), ['a1', 'b1'])
@@ -121,11 +121,13 @@ class UpdateTasksTest(StateTestCase):
     def test_the_same_session_is_replaced(self):
         tasks_hook.handle(stop_input(), NOW - 60)
         tasks_hook.handle(dict(stop_input(), background_tasks=[]), NOW)
-        self.assertEqual(self.saved()['sessions']['s-main-0001'], {'saved_at': NOW, 'event': 'Stop', 'tasks': []})
+        self.assertEqual(self.saved()['sessions']['s-main-0001'],
+                         {'saved_at': NOW, 'event': 'Stop', 'tasks': [], 'recent': []})
 
     def test_a_session_without_an_id_is_unknown(self):
         tasks_hook.handle({'background_tasks': []}, NOW)
-        self.assertEqual(self.saved()['sessions'], {'unknown': {'saved_at': NOW, 'event': '', 'tasks': []}})
+        self.assertEqual(self.saved()['sessions'],
+                         {'unknown': {'saved_at': NOW, 'event': '', 'tasks': [], 'recent': []}})
 
     def test_an_unreadable_or_malformed_file_starts_again(self):
         self.state.mkdir(parents=True)
@@ -164,8 +166,8 @@ class RunningSectionTest(unittest.TestCase):
                                                     'description': 'Build'}]}}
         lines = tasks_hook.running_section(sessions, 'Stop', NOW)
         self.assertEqual(lines[3:], [
-            '| Session | Type | Agent type | Description | ID |', '| :- | :- | :- | :- | :- |',
-            '| aa-first | subagent | prep | Build | a1 |', '| zz-secon | shell | - | - | b1 |', ''])
+            '| Session | Type | Agent type | Description | Attention | ID |', '| :- | :- | :- | :- | :- | :- |',
+            '| aa-first | subagent | prep | Build | - | a1 |', '| zz-secon | shell | - | - | - | b1 |', ''])
 
 
 class ReplaceSectionTest(unittest.TestCase):
@@ -214,8 +216,8 @@ class UpdateStatusTest(StateTestCase):
         self.assertNotIn('old row', text)
         self.assertNotIn('old detail', text)
         self.assertIn('## Finished\n\n- report link\n', text)
-        self.assertIn('| s-main-0 | subagent | prep | Build \\| 6.1 | a1 |', text)
-        self.assertIn('| s-main-0 | shell | - | wait | b1 |', text)
+        self.assertIn('| s-main-0 | subagent | prep | Build \\| 6.1 | - | a1 |', text)
+        self.assertIn('| s-main-0 | shell | - | wait | - | b1 |', text)
         self.assertNotIn('| a2 |', text)
         self.assertIn('at 2026-12-28 18:20 New York, from the Stop hook', text)
 
@@ -239,6 +241,161 @@ class UpdateStatusTest(StateTestCase):
         text = self.status.read_text(encoding='utf-8')
         self.assertIn('| other-se | subagent | prep |', text)
         self.assertNotIn('None.', text)
+
+
+def event(name, agent='a1', session='s-main-0001', **extra):
+    """A hook input for one event fired inside an agent (or in the main session when agent is None)."""
+    data = {'hook_event_name': name, 'session_id': session}
+    if agent is not None:
+        data.update(agent_id=agent, agent_type='prep')
+    return dict(data, **extra)
+
+
+class AttentionTest(StateTestCase):
+    """The version 2 fields: attention on tasks, recent entries and the marker files."""
+
+    def task(self, task_id='a1', session='s-main-0001'):
+        return next(task for task in self.saved()['sessions'][session]['tasks'] if task['id'] == task_id)
+
+    def recent(self, session='s-main-0001'):
+        return self.saved()['sessions'][session]['recent']
+
+    def marker(self, agent='a1'):
+        return self.state / tasks_hook.NEEDS_DIR / f'{agent}.json'
+
+    def test_every_task_has_both_fields_null_by_default(self):
+        tasks_hook.handle(stop_input(), NOW)
+        for task in self.saved()['sessions']['s-main-0001']['tasks']:
+            self.assertEqual((task['attention'], task['attention_reason']), (None, None), task)
+
+    def test_a_permission_request_in_an_agent_marks_it_needs_you_without_the_command(self):
+        tasks_hook.handle(stop_input(), NOW - 30)
+        tasks_hook.handle(event('PermissionRequest', tool_name='Bash',
+                                tool_input={'command': 'git push --force origin main'}), NOW)
+        task = self.task()
+        self.assertEqual((task['attention'], task['attention_reason']),
+                         ('needs_you', 'waiting for a permission prompt: Bash'))
+        self.assertEqual((self.task('b1')['attention']), None)
+        self.assertNotIn('git push', self.tasks_file.read_text(encoding='utf-8'))
+        self.assertNotIn('git push', self.marker().read_text(encoding='utf-8'))
+        self.assertEqual(self.saved()['sessions']['s-main-0001']['saved_at'], NOW - 30)
+        self.assertIn('needs you: waiting for a permission prompt: Bash', self.status.read_text(encoding='utf-8'))
+
+    def test_the_next_tool_call_of_the_agent_clears_the_prompt(self):
+        tasks_hook.handle(stop_input(), NOW - 30)
+        tasks_hook.handle(event('PermissionRequest', tool_name='Bash'), NOW - 20)
+        tasks_hook.handle(event('PostToolUse', agent='other', tool_name='Read'), NOW - 10)
+        self.assertEqual(self.task()['attention'], 'needs_you')
+        tasks_hook.handle(event('PostToolUseFailure', tool_name='Bash'), NOW)
+        self.assertEqual((self.task()['attention'], self.task()['attention_reason']), (None, None))
+        self.assertFalse(self.marker().exists())
+
+    def test_a_tool_call_with_no_marker_writes_nothing(self):
+        tasks_hook.handle(event('PostToolUse', tool_name='Read'), NOW)
+        tasks_hook.handle(event('PostToolUse', agent=None, tool_name='Read'), NOW)
+        self.assertFalse(self.state.exists())
+
+    def test_events_in_the_main_session_mark_nothing(self):
+        for name in ('PermissionRequest', 'PermissionDenied', 'StopFailure'):
+            tasks_hook.handle(event(name, agent=None, tool_name='Bash', error='rate_limit'), NOW)
+        self.assertFalse(self.state.exists())
+
+    def test_a_refusal_stays_until_the_agent_stops_and_then_is_recent(self):
+        tasks_hook.handle(stop_input(), NOW - 60)
+        tasks_hook.handle(event('PermissionDenied', tool_name='Bash', reason='[Destructive]'), NOW - 50)
+        tasks_hook.handle(event('PostToolUse', tool_name='Read'), NOW - 40)
+        self.assertEqual(self.task()['attention_reason'], 'auto mode refused a Bash call')
+        tasks_hook.handle(stop_input('SubagentStop', agent_id='a1'), NOW)
+        self.assertEqual(self.ids(), ['b1'])
+        self.assertEqual(self.recent(), [{
+            'id': 'a1', 'type': 'subagent', 'status': 'stopped', 'agent_type': 'prep',
+            'description': 'Build | 6.1', 'attention': 'needs_you',
+            'attention_reason': 'auto mode refused a Bash call', 'ended_at': NOW}])
+        self.assertFalse(self.marker().exists())
+        self.assertIn('Ended in the last 60 minutes needing attention:', self.status.read_text(encoding='utf-8'))
+
+    def test_a_waiting_prompt_shows_before_a_refusal(self):
+        tasks_hook.handle(event('PermissionDenied', tool_name='Bash'), NOW - 20)
+        tasks_hook.handle(event('PermissionRequest', tool_name='Write'), NOW - 10)
+        self.assertEqual(self.task()['attention_reason'], 'waiting for a permission prompt: Write')
+        tasks_hook.handle(event('PostToolUse', tool_name='Write'), NOW)
+        self.assertEqual(self.task()['attention_reason'], 'auto mode refused a Bash call')
+
+    def test_an_agent_not_yet_in_the_list_is_added(self):
+        tasks_hook.handle(event('PermissionRequest', agent='new-1', tool_name='Edit'), NOW)
+        entry = self.saved()['sessions']['s-main-0001']
+        self.assertEqual(entry['saved_at'], NOW)
+        self.assertEqual(entry['tasks'], [{'id': 'new-1', 'type': 'subagent', 'status': 'running',
+                                           'agent_type': 'prep', 'attention': 'needs_you',
+                                           'attention_reason': 'waiting for a permission prompt: Edit'}])
+
+    def test_a_stopping_agent_without_a_mark_is_not_recent(self):
+        tasks_hook.handle(stop_input('SubagentStop', agent_id='a1'), NOW)
+        self.assertEqual(self.recent(), [])
+
+    def test_failed_and_killed_tasks_are_recent_errors_and_others_dropped(self):
+        data = stop_input()
+        data['background_tasks'] += [
+            {'id': 'f1', 'type': 'subagent', 'status': 'Failed', 'description': 'six', 'agent_type': 'prep'},
+            {'id': 'k1', 'type': 'shell', 'status': 'killed', 'description': 'k', 'command': 'rm -rf x'}]
+        tasks_hook.handle(data, NOW)
+        self.assertEqual(self.ids(), ['a1', 'b1'])
+        recent = {item['id']: item for item in self.recent()}
+        self.assertEqual(sorted(recent), ['f1', 'k1'])
+        self.assertEqual((recent['f1']['attention'], recent['f1']['attention_reason']), ('error', 'ended failed'))
+        self.assertEqual(recent['k1']['attention_reason'], 'ended killed')
+        self.assertNotIn('rm -rf', self.tasks_file.read_text(encoding='utf-8'))
+
+    def test_recent_entries_last_sixty_minutes_and_are_kept_across_stops(self):
+        data = dict(stop_input(), background_tasks=[{'id': 'f1', 'type': 'subagent', 'status': 'failed'}])
+        tasks_hook.handle(data, NOW - tasks_hook.RECENT_FOR)
+        tasks_hook.handle(dict(stop_input(), background_tasks=[]), NOW)
+        self.assertEqual([item['id'] for item in self.recent()], ['f1'])
+        tasks_hook.handle(dict(stop_input(), background_tasks=[]), NOW + 1)
+        self.assertEqual(self.recent(), [])
+
+    def test_one_recent_entry_per_id_newest_first(self):
+        failed = {'id': 'f1', 'type': 'subagent', 'status': 'failed'}
+        tasks_hook.handle(dict(stop_input(), background_tasks=[failed]), NOW - 20)
+        tasks_hook.handle(dict(stop_input(), background_tasks=[dict(failed, id='f2')]), NOW - 10)
+        tasks_hook.handle(dict(stop_input(), background_tasks=[dict(failed, status='killed')]), NOW)
+        self.assertEqual([(item['id'], item['attention_reason']) for item in self.recent()],
+                         [('f1', 'ended killed'), ('f2', 'ended failed')])
+
+    def test_a_stop_failure_in_an_agent_is_a_recent_error(self):
+        tasks_hook.handle(stop_input(), NOW - 30)
+        tasks_hook.handle(event('PermissionRequest', tool_name='Bash'), NOW - 20)
+        tasks_hook.handle(event('StopFailure', error='rate_limit', last_assistant_message='API Error: x'), NOW)
+        self.assertEqual(self.ids(), ['b1'])
+        self.assertEqual(self.recent()[0]['attention_reason'], 'API error: rate_limit')
+        self.assertEqual(self.recent()[0]['attention'], 'error')
+        self.assertFalse(self.marker().exists())
+
+    def test_a_subagent_stop_without_a_list_still_records_and_removes_the_mark(self):
+        tasks_hook.handle(stop_input(), NOW - 30)
+        tasks_hook.handle(event('PermissionDenied', tool_name='Bash'), NOW - 20)
+        tasks_hook.handle(event('SubagentStop'), NOW)
+        self.assertEqual(self.ids(), ['b1'])
+        self.assertEqual(self.recent()[0]['attention'], 'needs_you')
+        self.assertFalse(self.marker().exists())
+
+    def test_reasons_are_short_and_names_are_cleaned(self):
+        tasks_hook.handle(event('PermissionRequest', agent='../../x y', tool_name='mcp__srv__tool; rm -rf /' * 5), NOW)
+        files = os.listdir(self.state / tasks_hook.NEEDS_DIR)
+        self.assertEqual(files, ['....xy.json'])
+        why = self.saved()['sessions']['s-main-0001']['tasks'][0]['attention_reason']
+        self.assertLessEqual(len(why), tasks_hook.REASON_MAX)
+        self.assertNotIn(' ', why.split(': ', 1)[1])
+
+    def test_stale_markers_are_removed_at_a_stop(self):
+        tasks_hook.handle(event('PermissionDenied', agent='gone', tool_name='Bash'), NOW)
+        old = NOW - tasks_hook.STALE_AFTER - 10
+        os.utime(self.marker('gone'), (old, old))
+        tasks_hook.handle(event('PermissionDenied', agent='a1', tool_name='Bash'), NOW)
+        tasks_hook.handle(stop_input(), NOW)
+        self.assertFalse(self.marker('gone').exists())
+        self.assertTrue(self.marker('a1').exists())
+        self.assertEqual(self.task()['attention'], 'needs_you')
 
 
 class HandleTest(StateTestCase):
