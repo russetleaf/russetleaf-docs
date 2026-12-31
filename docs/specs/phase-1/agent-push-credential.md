@@ -494,7 +494,7 @@ Facts found while writing this brief:
 
 **Checked again on 2026-12-30, after a fact changed:** the brief first said the apply needed no new permission; GitHub's permissions page shows the read App needs organization **Rulesets** read for the plans and the drift check. C stands. The corrected fact makes A and B cost more (about 10 more of the operator's minutes and 0.5 more agent hours each); they now need a credential change, the operator's, and carry two open points that could stop them. The reasons for C are unchanged and now stronger.
 
-**What changes with the answer:** under A, 3.5 to 4.5 agent hours; the operator grants one permission on `russetleaf-opentofu-read` (about 10 minutes), then two `russetleaf-infra` pull requests, each with a plan review and an `apply` approval (30 to 40 minutes); under B, 2.5 to 3 agent hours, the same permission step and the same two approvals; under C, about 0.5 agent hours and one documentation pull request the agent merges, with no steps for the operator. No option is on the critical path to go-live.
+**What changes with the answer:** under A, 3.5 to 4.5 agent hours; the operator grants one permission on `russetleaf-opentofu-read` (about 10 minutes), then two `russetleaf-infra` pull requests, each with a plan review and an `apply` approval (about 30 minutes); under B, 2.5 to 3 agent hours, the same permission step and the same two approvals; under C, about 0.5 agent hours and one documentation pull request the agent merges, with no steps for the operator. No option is on the critical path to go-live.
 
 ## Governance updates, in the build's pull request
 
