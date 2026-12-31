@@ -89,7 +89,7 @@ The workflow pushes with a **fine-grained personal access token** of the operato
     unset pat n
     ```
 
-    Expected: `Syncing complete.`, then `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `password: set` and `notes: set`; then `Token: HTTP 403`: GitLab accepts the token but, since its only permission is pushing code, refuses to describe it (`insufficient_granular_scope`); `HTTP 401` means the item holds a wrong value. The first mirror run, in Part 6, step 1, shows that it **works** for pushing. The CLI stays unlocked for Part 5, in the same terminal; Part 5, step 4 locks it.
+    Expected: `Syncing complete.`, then `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `password: set` and `notes: set`; then `Token: HTTP 403`: GitLab accepts the token but, since its only permission is pushing code, refuses to describe it (`insufficient_granular_scope`); `HTTP 401` means the item holds a wrong value. The first mirror run, in Part 6, step 1, shows that it **works** for pushing. The CLI stays unlocked for Part 5, in the same terminal; Part 5, step 3 locks it.
 
 ## Part 5: Give the workflow its secrets (for each repo)
 
@@ -103,13 +103,7 @@ The secrets are kept in a GitHub **environment** named `gitlab-sync`, which only
 
 The GitHub steps of this part are made in the browser, signed in on `https://github.com` as the operator's personal GitHub account, which owns the organization: the operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D). If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN).
 
-1. **Create the environment,** limited to `main`, in the browser, for `russetleaf-docs`, then `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress` ([managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)):
-
-    1. Open the repository's main page, `https://github.com/russetleaf/<repo>` (for example `https://github.com/russetleaf/russetleaf-docs`); under the repository name, click **Settings**; in the left sidebar, click **Environments**. **Expected:** the **Environments** page. If it already lists `gitlab-sync`, click it and go on with sub-step 3.
-    2. Click **New environment**, type the name `gitlab-sync`, and click **Configure environment**. **Expected:** the environment's page, with its protection rules.
-    3. In the **Deployment branches** dropdown (the screen may label it **Deployment branches and tags**: an on-screen check), select **Selected branches and tags**. Click **Add deployment branch or tag rule**; in the **Ref type** dropdown, click **Branch**; type the name pattern `main`; click **Add rule**. Add no reviewer. **Expected:** after a reload, the page lists one rule, the branch `main`, and no required reviewer.
-
-2. **Check the Bitwarden CLI** in the project's data folder (read-only):
+1. **Check the Bitwarden CLI** in the project's data folder (read-only):
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -123,10 +117,13 @@ The GitHub steps of this part are made in the browser, signed in on `https://git
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-3. **Add the three secrets to the environment.** The URL and the username are not credentials, so they are typed in the browser; the token is not. GitHub's page: [using secrets in GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets). First the URL and the username, on the environment's page of step 1 (`https://github.com/russetleaf/<repo>` → **Settings** → **Environments** → `gitlab-sync`):
+2. **For each repository, create the environment and add its three secrets,** in one pass, for `russetleaf-docs`, then `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress`, finishing one repository before starting the next. First the environment, limited to `main`, in the browser ([managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)):
 
-    1. Under **Environment secrets**, click **Add environment secret** (GitHub's environments page names this button **Add environment secret** and its secrets page **Add secret**: an on-screen check). In the **Name** box, type `GITLAB_URL`; in the value box, type `https://gitlab.com/russetleaf/<repo>.git`, with the repository's own name (for example `https://gitlab.com/russetleaf/russetleaf-docs.git`); click **Add secret**. **Expected:** `GITLAB_URL` listed under **Environment secrets**.
-    2. Click **Add environment secret** again. In the **Name** box, type `GITLAB_USERNAME`; in the value box, type the GitLab username, the **Username** of the Bitwarden item `GitLab personal - operator login`; click **Add secret**. **Expected:** `GITLAB_USERNAME` listed under **Environment secrets**, beside `GITLAB_URL`.
+    1. Open the repository's main page, `https://github.com/russetleaf/<repo>` (for example `https://github.com/russetleaf/russetleaf-docs`); under the repository name, click **Settings**; in the left sidebar, click **Environments**. **Expected:** the **Environments** page. If it already lists `gitlab-sync`, click it and go on with sub-step 3.
+    2. Click **New environment**, type the name `gitlab-sync`, and click **Configure environment**. **Expected:** the environment's page, with its protection rules.
+    3. In the **Deployment branches** dropdown (the screen may label it **Deployment branches and tags**: an on-screen check), select **Selected branches and tags**. Click **Add deployment branch or tag rule**; in the **Ref type** dropdown, click **Branch**; type the name pattern `main`; click **Add rule**. Add no reviewer. **Expected:** after a reload, the page lists one rule, the branch `main`, and no required reviewer.
+    4. Then the three secrets ([using secrets in GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)). The URL and the username are not credentials, so they are typed in the browser; the token is not. First the URL, on the same environment's page (`https://github.com/russetleaf/<repo>` → **Settings** → **Environments** → `gitlab-sync`): under **Environment secrets**, click **Add environment secret** (GitHub's environments page names this button **Add environment secret** and its secrets page **Add secret**: an on-screen check). In the **Name** box, type `GITLAB_URL`; in the value box, type `https://gitlab.com/russetleaf/<repo>.git`, with the repository's own name (for example `https://gitlab.com/russetleaf/russetleaf-docs.git`); click **Add secret**. **Expected:** `GITLAB_URL` listed under **Environment secrets**.
+    5. Then the username: click **Add environment secret** again. In the **Name** box, type `GITLAB_USERNAME`; in the value box, type the GitLab username, the **Username** of the Bitwarden item `GitLab personal - operator login`; click **Add secret**. **Expected:** `GITLAB_USERNAME` listed under **Environment secrets**, beside `GITLAB_URL`.
 
     Then the token, read from its Bitwarden item and checked before it is sent: without the data folder or an unlocked vault, `bw` prints nothing, and `gh` would save an empty token. **Pending merge-gate 2026-12-31 decision 1** ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132)): this block passes a secret value to `gh` and still runs it with the operator's own sign-in; it stays as it is until that decision settles how a by-hand `gh` job in `rl-operator` receives a value that must not be shown, and is not handed over before then. The block sets `repo` and the data folder itself, since a logged block's variables do not reach the next one:
 
@@ -140,9 +137,9 @@ The GitHub steps of this part are made in the browser, signed in on `https://git
     unset pat
     ```
 
-    Expected: `Syncing complete.`, then `GITLAB_PAT set`. `GITLAB_PAT not set` means the vault is locked or the item is missing: nothing was saved. Then reload the environment's page in the browser. **Expected:** under **Environment secrets**, three secrets, `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME`, each updated today (how the list shows them is an on-screen check: GitHub's page names the section only).
+    Expected: `Syncing complete.`, then `GITLAB_PAT set`. `GITLAB_PAT not set` means the vault is locked or the item is missing: nothing was saved. Then reload the environment's page in the browser. **Expected:** under **Environment secrets**, three secrets, `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME`, each updated today (how the list shows them is an on-screen check: GitHub's page names the section only). Then go back to sub-step 1 for the next repository, with its name in place of `<repo>` and in the block's `repo=` line.
 
-4. **Lock the CLI** once every repo is done, in a block of its own, not logged, since `unset` must act on the terminal itself:
+3. **Lock the CLI** once every repo is done, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -166,13 +163,13 @@ The mirror part of the step 1.1 test:
 - [ ] **Emails** lists `<name>@russetleaf.dev` as verified. Once GitLab keeps the per-group setting ([improvement I1-8](../improvements.md)), **Preferences → Notifications** shows it for the `russetleaf` group.
 - [ ] A push to `main` on GitHub appears in the GitLab mirror within minutes, and the `gitlab-sync` run succeeds.
 - [ ] In each mirror, the **Branch rules** for `main` show **Maintainers** for **Allowed to merge** and **Allowed to push and merge**, with **Allowed to force push** off, and the workflow sets no `force_push` input.
-- [ ] In each repo, the environment `gitlab-sync` (`https://github.com/russetleaf/<repo>` → **Settings** → **Environments** → `gitlab-sync`) lists `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME` under **Environment secrets**, and only the branch `main` under its deployment branches; and the repository's **Settings** → **Secrets and variables** → **Actions** page lists none of the three under its repository secrets (the page also lists environment secrets, as [using secrets in GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) says, so each must show under `gitlab-sync` only: an on-screen check).
+- [ ] In each repo, the environment `gitlab-sync` (`https://github.com/russetleaf/<repo>` → **Settings** → **Environments** → `gitlab-sync`) lists `GITLAB_PAT`, `GITLAB_URL` and `GITLAB_USERNAME` under **Environment secrets**, and only the branch `main` under its deployment branches; and the repository's **Settings** → in the sidebar's "Security and quality" section, **Secrets and variables** → **Actions** → the **Secrets** tab lists none of the three under its repository secrets (the page also lists environment secrets, as [using secrets in GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) says, so each must show under `gitlab-sync` only: an on-screen check).
 - [ ] Each token is a fine-grained token limited to its one mirror project, with only **Repository → Code: Push**; it is in its Bitwarden item, `GitLab russetleaf/<repo> - personal access token`, with its expiry recorded.
 
 ## If something goes wrong
 
 - **The workflow fails to authenticate:** the token has expired or been revoked. Create a new one (Part 4), replace `GITLAB_PAT` (Part 5), and run the workflow again.
-- **The run fails with "gitlab_url is not set" or fails to authenticate right after a secret was set:** a secret is missing from the `gitlab-sync` environment, or was saved empty (`bw` printed nothing). Set it again as in Part 5, step 3, which checks the token first.
+- **The run fails with "gitlab_url is not set" or fails to authenticate right after a secret was set:** a secret is missing from the `gitlab-sync` environment, or was saved empty (`bw` printed nothing). Set it again as in Part 5, step 2, whose block for the token checks it first.
 - **The job fails with a message that the branch is not allowed to deploy to `gitlab-sync`:** the workflow ran from a branch other than `main`. Run it from `main`; the environment allows nothing else, by design.
 - **The push is refused with HTTP 403:** the token lacks **Repository → Code: Push** on that project, or the operator's account has lost its role in the project. Check both, then run the workflow again.
 - **The push is rejected on the first sync:** the GitLab project is not empty. Check that it was created without a README, SAST or Secret Detection; if it was not, delete the project and create it again empty (Part 3).
