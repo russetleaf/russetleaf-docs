@@ -23,7 +23,7 @@ The window `work` has two panes on top, splitting the width about 55 to 45, and 
 | :- | :- | :- | :- |
 | `1 claude` | Claude Code in the fullscreen renderer and focus view: the last prompt, a one-line summary of tool calls and the final reply | `env CLAUDE_CODE_NO_FLICKER=1 claude --session-id <id> --settings '{"viewMode":"focus"}'` | Live |
 | `2 conversation` | The operator's messages and the replies that end them, in New York time; tool calls, task notices and turns started only by agents are left out, and a notice that arrives in the middle of the operator's turn does not hide that turn's reply | `python3 tools/claude_console.py conversation --follow --repo <repo> --session <id>` | Every second |
-| `3 decisions, approvals and pace` | The first 15 items of the **Decisions** section of `open-items.md`, the runs waiting for a deployment approval, and the usage and pace line of the status bar | `watch -t -n 10 python3 tools/claude_console.py decisions` | Every 10 seconds |
+| `3 decisions, approvals and pace` | First the usage and pace line of the status bar and the runs waiting for a deployment approval, so they always show; then the first 15 items of the **Decisions** section of `open-items.md`, two lines each when they all fit, otherwise as many as fit the pane, one line each, under `Decisions: first <n> of <m> shown` | `watch -t -n 10 python3 tools/claude_console.py decisions` | Every 10 seconds |
 | `4 agents` | The background work Claude Code last reported to the hooks (`background-tasks.json`), grouped by session when more than one is listed, with how old the list is | `watch -t -n 5 python3 tools/claude_console.py agents` | Every 5 seconds |
 | `5 open items` | The whole of `open-items.md`, scrollable; `q` quits it | `python3 tools/claude_console.py openitems` | Reloads when the file changes, keeping the scroll position |
 
@@ -89,7 +89,7 @@ Part 1 checks each of these:
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh
     ```
 
-    **Expected:** the terminal shows the `tmux` session with five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until the first message is sent. Pane 3 shows `Decisions:`, `Waiting approvals:` and `Pace:` lines. Pane 4 shows `Background work: no data yet` until the hooks branch is merged, and `Background work:` with the tasks after that. Pane 5 shows the top of `open-items.md` with a status line at its bottom that ends `q quits · prefix+z zooms`.
+    **Expected:** the terminal shows the `tmux` session with five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until Claude Code writes the session's transcript, then `== session <id> ==` (either may show at first). Pane 3 shows a `Pace:` line and a `Waiting approvals:` line at its top, then a `Decisions:` line and the ranked items. Pane 4 shows `Background work: no data yet` until the hooks branch is merged, and `Background work:` with the tasks after that. Pane 5 shows the top of `open-items.md` with a status line at its bottom that starts `q quits · prefix+z zooms`; the status line is cut to the pane's width, and the rest of it (the lines in view, the keys, the file's name and the time it was reloaded) shows when the pane is zoomed.
 
 2. In pane 1, check the renderer: type `/tui` and press `Enter`.
 
@@ -111,11 +111,11 @@ Part 1 checks each of these:
 
     **Expected:** the view moves to the end, back to the top, and down one page; the status line at the bottom shows the lines in view. A change to `open-items.md` reloads the pane within a second without moving the view.
 
-3. Scroll pane 2: turn the mouse wheel over it, or select it and press `Ctrl+b`, then `[` (copy mode), and use the arrow keys.
+3. Scroll pane 2: turn the mouse wheel over it, or select it and press `Ctrl+b`, then `[` (copy mode), and press `Page Up` (the arrow keys move the cursor first and scroll only at the pane's edge).
 
-    **Expected:** the earlier messages scroll into view, and a position indicator shows in the pane's top right corner. Leave copy mode with `q` when the `tmux` option `mode-keys` is `vi` (its default when `VISUAL` or `EDITOR` names vi or vim) or `Escape` when it is `emacs` (`tmux(1)`: "cancel (vi: q) (emacs: Escape)").
+    **Expected:** the earlier messages scroll into view. Leave copy mode with `q`, which `tmux` 3.4 binds to leave copy mode in both key tables, `vi` and `emacs`; `Escape` leaves it only with `emacs` keys (with `vi` keys it clears the selection). The option `mode-keys` is `emacs` by default, "unless VISUAL or EDITOR contains vi" (`tmux(1)`).
 
-    **Expected:** the position indicator goes, and the pane shows new messages as they arrive.
+    **Expected:** the pane shows the newest lines again, and new messages as they arrive.
 
 4. Use Claude Code's own `Ctrl+B` (run a command in the background) in pane 1: press `Ctrl+b` twice, since `Ctrl+b` is also the prefix key of `tmux` (Claude Code's interactive-mode page: "Tmux users must press `Ctrl+B` twice due to tmux's prefix key.").
 
@@ -139,9 +139,11 @@ Part 1 checks each of these:
 
     **Expected:** pane 2 starts again and shows `== session <id> ==` for the newest transcript of the clone; it then looks for a newer transcript every 10 seconds.
 
-8. End the console: in pane 1, type `/exit` and press `Enter`, then press `Ctrl+b`, then `d`.
+8. End the console: in pane 1, type `/exit` and press `Enter`.
 
-    **Expected:** Claude Code exits and pane 1 closes, then the shell the console was opened from comes back with the line `[detached (from session rl-console)]`. In that shell, run:
+    **Expected:** Claude Code exits and pane 1 closes; the other four panes keep the session open, so the terminal stays in `tmux`. Press `Ctrl+b`, then `d`, to detach.
+
+    **Expected:** the shell the console was opened from comes back with the line `[detached (from session rl-console)]`. In that shell, run:
 
     ```bash
     tmux kill-session -t =rl-console

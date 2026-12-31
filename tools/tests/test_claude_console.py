@@ -177,18 +177,52 @@ class DecisionsTest(ConsoleTest):
 
     def test_section_items_are_cut_to_fifteen_and_two_lines(self):
         self.write_state('open-items.md', self.OPEN_ITEMS)
-        text = self.decisions(50)
-        self.assertIn('Decisions: 19 items, first 15 shown', text)
+        text = self.decisions(50, rows=60)
+        self.assertIn('Decisions: first 15 of 19 shown', text)
         self.assertIn('15. Item 15', text)
         self.assertNotIn('16. Item 16', text)
         self.assertNotIn('Not a decision', text)
         line = next(x for x in text.splitlines() if x.startswith('1. Item 1 '))
         self.assertLessEqual(len(line), 98)
+        self.assertGreater(len(line), 50)
         self.assertTrue(line.endswith('…'))
 
-    def decisions(self, cols):
+    def test_pace_and_approvals_come_first_and_items_fit_a_short_pane(self):
+        self.write_state('open-items.md', self.OPEN_ITEMS)
+        self.write_state('waiting-runs.json', {'checked': NOW, 'runs': [
+            {'repo': 'russetleaf-infra', 'id': 7, 'workflow': 'opentofu-apply', 'created': NOW - 60}]})
+        text = self.decisions(50, rows=20)
+        lines = text.splitlines()
+        self.assertEqual(lines[0], 'Pace: test')
+        self.assertTrue(lines[1].startswith('Waiting approvals: 1'))
+        self.assertLessEqual(self.mod.screen_rows(lines, 50), 20)
+        heading = next(x for x in lines if x.startswith('Decisions:'))
+        shown = [x for x in lines if x[:1].isdigit()]
+        self.assertEqual(heading, f'Decisions: first {len(shown)} of 19 shown')
+        self.assertGreater(len(shown), 10)
+        self.assertTrue(all(len(x) <= 49 for x in shown))
+        self.assertEqual(shown[0][:9], '1. Item 1')
+
+    def test_a_pane_with_no_room_keeps_the_heading(self):
+        self.write_state('open-items.md', self.OPEN_ITEMS)
+        text = self.decisions(50, rows=3)
+        self.assertIn('Decisions: first 0 of 19 shown', text)
+        self.assertTrue(text.startswith('Pace: test'))
+
+    def test_two_lines_each_when_all_fit(self):
+        self.write_state('open-items.md', '## Decisions\n\n1. One ' + 'word ' * 30 + '\n2. Two\n')
+        text = self.decisions(50, rows=20)
+        self.assertIn('Decisions: 2 items', text)
+        line = next(x for x in text.splitlines() if x.startswith('1. One'))
+        self.assertGreater(len(line), 50)
+
+    def test_height_comes_from_lines(self):
+        with mock.patch.dict(os.environ, {'LINES': '22', 'COLUMNS': '53'}):
+            self.assertEqual((self.mod.width(), self.mod.height()), (53, 22))
+
+    def decisions(self, cols, rows=None):
         with mock.patch.object(self.mod, 'pace_line', return_value='Pace: test'):
-            return self.mod.decisions_text(NOW, cols)
+            return self.mod.decisions_text(NOW, cols, rows)
 
     def test_missing_files_say_no_data(self):
         text = self.decisions(80)
@@ -358,7 +392,7 @@ class OpenItemsTest(ConsoleTest):
         with mock.patch.object(self.mod.curses, 'curs_set'), mock.patch.object(self.mod.curses, 'use_default_colors'), \
                 mock.patch.object(self.mod.curses, 'mousemask'):
             self.assertEqual(self.mod.viewer(screen, path, 1.0), 0)
-        self.assertTrue(any('q quits' in text for text in screen.drawn))
+        self.assertTrue(any(text.startswith(' q quits · prefix+z zooms') for text in screen.drawn))
         self.assertEqual(screen.keys, [])
 
     def test_file_key_changes_when_the_file_is_replaced(self):

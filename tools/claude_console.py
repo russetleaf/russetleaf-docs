@@ -25,11 +25,13 @@ Subcommands:
                 passes the id it gave Claude Code with --session-id), --transcript names the
                 file, and without either the newest transcript of the repo is used, looked for
                 again every 10 seconds.
-  decisions     Pane 3 (under `watch`). The Decisions section of open-items.md, cut to its first
-                15 ranked items and each item to two lines of the pane; the runs waiting for a
-                deployment approval saved by the open-items hook in waiting-runs.json, with how
-                long each has waited; and the status line's usage and pace line
-                (claude_usage.status_line()).
+  decisions     Pane 3 (under `watch`). First the status line's usage and pace line
+                (claude_usage.status_line()) and the runs waiting for a deployment approval saved
+                by the open-items hook in waiting-runs.json, with how long each has waited, so
+                they never fall off the bottom of the pane; then the Decisions section of
+                open-items.md: its first 15 ranked items, each cut to two lines of the pane when
+                they all fit, otherwise as many as fit the pane's height (LINES, from watch), one
+                line each, under a heading "Decisions: first N of M shown".
   agents        Pane 4 (under `watch`). The background work Claude Code reported to the hooks,
                 from background-tasks.json, written by tools/claude_tasks_hook.py on Stop and
                 SubagentStop in the form {"version": 1, "sessions": {<session id>: {"saved_at":
@@ -141,6 +143,11 @@ def read_json(path):
 def width():
     """The pane's width in columns (watch passes COLUMNS)."""
     return max(20, shutil.get_terminal_size((100, 30)).columns)
+
+
+def height():
+    """The pane's height in rows (watch passes LINES; watch -t shows no heading of its own)."""
+    return max(5, shutil.get_terminal_size((100, 30)).lines)
 
 
 def shorten(text, limit):
@@ -375,9 +382,30 @@ def pace_line(now):
         return f'Pace: not available ({error})'
 
 
-def decisions_text(now, cols):
-    """Pane 3's text."""
-    out = []
+def screen_rows(lines, cols):
+    """How many rows of a cols-wide pane the lines fill once wrapped (watch wraps long lines)."""
+    return sum(max(1, -(-len(line) // cols)) for line in lines)
+
+
+def fit_items(lines, rows, cols):
+    """(items, total): as many of the section's ranked items as fill at most rows rows, up to
+    MAX_DECISIONS: each cut to two lines of the pane when all of them fit that way, otherwise
+    each cut to one line."""
+    _, total = decision_items(lines, limit=None)
+    wanted = min(total, MAX_DECISIONS)
+    two, _ = decision_items(lines, limit=wanted, chars=max(40, 2 * cols - 2))
+    if screen_rows(two, cols) <= rows:
+        return two, total
+    one, _ = decision_items(lines, limit=min(wanted, max(0, rows)), chars=max(10, cols - 1))
+    return one, total
+
+
+def decisions_text(now, cols, rows=None):
+    """Pane 3's text: the pace and waiting approvals first, so they always show, then as many
+    ranked Decisions items as fit the pane's rows (the whole list when rows is None)."""
+    out = [pace_line(now)]
+    out += waiting_lines(read_json(STATE_DIR / 'waiting-runs.json'), now)
+    out.append('')
     try:
         text = (STATE_DIR / 'open-items.md').read_text(encoding='utf-8')
     except (OSError, ValueError):
@@ -385,15 +413,17 @@ def decisions_text(now, cols):
     lines = decisions_section(text) if text is not None else None
     if lines is None:
         out.append(f'Decisions: {NO_DATA}')
-    else:
+        return '\n'.join(out)
+    room = None if rows is None else rows - screen_rows(out, cols) - 1  # the heading's row
+    if room is None:
         items, total = decision_items(lines, chars=max(40, 2 * cols - 2))
-        more = f', first {len(items)} shown' if total > len(items) else ''
-        out.append(f'Decisions: {total} items{more}')
-        out += items or ['None']
-    out.append('')
-    out += waiting_lines(read_json(STATE_DIR / 'waiting-runs.json'), now)
-    out.append('')
-    out.append(pace_line(now))
+    else:
+        items, total = fit_items(lines, room, cols)
+    if total > len(items):
+        out.append(f'Decisions: first {len(items)} of {total} shown')
+    else:
+        out.append(f'Decisions: {total} items')
+    out += items or ([] if total else ['None'])
     return '\n'.join(out)
 
 
@@ -541,9 +571,11 @@ def viewer(stdscr, path, interval):
         for i, line in enumerate(lines[top:top + height]):
             stdscr.addnstr(i, 0, line, cols - 1)
         end = min(len(lines), top + height)
-        status = (f' {Path(path).name} · reloaded {datetime.fromtimestamp(loaded, NEW_YORK):%H:%M:%S} · '
-                  f'lines {top + 1 if lines else 0}-{end} of {len(lines)} · arrows, PgUp/PgDn, g/G, wheel · '
-                  'q quits · prefix+z zooms')
+        # The key hints come first, since the line is cut to the pane's width (about 50
+        # columns unzoomed in a 160-column window).
+        status = (f' q quits · prefix+z zooms · lines {top + 1 if lines else 0}-{end} of {len(lines)} · '
+                  f'arrows, PgUp/PgDn, g/G, wheel · {Path(path).name} · '
+                  f'reloaded {datetime.fromtimestamp(loaded, NEW_YORK):%H:%M:%S}')
         stdscr.addnstr(rows - 1, 0, status.ljust(cols - 1), cols - 1, curses.A_REVERSE)
         stdscr.refresh()
         ch = stdscr.getch()
@@ -598,7 +630,7 @@ def main(argv=None):
         if args.command == 'conversation':
             return follow(args)
         if args.command == 'decisions':
-            print(decisions_text(now, width()))
+            print(decisions_text(now, width(), height()))
         elif args.command == 'agents':
             print(agents_text(now, width()))
         elif args.command == 'openitems':
