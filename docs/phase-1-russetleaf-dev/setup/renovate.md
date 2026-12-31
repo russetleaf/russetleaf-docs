@@ -154,6 +154,9 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 
 2. **Add the two secrets** from the Bitwarden item, as a by-hand `gh` job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach and signed in only for the job, since the operator keeps no `gh` sign-in for routine work. The values are piped from Bitwarden in the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator` ("If a command is specified, it is passed to the shell as a simple command using the -c option", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so the key is never shown, copied or put on a command line:
 
+    > [!IMPORTANT]
+    > **Pending the operator:** piping the values through `sudo -iu rl-operator` is decision 1 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31, written here as its recommended option; until it is answered, this step is not handed over.
+
     1. **Open the `rl-operator` terminal:** open a new terminal window, and run this; `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
 
         ```bash

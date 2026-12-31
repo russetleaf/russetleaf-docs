@@ -19,6 +19,9 @@ To add a record in Cloudflare: **Account home → russetleaf.dev → DNS → Rec
 
 The operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 11, answered D): the steps GitHub offers a page for are made in the browser, and the few that need the GitHub CLI (Part 10, step 3, and Part 16, step 4) run as a by-hand job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach, signed in at the start of the job and signed out at the end, nothing stored. A value that must not be shown, such as an ARN read from OpenTofu, is piped from the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator`: "If a command is specified, it is passed to the shell as a simple command using the -c option" ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), and standard input reaches it. The job uses two terminals: the **`rl-operator` terminal**, opened in step 1, and the operator's own terminal, where the part's other blocks run.
 
+> [!IMPORTANT]
+> **Pending the operator:** piping a value that must not be shown through `sudo -iu rl-operator` (Part 16, step 4) is decision 1 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31, written here as its recommended option; until it is answered, Part 16, step 4, is not handed over.
+
 1. **Open the `rl-operator` terminal:** open a new terminal window. `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
 
     ```bash
