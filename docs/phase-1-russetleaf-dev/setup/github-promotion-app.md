@@ -12,7 +12,7 @@ The step-by-step procedure for **`russetleaf-promotion`**, the GitHub App with w
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in [References](#references); where the screen still differs, follow what it shows and fix this guide to match.
 
 > [!NOTE]
-> Each code block stands alone: it sets every value it needs (the Bitwarden data folder, the App's IDs, the pull request's number, the merge commit, the release) and revokes any token it mints before it ends, since a hand-off runs each block that does not prompt in its own logged shell, where nothing an earlier block set survives (`AGENTS.md`; decision log, 2026-12-28). Only the unlock block, which prompts and so runs on its own in the operator's terminal, sets values that last there: `BITWARDENCLI_APPDATA_DIR` and `BW_SESSION`.
+> Each code block stands alone: it sets every value it needs (the Bitwarden data folder, the App's IDs, the pull request's number, the merge commit, the release) and revokes any token it mints before it ends, since a hand-off runs each block that does not prompt in its own logged shell, where nothing an earlier block set survives ([`handoff` skill](https://github.com/russetleaf/russetleaf-docs/blob/main/.agents/skills/handoff/SKILL.md), "Copy and check", item 6; decision log, 2026-12-28). Only the unlock block, which prompts and so runs on its own in the operator's terminal, sets values that last there: `BITWARDENCLI_APPDATA_DIR` and `BW_SESSION`.
 
 ## Before starting
 
