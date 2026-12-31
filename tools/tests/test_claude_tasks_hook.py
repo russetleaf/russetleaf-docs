@@ -373,6 +373,32 @@ class AttentionTest(StateTestCase):
         self.assertEqual(self.recent(), [])
         self.assertEqual(self.saved()['sessions']['s-main-0001']['ended_first'], {'f1': NOW - tasks_hook.RECENT_FOR})
 
+    def test_a_failed_task_still_listed_after_stale_after_does_not_return(self):
+        # Re-review of #1129: the first end time is kept while a list holds the task, past
+        # STALE_AFTER, so the task does not come back to recent for another 60 minutes.
+        data = dict(stop_input(), background_tasks=[{'id': 'f1', 'type': 'subagent', 'status': 'failed'}])
+        start = NOW - tasks_hook.STALE_AFTER - 10
+        tasks_hook.handle(data, start)
+        for when in range(start + 3600, NOW, 3600):
+            tasks_hook.handle(data, when)
+        tasks_hook.handle(data, NOW)
+        self.assertEqual(self.recent(), [])
+        self.assertEqual(self.saved()['sessions']['s-main-0001']['ended_first'], {'f1': start})
+
+    def test_an_end_time_no_list_holds_is_dropped_after_stale_after(self):
+        data = dict(stop_input(), background_tasks=[{'id': 'f1', 'type': 'subagent', 'status': 'failed'}])
+        tasks_hook.handle(data, NOW - tasks_hook.STALE_AFTER - 10)
+        tasks_hook.handle(dict(stop_input(), background_tasks=[]), NOW - tasks_hook.STALE_AFTER)
+        self.assertIn('f1', self.saved()['sessions']['s-main-0001']['ended_first'])
+        tasks_hook.handle(dict(stop_input(), background_tasks=[]), NOW)
+        self.assertEqual(self.saved()['sessions']['s-main-0001']['ended_first'], {})
+
+    def test_an_end_time_is_kept_by_an_event_without_a_list(self):
+        self.assertEqual(tasks_hook.first_ended({'f1': NOW - tasks_hook.STALE_AFTER - 10}, [], NOW),
+                         ({'f1': NOW - tasks_hook.STALE_AFTER - 10}, []))
+        self.assertEqual(tasks_hook.first_ended({'f1': NOW - tasks_hook.STALE_AFTER - 10}, [], NOW, set()),
+                         ({}, []))
+
     def test_a_stop_failure_keeps_the_first_end_time_too(self):
         tasks_hook.handle(event('StopFailure', error='rate_limit'), NOW - 30)
         tasks_hook.handle(event('StopFailure', error='server_error'), NOW)

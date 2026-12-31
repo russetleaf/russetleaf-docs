@@ -83,9 +83,11 @@ On each event, the hook writes:
   failed or killed, or a StopFailure in the agent) and the agents that stopped while marked
   "needs_you" (the marker's reason), each with the task's fields and `ended_at`; one entry per
   `id`, the oldest kept. `ended_at` is the time the task was first seen ended, not the last time
-  a list still held it: `ended_first` maps each such `id` to that time, kept for STALE_AFTER, so
-  a failed task that later lists still hold neither restarts its 60 minutes nor returns to
-  `recent` once they are over (review of pull request #1129, 2026-12-31). `saved_at` is when `tasks` was last read from a `background_tasks`
+  a list still held it: `ended_first` maps each such `id` to that time, kept for as long as each
+  `background_tasks` list holds the task, whatever its age, and for STALE_AFTER once a list no
+  longer holds it, so a failed task that later lists still hold neither restarts its 60 minutes
+  nor returns to `recent` once they are over (review of pull request #1129, 2026-12-31). The one
+  exception is a session whose entry is dropped (below): its `ended_first` goes with it. `saved_at` is when `tasks` was last read from a `background_tasks`
   list; a PermissionRequest, PermissionDenied or StopFailure rewrites only the attention fields,
   adding a subagent task with the input's `agent_id` and `agent_type` when the list does not
   hold it yet (and the session's entry, with `saved_at` set, when there is none). One entry per
@@ -243,12 +245,24 @@ def read_sessions(now):
             and now - value['saved_at'] <= STALE_AFTER}
 
 
-def first_ended(old_first, new, now):
-    """(first, entries): the first `ended_at` seen for each id, kept for STALE_AFTER, and the new
-    entries with that time, so that a failed task a later list still holds keeps the time it was
-    first seen ended, even after its entry has left `recent`."""
+def listed_ids(data):
+    """The ids of every task the input's `background_tasks` list holds, whatever its status, or
+    None without a list."""
+    tasks = data.get('background_tasks')
+    if not isinstance(tasks, list):
+        return None
+    return {str(task.get('id')) for task in tasks if isinstance(task, dict) and task.get('id') is not None}
+
+
+def first_ended(old_first, new, now, listed=None):
+    """(first, entries): the first `ended_at` seen for each id and the new entries with that
+    time, so that a failed task a later list still holds keeps the time it was first seen ended,
+    even after its entry has left `recent`. An id is kept while `listed` (the ids of the input's
+    list) holds it, whatever its age; one the list no longer holds is kept for STALE_AFTER; and
+    without a list (`listed` None) every id is kept, since nothing shows it has left."""
     first = {str(key): value for key, value in (old_first if isinstance(old_first, dict) else {}).items()
-             if isinstance(value, (int, float)) and now - value <= STALE_AFTER}
+             if isinstance(value, (int, float))
+             and (listed is None or str(key) in listed or now - value <= STALE_AFTER)}
     entries = []
     for entry in new:
         key = str(entry.get('id'))
@@ -290,7 +304,7 @@ def update_tasks(data, tasks, recent, now):
     sessions = read_sessions(now)
     key = session_key(data)
     old = sessions.get(key, {})
-    first, recent = first_ended(old.get('ended_first'), recent, now)
+    first, recent = first_ended(old.get('ended_first'), recent, now, listed_ids(data))
     sessions[key] = {'saved_at': now, 'event': str(data.get('hook_event_name') or ''),
                      'tasks': with_attention(tasks), 'recent': merge_recent(old.get('recent'), recent, now),
                      'ended_first': first}
@@ -311,7 +325,7 @@ def refresh_attention(data, now, recent=()):
         tasks.append({key: str(value) for key, value in (('id', agent), ('type', 'subagent'), ('status', 'running'),
                                                          ('agent_type', data.get('agent_type'))) if value})
     tasks = [task for task in tasks if str(task.get('id')) not in ended]
-    first, recent = first_ended(entry.get('ended_first'), recent, now)
+    first, recent = first_ended(entry.get('ended_first'), recent, now, listed_ids(data))
     entry = dict(entry, tasks=with_attention(tasks), recent=merge_recent(entry.get('recent'), recent, now),
                  ended_first=first)
     sessions[key] = entry
