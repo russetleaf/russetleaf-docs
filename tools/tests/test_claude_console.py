@@ -1,0 +1,326 @@
+# This program is licensed under the terms of the GNU General Public License v3.0.
+"""Tests for tools/claude_console.py: the panes of the operator's tmux console."""
+import curses
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+TOOL = Path(__file__).resolve().parents[1] / 'claude_console.py'
+SPEC = importlib.util.spec_from_file_location('claude_console', TOOL)
+NOW = 1798500000.0  # 2026-12-28 18:20 New York
+
+
+def load_module(state_home, home):
+    os.environ['XDG_STATE_HOME'] = state_home
+    module = importlib.util.module_from_spec(SPEC)
+    SPEC.loader.exec_module(module)
+    module.STATE_DIR = Path(state_home) / 'russetleaf'
+    module.PROJECTS_DIR = Path(home) / '.claude' / 'projects'
+    return module
+
+
+def operator(text, stamp='2026-12-28T23:20:00Z'):
+    return {'type': 'user', 'timestamp': stamp, 'origin': {'kind': 'human'},
+            'message': {'role': 'user', 'content': text}}
+
+
+def notice(stamp='2026-12-28T23:21:00Z'):
+    return {'type': 'user', 'timestamp': stamp, 'origin': {'kind': 'task-notification'},
+            'message': {'role': 'user', 'content': '<task-notification><task-id>a1</task-id></task-notification>'}}
+
+
+def assistant(text, stop='end_turn', stamp='2026-12-28T23:20:30Z'):
+    return {'type': 'assistant', 'timestamp': stamp,
+            'message': {'role': 'assistant', 'stop_reason': stop, 'content': [{'type': 'text', 'text': text}]}}
+
+
+def tool_result():
+    return {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'content': 'ok'}]}}
+
+
+def meta(text):
+    return {'type': 'user', 'isMeta': True, 'message': {'role': 'user', 'content': text}}
+
+
+class ConsoleTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved_env = dict(os.environ)
+        self.state = Path(self.tmp.name) / 'state'
+        self.home = Path(self.tmp.name) / 'home'
+        (self.state / 'russetleaf').mkdir(parents=True)
+        self.mod = load_module(str(self.state), str(self.home))
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.saved_env)
+        self.tmp.cleanup()
+
+    def write_state(self, name, data):
+        path = self.state / 'russetleaf' / name
+        path.write_text(data if isinstance(data, str) else json.dumps(data), encoding='utf-8')
+        return path
+
+
+class ConversationTest(ConsoleTest):
+    def test_operator_messages_and_final_replies_only(self):
+        conv = self.mod.Conversation()
+        entries = [operator('What is next?'), assistant('Let me look.', stop='tool_use'), tool_result(),
+                   assistant('The next brief is R46.'), meta('Stop hook feedback: add the Pace line'),
+                   assistant('Pace: on the line.'), notice(), assistant('Nothing needs you.'),
+                   operator('B, please')]
+        got = [m for m in (conv.feed(e) for e in entries) if m]
+        self.assertEqual([(who, text) for who, _, text in got],
+                         [('operator', 'What is next?'), ('reply', 'The next brief is R46.'),
+                          ('reply', 'Pace: on the line.'), ('operator', 'B, please')])
+
+    def test_replies_before_the_first_input_are_skipped(self):
+        conv = self.mod.Conversation()
+        self.assertIsNone(conv.feed(assistant('from a turn whose start was not read')))
+
+    def test_system_reminders_are_removed_from_messages(self):
+        conv = self.mod.Conversation()
+        got = conv.feed(operator('<system-reminder>context</system-reminder>Go on'))
+        self.assertEqual(got[2], 'Go on')
+
+    def test_format_message_uses_new_york_time(self):
+        text = self.mod.format_message(('operator', NOW, 'hello'))
+        self.assertTrue(text.startswith('── 18:20 operator'), text)
+        self.assertIn('\nhello\n', text)
+
+    def test_project_dir_replaces_every_other_character(self):
+        self.assertEqual(self.mod.project_dir('/home/a.b/GitHub/russetleaf-docs').name,
+                         '-home-a-b-GitHub-russetleaf-docs')
+
+    def transcript(self, repo, session, entries):
+        folder = self.mod.project_dir(repo)
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f'{session}.jsonl'
+        path.write_text(''.join(json.dumps(e) + '\n' for e in entries), encoding='utf-8')
+        return path
+
+    def args(self, repo, **kw):
+        return type('Args', (), dict(dict(follow=False, session=None, transcript=None, repo=repo,
+                                          history=10), **kw))()
+
+    def test_history_of_a_named_session(self):
+        repo = str(Path(self.tmp.name) / 'repo')
+        self.transcript(repo, 'aaa', [operator('first'), assistant('reply one')])
+        self.transcript(repo, 'bbb', [operator('other session')])
+        out = io.StringIO()
+        self.assertEqual(self.mod.follow(self.args(repo, session='aaa'), out), 0)
+        self.assertIn('== session aaa ==', out.getvalue())
+        self.assertIn('first', out.getvalue())
+        self.assertIn('reply one', out.getvalue())
+        self.assertNotIn('other session', out.getvalue())
+
+    def test_newest_transcript_without_a_session(self):
+        repo = str(Path(self.tmp.name) / 'repo')
+        old = self.transcript(repo, 'old', [operator('old one')])
+        os.utime(old, (NOW - 100, NOW - 100))
+        self.transcript(repo, 'new', [operator('new one')])
+        out = io.StringIO()
+        self.mod.follow(self.args(repo), out)
+        self.assertIn('new one', out.getvalue())
+        self.assertNotIn('old one', out.getvalue())
+
+    def test_missing_session_says_no_data(self):
+        out = io.StringIO()
+        self.mod.follow(self.args(str(Path(self.tmp.name) / 'repo'), session='nope'), out)
+        self.assertIn('no data yet', out.getvalue())
+
+    def test_history_keeps_the_last_messages_and_skips_a_partial_line(self):
+        repo = str(Path(self.tmp.name) / 'repo')
+        path = self.transcript(repo, 's', [operator(f'message {i}') for i in range(5)])
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write('{"type": "user", "incompl')
+        conv = self.mod.Conversation()
+        messages, offset = self.mod.history(path, conv, count=2)
+        self.assertEqual([m[2] for m in messages], ['message 3', 'message 4'])
+        self.assertEqual(offset, path.stat().st_size - len('{"type": "user", "incompl'))
+
+    def test_history_from_the_middle_of_a_large_file(self):
+        repo = str(Path(self.tmp.name) / 'repo')
+        path = self.transcript(repo, 's', [operator('x' * 200)] * 50 + [operator('last')])
+        messages, _ = self.mod.history(path, self.mod.Conversation(), count=1, max_bytes=1000)
+        self.assertEqual(messages[0][2], 'last')
+
+
+class DecisionsTest(ConsoleTest):
+    OPEN_ITEMS = ('# Open items\n\nDone: things.\n\n## Decisions\n\n**Ranked list.**\n\n'
+                  + ''.join(f'{i}. Item {i} ' + 'word ' * 60 + '\n' for i in range(1, 20))
+                  + '\n## Open items\n\n1. Not a decision\n')
+
+    def test_section_items_are_cut_to_fifteen_and_two_lines(self):
+        self.write_state('open-items.md', self.OPEN_ITEMS)
+        text = self.decisions(50)
+        self.assertIn('Decisions: 19 items, first 15 shown', text)
+        self.assertIn('15. Item 15', text)
+        self.assertNotIn('16. Item 16', text)
+        self.assertNotIn('Not a decision', text)
+        line = next(x for x in text.splitlines() if x.startswith('1. Item 1 '))
+        self.assertLessEqual(len(line), 98)
+        self.assertTrue(line.endswith('…'))
+
+    def decisions(self, cols):
+        with mock.patch.object(self.mod, 'pace_line', return_value='Pace: test'):
+            return self.mod.decisions_text(NOW, cols)
+
+    def test_missing_files_say_no_data(self):
+        text = self.decisions(80)
+        self.assertIn('Decisions: no data yet', text)
+        self.assertIn('Waiting approvals: no data yet', text)
+        self.assertIn('Pace:', text)
+
+    def test_waiting_runs_with_their_wait(self):
+        self.write_state('waiting-runs.json', {'checked': NOW - 120, 'warnings': ['docs: no answer'], 'runs': [
+            {'repo': 'russetleaf-infra', 'id': 7, 'url': 'https://example.invalid/runs/7',
+             'workflow': 'opentofu-apply', 'created': NOW - 3 * 3600}]})
+        lines = self.mod.waiting_lines(json.loads((self.state / 'russetleaf' / 'waiting-runs.json').read_text()), NOW)
+        self.assertEqual(lines[0], 'Waiting approvals: 1 (checked 2 min ago)')
+        self.assertIn('russetleaf-infra opentofu-apply https://example.invalid/runs/7 (waiting 3 h)', lines[1])
+        self.assertIn('warning: docs: no answer', lines[2])
+
+    def test_no_waiting_runs(self):
+        self.assertEqual(self.mod.waiting_lines({'runs': [], 'checked': NOW}, NOW), ['Waiting approvals: none (checked 0 s ago)'])
+
+    def test_pace_line_from_the_usage_record(self):
+        record = {'saved_at': NOW - 30, 'five_hour_used_percentage': 12.0, 'five_hour_resets_at': NOW + 3600,
+                  'seven_day_used_percentage': 40.0, 'seven_day_resets_at': NOW + 3 * 86400}
+        usage = self.mod.usage
+        self.assertIsNotNone(usage)
+        with mock.patch.object(usage, 'load', return_value=record), \
+                mock.patch.object(usage, 'threshold_override', return_value=None), \
+                mock.patch.object(usage, 'load_history', return_value=[]), \
+                mock.patch.object(usage, 'current_presence', return_value={'mode': 'present'}):
+            line = self.mod.pace_line(NOW)
+        self.assertTrue(line.startswith('Pace: 5h 12%'), line)
+        self.assertIn('Pace 7d U40%', line)
+
+    def test_pace_line_reports_an_error_instead_of_stopping(self):
+        with mock.patch.object(self.mod.usage, 'load', side_effect=RuntimeError('broken')):
+            self.assertEqual(self.mod.pace_line(NOW), 'Pace: not available (broken)')
+
+
+class AgentsTest(ConsoleTest):
+    def test_no_file_says_no_data(self):
+        self.assertIn('no data yet', self.mod.agents_text(NOW, 80))
+
+    def test_stop_input_arrays_with_their_age(self):
+        self.write_state('background-tasks.json', {
+            'updated': NOW - 90,
+            'background_tasks': [
+                {'id': 'a1', 'type': 'subagent', 'agent_type': 'prep', 'status': 'running',
+                 'description': 'Build the console'},
+                {'id': 'b2', 'type': 'shell', 'status': 'running', 'description': 'CI watch',
+                 'command': 'gh run watch'}],
+            'session_crons': [{'id': 'c1', 'schedule': '1 9 * * *', 'recurring': False,
+                               'prompt': 'Resume from resume.md'}],
+            'finished': [{'id': f'f{i}', 'type': 'subagent', 'agent_type': 'reviewer',
+                          'status': 'completed', 'description': f'Review {i}'} for i in range(7)]})
+        text = self.mod.agents_text(NOW, 80)
+        self.assertIn('Background work: 2 running (1 prep, 1 shell), listed 1 min ago', text)
+        self.assertIn('- subagent prep [running] Build the console', text)
+        self.assertIn('- shell [running] CI watch', text)
+        self.assertIn('Scheduled wakeups: 1', text)
+        self.assertIn('- 1 9 * * * (one-shot) Resume from resume.md', text)
+        self.assertIn('Review 6', text)
+        self.assertNotIn('Review 1', text)
+
+    def test_a_bare_list_uses_the_file_time(self):
+        path = self.write_state('background-tasks.json', [{'type': 'monitor', 'description': 'tail'}])
+        os.utime(path, (NOW - 30, NOW - 30))
+        text = self.mod.agents_text(NOW, 80)
+        self.assertIn('Background work: 1 running (1 monitor), listed 30 s ago', text)
+
+    def test_an_empty_list(self):
+        self.write_state('background-tasks.json', {'background_tasks': [], 'session_crons': []})
+        self.assertTrue(self.mod.agents_text(NOW, 80).startswith('Background work: 0 running'))
+
+    def test_unreadable_json_says_no_data(self):
+        self.write_state('background-tasks.json', '{not json')
+        self.assertIn('no data yet', self.mod.agents_text(NOW, 80))
+
+    def test_long_descriptions_fit_the_pane(self):
+        line = self.mod.task_line({'type': 'subagent', 'description': 'x ' * 200}, 40)
+        self.assertLessEqual(len(line), 40)
+
+
+class OpenItemsTest(ConsoleTest):
+    def test_wrap_indents_list_continuations(self):
+        lines = self.mod.wrap_text('12. ' + 'word ' * 20 + '\n\nplain', 30)
+        self.assertTrue(lines[0].startswith('12. word'))
+        self.assertTrue(lines[1].startswith('    word'))
+        self.assertIn('', lines)
+        self.assertEqual(lines[-1], 'plain')
+        self.assertTrue(all(len(x) <= 30 for x in lines))
+
+    def test_clamp_top_never_runs_past_the_end(self):
+        self.assertEqual(self.mod.clamp_top(95, 100, 10), 90)
+        self.assertEqual(self.mod.clamp_top(-3, 100, 10), 0)
+        self.assertEqual(self.mod.clamp_top(5, 4, 10), 0)
+
+    def test_scroll_keys_and_wheel(self):
+        scroll = self.mod.scroll
+        self.assertEqual(scroll(10, curses.KEY_DOWN, 20, 100), 11)
+        self.assertEqual(scroll(10, ord('k'), 20, 100), 9)
+        self.assertEqual(scroll(10, curses.KEY_NPAGE, 20, 100), 29)
+        self.assertEqual(scroll(10, ord('b'), 20, 100), 0)
+        self.assertEqual(scroll(10, ord('G'), 20, 100), 80)
+        self.assertEqual(scroll(10, ord('g'), 20, 100), 0)
+        self.assertEqual(scroll(10, 'wheel-down', 20, 100), 13)
+        self.assertEqual(scroll(79, 'wheel-down', 20, 100), 80)
+        self.assertIsNone(scroll(10, ord('q'), 20, 100))
+
+    def test_file_key_changes_when_the_file_is_replaced(self):
+        path = self.write_state('open-items.md', 'one\n')
+        before = self.mod.file_key(path)
+        temp = path.with_suffix('.tmp')
+        temp.write_text('two\n', encoding='utf-8')
+        os.replace(temp, path)
+        self.assertNotEqual(self.mod.file_key(path), before)
+        path.unlink()
+        self.assertIsNone(self.mod.file_key(path))
+
+    def test_once_prints_the_file(self):
+        self.write_state('open-items.md', '# Open items\n\n## Decisions\n\nNone\n')
+        env = {**os.environ, 'XDG_STATE_HOME': str(self.state)}
+        res = subprocess.run([sys.executable, str(TOOL), 'openitems', '--once'], env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=20, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('## Decisions', res.stdout)
+
+    def test_missing_file_says_no_data(self):
+        env = {**os.environ, 'XDG_STATE_HOME': str(self.state)}
+        res = subprocess.run([sys.executable, str(TOOL), 'openitems'], env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=20, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('no data yet', res.stdout)
+
+
+class CommandLineTest(ConsoleTest):
+    def test_bad_subcommand_exits_2(self):
+        res = subprocess.run([sys.executable, str(TOOL), 'bogus'], stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=20, check=False)
+        self.assertEqual(res.returncode, 2)
+
+    def test_agents_runs_and_reads_no_more_than_the_state(self):
+        env = {**os.environ, 'XDG_STATE_HOME': str(self.state), 'COLUMNS': '60'}
+        start = time.monotonic()
+        res = subprocess.run([sys.executable, str(TOOL), 'agents'], env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=20, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('no data yet', res.stdout)
+        self.assertLess(time.monotonic() - start, 15)
+
+
+if __name__ == '__main__':
+    unittest.main()

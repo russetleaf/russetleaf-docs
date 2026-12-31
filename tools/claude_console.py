@@ -1,0 +1,588 @@
+#!/usr/bin/env python3
+# This program is licensed under the terms of the GNU General Public License v3.0.
+"""The panes of the operator's tmux console (scripts/workstation/rl-console.sh).
+
+The console keeps the conversation apart from the background work: Claude Code runs in pane 1,
+and this tool draws the other four from the session transcript and the state files in
+~/.local/state/russetleaf/ (quiet-interface decisions 1, 2 and 4, answered 2026-12-31). It makes
+no Claude call, reads no credential, writes nothing and never runs a command.
+
+Subcommands:
+
+  conversation  Pane 2. The operator's messages and the replies that end them, from the
+                session transcript, skipping tool calls, task notices and turns started only by
+                agents (the open-items hook's input_kind() decides which inputs are the
+                operator's). A reply is the text of an assistant message whose stop reason is
+                end_turn, so a reply sent back by a Stop hook and written again shows both parts.
+                Times are New York time. With --follow it keeps reading the transcript as it
+                grows, once a second. The transcript is
+                ~/.claude/projects/<repo path, each character other than a letter or digit
+                written as "-">/<session id>.jsonl: --session names the session (the launcher
+                passes the id it gave Claude Code with --session-id), --transcript names the
+                file, and without either the newest transcript of the repo is used, looked for
+                again every 10 seconds.
+  decisions     Pane 3 (under `watch`). The Decisions section of open-items.md, cut to its first
+                15 ranked items and each item to two lines of the pane; the runs waiting for a
+                deployment approval saved by the open-items hook in waiting-runs.json, with how
+                long each has waited; and the status line's usage and pace line
+                (claude_usage.status_line()).
+  agents        Pane 4 (under `watch`). The background work Claude Code reported to the hooks,
+                from background-tasks.json (written by tools/claude_tasks_hook.py on Stop and
+                SubagentStop): one line per task (type, agent type, status, description), the
+                session's scheduled wakeups, how old the list is, and the last five finished
+                tasks when the file keeps them. The file holds the Stop input's
+                `background_tasks` and `session_crons` arrays
+                (https://code.claude.com/docs/en/hooks#stop-input), as a list or under those
+                keys; "no data yet" when it is missing.
+  openitems     Pane 5. The whole of open-items.md in a scrollable viewer that reloads the file
+                when it changes and keeps the scroll position: arrow keys, j and k, Page Up and
+                Page Down, space and b, g and G (top and end), and the mouse wheel. tmux's
+                prefix + z zooms the pane to the full window. With --once, or when the output is
+                not a terminal, it prints the file once.
+
+Exit codes: 0, or 2 for a bad option (argparse).
+"""
+import argparse
+import curses
+import json
+import os
+import re
+import shutil
+import sys
+import textwrap
+import time
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+HERE = str(Path(__file__).resolve().parent)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+try:
+    import claude_usage as usage
+except ImportError:  # The pace line is left out without its module.
+    usage = None
+try:
+    import claude_open_items_hook as hook
+except ImportError:  # Without the hook, every prompt counts as the operator's.
+    hook = None
+
+NEW_YORK = ZoneInfo('America/New_York')
+STATE_DIR = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state') / 'russetleaf'
+PROJECTS_DIR = Path.home() / '.claude' / 'projects'
+DEFAULT_REPO = Path.home() / 'GitHub' / 'russetleaf-docs'
+NO_DATA = 'no data yet'
+
+# conversation
+POLL_SECONDS = 1.0
+FIND_SECONDS = 10.0
+HISTORY_BYTES = 4 << 20  # how much of the transcript's end is read at start
+HISTORY_MESSAGES = 10
+REMINDER = re.compile(r'<system-reminder>.*?</system-reminder>', re.DOTALL)
+
+# decisions
+DECISIONS_SECTION = re.compile(r'^##\s+Decisions\b', re.IGNORECASE)
+NEXT_H2 = re.compile(r'^##\s')
+ITEM = re.compile(r'^\s*(\d+[a-z0-9]*[.)]|[-*+])\s')
+MAX_DECISIONS = 15
+
+# agents
+FINISHED_SHOWN = 5
+TIME_KEYS = ('updated', 'updated_at', 'written_at', 'saved_at', 'checked')
+
+
+# Shared ---------------------------------------------------------------------------------------
+
+def ny_clock(seconds, with_date=False):
+    """A Unix time as New York time, "14:05" or "2026-12-31 14:05"."""
+    fmt = '%Y-%m-%d %H:%M' if with_date else '%H:%M'
+    return datetime.fromtimestamp(seconds, NEW_YORK).strftime(fmt)
+
+
+def age_text(seconds):
+    """An age as "40 s", "12 min" or "3 h"."""
+    seconds = max(0, int(seconds))
+    if seconds < 60:
+        return f'{seconds} s'
+    if seconds < 2 * 3600:
+        return f'{seconds // 60} min'
+    return f'{seconds // 3600} h'
+
+
+def stamp_seconds(value):
+    """Unix seconds from a number or an ISO 8601 time, or None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def read_json(path):
+    """The file's JSON, or None when it is missing or not JSON."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def width():
+    """The pane's width in columns (watch passes COLUMNS)."""
+    return max(20, shutil.get_terminal_size((100, 30)).columns)
+
+
+def shorten(text, limit):
+    """Text on one line, cut to limit characters with "…"."""
+    text = ' '.join(str(text).split())
+    return text if len(text) <= limit else text[:max(1, limit - 1)] + '…'
+
+
+# conversation ---------------------------------------------------------------------------------
+
+def project_dir(repo):
+    """Claude Code's folder for a repo's transcripts."""
+    return PROJECTS_DIR / re.sub(r'[^A-Za-z0-9]', '-', str(Path(repo).expanduser().resolve()))
+
+
+def newest_transcript(folder):
+    """The most recently written top-level transcript in the folder, or None."""
+    try:
+        found = [p for p in Path(folder).glob('*.jsonl') if p.is_file()]
+    except OSError:
+        return None
+    return max(found, key=lambda p: p.stat().st_mtime, default=None)
+
+
+def kind_of(entry):
+    """'operator' or 'agent' for an input to a turn, otherwise None (the hook's input_kind())."""
+    if hook is not None:
+        return hook.input_kind(entry)
+    if entry.get('type') != 'user' or entry.get('isMeta') is True:
+        return None
+    content = (entry.get('message') or {}).get('content')
+    if isinstance(content, str):
+        return 'operator'
+    if isinstance(content, list) and any(isinstance(b, dict) and b.get('type') == 'text' for b in content):
+        return 'operator'
+    return None
+
+
+def content_text(content):
+    """The text blocks of a message's content, joined, with system reminders removed."""
+    if isinstance(content, str):
+        parts = [content]
+    elif isinstance(content, list):
+        parts = [b.get('text', '') for b in content if isinstance(b, dict) and b.get('type') == 'text']
+    else:
+        parts = []
+    return REMINDER.sub('', '\n'.join(p for p in parts if isinstance(p, str))).strip()
+
+
+class Conversation:
+    """Turns transcript entries into the conversation pane's messages."""
+
+    def __init__(self):
+        self.turn = None  # 'operator', 'agent' or None before the first input seen
+
+    def feed(self, entry):
+        """A message ('operator' or 'reply', Unix time or None, text) for an entry, or None."""
+        if not isinstance(entry, dict):
+            return None
+        kind = kind_of(entry)
+        when = stamp_seconds(entry.get('timestamp'))
+        if kind is not None:
+            self.turn = kind
+            if kind == 'operator':
+                text = content_text((entry.get('message') or {}).get('content'))
+                return ('operator', when, text) if text else None
+            return None
+        if entry.get('type') != 'assistant' or self.turn != 'operator':
+            return None
+        message = entry.get('message') or {}
+        if message.get('stop_reason') != 'end_turn':
+            return None
+        text = content_text(message.get('content'))
+        return ('reply', when, text) if text else None
+
+
+def format_message(message):
+    """A message as a heading line and its text."""
+    who, when, text = message
+    clock = ny_clock(when) if when is not None else '--:--'
+    label = 'operator' if who == 'operator' else 'reply'
+    return f'── {clock} {label} ' + '─' * 20 + '\n' + text + '\n'
+
+
+def parse_lines(data):
+    """(entries, rest): the complete JSON lines in data, and the incomplete last line."""
+    *lines, rest = data.split(b'\n')
+    entries = []
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            entries.append(json.loads(line))
+        except ValueError:
+            continue
+    return entries, rest
+
+
+def history(path, conv, count=HISTORY_MESSAGES, max_bytes=HISTORY_BYTES):
+    """(messages, offset): the last count messages in the transcript's last max_bytes, and the
+    offset reading stopped at (the end of the last complete line)."""
+    with open(path, 'rb') as f:
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        start = max(0, size - max_bytes)
+        f.seek(start)
+        data = f.read(size - start)
+    if start > 0:  # drop the partial first line
+        cut = data.find(b'\n')
+        data = data[cut + 1:] if cut >= 0 else b''
+        start = size - len(data)
+    entries, rest = parse_lines(data)
+    messages = [m for m in (conv.feed(e) for e in entries) if m]
+    return messages[-count:] if count else [], size - len(rest)
+
+
+def follow(args, out=sys.stdout):
+    """Print the conversation, then keep reading the transcript as it grows."""
+    fixed = Path(args.transcript).expanduser() if args.transcript else (
+        project_dir(args.repo) / f'{args.session}.jsonl' if args.session else None)
+    folder = project_dir(args.repo)
+    path, offset, rest, conv, looked = None, 0, b'', Conversation(), 0.0
+    waiting_shown = False
+    while True:
+        now = time.monotonic()
+        if path is None or (fixed is None and now - looked >= FIND_SECONDS):
+            looked = now
+            found = fixed if fixed is not None else newest_transcript(folder)
+            if found is not None and found.exists() and found != path:
+                path, conv, rest = found, Conversation(), b''
+                try:
+                    messages, offset = history(path, conv, args.history)
+                except OSError:
+                    path = None
+                    messages = []
+                if path is not None:
+                    out.write(f'== session {path.stem} ==\n')
+                    for message in messages:
+                        out.write(format_message(message))
+                    out.flush()
+            elif path is None and not waiting_shown:
+                out.write(f'{NO_DATA}: waiting for {fixed or folder}\n')
+                out.flush()
+                waiting_shown = True
+        if path is not None:
+            try:
+                size = path.stat().st_size
+                if size < offset:  # rewritten from the start
+                    offset, rest, conv = 0, b'', Conversation()
+                if size > offset:
+                    with open(path, 'rb') as f:
+                        f.seek(offset)
+                        data = f.read(size - offset)
+                    offset = size
+                    entries, rest = parse_lines(rest + data)
+                    for entry in entries:
+                        message = conv.feed(entry)
+                        if message:
+                            out.write(format_message(message))
+                    out.flush()
+            except OSError:
+                pass
+        if not args.follow:
+            return 0
+        time.sleep(POLL_SECONDS)
+
+
+# decisions ------------------------------------------------------------------------------------
+
+def decisions_section(text):
+    """The lines of open-items.md's Decisions section, or None without one."""
+    found, inside = [], False
+    for line in text.splitlines():
+        if DECISIONS_SECTION.match(line):
+            inside = True
+        elif inside and NEXT_H2.match(line):
+            break
+        elif inside:
+            found.append(line)
+    return found if inside else None
+
+
+def decision_items(lines, limit=MAX_DECISIONS, chars=200):
+    """The section's ranked items (lines that start a list item), the first limit of them,
+    each cut to chars characters, and the count of items in all."""
+    items = [shorten(line, chars) for line in lines if ITEM.match(line)]
+    return items[:limit], len(items)
+
+
+def waiting_lines(data, now):
+    """The waiting runs saved by the open-items hook, one line each."""
+    if not isinstance(data, dict) or not isinstance(data.get('runs'), list):
+        return [f'Waiting approvals: {NO_DATA}']
+    checked = stamp_seconds(data.get('checked'))
+    when = f' (checked {age_text(now - checked)} ago)' if checked is not None else ''
+    runs = [r for r in data['runs'] if isinstance(r, dict)]
+    if not runs:
+        return [f'Waiting approvals: none{when}']
+    lines = [f'Waiting approvals: {len(runs)}{when}']
+    for run in runs:
+        created = stamp_seconds(run.get('created'))
+        waited = f'waiting {age_text(now - created)}' if created is not None else 'waiting since an unknown time'
+        lines.append(f'- {run.get("repo", "?")} {run.get("workflow", "")} {run.get("url") or run.get("id", "")}'
+                     f' ({waited})')
+    for warning in data.get('warnings') or []:
+        lines.append(f'  warning: {warning}')
+    return lines
+
+
+def pace_line(now):
+    """The status line's usage and pace line, or a note when it cannot be built."""
+    if usage is None:
+        return 'Pace: claude_usage.py not found'
+    try:
+        return 'Pace: ' + usage.status_line(usage.load(), usage.threshold_override(), now,
+                                            presence=usage.current_presence(now))
+    except Exception as error:  # noqa: BLE001 - the pane shows the error instead of stopping
+        return f'Pace: not available ({error})'
+
+
+def decisions_text(now, cols):
+    """Pane 3's text."""
+    out = []
+    try:
+        text = (STATE_DIR / 'open-items.md').read_text(encoding='utf-8')
+    except (OSError, ValueError):
+        text = None
+    lines = decisions_section(text) if text is not None else None
+    if lines is None:
+        out.append(f'Decisions: {NO_DATA}')
+    else:
+        items, total = decision_items(lines, chars=max(40, 2 * cols - 2))
+        more = f', first {len(items)} shown' if total > len(items) else ''
+        out.append(f'Decisions: {total} items{more}')
+        out += items or ['None']
+    out.append('')
+    out += waiting_lines(read_json(STATE_DIR / 'waiting-runs.json'), now)
+    out.append('')
+    out.append(pace_line(now))
+    return '\n'.join(out)
+
+
+# agents ---------------------------------------------------------------------------------------
+
+def tasks_data(data):
+    """(running, crons, finished, updated) from background-tasks.json in any of its forms."""
+    if isinstance(data, list):
+        return [t for t in data if isinstance(t, dict)], [], [], None
+    if not isinstance(data, dict):
+        return None
+    running = data.get('background_tasks', data.get('tasks', []))
+    crons = data.get('session_crons', data.get('crons', []))
+    finished = data.get('finished', data.get('recent', []))
+    updated = next((stamp_seconds(data[k]) for k in TIME_KEYS if k in data), None)
+    keep = (lambda xs: [x for x in xs if isinstance(x, dict)] if isinstance(xs, list) else [])
+    return keep(running), keep(crons), keep(finished), updated
+
+
+def task_line(task, cols):
+    """One task: type, agent type, status and description."""
+    kind = str(task.get('type') or '?')
+    if task.get('agent_type'):
+        kind += f' {task["agent_type"]}'
+    status = str(task.get('status') or '')
+    what = task.get('description') or task.get('name') or task.get('command') or task.get('id') or ''
+    head = f'- {kind} [{status}] ' if status else f'- {kind} '
+    return head + shorten(what, max(10, cols - len(head)))
+
+
+def agents_text(now, cols):
+    """Pane 4's text."""
+    path = STATE_DIR / 'background-tasks.json'
+    parsed = tasks_data(read_json(path))
+    if parsed is None:
+        return f'Background work: {NO_DATA} ({path.name} is written at the next stop of the session or an agent)'
+    running, crons, finished, updated = parsed
+    if updated is None:
+        try:
+            updated = path.stat().st_mtime
+        except OSError:
+            updated = None
+    when = f', listed {age_text(now - updated)} ago' if updated is not None else ''
+    by_type = {}
+    for task in running:
+        by_type[task.get('agent_type') or task.get('type') or '?'] = by_type.get(
+            task.get('agent_type') or task.get('type') or '?', 0) + 1
+    counts = ', '.join(f'{n} {name}' for name, n in sorted(by_type.items()))
+    out = [f'Background work: {len(running)} running' + (f' ({counts})' if counts else '') + when]
+    out += [task_line(t, cols) for t in running]
+    if crons:
+        out.append('')
+        out.append(f'Scheduled wakeups: {len(crons)}')
+        for cron in crons:
+            kind = 'recurring' if cron.get('recurring') else 'one-shot'
+            head = f'- {cron.get("schedule", "?")} ({kind}) '
+            out.append(head + shorten(cron.get('prompt') or '', max(10, cols - len(head))))
+    if finished:
+        out.append('')
+        out.append('Finished (last five):')
+        out += [task_line(t, cols) for t in finished[-FINISHED_SHOWN:]]
+    return '\n'.join(out)
+
+
+# openitems ------------------------------------------------------------------------------------
+
+def wrap_text(text, cols):
+    """The text's lines wrapped to cols columns, a list item's continuation lines indented."""
+    out = []
+    for line in text.splitlines():
+        if not line.strip():
+            out.append('')
+            continue
+        lead = len(line) - len(line.lstrip())
+        match = ITEM.match(line)
+        indent = ' ' * (match.end() if match else lead)
+        if len(indent) > cols // 2:
+            indent = ''
+        out += textwrap.wrap(line, cols, subsequent_indent=indent, drop_whitespace=True,
+                             break_on_hyphens=False) or ['']
+    return out
+
+
+def clamp_top(top, total, height):
+    """The first line shown, kept so the view never runs past the end."""
+    return max(0, min(top, max(0, total - height)))
+
+
+def file_key(path):
+    """What changes when the file is written: inode, size and modification time."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def file_text(path):
+    try:
+        return Path(path).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return f'{NO_DATA}: {path} does not exist yet'
+
+
+def scroll(top, key, height, total):
+    """The new first line after a key or wheel step; None for a key that does not scroll."""
+    page = max(1, height - 1)
+    steps = {
+        curses.KEY_UP: -1, ord('k'): -1, curses.KEY_DOWN: 1, ord('j'): 1,
+        curses.KEY_PPAGE: -page, ord('b'): -page, curses.KEY_NPAGE: page, ord(' '): page,
+        'wheel-up': -3, 'wheel-down': 3,
+    }
+    if key in (curses.KEY_HOME, ord('g')):
+        return 0
+    if key in (curses.KEY_END, ord('G')):
+        return clamp_top(total, total, height)
+    if key in steps:
+        return clamp_top(top + steps[key], total, height)
+    return None
+
+
+def viewer(stdscr, path, interval):
+    """The curses loop of pane 5."""
+    curses.curs_set(0)
+    curses.use_default_colors()
+    wheel_up = getattr(curses, 'BUTTON4_PRESSED', 0)
+    wheel_down = getattr(curses, 'BUTTON5_PRESSED', 0)
+    curses.mousemask(wheel_up | wheel_down)
+    stdscr.timeout(int(interval * 1000))
+    key_seen, top, lines, size, loaded = object(), 0, [], None, 0.0
+    while True:
+        rows, cols = stdscr.getmaxyx()
+        height = max(1, rows - 1)
+        current = file_key(path)
+        if current != key_seen or (rows, cols) != size:
+            if current != key_seen:
+                loaded = time.time()
+            key_seen, size = current, (rows, cols)
+            lines = wrap_text(file_text(path), max(10, cols - 1))
+        top = clamp_top(top, len(lines), height)
+        stdscr.erase()
+        for i, line in enumerate(lines[top:top + height]):
+            stdscr.addnstr(i, 0, line, cols - 1)
+        end = min(len(lines), top + height)
+        status = (f' {Path(path).name} · reloaded {datetime.fromtimestamp(loaded, NEW_YORK):%H:%M:%S} · '
+                  f'lines {top + 1 if lines else 0}-{end} of {len(lines)} · arrows, PgUp/PgDn, g/G, wheel · '
+                  'prefix+z zooms')
+        stdscr.addnstr(rows - 1, 0, status.ljust(cols - 1), cols - 1, curses.A_REVERSE)
+        stdscr.refresh()
+        ch = stdscr.getch()
+        if ch == curses.KEY_MOUSE:
+            try:
+                _, _, _, _, state = curses.getmouse()
+            except curses.error:
+                continue
+            ch = 'wheel-up' if state & wheel_up else 'wheel-down' if wheel_down and state & wheel_down else None
+        new = scroll(top, ch, height, len(lines))
+        if new is not None:
+            top = new
+
+
+def open_items(args):
+    path = STATE_DIR / 'open-items.md'
+    if args.once or not sys.stdout.isatty():
+        print(file_text(path))
+        return 0
+    curses.wrapper(viewer, path, args.interval)
+    return 0
+
+
+# main -----------------------------------------------------------------------------------------
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(prog='claude_console.py', description=__doc__.split('\n')[0])
+    sub = parser.add_subparsers(dest='command', required=True)
+    conv = sub.add_parser('conversation', help='pane 2: the operator\'s messages and the replies')
+    conv.add_argument('--follow', action='store_true', help='keep reading the transcript')
+    conv.add_argument('--session', help='session id (the transcript <id>.jsonl in the repo\'s folder)')
+    conv.add_argument('--transcript', help='transcript file, in place of --session')
+    conv.add_argument('--repo', default=str(DEFAULT_REPO), help='repo whose transcripts are read')
+    conv.add_argument('--history', type=int, default=HISTORY_MESSAGES,
+                      help='messages shown from before the start (default 10)')
+    sub.add_parser('decisions', help='pane 3: decisions, waiting approvals and pace')
+    sub.add_parser('agents', help='pane 4: background work')
+    items = sub.add_parser('openitems', help='pane 5: open-items.md, scrollable, reloading')
+    items.add_argument('--once', action='store_true', help='print the file once and exit')
+    items.add_argument('--interval', type=float, default=1.0, help='seconds between checks (default 1)')
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    now = time.time()
+    try:
+        if args.command == 'conversation':
+            return follow(args)
+        if args.command == 'decisions':
+            print(decisions_text(now, width()))
+        elif args.command == 'agents':
+            print(agents_text(now, width()))
+        elif args.command == 'openitems':
+            return open_items(args)
+    except KeyboardInterrupt:
+        return 130
+    except BrokenPipeError:
+        return 0
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
