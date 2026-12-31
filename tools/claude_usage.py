@@ -47,7 +47,8 @@ Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catc
    own line (its target, at most the ceiling, times the window's elapsed share), floor and
    ceiling are 0; while the week is behind its line, the ceiling and the stops on readings
    are the only limits. This replaces the floor of
-   max(4, ceil(gap / 2)).
+   max(4, ceil(gap / 2)). hold_lifts_at() gives the moment a hold lifts with no agent
+   running, which the Stop hook uses as the latest time a resume may be scheduled for.
 4. **Ceiling and catch-up:** agents are held to 75% of the five-hour window, so the operator
    always has room. When the five-hour target needs more, the week is catching up: the
    ceiling becomes 75 plus the points the week is behind its line, at most 95. The reserve
@@ -68,9 +69,10 @@ Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catc
 
 Figures older than 6 hours, a missing record and a window whose reset has passed never stop
 the agents and set no floor. The Stop hook, tools/claude_open_items_hook.py, imports
-threshold_override(), should_stop(), restart_text(), pace_plan(), plan_text(),
-current_presence() and load_history() from here, so the hook, the status bar and the prompt
-line agree. Both modes always exit 0: a problem here never blocks the status line or a message.
+threshold_override(), should_stop(), restart_time(), restart_text(), pace_plan(),
+hold_lifts_at(), plan_text(), current_presence() and load_history() from here, so the hook,
+the status bar and the prompt line agree. Both modes always exit 0: a problem here never
+blocks the status line or a message.
 
 Usage (from .claude/settings.json):
   python3 "$CLAUDE_PROJECT_DIR/tools/claude_usage.py" statusline
@@ -121,8 +123,10 @@ DEFAULT_RATE, MIN_RATE_POINTS, RATE_BOUNDS = 0.25, 30.0, (0.01, 1.0)
 # ceiling floor + AGENT_SPAN.
 BASE_AGENTS, KP, KI, INTEGRAL_SPAN, INTEGRAL_LIMIT = 4, 4.0, 2.0, 5 * 3600, 2.0
 FLOOR_MAX, AGENT_SPAN = 16, 4
-# The five-hour window is ahead of its own line by more than PACE_SLACK points: hold.
+# The five-hour window is ahead of its own line by more than PACE_SLACK points: hold. A ceiling or
+# line hold is checked again at least every HOLD_RECHECK seconds (hold_lifts_at()).
 PACE_SLACK = 5.0
+HOLD_RECHECK = 30 * 60
 # A return less than RETURN_RESTART seconds after the stopped window's reset sets the restart.
 RETURN_RESTART = WINDOW / 2
 PRESENT = {'mode': 'present', 'return_at': None, 'why': 'present'}
@@ -315,25 +319,79 @@ def pace_plan(record, history, now, presence=None):
     five_stop = FIVE_STOP_HIGH if catching_up or mode == 'away' else FIVE_STOP
     step = BASE_AGENTS + KP * gap_windows(week, week_reset, now) + KI * integral(history or [], now, week_reset)
     floor = min(FLOOR_MAX, max(0, math.ceil(step)))
-    five_line, hold = None, None
+    five_line, hold, hold_kind = None, None, None
     if five is not None:
         elapsed = min(1.0, max(0.0, 1 - (five_reset - now) / WINDOW)) if five_reset is not None else 1.0
         five_line = min(ceiling, five_target) * elapsed
         if five >= ceiling:
-            hold = f'the five-hour window is at its {ceiling:.0f}% ceiling'
+            hold, hold_kind = f'the five-hour window is at its {ceiling:.0f}% ceiling', 'ceiling'
         elif gap <= 0 and five > five_line + PACE_SLACK:
             # The line hold applies only while the week is on or ahead of its line; behind it,
             # the ceiling and the stops on readings are the only limits.
-            hold = f'the five-hour window is ahead of its line ({five_line:.0f}%)'
+            hold, hold_kind = f'the five-hour window is ahead of its line ({five_line:.0f}%)', 'line'
     if per_window <= 0:
-        hold = 'the week is used up'
+        hold, hold_kind = 'the week is used up', 'week'
     if hold:
         floor = 0
     return {'week': week, 'line': line, 'gap': gap, 'windows_left': windows_left(week_reset, now),
             'budget': per_window, 'rate': rate, 'rate_source': source, 'five_target': five_target,
             'catching_up': catching_up, 'mode': mode, 'ceiling': ceiling, 'five_stop': five_stop,
-            'five': five, 'five_line': five_line, 'hold': hold, 'agents_floor': floor,
-            'agents_ceiling': 0 if hold else min(FLOOR_MAX, floor + AGENT_SPAN)}
+            'five': five, 'five_line': five_line, 'hold': hold, 'hold_kind': hold_kind,
+            'agents_floor': floor, 'agents_ceiling': 0 if hold else min(FLOOR_MAX, floor + AGENT_SPAN)}
+
+
+def presence_changes_at(now):
+    """The next time the operator's presence can change by the clock, in Unix seconds, or None:
+    the schedule's next start or end of working hours (presence.toml), or the override's
+    `until`. The idle threshold is not a clock time; HOLD_RECHECK covers it."""
+    try:
+        times = [presence_mod.next_boundary(presence_mod.load_schedule(), now)]
+        override = presence_mod.read_override(now)
+        if override and number(override.get('until')):
+            times.append(override['until'])
+    except Exception:  # noqa: BLE001 - an unknown change leaves the re-check cap
+        return None
+    times = [t for t in times if number(t) and t > now]
+    return min(times) if times else None
+
+
+def hold_lifts_at(record, history, now, presence=None):
+    """When the plan's hold lifts, or must be checked again, in Unix seconds, if no agent adds
+    to the five-hour meter; None when the plan does not hold (or has no plan) or the time cannot
+    be known (no reset time).
+
+    - The week is used up: the seven-day reset.
+    - The five-hour window at its ceiling: the five-hour reset.
+    - The five-hour window ahead of its line: the moment the line, min(ceiling, five-hour
+      target) x the window's elapsed share, comes within PACE_SLACK of the reading, that is,
+      when the elapsed share reaches (five - PACE_SLACK) / min(ceiling, five-hour target),
+      or earlier if the week falls behind its target line first (which ends the line hold);
+      never later than the five-hour reset.
+
+    The ceiling and the line can rise before then (away at the end of working hours raises the
+    ceiling to 97%, idle to 87.5%; catching up raises it with the gap; the target grows as the
+    windows left shrink), so for those two holds the time is never later than the next presence
+    change by the clock (presence_changes_at()) or HOLD_RECHECK from now."""
+    plan = pace_plan(record, history, now, presence)
+    if not plan or not plan['hold']:
+        return None
+    if plan['hold_kind'] == 'week':
+        return live(record, 'seven_day', now)[1]
+    five_reset = live(record, 'five_hour', now)[1]
+    if five_reset is None:
+        return None
+    lifts = five_reset
+    pace = min(plan['ceiling'], plan['five_target'])
+    if plan['hold_kind'] == 'line' and pace > 0:
+        share = (plan['five'] - PACE_SLACK) / pace
+        if share < 1:
+            lifts = five_reset - WINDOW * (1 - share)
+        week_reset = live(record, 'seven_day', now)[1]
+        if week_reset is not None:
+            # The week's target line passes the week's reading (gap above 0) at this moment.
+            lifts = min(lifts, week_reset - WEEK * (1 - plan['week'] / WEEK_AIM))
+    times = [five_reset, lifts, now + HOLD_RECHECK, presence_changes_at(now)]
+    return int(max(now, min(t for t in times if t is not None)))
 
 
 def five_stop_for(plan, presence, five_reset):
@@ -453,7 +511,8 @@ def pace_segment(plan):
     """The status bar's pacing segment, or '' without a plan."""
     if not plan:
         return ''
-    parts = [f'Pace 7d U{plan["week"]:.0f}%/L{plan["line"]:.0f}% {pace_arrow(plan["week"], plan["line"], plan["budget"])}',
+    arrow = pace_arrow(plan['week'], plan['line'], plan['budget'])
+    parts = [f'Pace 7d U{plan["week"]:.0f}%/L{plan["line"]:.0f}% {arrow}',
              f'budget {plan["budget"]:.1f}%/window', f'rate {plan["rate"]:.2f} {plan["rate_source"]}',
              f'5h C{plan["ceiling"]:.0f}%' + (' catch-up' if plan['catching_up'] else ''),
              f'agents {plan["agents_floor"]}-{plan["agents_ceiling"]}', plan['mode']]

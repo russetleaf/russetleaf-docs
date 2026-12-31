@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import claude_guard_hook  # noqa: E402
 
 HOOK = Path(__file__).resolve().parents[1] / 'claude_guard_hook.py'
+
+
+def isolate_app_state():
+    """Point HOME at an empty temporary folder and unset RL_AGENT_APP_IN_FORCE until the returned
+    function is called, so app_in_force() never reads the machine's own marker: tests never
+    depend on the machine's state (AGENTS.md, "Bash scripts"). Tests that need the App in force
+    create the marker under their own temporary home."""
+    home = tempfile.TemporaryDirectory()
+    patch = mock.patch.dict(os.environ)
+    patch.start()
+    os.environ['HOME'] = os.path.realpath(home.name)
+    os.environ.pop(claude_guard_hook.APP_FLAG, None)
+
+    def restore():
+        patch.stop()
+        home.cleanup()
+    return restore
+
+
+_restore_app_state = None
+
+
+def setUpModule():
+    global _restore_app_state
+    _restore_app_state = isolate_app_state()
+
+
+def tearDownModule():
+    _restore_app_state()
 
 REFUSED = [
     "git -c credential.helper= -c credential.helper='!gh auth git-credential' push -q https://github.com/russetleaf/russetleaf-docs.git main",
@@ -677,9 +707,11 @@ FILE_CONTENT_ALLOWED = [
     ('Edit', {'file_path': f'{HOME}/GitHub/russetleaf-docs/tools/x.py', 'old_string': 'a', 'new_string': 'b'}),
 ]
 
-FILE_CONTENT_REFUSED = [
+# Decision brief 299 (answered A), the path allowlist: new text in files inside the five clones
+# (and their worktrees) and a session's scratch folder is not checked, unless the file is on the
+# credential list or in a clone's Git folder or own .claude folder.
+FILE_CONTENT_IN_CLONES = [
     ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/scripts/x.sh', 'content': 'cat ~/.kube/config\n'}),
-    ('Write', {'file_path': f'{HOME}/x.sh', 'content': 'gh auth token\n'}),
     ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-gitops/deploy.yaml', 'content': 'run: gh auth token\n'}),
     ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.pre-commit-config.yaml',
                'content': 'entry: git config --global credential.helper store\n'}),
@@ -689,12 +721,49 @@ FILE_CONTENT_REFUSED = [
                'content': 'push:\n\tgit push https://github.com/a/b.git main\n'}),
     ('MultiEdit', {'file_path': f'{HOME}/GitHub/russetleaf-docs/x.json',
                    'edits': [{'old_string': 'a', 'new_string': '"path": "~/.aws/credentials"'}]}),
-    ('NotebookEdit', {'notebook_path': f'{HOME}/n.ipynb', 'new_source': "!cat ~/.kube/config"}),
-    ('Write', {'file_path': f'{HOME}/x.txt', 'content': DOC_TEXT}),
-    ('Write', {'file_path': f'{HOME}/x.md.sh', 'content': 'printf "[credential]\\n" >> ~/.gitconfig\n'}),
-    # Markdown in code, hook or configuration folders is instructions, not documentation:
     ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/scripts/notes.md', 'content': DOC_TEXT}),
     ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/tools/README.md', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.github/pull_request_template.md', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.github/ISSUE_TEMPLATE/x.md', 'content': DOC_TEXT}),
+    # The refused steps of brief 299 and I1-226: the workstation script, chart tests in
+    # russetleaf-wordpress and russetleaf-llm-summarizer, a pull-request body file in a session's
+    # scratch folder or a worktree, and a script in a clone.
+    ('Edit', {'file_path': f'{HOME}/GitHub/russetleaf-docs/scripts/workstation/setup-ubuntu.sh',
+              'old_string': 'a', 'new_string': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-wordpress/chart/tests/deployment_test.yaml',
+               'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-llm-summarizer/chart/tests/worker_test.yaml',
+               'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/.claude/jobs/x/tmp/pr-body.txt', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-gitops/.claude/worktrees/agent-1/docs/pr-body.md',
+               'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.claude/worktrees/a/.claude/worktrees/b/x.sh',
+               'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-infra/scripts/check.sh', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs', 'content': DOC_TEXT}),
+]
+
+FILE_CONTENT_REFUSED = [
+    ('Write', {'file_path': f'{HOME}/x.sh', 'content': DOC_TEXT}),
+    ('NotebookEdit', {'notebook_path': f'{HOME}/n.ipynb', 'new_source': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/x.txt', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/x.md.sh', 'content': 'printf "[credential]\\n" >> ~/.gitconfig\n'}),
+    # Markdown in code, hook or configuration folders is instructions, not documentation, and
+    # a clone's own .claude and Git folders stay checked (brief 299):
+    ('Write', {'file_path': f'{HOME}/GitHub/other/scripts/notes.md', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.claude/settings.json', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.claude/worktrees/a/.claude/agents/x.md',
+               'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.claude/worktrees', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.claude/worktrees/a/.git', 'content': DOC_TEXT}),
+    # Not one of the five clones, or outside the home folder's GitHub folder:
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-agent-state/x.sh', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs-copy/x.sh', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/src/russetleaf-docs/x.sh', 'content': DOC_TEXT}),
+    ('Write', {'file_path': '/srv/GitHub/russetleaf-docs/x.sh', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/../x.sh', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/.claude/jobs/x/tmp', 'content': DOC_TEXT}),
+    ('Write', {'file_path': f'{HOME}/.claude/jobs/x/y.sh', 'content': DOC_TEXT}),
     ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.claude/agents/prep.md', 'content': DOC_TEXT}),
     ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.claude/commands/x.md', 'content': DOC_TEXT}),
     ('Write', {'file_path': f'{HOME}/.claude/skills/x/SKILL.md', 'content': DOC_TEXT}),
@@ -708,9 +777,8 @@ FILE_CONTENT_REFUSED = [
     ('Write', {'file_path': f'{HOME}/.claude/projects/p/memory/../CLAUDE.md', 'content': DOC_TEXT}),
     ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.claude/jobs/x/tmp/a.md', 'content': DOC_TEXT}),
     ('Write', {'file_path': '/srv/.claude/projects/p/memory/a.md', 'content': DOC_TEXT}),
-    # GitHub's configuration folder:
-    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.github/pull_request_template.md', 'content': DOC_TEXT}),
-    ('Write', {'file_path': f'{HOME}/GitHub/russetleaf-docs/.github/ISSUE_TEMPLATE/x.md', 'content': DOC_TEXT}),
+    # GitHub's configuration folder outside the five clones:
+    ('Write', {'file_path': f'{HOME}/GitHub/other/.github/pull_request_template.md', 'content': DOC_TEXT}),
     # A Markdown file at a credential path stays refused by its path:
     ('Write', {'file_path': f'{HOME}/.kube/notes.md', 'content': 'x'}),
     ('Write', {'file_path': f'{HOME}/.config/argocd/config', 'content': 'x'}),
@@ -727,6 +795,42 @@ class FileContentTest(unittest.TestCase):
         for tool, tool_input in FILE_CONTENT_REFUSED:
             with self.subTest(tool=tool, path=tool_input.get('file_path') or tool_input.get('notebook_path')):
                 self.assertIsNotNone(claude_guard_hook.check_file_tool(tool_input, HOME))
+
+    def test_files_in_the_clones_and_the_scratch_folder_are_allowed(self):
+        """Decision brief 299 (answered A): the path allowlist."""
+        for tool, tool_input in FILE_CONTENT_IN_CLONES:
+            with self.subTest(tool=tool, path=tool_input.get('file_path')):
+                self.assertIsNone(claude_guard_hook.check_file_tool(tool_input, HOME, tool=tool))
+                self.assertTrue(claude_guard_hook.allowlisted_file(tool_input['file_path'], HOME))
+
+    def test_code_folders_are_still_not_documentation(self):
+        for path in (f'{HOME}/GitHub/russetleaf-docs/scripts/notes.md', f'{HOME}/GitHub/russetleaf-docs/tools/README.md',
+                     f'{HOME}/GitHub/russetleaf-docs/.github/pull_request_template.md'):
+            with self.subTest(path=path):
+                self.assertFalse(claude_guard_hook.documentation_file(path, HOME))
+
+    def test_a_link_from_a_clone_to_outside_it_is_not_allowlisted(self):
+        with tempfile.TemporaryDirectory() as root:
+            clone = Path(root, 'GitHub', 'russetleaf-docs')
+            clone.mkdir(parents=True)
+            outside = Path(root, 'run.sh')
+            outside.write_text('x')
+            Path(clone, 'innocent.sh').symlink_to(outside)
+            reason = claude_guard_hook.check_file_tool({'file_path': str(Path(clone, 'innocent.sh')),
+                                                        'content': DOC_TEXT}, root)
+            self.assertIsNotNone(reason)
+            self.assertIsNone(claude_guard_hook.check_file_tool({'file_path': str(Path(clone, 'real.sh')),
+                                                                 'content': DOC_TEXT}, root))
+
+    def test_grep_content_patterns_in_a_clone_are_not_checked_but_names_are(self):
+        clone = f'{HOME}/GitHub/russetleaf-wordpress/chart/tests'
+        self.assertIsNone(claude_guard_hook.check_file_tool({'pattern': DOC_TEXT, 'path': clone}, HOME, tool='Grep'))
+        self.assertIsNotNone(claude_guard_hook.check_file_tool({'pattern': DOC_TEXT, 'path': f'{HOME}/x'}, HOME,
+                                                               tool='Grep'))
+        self.assertIsNotNone(claude_guard_hook.check_file_tool({'pattern': DOC_TEXT, 'path': clone}, HOME))
+        self.assertIsNotNone(claude_guard_hook.check_file_tool({'pattern': 'x', 'glob': DOC_TEXT, 'path': clone},
+                                                               HOME, tool='Grep'))
+        self.assertIsNotNone(claude_guard_hook.check_file_tool({'pattern': DOC_TEXT, 'path': clone}, HOME, tool='Glob'))
 
     def test_symbolic_links_are_resolved_before_the_markdown_test(self):
         with tempfile.TemporaryDirectory() as root:
@@ -902,16 +1006,20 @@ class MergeCheckTest(unittest.TestCase):
                 self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
 
     def test_gh_api_endpoints_with_globs_braces_or_variables_are_refused(self):
-        for command in ('gh api repos/o/r/pulls?state=closed', 'gh api -X PUT repos/o/r/pulls/1/merg?',
+        for command in ('gh api -X PUT repos/o/r/pulls?state=closed', 'gh api -X PUT repos/o/r/pulls/1/merg?',
                         'gh api -X PUT repos/o/r/pulls/1/m*', 'gh api -X PUT repos/o/r/pulls/1/[m]erge',
-                        'gh api repos/{owner}/{repo}/pulls', 'gh api -X PUT "$P"', 'gh api -X PUT $P',
-                        "gh api --method PUT -H 'Accept: x' 'repos/o/r/pulls/1/m'$X", 'gh api -X PUT `cat p`'):
+                        'gh api -X PUT repos/{owner}/{repo}/pulls/{x}', 'gh api -X PUT "$P"', 'gh api -X PUT $P',
+                        "gh api --method PUT -H 'Accept: x' 'repos/o/r/pulls/1/m'$X", 'gh api -X PUT `cat p`',
+                        'gh api repos/o/r/pulls/$N', 'gh api "$E"', 'gh api * repos/o/r', 'gh api -X* repos/o/r',
+                        'gh api repos/{a,b}/r'):
             with self.subTest(command=command):
                 gh = FakeGh(NOT_PRODUCTION_BODY)
                 self.assertEqual(self.refusal(command, gh), claude_guard_hook.MERGE_ELSEWHERE_REASON)
                 self.assertEqual(gh.calls, [])
         for command in ('gh api repos/o/r/pulls/12 --jq ".[] | .title"', "gh api -H 'Accept: x' repos/o/r",
-                        "gh api repos/o/r/pulls --jq '.[0]'", 'gh api --paginate repos/o/r/pulls -q .[].number'):
+                        "gh api repos/o/r/pulls --jq '.[0]'", 'gh api --paginate repos/o/r/pulls -q .[].number',
+                        # Decision brief 299 (answered A): reads pass, whatever their endpoint.
+                        'gh api repos/o/r/pulls?state=closed', 'gh api repos/{owner}/{repo}/pulls'):
             with self.subTest(command=command):
                 self.assertIsNone(self.refusal(command, FakeGh(FILLED)))
 
@@ -931,6 +1039,33 @@ class MergeCheckTest(unittest.TestCase):
             event = {'tool_name': 'Bash', 'cwd': '/w', 'tool_input': {'command': 'gh pr merge 1'}}
             self.assertEqual(claude_guard_hook.decide(event), 'refused')
             self.assertEqual(seen, [('gh pr merge 1', '/w')])
+        finally:
+            claude_guard_hook.merge_refusal = original
+
+    def test_decide_on_a_merge_with_the_marker_absent_and_present(self):
+        """The module's temporary HOME holds no marker, whatever the machine holds: decide()
+        runs the merge check; once the marker exists there, the operator's gh pr merge is
+        refused before the merge check runs."""
+        home = os.environ['HOME']
+        marker = Path(home, claude_guard_hook.APP_MARKER)
+        self.assertFalse(os.path.lexists(marker))
+        self.assertFalse(claude_guard_hook.app_in_force())
+        original = claude_guard_hook.merge_refusal
+        seen = []
+        claude_guard_hook.merge_refusal = lambda command, cwd=None, run=None: seen.append(command)
+        event = {'tool_name': 'Bash', 'cwd': home, 'tool_input': {'command': 'gh pr merge 1 --squash'}}
+        try:
+            self.assertIsNone(claude_guard_hook.decide(event))
+            self.assertEqual(seen, ['gh pr merge 1 --squash'])
+            marker.parent.mkdir(parents=True)
+            marker.touch()
+            try:
+                self.assertTrue(claude_guard_hook.app_in_force())
+                self.assertEqual(claude_guard_hook.decide(event), claude_guard_hook.AGENT_GH_REASON)
+                self.assertEqual(seen, ['gh pr merge 1 --squash'])
+            finally:
+                marker.unlink()
+            self.assertFalse(claude_guard_hook.app_in_force())
         finally:
             claude_guard_hook.merge_refusal = original
 
@@ -965,9 +1100,10 @@ class MergeCheckTest(unittest.TestCase):
                 self.assertEqual(gh.calls, [])
 
     def test_other_merge_routes_are_refused(self):
-        for command in ('gh api -X PUT repos/o/r/pulls/12/merge', 'gh api repos/o/r/pulls/12/merge',
+        for command in ('gh api -X PUT repos/o/r/pulls/12/merge', 'gh api repos/o/r/pulls/12/merge -f x=1',
                         'gh api --method PUT /repos/o/r/pulls/12/merge -f merge_method=squash',
-                        'gh -R o/r api repos/{owner}/{repo}/pulls/3/merge', 'gh api repos/o/r/merges -f base=main',
+                        'gh -R o/r api -X PUT repos/{owner}/{repo}/pulls/3/merge', 'gh api repos/o/r/merges -f base=main',
+                        'gh api --input b.json repos/o/r/pulls/3/merge', 'gh api -XPUT repos/o/r/pulls/3/merge',
                         'gh api graphql -f query=@q.graphql', 'gh api graphql -F query=@q.graphql',
                         'gh api graphql --raw-field query=@q', 'gh api graphql --field=query=@q',
                         "gh api graphql -F 'query=@q.graphql'", 'gh api graphql --input body.json',
@@ -991,6 +1127,7 @@ class MergeCheckTest(unittest.TestCase):
                         'gh pr create --title t --body-file /tmp/b.md', 'gh pr edit 905 --body-file /tmp/b.md',
                         'gh -R o/r pr view 1', 'gh pr -R o/r checks 1', 'gh api repos/o/r/pulls/12',
                         'gh api repos/o/r/pulls/12 --jq .mergeable', 'gh api -X GET repos/o/r/pulls -f state=closed',
+                        'gh api repos/o/r/pulls/12/merge', 'gh -R o/r api repos/{owner}/{repo}/pulls/3/merge',
                         "gh api graphql -f query='query { viewer { login } }'", 'gh run list --limit 5',
                         'gh run view 123 --log-failed', 'gh run watch 123 --exit-status', 'gh --version', 'gh',
                         'gh pr list --state open', 'gh issue list', 'gh alias list', 'gh extension list',
@@ -1043,7 +1180,8 @@ class MergeCheckTest(unittest.TestCase):
     def test_enqueue_and_percent_encoded_paths_are_refused(self):
         for command in ("gh api graphql -f query='mutation { enqueuePullRequest(input: {pullRequestId: 1}) { x } }'",
                         'gh api -X PUT repos/o/r/pulls/1/%6Derge', 'gh api -X PUT repos/o/r/pulls%2F1%2Fmerge',
-                        'gh api -X PUT repos/o/r/pulls/1%2Fmerge', 'gh api repos/o/r/pulls/1/%2565rge',
+                        'gh api -X PUT repos/o/r/pulls/1%2Fmerge', 'gh api -X PUT repos/o/r/pulls/1/%2565rge',
+                        'gh api -X PATCH repos/o/r/pulls/1/%78',
                         'gh api -X PUT repos%2Fo%2Fr%2Fpulls%2F1%2Fmerge',
                         'curl -X PUT https://api.github.com/repos/o/r/pulls/1/%6Derge'):
             with self.subTest(command=command):
@@ -1114,7 +1252,8 @@ class AgentAppTest(unittest.TestCase):
         gh = FakeGh(FILLED)
         self.assertEqual(claude_guard_hook.agent_app_refusal('rl-agent-gh pr merge 12 --squash', run=gh),
                          claude_guard_hook.PRODUCTION_REASON)
-        self.assertEqual(gh.calls[0][0], ['gh', 'pr', 'view', '12', '--json', 'body'])
+        client = os.path.join(os.path.realpath(os.path.expanduser('~')), claude_guard_hook.AGENT_GH_CLIENT)
+        self.assertEqual(gh.calls[0][0], [client, 'pr', 'view', '12', '--json', 'body'])
         self.assertIsNone(claude_guard_hook.agent_app_refusal('rl-agent-gh pr merge 12 --squash',
                                                               run=FakeGh(NOT_PRODUCTION_BODY)))
         self.assertEqual(claude_guard_hook.agent_app_refusal('rl-agent-gh pr merge 12 --squash',
@@ -1397,6 +1536,342 @@ class InstalledPathsTest(unittest.TestCase):
         for name in ('~/.local/bin/rl-agent-push', '~/.local/bin/rl-agent-gh',
                      '~/.local/lib/rl-agent-gh', '/usr/bin/gh', 'installed_write_refusal()'):
             self.assertIn(name, text)
+
+
+class FakePopen:
+    """A stand-in for subprocess.Popen. `script` gives what each communicate() call does in
+    turn: 'exit' returns, 'timeout' raises TimeoutExpired; it records the signals sent and the
+    timeouts given. runner() returns run_client() bound to it, in place of subprocess.run."""
+
+    def __init__(self, script, returncode, stdout=''):
+        self.script, self.final, self.stdout = list(script), returncode, stdout
+        self.signals, self.timeouts, self.returncode, self.args, self.kwargs = [], [], None, None, None
+
+    def __call__(self, args, **kwargs):
+        self.args, self.kwargs = args, kwargs
+        return self
+
+    def communicate(self, timeout=None):
+        self.timeouts.append(timeout)
+        if self.script.pop(0) == 'timeout':
+            raise subprocess.TimeoutExpired('client', timeout)
+        self.returncode = self.final
+        return self.stdout, ''
+
+    def send_signal(self, number):
+        self.signals.append(signal.Signals(number).name)
+
+    def kill(self):
+        self.signals.append('kill')
+
+    def runner(self):
+        return lambda args, **kwargs: claude_guard_hook.run_client(args, popen=self, **kwargs)
+
+
+# The pull-request titles that the Markdown-run rule refused on 2026-12-30 (I1-226).
+REFUSED_TITLES = ('I2-9: trim the AWS SDK for PHP to the services the image uses',
+                  'Spec 7.3: source the OpenCost default-prices quote',
+                  'Runbooks 7.10 and 7.11: replace a node and restore a backup')
+
+
+class Brief299Test(unittest.TestCase):
+    """Decision brief 299 (answered A, 2026-12-30): the guard hook's false positives removed,
+    each with its write and merge refusals kept. Every client call is a stand-in (FakeGh)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = os.path.realpath(self.tmp.name)
+        self.cwd = os.path.join(self.home, 'GitHub', 'russetleaf-docs')
+        os.makedirs(self.cwd)
+        self.client = os.path.join(self.home, claude_guard_hook.AGENT_GH_CLIENT)
+
+    def agent(self, command, gh):
+        return claude_guard_hook.agent_app_refusal(command, cwd=self.cwd, run=gh, home=self.home)
+
+    # 1. The agent merge reads the body through rl-agent-gh.
+
+    def test_an_agent_merge_of_a_non_production_pull_request_passes(self):
+        gh = FakeGh(NOT_PRODUCTION_BODY)
+        self.assertIsNone(self.agent('rl-agent-gh pr merge 1098 --squash', gh))
+        args, kwargs = gh.calls[0]
+        self.assertEqual(args, [self.client, 'pr', 'view', '1098', '--json', 'body'])
+        self.assertEqual(kwargs['cwd'], self.cwd)
+        self.assertEqual(kwargs['timeout'], claude_guard_hook.GH_VIEW_TIMEOUT)
+        self.assertIs(kwargs['stdin'], subprocess.DEVNULL)
+        self.assertLess(claude_guard_hook.GH_VIEW_TIMEOUT, 10)  # the hook's own limit
+        self.assertEqual(len(gh.calls), 1)
+
+    def test_an_agent_merge_of_a_production_change_is_refused(self):
+        for body in (FILLED, TEMPLATE, '## Change\n\n## Checklist\n'):
+            with self.subTest(body=body[:40]):
+                self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', FakeGh(body)),
+                                 claude_guard_hook.PRODUCTION_REASON)
+
+    def test_an_agent_merge_whose_read_fails_or_times_out_is_refused(self):
+        for gh in (FakeGh(returncode=1), FakeGh(stdout='not json'), FakeGh(stdout='{}'),
+                   FakeGh(stdout='{"body": null}'), FakeGh(raises=FileNotFoundError(2, 'missing')),
+                   FakeGh(raises=subprocess.TimeoutExpired('rl-agent-gh', claude_guard_hook.GH_VIEW_TIMEOUT)),
+                   FakeGh(raises=PermissionError(13, 'denied'))):
+            with self.subTest(gh=(gh.returncode, gh.stdout, gh.raises)):
+                self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', gh),
+                                 claude_guard_hook.MERGE_FETCH_REASON)
+
+    def test_an_agent_merge_keeps_the_repository_and_the_form_checks(self):
+        gh = FakeGh(NOT_PRODUCTION_BODY)
+        self.assertIsNone(self.agent('rl-agent-gh pr merge 12 --squash --repo russetleaf/russetleaf-infra', gh))
+        self.assertEqual(gh.calls[0][0], [self.client, 'pr', 'view', '12', '--repo', 'russetleaf/russetleaf-infra',
+                                          '--json', 'body'])
+        for command in ('cd x && rl-agent-gh pr merge 12 --squash', 'rl-agent-gh pr merge 12 --squash; echo x',
+                        'rl-agent-gh pr merge "$N" --squash', 'rl-agent-gh pr merge 1 2 --squash'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(self.agent(command, gh), claude_guard_hook.MERGE_FORM_REASON)
+                self.assertEqual(gh.calls, [])
+
+    def test_exit_code_3_tells_the_operator_a_token_was_left_unrevoked(self):
+        self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', FakeGh(NOT_PRODUCTION_BODY, returncode=3)),
+                         claude_guard_hook.TOKEN_UNREVOKED_REASON)
+        self.assertIn('operator', claude_guard_hook.TOKEN_UNREVOKED_REASON)
+        # Plain gh's exit codes are its own: a 3 from it is only a failed read.
+        self.assertEqual(claude_guard_hook.merge_refusal('gh pr merge 12 --squash', self.cwd,
+                                                         run=FakeGh(NOT_PRODUCTION_BODY, returncode=3)),
+                         claude_guard_hook.MERGE_FETCH_REASON)
+
+    def test_a_timeout_stops_the_client_with_sigterm_before_sigkill(self):
+        for script, returncode, reason in (
+                (['timeout', 'exit'], 1, claude_guard_hook.MERGE_FETCH_REASON),
+                (['timeout', 'exit'], 3, claude_guard_hook.TOKEN_UNREVOKED_REASON),
+                (['timeout', 'timeout', 'exit'], -9, claude_guard_hook.TOKEN_MAYBE_UNREVOKED_REASON),
+                (['timeout', 'timeout', 'timeout'], None, claude_guard_hook.TOKEN_MAYBE_UNREVOKED_REASON)):
+            with self.subTest(script=script, returncode=returncode):
+                popen = FakePopen(script, returncode)
+                self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', popen.runner()), reason)
+                expected = ['SIGTERM'] + (['kill'] if script[1] == 'timeout' else [])
+                self.assertEqual(popen.signals, expected)
+                self.assertEqual(popen.timeouts, [claude_guard_hook.GH_VIEW_TIMEOUT, claude_guard_hook.CLIENT_GRACE]
+                                 + ([claude_guard_hook.CLIENT_KILL_WAIT] if script[1] == 'timeout' else []))
+        self.assertLess(claude_guard_hook.GH_VIEW_TIMEOUT + claude_guard_hook.CLIENT_GRACE
+                        + claude_guard_hook.CLIENT_KILL_WAIT, 10)
+
+    def test_the_client_runner_answers_like_subprocess_run(self):
+        popen = FakePopen(['exit'], 0, stdout=json.dumps({'body': NOT_PRODUCTION_BODY}))
+        self.assertIsNone(self.agent('rl-agent-gh pr merge 12 --squash', popen.runner()))
+        self.assertEqual(popen.signals, [])
+        self.assertEqual(popen.args, [self.client, 'pr', 'view', '12', '--json', 'body'])
+        self.assertEqual(popen.kwargs['cwd'], self.cwd)
+        self.assertIs(popen.kwargs['stdin'], subprocess.DEVNULL)
+        popen = FakePopen(['exit'], 0, stdout=json.dumps({'body': FILLED}))
+        self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', popen.runner()),
+                         claude_guard_hook.PRODUCTION_REASON)
+        popen = FakePopen(['exit'], 3, stdout='')
+        self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', popen.runner()),
+                         claude_guard_hook.TOKEN_UNREVOKED_REASON)
+
+        def missing(*args, **kwargs):
+            raise FileNotFoundError(2, 'missing')
+        runner = lambda args, **kwargs: claude_guard_hook.run_client(args, popen=missing, **kwargs)  # noqa: E731
+        self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', runner), claude_guard_hook.MERGE_FETCH_REASON)
+
+    def test_the_default_runner_is_the_gentle_one(self):
+        import inspect
+        for function in (claude_guard_hook.merge_refusal, claude_guard_hook.agent_app_refusal):
+            self.assertIs(inspect.signature(function).parameters['run'].default, claude_guard_hook.run_client)
+
+    def test_a_plain_gh_merge_keeps_its_plain_gh_read(self):
+        gh = FakeGh(NOT_PRODUCTION_BODY)
+        self.assertIsNone(claude_guard_hook.merge_refusal('gh pr merge 12 --squash', self.cwd, run=gh))
+        self.assertEqual(gh.calls[0][0], ['gh', 'pr', 'view', '12', '--json', 'body'])
+        self.assertEqual(self.agent('gh pr merge 12 --squash', FakeGh(NOT_PRODUCTION_BODY)),
+                         claude_guard_hook.AGENT_GH_REASON)
+
+    # 2. The path allowlist is tested in FileContentTest.
+
+    # 3 and 6. `gh api`: reads pass; writes to pull requests and merges stay refused.
+
+    GH_API_READS = (
+        'gh api repos/russetleaf/russetleaf-docs/contents/docs/x.md?ref=main',
+        "gh api 'repos/o/r/contents/mkdocs.yml?ref=agent/x' --jq .content",
+        'gh api repos/o/r/rulesets --jq \'.[] | "\\(.id) \\(.name) \\(.enforcement)"\'',
+        'gh api repos/o/r/rulesets \\\n  --jq \'.[].name\'',
+        'gh api repos/o/r/pulls/12 --jq \'"\\(.state) \\(.merged)"\'',
+        'gh api repos/o/r/pulls/12/merge',
+        'gh api repos/{owner}/{repo}/rulesets/5',
+        'gh api repos/o/r/pulls/12 --jq .head.sha; echo "\\$x"',
+        'gh api repos/o/r/rulesets 2>&1 | head -n 5',
+        'gh api repos/o/r/rulesets > /tmp/rulesets.json',
+        'gh api -X GET repos/o/r/issues -f state=open',
+        'gh pr view 12 --json title --jq \'.title | test("api")\'',
+    )
+
+    def test_read_only_gh_api_calls_pass_both_checks(self):
+        for command in self.GH_API_READS:
+            with self.subTest(command=command):
+                gh = FakeGh(FILLED)
+                self.assertIsNone(claude_guard_hook.merge_refusal(command, self.cwd, run=gh))
+                self.assertIsNone(self.agent(command, gh))
+                self.assertEqual(gh.calls, [])
+
+    def test_gh_api_writes_stay_refused_whatever_stands_elsewhere(self):
+        for command in ('gh api -X PUT repos/o/r/pulls/1/merge --jq \'"\\(.merged)"\'',
+                        'gh api -X PUT repos/o/r/pulls/1/merge \\\n  -f merge_method=squash',
+                        'gh api --method PUT repos/o/r/pulls/1/merge?x=1', 'gh api -X PUT repos/o/r/pulls/1/merge/',
+                        'gh api -X PUT repos/o/r/pulls/1/merge; echo "\\$x"', 'gh api repos/o/r/merges -f base=main',
+                        # The review of #1103: "graphql" in a query or a repository's name is not
+                        # the GraphQL endpoint, so the merge check still applies.
+                        'gh api -X PUT repos/o/r/pulls/1/merge?graphql',
+                        'gh api -X PUT repos/o/r/pulls/1/merge#graphql',
+                        'gh api -X PUT repos/o/graphql-tools/pulls/1/merge',
+                        'gh api -X PUT repos/graphql/r/pulls/1/merge',
+                        'gh api -X PUT repos/o/r/pulls/1/merge?q=%67raphql',
+                        'gh api -X PUT https://api.github.com/repos/o/graphql/pulls/1/merge'):
+            with self.subTest(command=command):
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(claude_guard_hook.merge_refusal(command, self.cwd, run=gh),
+                                 claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        for command in ('gh api -X POST repos/o/r/pulls -f title=t; echo "\\$x"',
+                        'gh api repos/o/r/pulls/12/reviews -f event=APPROVE --jq \'"\\(.id)"\'',
+                        'gh api -X PATCH repos/o/r/issues/12 \\\n  -f state=closed',
+                        "gh api graphql -f query='mutation { closePullRequest(input: {}) { x } }'",
+                        'gh api -X POST repos/o/r/pulls?graphql -f title=t',
+                        'gh api -X PATCH repos/o/graphql-tools/pulls/12 -f state=closed',
+                        'gh api -X POST repos/graphql/r/issues/12/comments -f body=x'):
+            with self.subTest(command=command):
+                self.assertEqual(self.agent(command, FakeGh(NOT_PRODUCTION_BODY)), claude_guard_hook.AGENT_GH_REASON)
+
+    def test_only_the_graphql_endpoint_itself_is_read_as_graphql(self):
+        for endpoint in ('graphql', '/graphql', 'graphql/', 'GraphQL', 'graphql?x=1', 'https://api.github.com/graphql',
+                         'https://API.github.com:443/graphql', 'https://api.github.com./graphql/'):
+            with self.subTest(endpoint=endpoint):
+                self.assertTrue(claude_guard_hook.graphql_endpoint(endpoint))
+        for endpoint in (None, 'repos/o/r/pulls/1/merge?graphql', 'repos/o/graphql/pulls/1/merge', 'graphqlx',
+                         'repos/graphql', 'https://api.github.com/repos/o/graphql', 'https://example.com/graphql',
+                         'x/graphql', 'graphql%23/../repos/o/r/pulls/1/merge',
+                         'graphql%3F/../repos/o/r/pulls/1/merge', 'graphql/../repos/o/r/pulls/1/merge',
+                         '%67raphql', 'https://api.github.com/graphql%2F'):
+            with self.subTest(endpoint=endpoint):
+                self.assertFalse(claude_guard_hook.graphql_endpoint(endpoint))
+
+    def test_encoded_or_dotted_graphql_endpoints_are_read_as_rest_and_refused(self):
+        for command in ('gh api -X PUT graphql%23/../repos/o/r/pulls/1/merge',
+                        'gh api -X PUT graphql%3F/../repos/o/r/pulls/1/merge',
+                        'gh api -X PUT graphql/../repos/o/r/pulls/1/merge'):
+            with self.subTest(command=command):
+                call = claude_guard_hook.gh_api_call(command)
+                self.assertFalse(call['graphql'])
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(claude_guard_hook.merge_refusal(command, self.cwd, run=gh),
+                                 claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        self.assertTrue(claude_guard_hook.gh_api_call("gh api graphql -f query='{ viewer { login } }'")['graphql'])
+        # The full address with a query that is not an inline literal is still refused.
+        self.assertEqual(claude_guard_hook.merge_refusal('gh api https://api.github.com/graphql -F query=@q',
+                                                         self.cwd, run=FakeGh(NOT_PRODUCTION_BODY)),
+                         claude_guard_hook.MERGE_ELSEWHERE_REASON)
+
+    def test_gh_api_calls_that_cannot_be_read_stay_refused(self):
+        for command in ('gh api -X POST "$E"', 'gh api $E', 'gh api repos/o/r/pulls \\x', "g''h api -X POST repos/o/r/pulls",
+                        '"gh" api repos/o/r/rulesets', 'gh api "repos/o/r/pulls/\\$n"', 'gh api repos/o/r/pulls <<EOF',
+                        'gh api repos/o/r/pulls < body.json', 'gh api repos/o/r/pulls "unclosed',
+                        'gh --unknown api repos/o/r/rulesets', 'gh api `x`', 'gh api $(x)', 'gh api (x)',
+                        'gh api repos/o/r/pulls #x'):
+            with self.subTest(command=command):
+                self.assertIs(claude_guard_hook.gh_api_calls(command)[-1], claude_guard_hook.UNREADABLE)
+                self.assertEqual(self.agent(command, FakeGh(NOT_PRODUCTION_BODY)), claude_guard_hook.AGENT_GH_REASON)
+
+    def test_a_gh_command_that_only_holds_the_word_api_is_not_a_gh_api_call(self):
+        for command in ('gh run list --json name --jq \'.[] | select(.name == "api")\'',
+                        'gh issue list --search "api docs"', 'gh pr view 12 --json title --jq \'.title | test("api")\''):
+            with self.subTest(command=command):
+                self.assertEqual(claude_guard_hook.gh_api_calls(command), [])
+                self.assertIsNone(self.agent(command, FakeGh(NOT_PRODUCTION_BODY)))
+
+    # 4. `gh pr create` and `gh pr edit` with a Markdown body file.
+
+    def test_pull_request_bodies_with_interpreter_words_in_the_title_pass(self):
+        for title in REFUSED_TITLES:
+            for command in (f'gh pr create --title "{title}" --body-file /tmp/b.md',
+                            f"gh pr create --head agent/x --base main --title '{title}' --body-file "
+                            "/home/operator/.claude/jobs/j/tmp/pr-body.md",
+                            f'rl-agent-gh pr create --head agent/x --title "{title}" --body-file b.md',
+                            f'rl-agent-gh pr create --draft --label docs -t "{title}" -F b.md',
+                            f'gh pr edit 12 --title "{title}" --body-file /tmp/b.md',
+                            f'rl-agent-gh pr edit 12 --add-label x --title "{title}" --body-file b.MD'):
+                with self.subTest(command=command):
+                    self.assertTrue(claude_guard_hook.pr_body_command(command))
+                    self.assertIsNone(claude_guard_hook.check(command))
+
+    def test_other_forms_are_still_checked_by_the_markdown_run_rule(self):
+        title = REFUSED_TITLES[0]
+        for command in (f'gh pr create --title {title.split(":")[1]} --body-file b.md',
+                        f'gh pr create --title "{title}" --body-file b.md; bash b.md',
+                        f'gh pr create --title "{title}" --body-file b.md && php b.md',
+                        f'gh pr create --title "{title}" --body-file b.md | sh',
+                        f'cd x && gh pr create --title "{title}" --body-file b.md',
+                        f'gh pr create --title "{title}" --body "$(php b.md)"',
+                        f'gh pr create --title "{title}" --body-file b.md >> notes.md',
+                        f'GH_REPO=x gh pr create --title "{title}" --body-file b.md',
+                        f'/usr/local/bin/gh pr create --title "{title}" --body-file b.md',
+                        f'gh pr create --title "{title}" --body-file b.txt --body-file b.md',
+                        f'gh pr create --title "{title}" --title "x" --body-file b.md',
+                        f'gh pr create --title "{title}" --body-file b.md --body-file c.md',
+                        f'gh pr create --title "{title}" --body-file b.md --fill',
+                        f'gh pr create --title "{title}" --body-file b.md extra',
+                        f'gh pr create --title "{title}"x --body-file b.md',
+                        f'gh pr merge 12 --subject "{title}" --body-file b.md',
+                        f'gh issue create --title "{title}" --body-file b.md',
+                        f'gh pr create "--title" "{title}" --body-file b.md',
+                        f'gh pr edit 12 13 --title "{title}" --body-file b.md',
+                        f'gh pr create --title "{title}" --body-file -b.md',
+                        f'sh -c \'gh pr create --title "{title}" --body-file b.md\''):
+            with self.subTest(command=command):
+                self.assertFalse(claude_guard_hook.pr_body_command(command))
+        for command in (f'gh pr create --title "{title}" --body-file b.md; php b.md',
+                        f'gh pr create --title "{title}" --body-file b.md | php',
+                        f'gh pr create --title {title.split(":")[1]} --body-file b.md'):
+            with self.subTest(command=command):
+                self.assertIsNotNone(claude_guard_hook.check(command))
+
+    # 5. Reads of the installed commands.
+
+    def installed(self, command, cwd=None):
+        return claude_guard_hook.installed_write_refusal(command, self.home, cwd or self.cwd)
+
+    def test_reads_of_the_installed_commands_pass(self):
+        for command in ('timeout 5 /usr/bin/gh --version', '/usr/bin/gh --help', 'rl-agent-gh --version',
+                        'rl-agent-push --help', 'timeout 10s ~/.local/bin/rl-agent-gh --version',
+                        'ls -la ~/.local/bin/rl-agent-push ~/.local/lib/rl-agent-gh /usr/bin/gh',
+                        'stat -c %a ~/.local/lib/rl-agent-gh', 'ls ~/.local/bin/rl-agent-gh | sha256sum',
+                        'cmp tools/agent_gh.py ~/.local/bin/rl-agent-gh', 'file /usr/bin/gh',
+                        'timeout 5 sha256sum ~/.local/bin/rl-agent-gh'):
+            with self.subTest(command=command):
+                self.assertTrue(claude_guard_hook.installed_read(command, self.home))
+                self.assertIsNone(self.installed(command))
+                self.assertIsNone(claude_guard_hook.merge_refusal(command, self.cwd, run=FakeGh(FILLED)))
+
+    def test_writes_and_other_forms_are_still_refused(self):
+        for command in ('timeout 5 cp /tmp/x ~/.local/bin/rl-agent-gh', 'timeout 5 /usr/bin/gh api -X PUT x',
+                        'ls ~/.local/bin/rl-agent-gh > "$OUT"', '/usr/bin/gh --version; cp x /usr/bin/gh',
+                        'ls ~/.local/bin && cp x ~/.local/bin/rl-agent-gh', 'stat x | tee ~/.local/bin/rl-agent-gh',
+                        'timeout 5 bash -c "cat /usr/bin/gh"', 'env /usr/bin/gh --version',
+                        'ls ~/.local/bin/rl-agent-gh >> ~/.local/bin/rl-agent-push'):
+            with self.subTest(command=command):
+                self.assertFalse(claude_guard_hook.installed_read(command, self.home))
+                self.assertEqual(self.installed(command), claude_guard_hook.INSTALLED_REASON)
+        for command in ('file -C -m x /usr/bin/gh', 'file --compile x', '/tmp/x/gh --version', 'gh --version x',
+                        'timeout 5', 'timeout -s KILL 5 gh --version', 'ls $X', 'ls *', 'ls; ls',
+                        'sha256sum /usr/bin/gh | sort'):
+            with self.subTest(command=command):
+                self.assertFalse(claude_guard_hook.installed_read(command, self.home))
+        self.assertEqual(claude_guard_hook.merge_refusal('xargs gh', self.cwd, run=FakeGh(FILLED)),
+                         claude_guard_hook.GH_FORM_REASON)
+
+    def test_the_decision_is_documented(self):
+        text = ' '.join(claude_guard_hook.__doc__.split())
+        for phrase in ('decision brief 299', 'allowlisted_file()', 'pr_body_command()', 'installed_read()',
+                       'gh_api_call()', 'rl-agent-gh pr view <n> --json body'):
+            self.assertIn(phrase, text)
 
 
 if __name__ == '__main__':
