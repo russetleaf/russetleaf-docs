@@ -5,7 +5,14 @@
 The console keeps the conversation apart from the background work: Claude Code runs in pane 1,
 and this tool draws the other four from the session transcript and the state files in
 ~/.local/state/russetleaf/ (quiet-interface decisions 1, 2 and 4, answered 2026-12-31). It makes
-no Claude call, reads no credential, writes nothing and never runs a command.
+no Claude call, reads no credential and writes to no file, only to its terminal. It starts no
+process of its own; pane 3 calls claude_usage.status_line() and claude_usage.current_presence(),
+which read the usage record, its history, presence.toml and presence-override. current_presence()
+is called with no transcript, so tools/claude_presence.py's idle check returns before its one
+command (`gdbus call --session ... org.gnome.Mutter.IdleMonitor.GetIdletime`, 3-second timeout,
+run only inside working hours and only when a transcript shows the operator's last message 30
+minutes old or more); a change to that module that reads a transcript by default would make pane
+3 run it, every 2 seconds under `watch`.
 
 Subcommands:
 
@@ -39,8 +46,8 @@ Subcommands:
                 type, status, description), grouped by session when more than one session is
                 listed, and how old the list is (the newest saved_at). The file keeps no
                 scheduled wakeups and no finished tasks, so the pane shows neither. "no data yet"
-                when the file is missing or not in that form (until the hook is merged and has
-                run).
+                when the file is missing or not in that form (until the hook is installed and
+                has run).
   openitems     Pane 5. The whole of open-items.md in a scrollable viewer that reloads the file
                 when it changes and keeps the scroll position: arrow keys, j and k, Page Up and
                 Page Down, space and b, g and G (top and end), and the mouse wheel; q or Ctrl+C
@@ -465,7 +472,7 @@ def agents_text(now, cols):
     sessions = tasks_data(read_json(path))
     if sessions is None:
         return (f'Background work: {NO_DATA} ({path.name} is written by tools/claude_tasks_hook.py '
-                'at the next stop of the session or an agent, once that hook is merged)')
+                'at the next stop of a session or an agent, once that hook is installed)')
     running = [task for _, _, tasks in sessions for task in tasks]
     newest = next((saved for _, saved, _ in sessions if saved is not None), None)
     when = f', listed {age_text(now - newest)} ago' if newest is not None else ''
