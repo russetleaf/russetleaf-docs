@@ -11,6 +11,7 @@ Have these ready:
 
 - **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), with a YubiKey.
 - **Each repo's ruleset on `main`** ([GitHub organization setup guide, Part 8](github-organization.md#part-8-protect-main-in-each-repo)), so Renovate's pull requests must pass the repo's checks like any other change, and the app cannot push to `main`.
+- **The workstation account `rl-operator` and the root-owned `/usr/bin/gh`** ([agent merge gate setup guide](agent-merge-gate.md), Part 5), for Part 4's secrets: the operator keeps no `gh` sign-in for routine work.
 - **Bitwarden,** with the `bw` CLI signed in to the project's data folder ([workstation Bitwarden setup guide](workstation-bitwarden.md)), for the app's private key.
 - **In `russetleaf-docs` on `main`:** the workflow, its global settings (`renovate/self-hosted.json`: the four repos, signed commits, and the onboarding configuration) and the shared preset (`renovate/default.json`), which every repo's `renovate.json` extends, so a setting changes in one place.
 
@@ -29,13 +30,7 @@ Later steps add the rules for what does not exist yet: Helm charts, images, Open
 
 ## Part 1: Create the app (once)
 
-1. **Check first** (read-only) whether the app already exists, with the GitHub CLI signed in as the operator, who owns the organization (GitHub's API shows a private app's details only to a signed-in account of its owner):
-
-    ```bash
-    gh api apps/russetleaf-renovate --jq '"app: \(.slug)"' 2>&1
-    ```
-
-    Expected: an error ending in `Not Found (HTTP 404)`: the app does not exist yet, so go on with step 2. If it prints `app: russetleaf-renovate`, the app exists: skip this part, and check its permissions against step 4's table on its settings (step 2's path, then **Edit** next to `russetleaf-renovate`, then **Permissions & events**).
+1. **Check first** (read-only) whether the app already exists, in the browser, signed in on `https://github.com` as the operator's personal GitHub account, which owns the organization (the operator keeps no `gh` sign-in for routine work: [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D). If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). Follow steps 2 and 3's path as far as **Registered GitHub Apps**, without selecting **New GitHub App**. **Expected:** the list of the organization's own apps, without `russetleaf-renovate`: the app does not exist yet, so go on with step 2. If the list shows `russetleaf-renovate`, the app exists: skip this part, and check its permissions against step 4's table on its settings (**Edit** next to `russetleaf-renovate`, then **Permissions & events**).
 2. On the GitHub home page, `https://github.com`, select the profile picture in the upper-right corner, then **Organizations**, then **Settings** next to `russetleaf` (the screen's labels on 2026-12-24; GitHub's page, [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), calls the item **Your organizations**). <!-- style: allow -->
 3. In the left sidebar, select **Developer settings**, then **Registered GitHub Apps** (the screen's label on 2026-12-24; GitHub's page calls it **GitHub Apps**), then **New GitHub App**.
 4. Fill in the form:
@@ -62,9 +57,9 @@ Later steps add the rules for what does not exist yet: Helm charts, images, Open
         | Workflows | Read and write (to update the actions pinned in `.github/workflows/`) |
 
     - **Where can this GitHub App be installed?:** **Only on this account**.
-5. Select **Create GitHub App**. Nothing needs copying from the page that opens: Part 2 reads the app's Client ID from GitHub's API, where it is public.
+5. Select **Create GitHub App**. Nothing needs copying from the page that opens: Part 2 copies the app's Client ID from its settings page, where it is shown.
 
-    Expected: the new app's settings page opens (GitHub's page does not describe it; check on the screen), and the check from step 1, run again, prints `app: russetleaf-renovate`.
+    Expected: the new app's settings page opens (GitHub's page does not describe it; check on the screen), and the list of step 1, opened again, shows `russetleaf-renovate`.
 
 ## Part 2: The private key, in Bitwarden (once)
 
@@ -98,20 +93,22 @@ Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked,
 
     Expected: one line of base64 text, 44 characters ending in `=` (the SHA-256 hash, as GitHub's page, [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), gives the command for), identical to the fingerprint the page shows next to the new key; where the page puts a prefix such as `SHA256:` before it, compare the text after the prefix. A different value, or an error that no file matches: stop, since the file is not the key just generated; delete it with `shred -u` and generate a new key (step 1).
 
-4. **Read the Client ID** from GitHub's API, which shows each app's public details (the Client ID identifies the app and is not a secret; the private key is):
+4. **Note the Client ID,** which identifies the app and is not a secret (the private key is): on the app's settings page (step 1's path, then **Edit** next to `russetleaf-renovate`), the **General** page shows it as **Client ID** (an on-screen check: GitHub's pages do not say where it is shown). Copy it, and in a block of its own, not logged, since it prompts, paste it when asked; it is kept in memory in `/dev/shm` for step 5, since a logged block's variables do not reach the next one:
 
     ```bash
-    client_id="$(gh api apps/russetleaf-renovate --jq .client_id)" && echo "${client_id}"
+    read -r -p "russetleaf-renovate Client ID: " client_id && printf '%s\n' "${client_id}" >/dev/shm/rl-renovate-client-id
+    cat /dev/shm/rl-renovate-client-id
+    unset client_id
     ```
 
-    Expected: one line, the Client ID, the same value the app's settings page shows under **Client ID**. An error from `gh api` instead: the app's name differs from `russetleaf-renovate`; check it on the settings page before going on.
+    Expected: the prompt, then one line, the Client ID, the same value the settings page shows under **Client ID**. A different or empty value: run the block again.
 
-5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub russetleaf-renovate - app private key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The block finds the file and reads the Client ID again itself, since a logged block's variables do not reach the next one, and stops if either is empty:
+5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub russetleaf-renovate - app private key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The block finds the file and reads the Client ID from step 4's file itself, and stops if either is empty:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     pem="$(ls -t ~/Downloads/russetleaf-renovate.*.private-key.pem | head -n 1)"
-    client_id="$(gh api apps/russetleaf-renovate --jq .client_id)"
+    client_id="$(cat /dev/shm/rl-renovate-client-id 2>/dev/null)"
     [ -n "${pem}" ] && [ -n "${client_id}" ] && bw get template item \
       | jq --rawfile notes "${pem}" --arg cid "${client_id}" \
         '.type = 2 | .secureNote = {type: 0} | .name = "GitHub russetleaf-renovate - app private key"
@@ -133,61 +130,84 @@ Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked,
 
     Expected: `Item created`, then `Syncing complete.`, then `1 item(s) named GitHub russetleaf-renovate - app private key`, `notes: set` and `fields: Client ID`, then `Note matches the key file`, which shows the saved key **works** as the file does (the first workflow run, in Part 5, step 1, uses it). Anything else: keep the file, and fix the item before step 6.
 
-6. **Delete the downloaded file** once the item is saved: `shred -u ~/Downloads/russetleaf-renovate.*.private-key.pem`. The vault, and the environment secret in Part 4, are its only copies.
+6. **Delete the downloaded file** once the item is saved, and step 4's note of the Client ID: `shred -u ~/Downloads/russetleaf-renovate.*.private-key.pem && rm -f /dev/shm/rl-renovate-client-id`. The vault, and the environment secret in Part 4, are the key's only copies.
 
 ## Part 3: Install the app on the four repos (once)
 
 GitHub's page: [installing your own GitHub App](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app). <!-- style: allow -->
 
-1. **Check first** (read-only) whether the app is already installed:
-
-    ```bash
-    gh api orgs/russetleaf/installations --jq '[.installations[] | select(.app_slug == "russetleaf-renovate")] | "installations: \(length)"'
-    ```
-
-    Expected: `installations: 0`, so go on with step 2. `installations: 1`: the app is installed; skip to step 5 to check its repositories.
+1. **Check first** (read-only) whether the app is already installed, in the browser: from the GitHub home page, `https://github.com`, select the profile picture → **Organizations** → **Settings** next to `russetleaf`, and in the sidebar, under "Third-party Access", **GitHub Apps** ([reviewing and modifying installed GitHub Apps](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps)). **Expected:** the installed apps, without `russetleaf-renovate`, so go on with step 2. If `russetleaf-renovate` is listed, the app is installed; skip to step 5 to check its repositories.
 2. From the GitHub home page, `https://github.com`, select the profile picture in the upper-right corner → **Organizations** → **Settings** next to `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to `russetleaf-renovate` (the screen's labels, as in Part 1; GitHub's page calls them **Your organizations** and **GitHub Apps**). In the left sidebar, select **Install App**, then **Install** next to `russetleaf`. <!-- style: allow -->
 3. Select **Only select repositories**, and under **Select repositories** choose `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress`. A repo created later is added here (**Configure** next to the app in the organization's **Settings → GitHub Apps**), and to `renovate/self-hosted.json` and the workflow's `repositories` list.
 4. Select **Install**. Expected: the installation's settings page in the organization (GitHub's page says only that the app can then access the selected repositories; check on the screen), listing the four repositories under **Only select repositories**.
-5. **Check the installation:**
-
-    ```bash
-    gh api orgs/russetleaf/installations --jq '.installations[] | select(.app_slug == "russetleaf-renovate") | "repository_selection: \(.repository_selection)"'
-    ```
-
-    Expected: `repository_selection: selected`, and the installation's settings page (**Configure** next to the app in the organization's **Settings → GitHub Apps**) lists exactly the four repositories of step 3. `all`, or any other list: correct it on that page and run this step again.
+5. **Check the installation,** in the browser: on step 1's page, click **Configure** next to `russetleaf-renovate`. **Expected:** under **Repository access**, **Only select repositories** selected, with exactly the four repositories of step 3. **All repositories**, or any other list: correct it on that page, click **Save**, and check again.
 
 ## Part 4: The workflow's secrets, in the `renovate` environment (once)
 
 The secrets live in an environment named `renovate` in `russetleaf-docs`, which only `main` can use, as with the GitLab sync ([GitLab group setup guide, Part 5](gitlab-group.md#part-5-give-the-workflow-its-secrets-for-each-repo)): a workflow on any other branch, Renovate's own included, cannot read the key.
 
-1. **Create the environment,** limited to `main`:
+1. **Create the environment,** limited to `main`, in the browser ([managing environments for deployment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)):
 
-    ```bash
-    gh api -X PUT repos/russetleaf/russetleaf-docs/environments/renovate --input - \
-      <<<'{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
-    gh api -X POST repos/russetleaf/russetleaf-docs/environments/renovate/deployment-branch-policies \
-      -f name=main -f type=branch
-    ```
+    1. Open `https://github.com/russetleaf/russetleaf-docs/settings/environments`, the repo's **Settings**, then **Environments** in the left sidebar. **Expected:** the **Environments** page. If it already lists `renovate`, click it and go on with sub-step 3.
+    2. Click **New environment**, type the name `renovate`, and click **Configure environment**. **Expected:** the environment's page, with its protection rules.
+    3. In the **Deployment branches** dropdown (the screen may label it **Deployment branches and tags**), select **Selected branches and tags**. Click **Add deployment branch or tag rule**; in the **Ref type** dropdown select **Branch**, type the name pattern `main`, and click **Add rule**. Add no reviewer. **Expected:** after a reload, the page lists one rule, the branch `main`, and no required reviewer.
 
-    Expected: two JSON objects, the environment (with `"name":"renovate"`) and the branch policy (with `"name":"main"`).
+2. **Add the two secrets** from the Bitwarden item, as a by-hand `gh` job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach and signed in only for the job, since the operator keeps no `gh` sign-in for routine work. The values are piped from Bitwarden in the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator` ("If a command is specified, it is passed to the shell as a simple command using the -c option", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so the key is never shown, copied or put on a command line:
 
-2. **Add the two secrets** from the Bitwarden item, in the terminal from Part 2, with the CLI still unlocked; each value is checked before it is sent, since `bw` prints nothing when it is locked or in the wrong data folder:
+    1. **Open the `rl-operator` terminal:** open a new terminal window, and run this; `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
 
-    ```bash
-    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    item="GitHub russetleaf-renovate - app private key"
-    cid="$(bw get item "${item}" | jq -r '.fields[] | select(.name == "Client ID") | .value')" && [ -n "${cid}" ] \
-      && gh secret set RENOVATE_APP_CLIENT_ID --env renovate -R russetleaf/russetleaf-docs --body "${cid}" \
-      && echo "RENOVATE_APP_CLIENT_ID set" || echo "RENOVATE_APP_CLIENT_ID not set"
-    key="$(bw get notes "${item}")" && [ -n "${key}" ] \
-      && printf '%s\n' "${key}" | gh secret set RENOVATE_APP_PRIVATE_KEY --env renovate -R russetleaf/russetleaf-docs \
-      && echo "RENOVATE_APP_PRIVATE_KEY set" || echo "RENOVATE_APP_PRIVATE_KEY not set"
-    unset cid key
-    gh secret list --env renovate -R russetleaf/russetleaf-docs     # RENOVATE_APP_CLIENT_ID, RENOVATE_APP_PRIVATE_KEY
-    ```
+        ```bash
+        sudo -iu rl-operator
+        ```
 
-    Expected: `RENOVATE_APP_CLIENT_ID set`, `RENOVATE_APP_PRIVATE_KEY set`, then the list with both names, each with the date it was updated. A `not set` line means the vault is locked or in the wrong data folder (Part 2, step 2's check), or the item lacks that field.
+        **Expected:** the prompt changes to `rl-operator@` and the workstation's host name.
+
+    2. **Check it, then sign `gh` in as the operator,** in the `rl-operator` terminal:
+
+        ```bash
+        whoami
+        gh auth status 2>&1 | head -n 1
+        gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+        ```
+
+        **Expected:** `rl-operator`; `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text; if `gh` reports a sign-in instead, an earlier job was not signed out: carry out sub-step 6 first); then `gh` prints a one-time code and asks to press Enter to open the browser. Press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen); if GitHub asks to confirm access, touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login (on screen; not in the manual). The scopes `gh` asks for by itself, "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." ([`gh auth login`](https://cli.github.com/manual/gh_auth_login)), include `repo`, which setting a repository's environment secret needs.
+
+    3. **Let the operator's own terminal run `sudo`:** in the terminal from Part 2 (not the `rl-operator` terminal), in a block of its own, not logged, since `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login` ("Update the user's cached credentials, authenticating the user if necessary.", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/), `-v`):
+
+        ```bash
+        sudo -v
+        ```
+
+        **Expected:** the prompt `[sudo] password for <user>:`, then nothing.
+
+    4. **Set the secrets,** in the same terminal, with the Bitwarden CLI still unlocked; each value is checked before it is sent, since `bw` prints nothing when it is locked or in the wrong data folder, and `gh secret set` reads the value from standard input: "The value for the secret (reads from standard input if not specified)" ([`gh secret set`](https://cli.github.com/manual/gh_secret_set)):
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        item="GitHub russetleaf-renovate - app private key"
+        cid="$(bw get item "${item}" | jq -r '.fields[] | select(.name == "Client ID") | .value')" && [ -n "${cid}" ] \
+          && printf '%s' "${cid}" | sudo -iu rl-operator gh secret set RENOVATE_APP_CLIENT_ID --env renovate -R russetleaf/russetleaf-docs \
+          && echo "RENOVATE_APP_CLIENT_ID set" || echo "RENOVATE_APP_CLIENT_ID not set"
+        key="$(bw get notes "${item}")" && [ -n "${key}" ] \
+          && printf '%s\n' "${key}" | sudo -iu rl-operator gh secret set RENOVATE_APP_PRIVATE_KEY --env renovate -R russetleaf/russetleaf-docs \
+          && echo "RENOVATE_APP_PRIVATE_KEY set" || echo "RENOVATE_APP_PRIVATE_KEY not set"
+        unset cid key
+        sudo -iu rl-operator gh secret list --env renovate -R russetleaf/russetleaf-docs
+        ```
+
+        **Expected:** `RENOVATE_APP_CLIENT_ID set`, `RENOVATE_APP_PRIVATE_KEY set`, then the list with both names, `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY`, each with the date it was updated. A `not set` line means the vault is locked or in the wrong data folder (Part 2, step 2's check), the item lacks that field, or `gh` in `rl-operator` is not signed in (sub-step 2). If `sudo` asks for the password again, the cached credentials of sub-step 3 have expired: type it.
+
+    5. **Check the environment's secrets in the browser:** reload the `renovate` environment's page of step 1. **Expected:** under **Environment secrets**, the two names (that the page lists names and never values is an on-screen check).
+
+    6. **Sign `gh` out and check that nothing is stored,** in the `rl-operator` terminal; this revokes the token on GitHub, and no token is shown:
+
+        ```bash
+        gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+        gh auth status 2>&1 | head -n 1
+        if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
+        ```
+
+        **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual); `You are not logged into any GitHub hosts. To log in, run: gh auth login`; and `hosts.yml: no token`. If the logout exits with an error, the token was not revoked ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again, without `--no-revoke`. Then type `exit`. **Expected:** the prompt returns to the operator's own account; close the window.
 
 3. **Lock the Bitwarden CLI**, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
@@ -201,20 +221,10 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 
 ## Part 5: The first run and the onboarding pull requests
 
-1. **Run the workflow** instead of waiting for the schedule, then follow the run until it ends:
+1. **Run the workflow** instead of waiting for the schedule, then follow the run until it ends, in the browser ([manually running a workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow), [viewing workflow run history](https://docs.github.com/en/actions/how-tos/monitor-workflows/view-workflow-run-history)):
 
-    ```bash
-    gh workflow run renovate -R russetleaf/russetleaf-docs | tee /dev/shm/rl-renovate-run-url
-    id="$(sed -n 's|.*/actions/runs/\([0-9]*\).*|\1|p' /dev/shm/rl-renovate-run-url | head -n 1)"
-    rm -f /dev/shm/rl-renovate-run-url
-    if [ -n "${id}" ]; then
-      gh run watch "${id}" -R russetleaf/russetleaf-docs --exit-status >/dev/null && echo "run ${id}: success" || echo "run ${id}: FAILED"
-    else
-      echo "run ID NOT FOUND: no address was printed"
-    fi
-    ```
-
-    Expected: the run's address, then `run <number>: success`. When its output is not a terminal, `gh workflow run` prints only the new run's address (`fmt.Fprintln(opts.IO.Out, response.HtmlURL)`, in the `else` branch after `if opts.IO.IsStdoutTTY()`, [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go)), so the run watched is the one just started, never an earlier one. `FAILED`: read the run's log with `gh run view <number> -R russetleaf/russetleaf-docs --log-failed`. `run ID NOT FOUND`: the `gh` in use is older than 2.87.0, which returns no address; update it, or find the run on the repo's **Actions** tab.
+    1. **Start it:** open `https://github.com/russetleaf/russetleaf-docs/actions/workflows/renovate.yml`, the repo's **Actions** tab with the `renovate` workflow selected in the left sidebar. Above the list of runs, click **Run workflow**; in the **Branch** dropdown leave `main`; click **Run workflow**. **Expected:** within a few seconds, a new run at the top of the list, started by the operator's account with the event `workflow_dispatch` (where the new run appears is an on-screen check: GitHub's page does not say). Note the time it started, so it is not mistaken for an earlier run.
+    2. **Follow it:** click the new run's name. **Expected:** the run's summary, at `https://github.com/russetleaf/russetleaf-docs/actions/runs/<number>`, ending with a green check and the status **Success** (the screen's wording is an on-screen check). A red cross instead: click the failed job, read the failed step's log, and bring it to the session.
 2. Renovate opens a **Configure Renovate** pull request in each repo, from the branch `renovate/configure`, adding a `renovate.json` that already extends the shared preset (the onboarding configuration in `renovate/self-hosted.json`). Its description lists the updates Renovate would make. It changes nothing else until the pull request is merged.
 3. **Merge each onboarding pull request in the browser.** The operator keeps no `gh` sign-in for routine work, and merges on `https://github.com` in the browser, behind the operator's security-key sign-in ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D). For each repo, in this order: `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra`, `russetleaf-wordpress` ([merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)):
 
@@ -228,26 +238,20 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 
 ## Part 6: Allow auto-merge (for each repo)
 
-Renovate's auto-merge uses GitHub's own auto-merge, which merges a pull request as soon as its required checks pass. Turn it on in each repo:
+Renovate's auto-merge uses GitHub's own auto-merge, which merges a pull request as soon as its required checks pass. Turn it on in each repo, in the browser, for `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress` in turn ([managing auto-merge for pull requests in a repository](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository)):
 
-```bash
-for repo in russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress; do
-  gh repo edit "russetleaf/${repo}" --enable-auto-merge
-  echo "${repo}: $(gh api "repos/russetleaf/${repo}" --jq .allow_auto_merge)"
-done
-```
-
-Expected: `russetleaf-docs: true`, `russetleaf-gitops: true`, `russetleaf-infra: true`, `russetleaf-wordpress: true`, read back from GitHub (`gh repo edit` prints nothing when its output is not a terminal).
+1. Open `https://github.com/russetleaf/<repo>/settings`, the repo's **Settings**, which opens on the **General** page. **Expected:** the **General** settings page.
+2. Scroll down to the **Pull Requests** section and select **Allow auto-merge**. GitHub's page names no **Save** button for it; that the box is saved when it changes is an on-screen check, which the reload shows (if the page shows a **Save** button under the section, click it). **Expected:** after a reload of the page, **Allow auto-merge** is still selected.
 
 ## Checks
 
 - [ ] The organization's **Settings → GitHub Apps** lists `russetleaf-renovate`, installed on exactly the four repos, with only the permissions in Part 1.
-- [ ] `gh secret list --env renovate -R russetleaf/russetleaf-docs` lists the two secrets, and `gh api repos/russetleaf/russetleaf-docs/environments/renovate/deployment-branch-policies --jq '.branch_policies[].name'` returns only `main`.
+- [ ] `russetleaf-docs`'s **Settings → Environments** page, for the environment `renovate`, lists the two secrets under **Environment secrets**, and only the branch `main` under its deployment branches.
 - [ ] No `.pem` file for the app is left in `~/Downloads`.
 - [ ] The latest run of the `renovate` workflow succeeded, and each repo's `renovate.json` on `main` extends `github>russetleaf/russetleaf-docs//renovate/default`.
 - [ ] Each repo has an open issue titled **Dependency Dashboard**, listing its pending updates.
 - [ ] Renovate's pull requests show their commits as **Verified**, and their required checks run.
-- [ ] `gh api repos/russetleaf/<repo> --jq .allow_auto_merge` returns `true` for each repo.
+- [ ] Each repo's **Settings → General → Pull Requests** shows **Allow auto-merge** selected.
 
 ## If something goes wrong
 
@@ -276,3 +280,4 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Renovate: ["Configuration options"](https://docs.renovatebot.com/configuration-options/) (`schedule`, `osvVulnerabilityAlerts`, `minimumReleaseAge`, `automerge`, `platformCommit`, `customManagers`), checked 2026-11-30
 - GitHub: ["Automatically merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request), checked 2026-11-30
 - GitHub: ["Searching issues and pull requests"](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests) (`author:app/<name>`, `is:pr`, `is:open`), ["Reviewing proposed changes in a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/reviewing-proposed-changes-in-a-pull-request) (**Submit review**, **Approve**) and ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**), for Part 5, step 3, checked 2026-12-31
+- The browser steps and the `rl-operator` job that replaced the operator's `gh` commands (decision 11 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), answered D), checked 2026-12-31: GitHub's ["Modifying a GitHub App registration"](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration) (Part 1, step 1, and Part 2, step 4), ["Reviewing and modifying installed GitHub Apps"](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps) (**Third-party Access**, **GitHub Apps**, **Configure**, **Repository access**; Part 3), ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) and ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) (Part 4), ["Manually running a workflow"](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) and ["Viewing workflow run history"](https://docs.github.com/en/actions/how-tos/monitor-workflows/view-workflow-run-history) (Part 5, step 1), ["Managing auto-merge for pull requests in your repository"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository) (Part 6); the GitHub CLI's ["gh auth login"](https://cli.github.com/manual/gh_auth_login), ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) and ["gh secret set"](https://cli.github.com/manual/gh_secret_set); and the manual page [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/) (`-i` with a command, `-v`) <!-- style: allow -->
