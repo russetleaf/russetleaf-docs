@@ -11,6 +11,8 @@
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-09):** everything else the project names follows the [naming standard](../../standards/naming.md) ([ADR 1065](1065-naming-standard.md)), which uses this ADR's project code and site codes: `russetleaf-` for the top-level containers and identities (accounts, repos, Google groups), `rl-` for everything inside them, as for the machines here. This ADR stays the decision for machines, nodes and clusters.
 
+> **Update (2026-12-29):** Talos v1.15.0 was released on 2026-12-23 ([Talos: Release v1.15.0](https://github.com/siderolabs/talos/releases/tag/v1.15.0)); the references below cite the v1.12 documentation, where `HostnameConfig` was introduced. They are read again against the v1.15 documentation when the nodes move to 1.15; no section of the release notes is about `HostnameConfig`.
+
 ## Context
 
 The design referred to the on-premises servers as "box 1", "box 2" and "box 3", which is not how they appear anywhere real: in Talos, Kubernetes, DHCP, monitoring labels or the physical machines. The on-premises environment is about to be built (Phase 1 step 2.2), and names become hard to change once they are in certificates, node objects, dashboards and runbooks. The convention also has to work for future machines and for cloud nodes, whose names AWS assigns.
@@ -51,7 +53,7 @@ The design referred to the on-premises servers as "box 1", "box 2" and "box 3", 
 
 The numbers follow the order the machines joined. Of the two 8 GB machines, the faster CPU (the OptiPlex 3050's i5-6500T) is `rl-onprem-cp02`, the node that runs the model in Phase 2.
 
-**Cloud nodes (Phase 3):** EKS sets each node's Kubernetes name from its EC2 instance, so node names do not follow this convention. Use **resource-based names** (the instance ID, for example, `i-0abc123def4567890.ec2.internal`) rather than IP-based ones, so a name never refers to a different node later. The convention applies where the project chooses the name: the EKS cluster (`rl-use1`), the managed node group (`rl-use1-sys`), the Karpenter NodePool (`general`), and the EC2 **`Name` tag** set through the node class (`rl-use1-wk`), alongside the existing `Project`, `Site` and `Env` tags.
+**Cloud nodes (Phase 3):** EKS sets each node's Kubernetes name from its EC2 instance, so node names do not follow this convention. Use **resource-based names** (the instance ID, for example, `i-0abc123def4567890.ec2.internal`) rather than IP-based ones, so a name never refers to a different node later. The convention applies where the project chooses the name: the EKS cluster (`rl-use1`), the managed node group (`rl-use1-sys`), the Karpenter NodePools (`general`, and `web` for WordPress since the Phase 3 step 1.4 spec's decision 2), and the EC2 **`Name` tag** set through each node class (`rl-use1-wk`, and `rl-use1-web` for the `web` pool), alongside the existing `Project`, `Site` and `Env` tags.
 
 **When names are applied:**
 

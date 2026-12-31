@@ -11,11 +11,14 @@ set -Eeuo pipefail
 # checked), kind's file-watch limits, no copies of printed documents
 # kept by CUPS, ClamAV (Downloads scanned on access, the home folder weekly),
 # Claude Code (from Anthropic's repository), mise and direnv with their shell hooks, the Bitwarden CLI and
-# desktop app, the GitHub CLI and Opengrep, the Python tools installed with uv, and
+# desktop app, the GitHub CLI (with mise, and root-owned at /usr/bin/gh from GitHub's
+# repository), the workstation account rl-operator that holds the operator's gh
+# sign-in, Opengrep, the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
 # reminders kept in reminders/, and rl-agent-push, the background agents' push
-# command, in ~/.local/bin with its token module beside it. Safe to
+# command, in ~/.local/bin with its token module beside it, and rl-agent-gh, their
+# gh wrapper, with its modules in ~/.local/lib/rl-agent-gh. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
 # rerun also upgrades the packages it installs, if newer versions exist.
 #
@@ -70,6 +73,22 @@ function init_script() {
   # prints the fingerprint). A mismatch means a rotated or replaced key: confirm the
   # new key with Docker before changing this value.
   readonly DOCKER_KEY_FPR="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+  # The GitHub CLI's two keys, both in its one keyring file, in this order, and both
+  # published in its Linux installation documentation
+  # (github.com/cli/cli/blob/trunk/docs/install_linux.md). The first expired on
+  # 2026-09-05 (its expiry read with gpg on 2026-12-30); the second, created
+  # 2026-04-07, has none. A change to the keyring stops the script: confirm the new
+  # keys on that page before changing these values
+  readonly GH_OLD_KEY_FPR="2C6106201985B60E6C7AC87323F3D4EA75716059"
+  readonly GH_CURRENT_KEY_FPR="7F38BBB59D064DBCB3D84D725612B36462313325"
+  # The root-owned gh from that repository, the only one rl-agent-gh runs (agent merge
+  # gate spec, decision 2, answered A, which includes decision 4's control (i))
+  readonly GH_SYSTEM_PATH="/usr/bin/gh"
+  # The second workstation account that holds the operator's gh sign-in, out of the
+  # agents' reach (agent merge gate spec, decision 2, option A), named by the naming
+  # standard's rule rl-<role> (the workstation; decision 17, answered A)
+  readonly OPERATOR_ACCOUNT="rl-operator"
+  readonly OPERATOR_HOME="/home/${OPERATOR_ACCOUNT}"
   # The tests point this at a test folder, to check the screen-lock profile
   readonly DCONF_DIR="${RL_DCONF_DIR:-/etc/dconf}"
   # The screen locks after this many seconds without activity: an hour, longer than
@@ -87,6 +106,10 @@ function init_script() {
   readonly SYSTEMD_USER_DIR="${HOME}/.config/systemd/user"
   # rl-agent-push and its token module, outside every clone (agent push credential spec, item 4)
   readonly LOCAL_BIN_DIR="${HOME}/.local/bin"
+  # rl-agent-gh's modules, the only folder it loads them from (agent-merge-gate spec,
+  # decision 4): under the home folder in the password database, never HOME, the
+  # same source as the wrapper's module_dir(); install_agent_gh builds the path
+  readonly AGENT_GH_LIB_SUBDIR=".local/lib/rl-agent-gh"
   # The tests point this at a test file, to check the print-spool setting
   readonly CUPSD_CONF="${RL_CUPSD_CONF:-/etc/cups/cupsd.conf}"
   # The tests point this at a test folder of netplan files
@@ -111,8 +134,9 @@ function init_script() {
   readonly ERR_BAD_KEY=65     # A downloaded repository key has the wrong fingerprint
   readonly ERR_UNSUPPORTED=69 # Not Ubuntu 24.04
   readonly ERR_CLAMD=70       # clamd.conf names no local socket
+  readonly ERR_GH_PATH=71     # gh's package lacks /usr/bin/gh, or it is not root-owned or others can write to it
   readonly ERR_CLAMAV_DB=75   # freshclam did not download the signatures in time
-  readonly ERR_ROOT=77        # Run as root
+  readonly ERR_ROOT=77        # Run as root, or no home folder in the password database
   readonly ERR_CONFLICT=78    # Docker snap or conflicting packages installed
 
   # Global variables
@@ -164,7 +188,8 @@ Usage: ${SCRIPT_NAME} [-h|--help] [-n|--no-color] [-v|--verbose]
 
 Sets up an Ubuntu 24.04 workstation for RussetLeaf: base packages, the firewall
 (ufw), a locked screen-lock policy, Docker Engine, kind's file-watch limits, no copies of printed documents kept by CUPS, mise and
-direnv, the Bitwarden CLI (bw) and desktop app (snap), the GitHub CLI (gh) and
+direnv, the Bitwarden CLI (bw) and desktop app (snap), the GitHub CLI (gh, also
+root-owned at /usr/bin/gh), the account rl-operator for the operator's gh sign-in,
 Opengrep, and the Python tools (with uv).
 Run it as a normal user; it uses sudo where needed. Safe to run again.
 
@@ -180,8 +205,10 @@ Exit codes:
   65   A repository key does not have its expected fingerprint
   69   Not Ubuntu 24.04
   70   ClamAV's clamd.conf names no local socket
+  71   The gh package does not install /usr/bin/gh, or it is not owned by root,
+       or others can write to it
   75   freshclam did not download ClamAV's signatures in time
-  77   Run as root
+  77   Run as root, or as a user with no home folder in the password database
   78   The Docker snap or a conflicting package is installed
   Any other non-zero code is that of the command that failed.
 EOF
@@ -260,24 +287,32 @@ function append_once() {
 # Arguments:
 #   $1 (required): Name of the source list (without .list)
 #   $2 (required): URL of the signing key
-#   $3 (required): Key file; a .gpg name is converted from ASCII armor
-#   $4 (required): The key's expected primary-key fingerprint
+#   $3 (required): Key file; a .gpg name is converted from ASCII armor, unless the
+#                  key's URL also ends in .gpg (a binary key, saved as it is)
+#   $4 (required): The expected primary-key fingerprints, in any order, separated
+#                  by spaces (one for a single key); the keyring must hold exactly
+#                  these, since its order is not published
 #   $5 (required): The deb line
 ########################################
 function add_apt_repo() {
   local name="$1" key_url="$2" key_file="$3" expected="$4" deb_line="$5" found
+  local -a expected_fprs found_fprs
 
   sudo install -m 0755 -d "${KEYRING_DIR}"
-  if [[ "${key_file}" == *.gpg ]]; then
+  if [[ "${key_file}" == *.gpg && "${key_url}" != *.gpg ]]; then
     curl -fsSL "${key_url}" | gpg --dearmor | sudo tee "${key_file}" >/dev/null
   else
     sudo curl -fsSL "${key_url}" -o "${key_file}"
   fi
   # The fingerprint of each primary key (the fpr record after a pub record), not
-  # of its subkeys
-  found="$(gpg --show-keys --with-colons "${key_file}" |
-    awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }')"
-  if [[ "${found}" != "${expected}" ]]; then
+  # of its subkeys, sorted, so the keyring's order does not matter; an extra or a
+  # missing key still fails the comparison
+  mapfile -t found_fprs < <(gpg --show-keys --with-colons "${key_file}" |
+    awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }' | LC_ALL=C sort)
+  read -ra expected_fprs <<<"${expected}"
+  mapfile -t expected_fprs < <(printf '%s\n' "${expected_fprs[@]}" | LC_ALL=C sort)
+  found="${found_fprs[*]}"
+  if [[ "${found}" != "${expected_fprs[*]}" ]]; then
     sudo rm -f "${key_file}" "${SOURCES_DIR}/${name}.list"
     die "${ERR_BAD_KEY}" "the ${name} repository key does not have the expected fingerprint ${expected} (found: ${found:-none}); removed it"
   fi
@@ -556,6 +591,64 @@ function install_github_cli() {
 }
 
 ########################################
+# Install the GitHub CLI root-owned at GH_SYSTEM_PATH, from GitHub's signed apt
+# repository, after checking that the downloaded keyring holds the published
+# fingerprints; then check that root owns the binary and that no one else can
+# write to it. rl-agent-gh runs only this path, so no binary an agent can replace
+# sees the App's tokens, and the account OPERATOR_ACCOUNT, which has no mise, runs
+# it too (agent merge gate spec, decision 2, answered A, which includes decision 4's
+# control (i)). Updates arrive with the system's other package updates, shown
+# weekly by apt-vendor-updates.sh.
+# Globals:
+#   ERR_GH_PATH, GH_CURRENT_KEY_FPR, GH_OLD_KEY_FPR, GH_SYSTEM_PATH, KEYRING_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_github_cli_system() {
+  local arch key_file="${KEYRING_DIR}/githubcli-archive-keyring.gpg" files owner mode
+
+  log_step "The GitHub CLI at ${GH_SYSTEM_PATH} (from GitHub's signed apt repository, owned by root)"
+  arch="$(dpkg --print-architecture)"
+  add_apt_repo github-cli https://cli.github.com/packages/githubcli-archive-keyring.gpg "${key_file}" "${GH_OLD_KEY_FPR} ${GH_CURRENT_KEY_FPR}" \
+    "deb [arch=${arch} signed-by=${key_file}] https://cli.github.com/packages stable main"
+  apt_get update
+  apt_get install -y gh
+
+  # GitHub's guide does not name the binary's path, so confirm from the package's
+  # own file list that it installs GH_SYSTEM_PATH, the path rl-agent-gh runs
+  if ! files="$(dpkg -L gh 2>/dev/null)" || ! grep -Fqx "${GH_SYSTEM_PATH}" <<<"${files}"; then
+    die "${ERR_GH_PATH}" "the gh package does not install ${GH_SYSTEM_PATH} (dpkg -L gh does not list it); check the package with: dpkg -L gh"
+  fi
+  read -r owner mode < <(stat -c '%u %a' "${GH_SYSTEM_PATH}")
+  if [[ "${owner}" != 0 ]] || ((8#${mode} & 8#022)); then
+    die "${ERR_GH_PATH}" "${GH_SYSTEM_PATH} must be owned by root and writable by no one else (found uid ${owner}, mode ${mode}); reinstall it with: sudo apt-get install --reinstall gh"
+  fi
+}
+
+########################################
+# Create the workstation account OPERATOR_ACCOUNT, which holds the operator's gh
+# sign-in out of the agents' reach (agent merge gate spec, decision 2, option A): a
+# group of its own and no other (no sudo), a locked password, so it is reached
+# only with `sudo -iu` from the operator's own account, and a home folder of mode
+# 0750, which the operator's own account, and every agent in it, cannot enter. A
+# rerun leaves an existing account as it is, and sets the home folder's mode again.
+# The name follows the naming standard's rule rl-<role> (decision 17, answered A).
+# Globals:
+#   OPERATOR_ACCOUNT, OPERATOR_HOME (read)
+# Arguments:
+#   None
+########################################
+function create_operator_account() {
+  log_step "The workstation account ${OPERATOR_ACCOUNT} (the operator's gh sign-in)"
+  if getent passwd "${OPERATOR_ACCOUNT}" >/dev/null; then
+    printf 'Already exists\n'
+  else
+    sudo useradd --create-home --home-dir "${OPERATOR_HOME}" --shell /bin/bash --user-group "${OPERATOR_ACCOUNT}"
+  fi
+  sudo chmod 0750 "${OPERATOR_HOME}"
+}
+
+########################################
 # Install Opengrep (static analysis, the open-source fork of Semgrep) globally with
 # mise, which verifies the release's checksum
 # Globals:
@@ -734,6 +827,45 @@ function install_agent_push() {
   mkdir -p "${LOCAL_BIN_DIR}"
   install -m 0555 "${tools_dir}/agent_push.py" "${LOCAL_BIN_DIR}/rl-agent-push"
   install -m 0444 "${tools_dir}/agent_push_token.py" "${LOCAL_BIN_DIR}/agent_push_token.py"
+}
+
+########################################
+# Install rl-agent-gh, the background agents' gh wrapper (agent-merge-gate spec,
+# Approach (d) and decision 4's control (i)): tools/agent_gh.py as
+# ~/.local/bin/rl-agent-gh (mode 0555), and the modules it loads,
+# agent_push.py and agent_push_token.py, in AGENT_GH_LIB_SUBDIR under the home
+# folder in the password database (files 0444, folder 0555), the only place it
+# loads them from, so an edited copy in a clone is never loaded. The folder is
+# made writable only while a rerun replaces them.
+# Globals:
+#   AGENT_GH_LIB_SUBDIR, LOCAL_BIN_DIR, SCRIPT_DIR, ERR_* (read)
+# Arguments:
+#   None
+########################################
+function install_agent_gh() {
+  local tools_dir="${SCRIPT_DIR}/../../tools"
+  local pw_home lib_dir module
+
+  # Field 6 of the user's passwd entry, as the wrapper's module_dir() reads it
+  # (pwd.getpwuid(os.getuid()).pw_dir); preflight has refused root and sudo
+  pw_home="$(getent passwd "$(id -un)" | cut -d: -f6)" || pw_home=""
+  if [[ -z "${pw_home}" ]]; then
+    die "${ERR_ROOT}" "no home folder for $(id -un) in the password database"
+  fi
+  lib_dir="${pw_home}/${AGENT_GH_LIB_SUBDIR}"
+
+  log_step "rl-agent-gh (${LOCAL_BIN_DIR}, ${lib_dir})"
+  mkdir -p "${LOCAL_BIN_DIR}"
+  if [[ -d "${lib_dir}" ]]; then
+    chmod 0755 "${lib_dir}"
+  else
+    install -d -m 0755 "${lib_dir}"
+  fi
+  for module in agent_push.py agent_push_token.py; do
+    install -m 0444 "${tools_dir}/${module}" "${lib_dir}/${module}"
+  done
+  chmod 0555 "${lib_dir}"
+  install -m 0555 "${tools_dir}/agent_gh.py" "${LOCAL_BIN_DIR}/rl-agent-gh"
 }
 
 ########################################
@@ -959,12 +1091,15 @@ function main() {
   install_bitwarden_cli
   install_bitwarden_desktop
   install_github_cli
+  install_github_cli_system
+  create_operator_account
   install_opengrep
   install_vale
   install_python_tools
   install_update_timers
   install_reminders
   install_agent_push
+  install_agent_gh
   print_next_steps
 }
 

@@ -31,7 +31,17 @@ jobs:
       # packages they run with; no package source beyond Ubuntu's (agent push credential, #486).
       - name: Install Ubuntu's python3-cryptography
         run: sudo apt-get update -q && sudo apt-get install -y -q python3-cryptography
+      # The agent push tests skip, rather than fail, without the package (#1003), so this job
+      # fails here if it is ever missing, instead of passing with those tests skipped (I1-224).
+      - name: Check that the agent push tests can run
+        run: /usr/bin/python3 -c 'import cryptography'
       - name: Test the Python tools
         run: /usr/bin/python3 -m unittest discover -s tools/tests
+      # AGENTS.md restructure spec, decision 6: the README is generated in part from the files
+      - name: Check that the agent setup README's generated sections are current
+        run: /usr/bin/python3 tools/gen_agents_readme.py --check
       - name: Check that improvement IDs are unique
         run: /usr/bin/python3 tools/check_improvement_ids.py
+      # Phase 1 step 8.5: every row's status, evidence links and reasons (offline)
+      - name: Check the statement of applicability's statuses and evidence
+        run: /usr/bin/python3 tools/check_controls_evidence.py

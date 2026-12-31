@@ -147,7 +147,7 @@ Incoming webhooks, which Falcosidekick and Policy Reporter use instead of the to
 Each repo created later (Phase 1 step 1.1, Phase 2 step 1.1) is added to the app's installation first, then subscribed. For each repo, with its name in place of `<repo>`:
 
 1. In GitHub, select the profile picture, then **Organizations**, then **Settings** next to `russetleaf`.
-2. In the sidebar, under **Third-party Access**, select **GitHub Apps**.
+2. In the sidebar, under **Third-party Access**, select **Installed GitHub Apps**.
 3. Select **Configure** next to **Slack**.
 4. Under **Repository access**, leave **Only select repositories** selected, choose the new repo from the **Select repositories** list, and select **Save**.
 5. In Slack, in `#rl-deploys`, send these two commands, one at a time:

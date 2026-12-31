@@ -30,6 +30,7 @@ Compucycle
 comrak
 cookieless
 Crossplane
+cryptoperiods?
 Danby
 Deepfence
 Dex
@@ -45,6 +46,7 @@ etcd
 Falco
 Falcosidekick
 Fastmail(?:'s)?
+fastText(?:'s)?
 Firefox
 Firehose
 Flexsave
@@ -56,6 +58,7 @@ Fulcio
 Galera
 GDPR
 gitleaks
+Gloo
 GRUB
 Grype
 gVisor
@@ -89,7 +92,9 @@ Kubeflow
 kubelogin
 Kubescape
 Kyverno
+langdetect
 Lenovo
+Lingua(?:'s)?
 Linkerd
 LLMOps
 Luhn
@@ -149,10 +154,12 @@ sshd
 Stakater
 Statuspage
 substeps?
+superpowered
 Suricata
 Syft
 Talos
 talosconfigs?
+tc
 tcpdump
 teardowns?
 Tekton
@@ -172,6 +179,7 @@ vCPUs?
 vectorizing
 Veeam
 Velero
+verifier's
 VLANs?
 WAFs?
 waypoints?
@@ -227,6 +235,7 @@ HashiCorp Vault
 Helm
 Hubble
 Identity Center
+IPsec
 Istio
 kube-bench
 Loki
@@ -234,6 +243,7 @@ Longhorn
 Microsoft
 Phase (?:\d|N)
 Predis
+Prisma
 Prometheus
 Prowler
 RDS Proxy
@@ -294,6 +304,7 @@ EDPB
 Isovalent
 Nygard
 Akismet
+Akuity
 Automattic
 Lindqvist
 Soriano
@@ -321,3 +332,4 @@ Evidently's
 Radeon
 ROCm(?:'s)?
 SSM(?:'s)?
+kubesec

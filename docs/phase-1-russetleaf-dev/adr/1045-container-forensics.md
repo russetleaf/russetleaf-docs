@@ -5,6 +5,8 @@
 - **Applies to:** both sites (one shared runbook, with a section for each)
 - **Phase:** 1 (the runbook, toolkit, quarantine policy and evidence bucket; a drill on premises). Later: Phase 3 adds the EKS node steps, a forensic hold in the demo workflows, and a drill on EKS.
 
+> **Update (2026-12-29):** Talos v1.15.0 was released on 2026-12-23 ([Talos: Release v1.15.0](https://github.com/siderolabs/talos/releases/tag/v1.15.0)); the Sidero Labs references below cite the v1.11 documentation, and are read again against the v1.15 documentation by step 7.13, before the runbook is written. Two of the release's changes bear on this ADR: Secure Boot images now default to the kernel lockdown mode `integrity` instead of `confidentiality` ([ADR 1067](1067-talos-secure-boot-keys.md)), and the release lists "Removed Commands and Legacy API Fallbacks" under `talosctl`, so the `talosctl` commands in the table below are checked against 1.15.
+
 ## Context
 
 The design detects a compromised container in several ways: Falco's process allow-lists and shell rules ([ADR 1015](1015-process-allow-listing.md)), the Kubernetes audit alerts and GuardDuty ([ADR 1017](1017-intrusion-detection-and-prevention.md)), Hubble's DNS records, and the persistence alerts ([ADR 1034](1034-kubernetes-threat-model-coverage.md)). It also has a personal-data breach runbook ([ADR 1036](1036-compliance-frameworks-and-privacy.md)), a Suspended OU for containing an AWS account ([ADR 1019](1019-aws-multi-account-sra.md)), and rollback runbooks for every layer ([ADR 1016](1016-rollback-strategy.md)). Nothing says what to do between "Falco alerted" and "rebuild from Git".
@@ -78,7 +80,7 @@ Each platform also limits what can be collected:
 - Containment no longer depends on deleting the pod. The site keeps serving from a clean replacement while the evidence is collected.
 - A privileged toolkit and a `PolicyException` exist permanently. They are narrow (one namespace, one image digest, `platform-admin` only, an alert on every use) and are reviewed like any other exception.
 - Memory dumps can contain personal data (commenters' email addresses, session cookies). The evidence bucket goes into the record of processing and the retention schedule, with access limited to the security permission set.
-- The demo workflows gain a check that can block `demo-down`. A held stack keeps costing about $0.70 an hour, so the hold must be released once capture is done (the safety net keeps alerting until then).
+- The demo workflows gain a check that can block `demo-down`. A held stack keeps costing about $0.90 an hour, so the hold must be released once capture is done (the safety net keeps alerting until then).
 - New work: the toolkit image and its tests, the quarantine policy, the evidence bucket and permission sets, the runbook, and a drill on each site.
 
 ## When to revisit
