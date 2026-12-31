@@ -25,9 +25,9 @@ set -Eeuo pipefail
 # remain-on-exit is set. A second run attaches to the session and changes nothing.
 #
 # --test starts pane 1 for a trial session that must not take over the coordinator's work:
-# Claude Code gets --disallowedTools Agent CronCreate (it cannot start a subagent or schedule a
-# task) and CLAUDE_CODE_DISABLE_CRON=1 (the scheduler is off). Every project hook still runs,
-# since the guard hook is a security control.
+# Claude Code gets --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor (it
+# cannot start a subagent, a monitor or a scheduled task) and CLAUDE_CODE_DISABLE_CRON=1 (the
+# scheduler is off). Every project hook still runs, since the guard hook is a security control.
 #
 # This program is licensed under the terms of the GNU General Public License v3.0.
 
@@ -131,8 +131,9 @@ Available options:
   -h|--help       Display help
   --no-attach     Build the session and leave it detached
   --dry-run       Print the tmux commands without running them
-  --test          Start Claude Code for a trial run: the Agent and CronCreate tools
-                  are denied (--disallowedTools) and the scheduler is off
+  --test          Start Claude Code for a trial run: the Agent, CronCreate,
+                  ScheduleWakeup, RemoteTrigger and Monitor tools are removed
+                  (--disallowedTools) and the scheduler is off
                   (CLAUDE_CODE_DISABLE_CRON=1); every project hook still runs
   -C|--repo PATH  The russetleaf-docs clone to work in (default: ~/GitHub/russetleaf-docs)
   -n|--no-color   Turn off text colors (also off when NO_COLOR is set, or the
@@ -308,8 +309,8 @@ function build_session() {
   fi
   claude_cmd+=(claude --session-id "${session_id}" --settings '{"viewMode":"focus"}')
   if [[ "${test_mode}" == "true" ]]; then
-    # Last, since the option takes every argument after it as a rule
-    claude_cmd+=(--disallowedTools Agent CronCreate)
+    # Kept last; nothing follows it
+    claude_cmd+=(--disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor)
   fi
 
   # 1 claude (the whole window, until it is split)
