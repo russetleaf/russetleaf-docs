@@ -17,7 +17,7 @@ To add a record in Cloudflare: **Account home → russetleaf.dev → DNS → Rec
 
 ## A by-hand `gh` job in `rl-operator`
 
-The operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 11, answered D): the steps GitHub offers a page for are made in the browser, and the few that need the GitHub CLI (Part 10, step 3, and Part 16, step 4) run as a by-hand job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach, signed in at the start of the job and signed out at the end, nothing stored. A value that must not be shown, such as an ARN read from OpenTofu, is piped from the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator`: "If a command is specified, it is passed to the shell as a simple command using the -c option" ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)). sudo(8) does not say that the command receives `sudo`'s standard input; [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/) supports it indirectly, under `log_input`: "If the standard input is not connected to the user's terminal, due to I/O redirection or because the command is part of a pipeline, that input is also logged." `sudo` passes it to the command in practice, and the part's own checks show that each value arrived. The job uses two terminals: the **`rl-operator` terminal**, opened in step 1, and the operator's own terminal, where the part's other blocks run.
+The operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 11, answered D): the steps GitHub offers a page for are made in the browser, and the few that need the GitHub CLI (Part 10, step 3, and Part 16, step 4) run as a by-hand job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach, signed in at the start of the job and signed out at the end, nothing stored. A value that must not be shown, such as an ARN read from OpenTofu, is piped from the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator`: "If a command is specified, it is passed to the shell as a simple command using the -c option" ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)). sudo(8) does not say in so many words that the command receives `sudo`'s standard input; the closest support is its description of `-C`: "By default, sudo will close all open file descriptors other than standard input, standard output, and standard error when executing a command." ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so standard input is kept open for the command. [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/) supports it too, under `log_input`: "If the standard input is not connected to the user's terminal, due to I/O redirection or because the command is part of a pipeline, that input is also logged." `sudo` passes it to the command in practice, and the part's own checks show that each value arrived. The job uses two terminals: the **`rl-operator` terminal**, opened in step 1, and the operator's own terminal, where the part's other blocks run.
 
 > [!IMPORTANT]
 > **Pending the operator:** piping a value that must not be shown through `sudo -iu rl-operator` (Part 16, step 4) is decision 1, how a clone of `russetleaf-docs` reaches `rl-operator` (Part 10, step 3) is decision 2, and how the blocks run in the `rl-operator` terminal (steps 1 to 7 here, and the same blocks in each job) are logged and checked is decision 3, of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31. The steps are written with each decision's recommended option; under decision 3's, the blocks in the `rl-operator` terminal are not logged, since the agent cannot read `rl-operator`'s home, and the operator checks each block's output against its **Expected** on the screen and replies `next`, or writes out the line that differs. Until each is answered, the steps it covers are not handed over.
@@ -527,32 +527,51 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
     ```
 
-    **Expected:** `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account ([Bitwarden CLI sign-in](account-sign-in.md)). Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
+    **Expected:** `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account ([Bitwarden CLI sign-in](account-sign-in.md)). Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. First set the data folder in the terminal, in a block of its own, not logged, so that it lasts for the unlock:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    ```
+
+    **Expected:** no output. Then unlock, in a block of its own:
+
+    ```bash
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
     **Expected:** the prompt `Master password:`, then nothing; running the check block again prints `project vault: yes` and `Bitwarden unlocked`.
 
-6. **Note each app's Client ID,** which identifies the app and is not a secret. GitHub: "You can find your app's IDs on the settings page for your GitHub App." ([generating a JSON Web Token (JWT) for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)); that it is on the **General** page, labeled **Client ID**, is an on-screen check. Each value is kept in memory in `/dev/shm` for step 7, since a logged block's variables do not reach the next one. For each app, first run its block, in a block of its own, not logged, since it waits at a prompt; then copy the Client ID from the app's settings page and paste it at the prompt:
+6. **Note each app's Client ID,** which identifies the app and is not a secret. GitHub: "You can find your app's IDs on the settings page for your GitHub App." ([generating a JSON Web Token (JWT) for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)); that it is on the **General** page, labeled **Client ID**, is an on-screen check. Each value is kept in memory in `/dev/shm` for step 7, since a logged block's variables do not reach the next one. For each app, first run its `read` block, alone and not logged, since it waits at a prompt; copy the Client ID from the app's settings page and paste it at the prompt; then run the block that writes the value to `/dev/shm` and clears the variable, also not logged, since its `unset` is for the terminal:
 
     1. For `russetleaf-opentofu-read`, run this block:
 
         ```bash
-        read -r -p "russetleaf-opentofu-read Client ID: " cid && printf '%s\n' "${cid}" >/dev/shm/rl-russetleaf-opentofu-read-client-id; unset cid
+        read -r -p "russetleaf-opentofu-read Client ID: " cid
         ```
 
-        **Expected:** the prompt `russetleaf-opentofu-read Client ID:`, waiting. In the browser, open the app's settings (**Edit** next to `russetleaf-opentofu-read`, as in step 4), copy the value shown under **Client ID** on the **General** page, paste it at the prompt and press Enter. **Expected:** the prompt returns, with no output.
+        **Expected:** the prompt `russetleaf-opentofu-read Client ID:`, waiting. In the browser, open the app's settings (**Edit** next to `russetleaf-opentofu-read`, as in step 4), copy the value shown under **Client ID** on the **General** page, paste it at the prompt and press Enter. **Expected:** the prompt returns, with no output. Then run:
+
+        ```bash
+        printf '%s\n' "${cid}" >/dev/shm/rl-russetleaf-opentofu-read-client-id
+        unset cid
+        ```
+
+        **Expected:** no output.
 
     2. For `russetleaf-opentofu`, run this block:
 
         ```bash
-        read -r -p "russetleaf-opentofu Client ID: " cid && printf '%s\n' "${cid}" >/dev/shm/rl-russetleaf-opentofu-client-id; unset cid
+        read -r -p "russetleaf-opentofu Client ID: " cid
         ```
 
-        **Expected:** the prompt `russetleaf-opentofu Client ID:`, waiting. Copy the value under **Client ID** on the **General** page of `russetleaf-opentofu`'s settings the same way, paste it at the prompt and press Enter. **Expected:** the prompt returns, with no output.
+        **Expected:** the prompt `russetleaf-opentofu Client ID:`, waiting. Copy the value under **Client ID** on the **General** page of `russetleaf-opentofu`'s settings the same way, paste it at the prompt and press Enter. **Expected:** the prompt returns, with no output. Then run:
+
+        ```bash
+        printf '%s\n' "${cid}" >/dev/shm/rl-russetleaf-opentofu-client-id
+        unset cid
+        ```
+
+        **Expected:** no output.
 
     Step 7 checks each value against the app's own record, so a wrong one is caught there.
 
@@ -616,8 +635,33 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     ```
 
     **Expected,** for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`), and one entry for the organization's **Variables**, `"read"` (`"write"` for `russetleaf-opentofu`), whose key GitHub's reference for the token's `permissions` does not list (checked 2026-12-30), so it is read from the output; then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
-9. **Delete the downloaded files** once both items check out: `shred -u ~/Downloads/russetleaf-opentofu*.private-key.pem`.
-10. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button); the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
+9. **Delete the downloaded files** once both items check out, then check none is left:
+
+    ```bash
+    shred -u ~/Downloads/russetleaf-opentofu*.private-key.pem
+    ls ~/Downloads/russetleaf-opentofu*.private-key.pem 2>/dev/null | wc -l
+    ```
+
+    **Expected:** `0`.
+10. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). The profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. First check whether an AWS session is already open (read-only):
+
+    ```bash
+    aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text | cut -d/ -f2
+    ```
+
+    **Expected:** a role name beginning with `AWSReservedSSO_admin_`; if so, go on to the block that puts the keys. If the command prints an error instead (no session, or an expired one), sign in, in a block of its own, since it waits on the browser:
+
+    ```bash
+    aws sso login --sso-session russetleaf
+    ```
+
+    `aws sso login` opens the AWS access portal in the browser (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`). The portal asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both read in the Bitwarden app from the item `AWS Identity Center russetleaf - operator login`, then for a YubiKey touch (no PIN), then for approval on a screen for the client whose name begins with `botocore-client-`. The approval button's label is not documented: select the one button on that screen that allows the access. **Expected:** the browser says the request was approved, and the command prints that it signed in successfully. Then run the check again:
+
+    ```bash
+    aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text | cut -d/ -f2
+    ```
+
+    **Expected:** a role name beginning with `AWSReservedSSO_admin_`. Then, in one block, check that each secret exists and put each value (the two IDs and the key, as JSON read from the item and passed on standard input); only the secrets' names are printed, never a value:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -635,7 +679,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     done
     ```
 
-    Expected: each secret's name twice (from `describe-secret`, then `put-secret-value`). An empty value is refused by Secrets Manager (its minimum length is 1). The stored values are readable only by the CI roles (`bootstrap/ci-secrets.tf`), so they are checked from CI in step 2.4's tests, when the first plan signs in with `russetleaf-opentofu-read`.
+    **Expected:** each secret's name twice (from `describe-secret`, then `put-secret-value`). An empty value is refused by Secrets Manager (its minimum length is 1). The stored values are readable only by the CI roles (`bootstrap/ci-secrets.tf`), so they are checked from CI in step 2.4's tests, when the first plan signs in with `russetleaf-opentofu-read`.
 11. **Put the `#rl-security` webhook in Secrets Manager,** in the secret `rl/org/slack/security-webhook` that `bootstrap/` also creates, for the weekly drift check (`opentofu-drift` posts to `#rl-security` when it finds drift or fails; [step 2.4 spec](../../specs/phase-1/2.4-russetleaf-infra-ci.md), decision 6). The URL comes from the Bitwarden item `Slack russetleaf #rl-security - incoming webhook` ([Slack and monitoring setup guide](slack-and-monitoring.md#part-5-security-advisories-in-rl-security), Part 5), piped so it is never shown or on a command line; in the same terminal, signed in and unlocked as in step 10:
 
     ```bash
@@ -649,7 +693,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
     unset url
     ```
 
-    Expected: `rl/org/slack/security-webhook` twice. Only the plan role can read it back (`bootstrap/ci-secrets.tf`); the first `opentofu-drift` run in step 2.4's tests shows it read the value, and the URL itself was checked with a test message in that guide's Part 5.
+    **Expected:** `Syncing complete.`, then `rl/org/slack/security-webhook` twice. Only the plan role can read it back (`bootstrap/ci-secrets.tf`); the first `opentofu-drift` run in step 2.4's tests shows it read the value, and the URL itself was checked with a test message in that guide's Part 5.
 
 ## Part 14: Base permissions
 

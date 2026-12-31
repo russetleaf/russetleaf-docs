@@ -22,7 +22,7 @@ Have these ready:
 | Base | `config:recommended` | Renovate's recommended defaults, including the Dependency Dashboard and updates of actions pinned by commit hash along with their version comments |
 | Schedule | Mondays, 00:00 to 06:00 New York time (`America/New_York`, [ADR 1062](../adr/1062-time-zones.md)) | One weekly batch to review ([update strategy](../design.md#renovate-settings-all-four-repos)) |
 | Security updates | At any time, from the OSV vulnerability database, so on the workflow's next run (every four hours) | They skip the weekly schedule; OSV needs no dependency graph, which is off in most repos. OSV covers only direct dependencies, and of the project's only Composer and PyPI ones, not Docker images, Helm charts, GitHub Actions or OpenTofu providers; what covers the rest is pending, decision 13 in the [step 5.1 spec](../../specs/phase-1/5.1-wordpress-image.md#decisions) (project review finding `6c`) |
-| Auto-merge | Patch updates of GitHub Actions and the `.mise.toml` tools, three days after their release, once the required checks pass; in `russetleaf-infra`, the required check `plan-github` runs only once the operator approves the job in the `plan` environment, so no Renovate pull request there merges without the operator (decision log, 2026-12-27) | The design's low-risk tier; the three days let a bad release be pulled before it lands |
+| Auto-merge | Patch updates of GitHub Actions and the `.mise.toml` tools, three days after their release, once the required checks pass. In `russetleaf-infra`, what stops a Renovate pull request from merging without the operator today is the [agent merge gate](agent-merge-gate.md): every path there except `docs/` and Markdown is a production change, whose required check `merge-gate` passes only once the operator approves the pull request's head commit (decision log, 2026-12-30). The required check `plan-github` does not yet wait for the operator's approval in the `plan` environment on pull requests; that wait comes with the fix of project review finding `2a`, which is pending (decision log, 2026-12-27) | The design's low-risk tier; the three days let a bad release be pulled before it lands |
 | Renovate's own version | The `renovate-version` in the workflow is tracked by a custom rule; the workflow's actions are tracked like any other | Renovate updates itself through reviewed pull requests |
 | Not updated | The shared workflows from `russetleaf-docs` (`russetleaf/russetleaf-docs/.github/workflows/<name>.yml@<commit>` in the code repos) | Moving that pin also needs the copied tool files updated, or the drift check fails, so it is done by hand |
 
@@ -156,7 +156,7 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
     2. Click **New environment**, type the name `renovate`, and click **Configure environment**. **Expected:** the environment's page, with its protection rules.
     3. In the **Deployment branches** dropdown (the screen may label it **Deployment branches and tags**), select **Selected branches and tags**. Click **Add deployment branch or tag rule**; in the **Ref type** dropdown select **Branch**, type the name pattern `main`, and click **Add rule**. Add no reviewer. **Expected:** after a reload, the page lists one rule, the branch `main`, and no required reviewer.
 
-2. **Add the two secrets** from the Bitwarden item, as a by-hand `gh` job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach and signed in only for the job, since the operator keeps no `gh` sign-in for routine work. The values are piped from Bitwarden in the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator` ("If a command is specified, it is passed to the shell as a simple command using the -c option", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so the key is never shown, copied or put on a command line. sudo(8) does not say that the command receives `sudo`'s standard input; [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/) supports it indirectly, under `log_input`: "If the standard input is not connected to the user's terminal, due to I/O redirection or because the command is part of a pipeline, that input is also logged." `sudo` passes it to the command in practice, and sub-steps 4 and 5 show that each value arrived:
+2. **Add the two secrets** from the Bitwarden item, as a by-hand `gh` job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach and signed in only for the job, since the operator keeps no `gh` sign-in for routine work. The values are piped from Bitwarden in the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator` ("If a command is specified, it is passed to the shell as a simple command using the -c option", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so the key is never shown, copied or put on a command line. sudo(8) does not say in so many words that the command receives `sudo`'s standard input; the closest support is its description of `-C`: "By default, sudo will close all open file descriptors other than standard input, standard output, and standard error when executing a command." ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so standard input is kept open for the command. [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/) supports it too, under `log_input`: "If the standard input is not connected to the user's terminal, due to I/O redirection or because the command is part of a pipeline, that input is also logged." `sudo` passes it to the command in practice, and sub-steps 4 and 5 show that each value arrived:
 
     > [!IMPORTANT]
     > **Pending the operator:** piping the values through `sudo -iu rl-operator` is decision 1, and how the blocks run in the `rl-operator` terminal (sub-steps 1, 2 and 7) are logged and checked is decision 3, of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31. This step is written with decision 1's recommended option, with `sudo -k` at the end, and with decision 3's, under which those blocks are not logged and the operator checks their output against each **Expected** on the screen and replies `next`, or writes out the line that differs. Until both are answered, this step is not handed over.
@@ -192,7 +192,14 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 
         **Expected:** `Please touch the device.`, then the prompt `[sudo] password for <user>:`, then nothing.
 
-    4. **Set the secrets,** in the same terminal, with the Bitwarden CLI still unlocked; each value is checked before it is sent, since `bw` prints nothing when it is locked or in the wrong data folder, and `gh secret set` reads the value from standard input: "The value for the secret (reads from standard input if not specified)" ([`gh secret set`](https://cli.github.com/manual/gh_secret_set)):
+    4. **Set the secrets,** in the same terminal. First check that the Bitwarden CLI is still unlocked (read-only):
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
+        ```
+
+        **Expected:** `Bitwarden unlocked`. On `Bitwarden LOCKED`, unlock it as in Part 2, step 2, then run this check again. Then set the secrets; each value is checked before it is sent, since `bw` prints nothing when it is locked or in the wrong data folder, and `gh secret set` reads the value from standard input: "The value for the secret (reads from standard input if not specified)" ([`gh secret set`](https://cli.github.com/manual/gh_secret_set)):
 
         ```bash
         export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -236,13 +243,13 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
     bw lock
     ```
 
-    Expected: `Your vault is locked.` Then clear the session from the terminal itself, in a block of its own, not logged, since `unset` must act on the terminal:
+    **Expected:** `Your vault is locked.` Then clear the session from the terminal itself, in a block of its own, not logged, since `unset` must act on the terminal:
 
     ```bash
     unset BW_SESSION
     ```
 
-    Expected: no output.
+    **Expected:** no output.
 
 ## Part 5: The first run and the onboarding pull requests
 
