@@ -5,14 +5,21 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # The hook reads usage.json from the state directory; the tests never read the real one.
 STATE_HOME = tempfile.mkdtemp()
 os.environ['XDG_STATE_HOME'] = STATE_HOME
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import claude_open_items_hook as hook  # noqa: E402
+
+# The waiting-approvals lookup runs rl-agent-gh in the clones under CLONE_ROOT; the tests never
+# reach the real clones or GitHub: an empty folder holds no clone, so nothing is run.
+NO_CLONES = tempfile.mkdtemp()
+hook.CLONE_ROOT = NO_CLONES
 
 HOOK = Path(__file__).resolve().parents[1] / 'claude_open_items_hook.py'
 FULL = '- Full list: `~/.local/state/russetleaf/open-items.md`'
@@ -597,8 +604,10 @@ class ReplyAnswerTest(unittest.TestCase):
 
 class ScriptTest(unittest.TestCase):
     def run_hook(self, stdin):
+        # An empty HOME: the hook finds no clones under ~/GitHub, so it runs no rl-agent-gh.
+        env = dict(os.environ, HOME=NO_CLONES)
         return subprocess.run([sys.executable, str(HOOK)], input=stdin, capture_output=True,
-                              text=True, check=False)
+                              text=True, check=False, env=env)
 
     def test_blocks_with_json(self):
         result = self.run_hook(json.dumps({'last_assistant_message': 'Reply: next'}))
@@ -1301,3 +1310,282 @@ class PaceFloorTest(unittest.TestCase):
         lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         result = self.decide('Agents stopped at threshold: none running; restart 19:21.', lines)
         self.assertIsNone(result)
+
+
+INFRA_RUN = 23456789012
+INFRA_URL = f'https://github.com/russetleaf/russetleaf-infra/actions/runs/{INFRA_RUN}'
+# 19 hours before NOW, as apply run #42 waited on 2026-12-30.
+INFRA_JSON = json.dumps([{'databaseId': INFRA_RUN, 'url': INFRA_URL, 'workflowName': 'apply',
+                          'createdAt': '2026-12-28T04:20:00Z'}])
+
+
+class WaitingApprovalsTest(unittest.TestCase):
+    """Runs waiting for a deployment approval are hand-offs (decision log, 2026-12-30)."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        for repo in ('russetleaf-docs', 'russetleaf-infra'):
+            os.makedirs(os.path.join(self.root, repo, '.git'))
+        self.saved = hook.CLONE_ROOT, hook.AGENT_GH, hook.WAITING_TIMEOUT
+        hook.CLONE_ROOT = self.root
+        hook.AGENT_GH = os.path.join(self.root, 'rl-agent-gh')
+        self.state = Path(STATE_HOME) / 'russetleaf'
+        self.state.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        hook.CLONE_ROOT, hook.AGENT_GH, hook.WAITING_TIMEOUT = self.saved
+        (self.state / 'open-items.md').unlink(missing_ok=True)
+
+    def fake(self, infra=INFRA_JSON, other='[]', extra=''):
+        """A stand-in rl-agent-gh that prints infra's JSON in the infra clone, other elsewhere,
+        and records its arguments."""
+        log = os.path.join(self.root, 'calls.log')
+        Path(hook.AGENT_GH).write_text(
+            '#!/bin/sh\n'
+            f'echo "$(basename "$PWD") $*" >> {log}\n' + extra +
+            'case "$(basename "$PWD")" in\n'
+            f"  russetleaf-infra) printf '%s\\n' '{infra}' ;;\n"
+            f"  *) printf '%s\\n' '{other}' ;;\n"
+            'esac\n', encoding='utf-8')
+        os.chmod(hook.AGENT_GH, 0o755)
+        return log
+
+    def reply(self, line=''):
+        return ('Done.\n\n## Open items\n\n1. None\n' + line +
+                '- Independent background work: 0 running\n' + PACE + FULL + '\n')
+
+    def decide(self, reply, lines=None):
+        data = {'last_assistant_message': reply}
+        if lines is not None:
+            data['transcript_path'] = transcript(lines)
+        return hook.decide(data, now=NOW)
+
+    def test_unlisted_run_blocks_with_link_and_wait(self):
+        log = self.fake()
+        result = self.decide(self.reply())
+        self.assertIn('waiting for a deployment approval', result['reason'])
+        self.assertIn(INFRA_URL, result['reason'])
+        self.assertIn('waiting 19 h', result['reason'])
+        self.assertIn("reply's Open items section", result['reason'])
+        calls = Path(log).read_text(encoding='utf-8').splitlines()
+        self.assertEqual(sorted(c.split()[0] for c in calls), ['russetleaf-docs', 'russetleaf-infra'])
+        self.assertIn('run list --status waiting', calls[0])
+
+    def test_waiting_line_passes_and_is_not_an_action_item(self):
+        self.fake()
+        reply = self.reply(f'- Waiting approvals: russetleaf-infra apply run {INFRA_URL} (waiting 19 h)\n')
+        self.assertIsNone(self.decide(reply))
+        self.assertEqual(len(hook.action_items(reply)), 1)
+
+    def test_run_as_an_action_item_passes(self):
+        self.fake()
+        reply = self.reply().replace('1. None', f'1. Approve russetleaf-infra apply run {INFRA_URL}.')
+        self.assertIsNone(self.decide(reply))
+
+    def test_open_items_file_decisions_section_checked(self):
+        self.fake()
+        listed = self.reply(f'- Waiting approvals: {INFRA_URL}\n')
+        (self.state / 'open-items.md').write_text(
+            '# Open items\n\n## Decisions\n\n1. Brief 300.\n\n## Hand-offs\n\n- ' + INFRA_URL + '\n',
+            encoding='utf-8')
+        result = self.decide(listed)
+        self.assertIn('Decisions section of ~/.local/state/russetleaf/open-items.md', result['reason'])
+        (self.state / 'open-items.md').write_text(
+            '# Open items\n\n## Decisions\n\n1. Approve ' + INFRA_URL + ' (waiting 19 h).\n',
+            encoding='utf-8')
+        self.assertIsNone(self.decide(listed))
+
+    def test_no_waiting_runs_pass(self):
+        self.fake(infra='[]')
+        self.assertIsNone(self.decide(self.reply()))
+
+    def test_checked_even_when_the_open_items_section_is_missing(self):
+        self.fake()
+        result = self.decide('Done.')
+        self.assertIn(hook.REASON, result['reason'])
+        self.assertIn(INFRA_URL, result['reason'])
+
+    def test_agent_only_turn_not_checked(self):
+        log = self.fake()
+        lines = [tagged('<task-notification>done</task-notification>', origin='task-notification')]
+        self.assertIsNone(self.decide('Noted.', lines))
+        self.assertFalse(os.path.exists(log))
+
+    def test_failure_warns_and_never_blocks(self):
+        self.fake(extra='echo "HTTP 403: Resource not accessible" >&2\nexit 1\n')
+        result = self.decide(self.reply())
+        self.assertNotIn('decision', result)
+        self.assertIn('rl-agent-gh exited 1', result['systemMessage'])
+        self.assertIn('HTTP 403', result['systemMessage'])
+
+    def test_unrevoked_token_named_in_the_warning(self):
+        self.fake(extra='exit 3\n')
+        self.assertIn('report it to the operator', self.decide(self.reply())['systemMessage'])
+
+    def test_bad_output_warns(self):
+        self.fake(infra='not json')
+        result = self.decide(self.reply())
+        self.assertNotIn('decision', result)
+        self.assertIn('russetleaf-infra: rl-agent-gh gave no JSON list', result['systemMessage'])
+
+    def test_deadline_warns_and_stops_the_lookup(self):
+        hook.WAITING_TIMEOUT = 0.5
+        self.fake(extra='exec sleep 5\n')
+        started = time.monotonic()
+        result = self.decide(self.reply())
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertNotIn('decision', result)
+        self.assertIn('no answer within 0.5 s', result['systemMessage'])
+
+    def test_not_installed_warns(self):
+        result = self.decide(self.reply())
+        self.assertNotIn('decision', result)
+        self.assertIn('is not installed', result['systemMessage'])
+
+    def test_no_clones_no_lookup_no_warning(self):
+        hook.CLONE_ROOT = NO_CLONES
+        self.assertIsNone(self.decide(self.reply()))
+
+    def test_warning_kept_beside_a_block(self):
+        self.fake(extra='exit 1\n')
+        result = self.decide('Done.')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('rl-agent-gh exited 1', result['systemMessage'])
+
+    def test_wait_text(self):
+        self.assertEqual(hook.waited_text(45 * 60), 'waiting 45 min')
+        self.assertEqual(hook.waited_text(19 * 3600 + 59), 'waiting 19 h')
+        self.assertEqual(hook.waited_text(None), 'waiting since an unknown time')
+
+
+def prompt(text, uuid=None, stamp=None):
+    """The operator's prompt with the uuid and timestamp Claude Code records."""
+    data = json.loads(tagged(text, 'human', 'human'))
+    if uuid:
+        data['uuid'] = uuid
+    if stamp:
+        data['timestamp'] = stamp
+    return json.dumps(data)
+
+
+TICK = tagged('Pace check (dispatcher tick):\n1. Compute the pace.', turn_origin='scheduled', meta=True)
+
+
+class FakePopen:
+    """A stand-in for subprocess.Popen that answers like the lookup and counts its calls."""
+    calls = []
+
+    def __init__(self, args, cwd=None, **_):
+        FakePopen.calls.append((os.path.basename(cwd), args))
+        self.repo = os.path.basename(cwd)
+        self.returncode = 0
+
+    def communicate(self, timeout=None):
+        return (INFRA_JSON if self.repo == 'russetleaf-infra' else '[]'), ''
+
+
+class WaitingOncePerPromptTest(unittest.TestCase):
+    """The lookup runs at most once per operator message (the operator's answer "A as refined",
+    2026-12-30); nothing is run: subprocess.Popen is replaced."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        for repo in ('russetleaf-docs', 'russetleaf-infra'):
+            os.makedirs(os.path.join(self.root, repo, '.git'))
+        self.saved = hook.CLONE_ROOT, hook.AGENT_GH
+        hook.CLONE_ROOT = self.root
+        hook.AGENT_GH = os.path.join(self.root, 'lookup')
+        Path(hook.AGENT_GH).write_text('#!/bin/sh\nexit 99\n', encoding='utf-8')
+        os.chmod(hook.AGENT_GH, 0o755)
+        FakePopen.calls = []
+        patcher = mock.patch.object(hook.subprocess, 'Popen', FakePopen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.cache = Path(hook.state_path(hook.WAITING_CACHE))
+        self.cache.unlink(missing_ok=True)
+
+    def tearDown(self):
+        hook.CLONE_ROOT, hook.AGENT_GH = self.saved
+        self.cache.unlink(missing_ok=True)
+
+    def decide(self, path, now=NOW):
+        return hook.decide({'last_assistant_message': 'Done.', 'transcript_path': path}, now=now)
+
+    def lookups(self):
+        return len(FakePopen.calls) // 2  # one call per clone, two clones
+
+    def write(self, path, lines):
+        Path(path).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+    def test_first_stop_looks_up_and_saves(self):
+        path = transcript([prompt('go', uuid='u-1')])
+        result = self.decide(path)
+        self.assertIn(INFRA_URL, result['reason'])
+        self.assertEqual(self.lookups(), 1)
+        saved = json.loads(self.cache.read_text(encoding='utf-8'))
+        self.assertEqual(saved['key'], f'{path}#u-1')
+        self.assertEqual(saved['runs'][0]['id'], INFRA_RUN)
+
+    def test_bounce_reuses_the_result(self):
+        lines = [prompt('go', uuid='u-1')]
+        path = transcript(lines)
+        self.decide(path)
+        self.write(path, lines + [reply_entry('Done.'), HOOK_FEEDBACK])
+        result = self.decide(path, now=NOW + 60)
+        self.assertEqual(self.lookups(), 1)
+        self.assertIn(INFRA_URL, result['reason'])
+
+    def test_tick_reuses_the_result(self):
+        lines = [prompt('go', uuid='u-1'), reply_entry('Done.')]
+        path = transcript(lines)
+        self.decide(path)
+        self.write(path, lines + [TICK])
+        result = self.decide(path, now=NOW + 600)
+        self.assertEqual(self.lookups(), 1)
+        self.assertIn(INFRA_URL, result['reason'])
+
+    def test_new_operator_prompt_looks_up_again(self):
+        lines = [prompt('go', uuid='u-1'), reply_entry('Done.'), TICK]
+        path = transcript(lines)
+        self.decide(path)
+        self.write(path, lines + [reply_entry('Tick.'), prompt('next', uuid='u-2')])
+        self.decide(path)
+        self.assertEqual(self.lookups(), 2)
+        self.assertEqual(json.loads(self.cache.read_text(encoding='utf-8'))['key'], f'{path}#u-2')
+
+    def test_timestamp_keys_a_prompt_with_no_uuid(self):
+        path = transcript([prompt('go', stamp='2026-12-30T15:00:00Z')])
+        self.assertEqual(hook.prompt_key(path), f'{path}#2026-12-30T15:00:00Z')
+
+    def test_reused_wait_measured_again(self):
+        lines = [prompt('go', uuid='u-1')]
+        path = transcript(lines)
+        self.decide(path)
+        self.write(path, lines + [reply_entry('Done.'), HOOK_FEEDBACK])
+        result = self.decide(path, now=NOW + 2 * 3600)
+        self.assertEqual(self.lookups(), 1)
+        self.assertIn('waiting 21 h', result['reason'])
+
+    def test_warnings_reused_too(self):
+        lines = [prompt('go', uuid='u-1')]
+        path = transcript(lines)
+        os.remove(hook.AGENT_GH)
+        self.assertIn('is not installed', self.decide(path)['systemMessage'])
+        Path(hook.AGENT_GH).write_text('#!/bin/sh\nexit 99\n', encoding='utf-8')
+        os.chmod(hook.AGENT_GH, 0o755)
+        self.write(path, lines + [reply_entry('Done.'), HOOK_FEEDBACK])
+        self.assertIn('is not installed', self.decide(path)['systemMessage'])
+        self.assertEqual(len(FakePopen.calls), 0)
+
+    def test_no_transcript_looks_up_every_time_and_saves_nothing(self):
+        hook.decide({'last_assistant_message': 'Done.'}, now=NOW)
+        hook.decide({'last_assistant_message': 'Done.'}, now=NOW)
+        self.assertEqual(self.lookups(), 2)
+        self.assertFalse(self.cache.exists())
+
+    def test_unreadable_cache_looks_up_again(self):
+        path = transcript([prompt('go', uuid='u-1')])
+        self.cache.parent.mkdir(parents=True, exist_ok=True)
+        self.cache.write_text('not json', encoding='utf-8')
+        self.decide(path)
+        self.assertEqual(self.lookups(), 1)
