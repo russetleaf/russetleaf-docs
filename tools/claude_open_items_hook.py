@@ -25,7 +25,9 @@ check", "Writing each step"); checked on every reply:
   passes showed is saved, with its time, to ~/.local/state/russetleaf/open-items-last.json
   (LAST_COPY); on a Stop after a block (stop_hook_active, never checked twice), a reply
   written again with a full section saves what it shows (when the waiting runs are saved for
-  the prompt), and one with the one line saves only its time. A full section always passes
+  the prompt), and one with the one line saves only its time, except that when it was a
+  sitting's first reply the saved copy keeps the sitting's full section due (sitting_due) until
+  a reply with a full section passes, so a bounce cannot skip it. A full section always passes
   the choice of form and is checked in full: it holds the next one to three action items for
   the operator, as numbered or bulleted top-level lines ("1. None" when there are none), the
   background line, the "Pace:" line and a line naming the full list's file, `open-items.md`
@@ -46,19 +48,31 @@ check", "Writing each step"); checked on every reply:
   2026-12-28 rule of "no reply or one line"): an empty reply passes, and so does a reply each
   of whose lines is about a usage stop (a line starting "Agents stopped at threshold:", or
   naming usage or a limit with a stop or "reached") or a closed SSH connection (naming ssh
-  with closed, refused, waits, waiting or timed out, or a connection closed); anything else
-  is sent back. The other checks below still apply to whatever the reply says. Decisions an
-  agent's result raises go to the decision log, the spec and open-items.md, and the next
+  with closed, refused, waits, waiting or timed out, or a connection closed), and, as an
+  interim third text until the operator answers decision 5 of the quiet-interface spec
+  (docs/specs/phase-1/quiet-interface.md), a line starting "No background work available:"
+  (the floor's escape of I1-161, checked by the floor below); anything else is sent back. The
+  other checks below still apply to whatever the reply says. Decisions an agent's result raises go to the decision log, the spec and open-items.md, and the next
   reply to the operator lists them. The turn's kind is read from the transcript's source
   fields; when they are missing or unknown, it is an operator turn.
 - **Idle capacity:** the full section carries the line "Independent background work: <n
   running>" (decision log, 2026-12-27 and 2026-12-28). The written count is checked against
   the agents running: a count above it is refused. They come from the Stop input's
-  `background_tasks` when it is a list (Claude Code 2.1.145 and later;
+  `background_tasks` (Claude Code 2.1.145 and later;
   https://code.claude.com/docs/en/hooks#stop-input: each task's `type`, `status`,
-  `description` and `agent_type`): the `subagent` tasks without a final status, less scanners
-  and watchers and waits by the same rules as below (input_agents()). Without the list, the
-  transcript, which records each agent's launch and end, is the fallback, read as follows.
+  `description` and `agent_type`) only when it is a list holding at least one entry whose type
+  is `subagent`, `agent` or `local_agent` (AGENT_TYPES; finished entries count for this): the
+  tasks of those types without a final status, less scanners and watchers and waits by the
+  same rules as below (input_agents()). The documented values were not yet seen in a real
+  input, so a list with no such entry, the empty list included, is not trusted for the agents
+  and the transcript's count is used (for an empty list with no agent in the transcript, the
+  same 0). To check the real values, every Stop writes the two arrays to
+  ~/.local/state/russetleaf/stop-input-sample.json (INPUT_SAMPLE, save_input_sample()): each
+  entry's `id`, `type`, `status`, `agent_type`, `schedule` and `recurring` only (never a
+  prompt, command or description), null for an array that is absent, the event's name, the
+  time, and `agent_count_from` ("background_tasks" or "transcript"), which notes the fallback.
+  Without a trusted list, the transcript, which records each agent's launch and end, is read
+  as follows.
   Each launch counts until the agent ends, and again after a
   resume (a SendMessage that resumes it). Only a recognized end lowers the count: a task
   notification with a final status (completed, failed, killed or stopped), its hand-back, a
@@ -100,10 +114,13 @@ check", "Writing each step"); checked on every reply:
   Independent work table has no rows (I1-161); a missing or unreadable list, or one without
   that line, never blocks the escape. After the one Open items line, the floor applies the
   same way, with the escape line anywhere in the reply. The floor applies on agent-only turns
-  too, where the reply holds no text, so the escape is the scanner's list alone: its "Scanner
-  run:" line less than 30 minutes before now and no rows under Independent work (list_escape();
-  a missing list, or one without that line, gives no escape there); an empty reply passes once
-  the floor is met. It never applies while a window calls for the stop. It replaces the floor of
+  too, where the reply holds no text (quiet-interface decision 3). There, until the operator
+  answers decision 5 of the quiet-interface spec (docs/specs/phase-1/quiet-interface.md), either
+  of two escapes passes, so that neither earlier rule is narrowed (an interim build, not an
+  accepted rule): the "No background work available:" line as above, which may stand as the
+  turn's only text, or the scanner's list alone, its "Scanner run:" line less than 30 minutes
+  before now and no rows under Independent work (list_escape(); a missing list, or one without
+  that line, gives no escape by the list); an empty reply passes once the floor is met. It never applies while a window calls for the stop. It replaces the floor of
   max(4, ceil(gap / 2)) against each window's elapsed share x 95%, which itself replaced the
   check that let any one launch or resume in the turn excuse any gap (decision log,
   2026-12-29 and 2026-12-30). Missing, unreadable or stale figures (saved more than 6 hours
@@ -181,7 +198,11 @@ check", "Writing each step"); checked on every reply:
   (d), firing at the next match of its `schedule` after now when `recurring` is not false, and
   for a one-shot job at its schedule's match from up to 7 days back (ONE_SHOT_BACK), now when
   that has passed (a job still listed has not fired, so it fires as the turn ends); a schedule
-  that cannot be read is pending at an unknown time. Otherwise the wake sources are read from
+  that cannot be read is pending at an unknown time. On this path two wake sources still come
+  from the transcript: a pending ScheduleWakeup (as in (d) below), which is not a session cron,
+  is added to the jobs; and when the list names no agent type (AGENT_TYPES, as for the count
+  above), the agents the transcript shows running are added to the tasks, so an unconfirmed
+  `type` value cannot hide an agent that will wake the session. Otherwise the wake sources are read from
   the transcript (wake_sources()): (a) background agents running, scanners, watchers and waits
   included (running_agents()); (b) background shell commands running (the result "Command
   running in background with ID: <id>", with no task notification giving that ID a final
@@ -209,8 +230,8 @@ check", "Writing each step"); checked on every reply:
   minutes from now, since away, idle or catching up raises the ceiling and the line rises);
   when it does not hold, 30 minutes from now (the floor check already asks for agents; this
   covers the turn it could not send back twice); after the floor's escape (a fresh scanner run
-  that found nothing: the "No background work available:" line, or on an agent-only turn the
-  scanner's list alone), at least 60 minutes
+  that found nothing: the "No background work available:" line, or on an agent-only turn,
+  interim, pending decision 5, the scanner's list alone), at least 60 minutes
   from now (a rescan), unless a stop is recorded. While a stop is due, the stop's own rule
   applies until its "Agents stopped at threshold:" line is recorded; after that, the deadline
   is 5 minutes after the restart time (claude_usage.restart_time()). Away mode is no
@@ -242,14 +263,20 @@ check", "Writing each step"); checked on every reply:
   Open items line, which names no run, its count of approvals waiting must be at least the
   runs found, and the file must still name each; a change in the runs makes the full section
   due, so each run is named in a reply when it starts or stops waiting. The reverse is
-  checked too (2026-12-31: an approved infra apply run was listed as waiting for about 40
-  minutes, copied forward from earlier replies and open-items.md): a run URL on a "Waiting
-  approvals:" line or an action item of the full section, or on a "Waiting approvals:" line
-  after the one line, whose ID the lookup for this operator message does not list, is sent
-  back ("Run <id> is no longer waiting (last check <HH:MM>): remove it from the reply and
-  from open-items.md."; the time is the saved lookup's, New York). Run links elsewhere in the
-  reply are not read. This reverse check fails open: it refuses nothing when the lookup
-  warned for any repo or found no clone at all, so the warning stands alone. The check runs even
+  checked too (the agent's own choice, which the operator may overturn; 2026-12-31: an approved
+  infra apply run was listed as waiting for about 40 minutes, copied forward from earlier
+  replies and open-items.md): a run URL on a "Waiting approvals:" line or an action item of
+  the full section, or on a "Waiting approvals:" line after the one line, whose ID the lookup
+  for this operator message does not list, is sent back ("Run <id> is not in the waiting list
+  at <HH:MM>: remove it from the reply and from open-items.md."; the time is the lookup's, New
+  York). Run links elsewhere in the reply are not read. This reverse check fails open per run:
+  it refuses only a run whose URL names a repo the lookup checked (waiting_runs() reports the
+  repos whose lookup answered with a JSON list), so a run in a repo whose clone is missing or
+  whose lookup warned is never refused; and when the lookup was made before this Stop (reused
+  for a reply sent back or a tick), it refuses only a run whose URL the transcript holds in an
+  entry timed at or before the lookup (the forward pass records each run ID's first
+  appearance, runs_seen), since a run that started waiting after the lookup is not in it; a run
+  first named later, or at an unknown time, is let through. The check runs even
   when the reply fails an earlier check, since the hook never blocks twice in a row. It is
   fail-safe: a clone that is missing is skipped, and rl-agent-gh not installed, a run that
   fails, exits non-zero or misses the deadline (it is sent SIGTERM, on which rl-agent-gh
@@ -259,7 +286,7 @@ check", "Writing each step"); checked on every reply:
   2026-12-30: apply run #42 in russetleaf-infra waited about 19 hours unreported and blocked
   the next apply through its concurrency group). The lookup runs at most once per operator
   message (the operator's answer "A as refined", 2026-12-30): its result (the runs with their
-  creation times, and the warnings) is saved to ~/.local/state/russetleaf/waiting-runs.json
+  creation times, the warnings, the repos checked and the lookup's time) is saved to ~/.local/state/russetleaf/waiting-runs.json
   (WAITING_CACHE) with a key made of the transcript's path and the operator prompt's entry
   (its uuid, or its timestamp when it has none), and a later Stop with the same key (a reply
   sent back and written again in the same turn, or a dispatcher "Pace check" tick, which is a
@@ -286,8 +313,9 @@ How the transcript is read, so the hook stays within the 10 seconds .claude/sett
 it (review of pull request #1120: on a 381 MB transcript it took 10.5 to 10.9 s, and a timeout
 loses every check silently). The reply, the turn's tool calls, the turn's kind and the
 operator prompt's key are read backward from the end of the file, back to the last prompt
-(read_turn(), turn_inputs(), prompt_key()). The agents, the wake sources and the stop lines
-share one forward pass (read_scan()), which parses only lines that hold one of its key words,
+(read_turn(), turn_inputs(), prompt_key()). The agents, the wake sources, the run URLs' first
+appearances and the stop lines share one forward pass (read_scan()), which parses only lines
+that hold one of its key words,
 after skipping the line kinds that hold no message; it saves its state, with the byte offset
 reached, to ~/.local/state/russetleaf/transcript-scans/ (one file per transcript), and the next
 Stop reads only the lines appended since, once hashes of the file's first 64 KiB and of the
@@ -373,9 +401,10 @@ SITTING_GAP = getattr(presence_mod, 'IDLE_AFTER', 30 * 60)
 REASON_FILE = 'hook-reason.md'
 REASON_FILE_TEXT = '~/.local/state/russetleaf/' + REASON_FILE
 # On an agent-only turn, the only text allowed: a line about a usage stop or a closed SSH
-# connection (quiet-interface decision 3, B, 2026-12-31).
+# connection (quiet-interface decision 3, B, 2026-12-31), and, until the operator answers decision
+# 5 of the quiet-interface spec, the floor's "No background work available:" line (I1-161).
 QUIET_LINE = re.compile(
-    r'^\s*([-*]\s*)?(\*\*|__)?agents stopped at threshold:|\b(usage|limit)\b.*\b(stop|stops|stopped|reached)\b|'
+    r'^\s*([-*]\s*)?(\*\*|__)?(agents stopped at threshold:|no background work available:)|\b(usage|limit)\b.*\b(stop|stops|stopped|reached)\b|'
     r'\b(stop|stopped)\b.*\b(usage|limit)\b|\bssh\b.*\b(closed|refused|waits|waiting|timed out)\b|'
     r'\bconnection\b.*\bclosed\b', re.IGNORECASE)
 # Pointers to another reply that stand in for items; a line naming open-items.md, the full
@@ -519,8 +548,11 @@ QUIET_REASON = Reason(
     'a turn started only by an agent\'s notification, hand-back or message gets no text, unless the '
     'operator\'s hands are needed now (a usage stop, a closed SSH connection); decisions an agent raises '
     'go to the decision log, the spec and open-items.md, for the next reply to the operator to list '
-    '(quiet-interface decision 3, B, 2026-12-31). End the turn with no text.',
-    'Agent-only turn: write no text (only a usage stop or a closed SSH connection may be said).')
+    '(quiet-interface decision 3, B, 2026-12-31). Until the operator answers decision 5 of the '
+    'quiet-interface spec, a "No background work available:" line (I1-161) may stand too. End the turn '
+    'with no text.',
+    'Agent-only turn: write no text (only a usage stop, a closed SSH connection or a "No background work '
+    'available:" line may be said).')
 RULE = (
     'CLAUDE.md ("Background work is paced to the usage windows"): "while work that needs '
     'neither the operator nor the cluster exists, the agent keeps the agents\' usage on an even '
@@ -566,10 +598,11 @@ FLOOR_SHORT = 'Pace: floor {floor}, running {count} - start {need} from independ
 SCANNER_FIRST_SHORT = ' after running the scanner (its list {state})'
 SCANNER_FRESH_SHORT = ' (scanner list {age} min old, {queued} queued)'
 ESCAPE_LINE = 'a "No background work available:" line naming a scanner run under 30 min old that found nothing'
-ESCAPE_LIST = 'a scanner list under 30 min old with no rows'
-QUIET_ESCAPE = (' On a turn started only by agents, which holds no text (quiet-interface decision 3), the '
-                'scanner\'s list alone is the escape: its "Scanner run:" line less than 30 minutes old and no '
-                'rows under Independent work.')
+ESCAPE_LIST = 'a scanner list under 30 min old with no rows, or ' + ESCAPE_LINE
+QUIET_ESCAPE = (' On a turn started only by agents (quiet-interface decision 3: no text), either escape passes '
+                'until the operator answers decision 5 of the quiet-interface spec: the scanner\'s list alone '
+                '(its "Scanner run:" line less than 30 minutes old and no rows under Independent work), or the '
+                '"No background work available:" line, which may stand as the turn\'s only text.')
 
 SSH_REASON = Reason(
     'The reply mentions `ssh -T git@github.com` but no code block ends with it. The handoff '
@@ -776,10 +809,18 @@ def running_agents(path, every=False):
 # https://code.claude.com/docs/en/hooks#stop-input): `background_tasks` (each with id, type such
 # as shell, subagent or monitor, status, description, and agent_type for a subagent) and
 # `session_crons` (each with id, schedule, recurring and prompt), "present when the task
-# registry is reachable and ... empty when nothing is in flight or scheduled". When both are
-# lists they are the source; the transcript is the fallback. A one-shot cron's schedule encodes
-# its single fire time, read from up to ONE_SHOT_BACK before now, so one already due fires now.
+# registry is reachable and ... empty when nothing is in flight or scheduled". The values of
+# `type` and `status` were read from the documentation, not yet from a real input, so the list is
+# used for the agents only when an entry's type is one of AGENT_TYPES; otherwise (no such entry,
+# the list empty included) the transcript's count is used, which for an empty list and no agent
+# in the transcript is the same empty count. Each Stop writes the arrays' fields (never a prompt
+# or command) to ~/.local/state/russetleaf/stop-input-sample.json (INPUT_SAMPLE), so the real
+# values can be checked. A one-shot cron's schedule encodes its single fire time, read from up
+# to ONE_SHOT_BACK before now, so one already due fires now.
 ONE_SHOT_BACK = 7 * 86400
+AGENT_TYPES = {'subagent', 'agent', 'local_agent'}
+INPUT_SAMPLE = 'stop-input-sample.json'
+SAMPLE_FIELDS = ('id', 'type', 'status', 'agent_type', 'schedule', 'recurring')
 
 
 def input_tasks(data):
@@ -792,22 +833,60 @@ def input_tasks(data):
             and str(task.get('status') or '').lower() not in AGENT_ENDS]
 
 
+def input_names_agents(data):
+    """True when the Stop input's `background_tasks` holds an entry whose type is one of
+    AGENT_TYPES (finished entries included): only then is the list trusted for the agents."""
+    tasks = (data or {}).get('background_tasks')
+    return isinstance(tasks, list) and any(isinstance(task, dict) and task.get('type') in AGENT_TYPES
+                                           for task in tasks)
+
+
 def input_agents(data, every=False):
-    """The subagents in flight from the Stop input (substantive only, unless every), or None."""
+    """The agents in flight from the Stop input (substantive only, unless every), or None when
+    the list is absent or holds no entry of a type in AGENT_TYPES (agents_now() then reads the
+    transcript)."""
     tasks = input_tasks(data)
-    if tasks is None:
+    if tasks is None or not input_names_agents(data):
         return None
-    return {str(task.get('id')) for task in tasks if task.get('type') == 'subagent'
+    return {str(task.get('id')) for task in tasks if task.get('type') in AGENT_TYPES
             and (every or substantive({'subagent_type': task.get('agent_type'),
                                        'description': task.get('description')}))}
 
 
 def agents_now(data, path, every=False):
-    """The agents running: from the Stop input when it lists them, else from the transcript."""
+    """The agents running: from the Stop input when it names agents (input_agents()), else the
+    transcript's count, which for an empty list with no agent in the transcript is the same."""
     found = input_agents(data, every)
     if found is not None:
         return found
     return running_agents(path, every) if path else None
+
+
+def sample_value(value):
+    """A JSON scalar as it is; anything else as a short string."""
+    return value if value is None or isinstance(value, (bool, int, float)) else str(value)[:80]
+
+
+def save_input_sample(data, now):
+    """Write the Stop input's `background_tasks` and `session_crons` (only SAMPLE_FIELDS of each
+    entry, never a prompt, command or description) to ~/.local/state/russetleaf/
+    stop-input-sample.json, with where the agent count came from; a failure is ignored."""
+    try:
+        sample = {'saved_at': now, 'event': sample_value(data.get('hook_event_name')),
+                  'agent_count_from': 'background_tasks' if input_names_agents(data) else 'transcript'}
+        for name in ('background_tasks', 'session_crons'):
+            items = data.get(name)
+            sample[name] = None if not isinstance(items, list) else [
+                {key: sample_value(item[key]) for key in SAMPLE_FIELDS if key in item}
+                if isinstance(item, dict) else sample_value(type(item).__name__) for item in items]
+        target = state_path(INPUT_SAMPLE)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        temp = f'{target}.{os.getpid()}.tmp'
+        with open(temp, 'w', encoding='utf-8') as f:
+            json.dump(sample, f, indent=2)
+        os.replace(temp, target)
+    except Exception:  # noqa: BLE001 - a sample only, never a block
+        pass
 
 
 def cron_fire(cron, now):
@@ -819,15 +898,21 @@ def cron_fire(cron, now):
     return cron_next(schedule, now)
 
 
-def input_wake(data, now):
+def input_wake(data, now, path=None):
     """(running, resumes) from the Stop input as wake_sources() gives them from the transcript:
     every task in flight (any type), and each scheduled job's fire time; None unless both
-    arrays are lists."""
+    arrays are lists. When the list names no agent (input_names_agents()), the agents the
+    transcript shows running are added. A ScheduleWakeup is not a session cron, so the
+    transcript's pending one is added to the resumes (transcript_wakeup()). An unreadable
+    transcript adds nothing."""
     tasks, crons = input_tasks(data), (data or {}).get('session_crons')
     if tasks is None or not isinstance(crons, list):
         return None
     running = {str(task.get('id')) for task in tasks}
-    return running, [cron_fire(cron, now) for cron in crons if isinstance(cron, dict)]
+    if path and not input_names_agents(data):
+        running |= running_agents(path, every=True) or set()
+    resumes = [cron_fire(cron, now) for cron in crons if isinstance(cron, dict)]
+    return running, resumes + (transcript_wakeup(path, now) if path else [])
 
 
 # Reading a large transcript is the hook's main cost: one of 381 MB took about 2.4 s a pass, and
@@ -847,8 +932,8 @@ NOISE = (b'{"type":"file-history-snapshot"', b'{"type":"data-flow-records"', b'{
          b'{"type":"pr-link"', b'{"type":"last-prompt"')
 SCAN_KEYS = tuple(key.encode() for key in AGENT_KEYS + (
     '"Cron', 'Scheduled one-shot task', 'Scheduled recurring job', 'Cancelled job', '"ScheduleWakeup"',
-    'Monitor', 'Command running in background', 'scheduled', 'Agents stopped at threshold'))
-SCAN_VERSION = 1
+    'Monitor', 'Command running in background', 'scheduled', 'Agents stopped at threshold', '/actions/runs/'))
+SCAN_VERSION = 2
 SCAN_DIR = 'transcript-scans'
 SCAN_HEAD, SCAN_TAIL = 64 * 1024, 4 * 1024
 SCAN_MEMO = {}
@@ -863,7 +948,7 @@ def fresh_scan():
     """The state of a scan that has read nothing."""
     return {'offset': 0, 'running': {}, 'minor': set(), 'agent_calls': {}, 'calls': {}, 'call_ids': set(),
             'shells': {}, 'monitors': {}, 'jobs': {}, 'deleted': set(), 'fired': set(), 'wake': None,
-            'stops': []}
+            'stops': [], 'runs_seen': {}}
 
 
 SCAN_SETS = ('minor', 'call_ids', 'deleted', 'fired')
@@ -932,8 +1017,9 @@ def scan(path):
 def read_scan(path):
     """The forward pass over the transcript, from the saved offset, or None when it cannot be
     read: the agents (running: agentId to whether it still runs; minor: scanners, watchers and
-    waits), the raw wake sources (wake_sources() reads them) and the stop lines since the last
-    launch (stop_recorded() reads them)."""
+    waits), the raw wake sources (wake_sources() reads them), the stop lines since the last
+    launch (stop_recorded() reads them) and the first time each run URL appears (runs_seen;
+    known_before() reads it)."""
     try:
         with open(path, 'rb') as f:
             size = os.fstat(f.fileno()).st_size
@@ -960,12 +1046,24 @@ def read_scan(path):
                 agents_entry(entry, state)
                 wake_entry(entry, state)
                 stop_entry(entry, state)
+                if b'/actions/runs/' in line:
+                    runs_entry(line, entry, state)
             state['offset'] = pos
             if pos != start:
                 save_scan(path, f, state)
     except OSError:
         return None
     return state if complete else None
+
+
+def runs_entry(line, entry, state):
+    """Record the first time each GitHub Actions run ID appears in a run URL in the transcript
+    (the entry's timestamp; None when it has none, later replaced by a known time), for the
+    reverse waiting-run check."""
+    seen, when = state['runs_seen'], entry_time(entry)
+    for _, run in RUN_URL.findall(line.decode('utf-8', 'replace')):
+        if seen.get(run) is None:
+            seen[run] = when
 
 
 def wanted_call(line, state):
@@ -1314,12 +1412,15 @@ def scanner_state(floor, now):
 
 def list_escape(now):
     """True when the scanner's saved list records a run less than 30 minutes before now (its
-    "Scanner run:" line, New York) and its Independent work table has no rows: the floor's
-    escape on an agent-only turn, which may hold no text (quiet-interface decision 3)."""
+    "Scanner run:" line, New York) and its Independent work table has no rows: an escape from the
+    floor on an agent-only turn, which holds no text (quiet-interface decision 3). Interim, pending
+    the operator's answer to decision 5 of the quiet-interface spec: it is accepted beside the
+    "No background work available:" line, never in its place."""
     if usage is None:
         return False
     try:
-        text = open(work_list_path(), encoding='utf-8').read()
+        with open(work_list_path(), encoding='utf-8') as f:
+            text = f.read()
     except (OSError, ValueError):
         return False
     found = SCANNER_RUN.search(text)
@@ -1331,8 +1432,9 @@ def list_escape(now):
 
 
 def escape_found(text, now, quiet=False):
-    """The floor's escape: a fresh "No background work available:" line in text, or, on an
-    agent-only turn, the scanner's fresh empty list alone."""
+    """The floor's escape: a fresh "No background work available:" line in text (I1-161), on
+    every turn; on an agent-only turn, also the scanner's fresh empty list alone (interim, pending
+    decision 5 of the quiet-interface spec, so that neither earlier rule is narrowed)."""
     return scanner_line(text, now) or (quiet and list_escape(now))
 
 
@@ -1363,7 +1465,8 @@ def stop_due(record, now, presence=None):
 def floor_problems(text, path, now, presence=None, data=None, quiet=False):
     """The reason the running agents are fewer than the floor, if any. text is where the
     escape line may stand (the Open items section, or the whole reply after the one line or on
-    an agent-only turn, where the scanner's fresh empty list alone also passes). The agents
+    an agent-only turn, where the scanner's fresh empty list alone also passes, interim, pending
+    decision 5 of the quiet-interface spec). The agents
     come from the Stop input (data) when it lists them, else from the transcript. Missing,
     unreadable or stale figures, an unreadable transcript and a due stop never block."""
     record = usage_record(now)
@@ -2040,13 +2143,24 @@ def wake_sources(path, now):
         if fire is not None and fire <= now:
             continue
         resumes.append(fire)
-    wake = state['wake']
-    if wake is not None and (wake['fire'] is None or wake['fire'] > now):
-        resumes.append(wake['fire'])
+    resumes += pending_wakeup(state, now)
     running = {shell for shell, alive in state['shells'].items() if alive}
     running |= {task for task, monitor in state['monitors'].items()
                 if monitor['alive'] and (monitor['expires'] is None or monitor['expires'] > now)}
     return running, resumes
+
+
+def pending_wakeup(state, now):
+    """The last ScheduleWakeup's fire time as a one-item list while it is pending, else []."""
+    wake = state['wake']
+    return [wake['fire']] if wake is not None and (wake['fire'] is None or wake['fire'] > now) else []
+
+
+def transcript_wakeup(path, now):
+    """The pending ScheduleWakeup from the transcript (pending_wakeup()), or [] when the
+    transcript cannot be read."""
+    state = scan(path)
+    return [] if state is None else pending_wakeup(state, now)
 
 
 def resume_minute(deadline, now):
@@ -2102,11 +2216,12 @@ def resume_problems(reply, path, now, presence=None, data=None, quiet=False):
         if found is None:
             return []
         deadline, why, stopped = found
-        # A scanner run that found nothing allows a rescan later, never a restart after a stop.
+        # A scanner run that found nothing allows a rescan later, never a restart after a stop: the
+        # line on any turn, and on an agent-only turn the list alone too (interim, decision 5).
         if not stopped and deadline < now + RESUME_RESCAN and escape_found(reply, now, quiet):
             deadline = now + RESUME_RESCAN
             why += '; the scanner found no work, so a rescan within 60 minutes'
-        found = input_wake(data, now)
+        found = input_wake(data, now, path)
         if found is None:
             agents = running_agents(path, every=True)
             if agents is None or agents:
@@ -2155,16 +2270,17 @@ WAITING_SHORT = 'Waiting approvals: {runs} - name each in {where}.'
 # The reverse check (2026-12-31: an infra apply run was listed as waiting for about 40 minutes
 # after the operator approved it, copied forward from earlier replies and open-items.md): a run
 # URL on a "Waiting approvals:" line or an Open items action item must be in this turn's list.
-RUN_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/actions/runs/(\d+)')
+RUN_URL = re.compile(r'https://github\.com/[\w.-]+/([\w.-]+)/actions/runs/(\d+)')
 WAITING_LINE = re.compile(r'^\s*([-*+]\s*|\d+[.)]\s*)?(\*\*|__)?waiting approvals?\b', re.IGNORECASE)
 STALE_RUN_REASON = (
-    'The reply lists GitHub Actions run {id} as waiting for an approval, but the hook\'s lookup of the '
-    'runs waiting in the five repos (last check {checked} New York, in this operator turn) does not '
-    'list it: it was approved, rejected or finished. CLAUDE.md ("State files", open-items.md): a run '
-    'waiting for an approval is listed until it no longer waits. Remove it from the reply and from '
-    'open-items.md\'s Decisions section.'
+    'The reply lists GitHub Actions run {id} in {repo} as waiting for an approval, but it is not in the '
+    'waiting list the hook\'s lookup of {repo} gave at {checked} New York: it was approved, rejected or '
+    'finished before then, or never waited. CLAUDE.md ("State files", open-items.md): a run waiting for '
+    'an approval is listed until it no longer waits. Remove it from the reply and from open-items.md\'s '
+    'Decisions section.'
 )
-STALE_RUN_SHORT = 'Run {id} is no longer waiting (last check {checked}): remove it from the reply and from open-items.md.'
+STALE_RUN_SHORT = ('Run {id} is not in the waiting list at {checked}: remove it from the reply and from '
+                   'open-items.md.')
 WAITING_WARNING = (
     'Waiting approvals not fully checked ({causes}); the reply was not blocked for them. Check '
     'the five repos\' runs waiting for approval by hand.'
@@ -2209,15 +2325,16 @@ def parse_runs(repo, out, now):
 
 
 def waiting_runs(now):
-    """(runs, warnings): the runs waiting for an approval in the five repos' clones, and why
-    any repo could not be checked. Never raises; a missing clone is skipped."""
+    """(runs, warnings, checked): the runs waiting for an approval in the five repos' clones,
+    why any repo could not be checked, and the repos whose lookup answered (the reverse check
+    refuses only runs in those). Never raises; a missing clone is skipped, and is not checked."""
     clones = [(repo, os.path.join(CLONE_ROOT, repo)) for repo in REPOS
               if os.path.exists(os.path.join(CLONE_ROOT, repo, '.git'))]
     if not clones:
-        return [], []
+        return [], [], []
     if not os.access(AGENT_GH, os.X_OK):
-        return [], [f'{AGENT_GH} is not installed']
-    runs, warnings, procs = [], [], []
+        return [], [f'{AGENT_GH} is not installed'], []
+    runs, warnings, procs, checked = [], [], [], []
     for repo, path in clones:
         try:
             procs.append((repo, subprocess.Popen(
@@ -2255,7 +2372,8 @@ def waiting_runs(now):
             warnings.append(f'{repo}: rl-agent-gh gave no JSON list')
             continue
         runs += found
-    return runs, warnings
+        checked.append(repo)
+    return runs, warnings, checked
 
 
 def state_path(name):
@@ -2307,9 +2425,11 @@ def saved_waiting_runs(path, now):
 
 
 def cached_waiting_runs(path, now):
-    """waiting_runs(now), run at most once per operator message (the operator's answer "A as
-    refined", 2026-12-30): a Stop with the same prompt key as the saved result reuses it, with
-    each wait measured again from the run's creation time."""
+    """waiting_runs(now) with the time of the lookup, (runs, warnings, {'repos': checked, 'at':
+    time}), run at most once per operator message (the operator's answer "A as refined",
+    2026-12-30): a Stop with the same prompt key as the saved result reuses it, with each wait
+    measured again from the run's creation time. A saved result without its checked repos and
+    time (an older cache) is looked up again."""
     key = prompt_key(path)
     cache = state_path(WAITING_CACHE)
     if key is not None:
@@ -2317,24 +2437,26 @@ def cached_waiting_runs(path, now):
             with open(cache, encoding='utf-8') as f:
                 saved = json.load(f)
             if isinstance(saved, dict) and saved.get('key') == key \
-                    and isinstance(saved.get('runs'), list) and isinstance(saved.get('warnings'), list):
+                    and isinstance(saved.get('runs'), list) and isinstance(saved.get('warnings'), list) \
+                    and isinstance(saved.get('repos'), list) and isinstance(saved.get('checked'), (int, float)):
                 runs = [dict(run, waited=None if not isinstance(run.get('created'), (int, float))
                              else now - run['created'])
                         for run in saved['runs'] if isinstance(run, dict) and 'id' in run]
-                return runs, [str(w) for w in saved['warnings']]
+                return runs, [str(w) for w in saved['warnings']], {'repos': [str(r) for r in saved['repos']],
+                                                                    'at': saved['checked']}
         except (OSError, ValueError):
             pass
-    runs, warnings = waiting_runs(now)
+    runs, warnings, checked = waiting_runs(now)
     if key is not None:
         try:
             os.makedirs(os.path.dirname(cache), exist_ok=True)
             temp = f'{cache}.{os.getpid()}.tmp'
             with open(temp, 'w', encoding='utf-8') as f:
-                json.dump({'key': key, 'checked': now, 'runs': runs, 'warnings': warnings}, f)
+                json.dump({'key': key, 'checked': now, 'runs': runs, 'warnings': warnings, 'repos': checked}, f)
             os.replace(temp, cache)
         except (OSError, ValueError, TypeError):
             pass
-    return runs, warnings
+    return runs, warnings, {'repos': checked, 'at': now}
 
 
 def open_items_decisions():
@@ -2380,9 +2502,10 @@ def waiting_problems(reply, runs, decisions):
 
 
 def listed_runs(reply):
-    """The run IDs the reply names as waiting: run URLs on a "Waiting approvals:" line or an
-    action item of the full Open items section, or on a "Waiting approvals:" line after the one
-    Open items line. Run links elsewhere in the reply (a run that applied) are not read."""
+    """The runs the reply names as waiting, as (repo, run ID) pairs: run URLs on a "Waiting
+    approvals:" line or an action item of the full Open items section, or on a "Waiting
+    approvals:" line after the one Open items line. Run links elsewhere in the reply (a run that
+    applied) are not read."""
     section = open_items(reply)
     if section is not None:
         lines = [line for line in section.splitlines()[1:] if WAITING_LINE.match(line) or ACTION_ITEM.match(line)]
@@ -2393,33 +2516,33 @@ def listed_runs(reply):
     return [run for line in lines for run in RUN_URL.findall(line)]
 
 
-def last_checked(path, now):
-    """When the waiting runs were last looked up for this operator prompt (the cache's time),
-    else now."""
-    try:
-        with open(state_path(WAITING_CACHE), encoding='utf-8') as f:
-            saved = json.load(f)
-        if isinstance(saved, dict) and saved.get('key') == prompt_key(path) \
-                and isinstance(saved.get('checked'), (int, float)):
-            return saved['checked']
-    except (OSError, ValueError):
-        pass
-    return now
+def known_before(path, run, at):
+    """True when the transcript shows the run's ID in a run URL in an entry timed at or before at
+    (the lookup's time; runs_seen, from runs_entry()): the reply could have known the run when the
+    lookup ran. False when it first appears later, at an unknown time, or the transcript cannot
+    be read."""
+    state = scan(path) if path else None
+    first = (state or {}).get('runs_seen', {}).get(str(run))
+    return isinstance(first, (int, float)) and first <= at
 
 
-def stale_run_problems(reply, runs, warnings, path, now):
-    """The reason the reply lists a run that no longer waits, if any. Fails open: when the
-    lookup could not check every repo (any warning), nothing is refused, and the warning the
-    hook already gives stands."""
-    if warnings or not any(os.path.exists(os.path.join(CLONE_ROOT, repo, '.git')) for repo in REPOS):
-        return []  # the lookup did not run in full (no clone at all reads as no runs)
+def stale_run_problems(reply, runs, lookup, path, now):
+    """The reason the reply lists a run that is not in the waiting list, if any. Fails open per
+    run: only a run in a repo whose lookup answered (lookup['repos']) is refused, so a missing
+    clone or a failed lookup refuses nothing there; and when the lookup was made before this
+    Stop (reused for a reply sent back or a tick), only a run the transcript names at or before
+    the lookup's time (known_before()), since a run that started waiting later is not in it."""
+    if not lookup:
+        return []
+    checked, at = set(lookup.get('repos') or ()), lookup.get('at', now)
     waiting = {str(run['id']) for run in runs}
-    stale = [run for run in dict.fromkeys(listed_runs(reply)) if run not in waiting]
+    stale = [(repo, run) for repo, run in dict.fromkeys(listed_runs(reply))
+             if repo in checked and run not in waiting and (at >= now or known_before(path, run, at))]
     if not stale:
         return []
-    checked = usage.ny_time(last_checked(path, now)) if usage is not None else 'this turn'
-    return [Reason(STALE_RUN_REASON.format(id=run, checked=checked), STALE_RUN_SHORT.format(id=run, checked=checked))
-            for run in stale]
+    clock = usage.ny_time(at) if usage is not None else time.strftime('%H:%M UTC', time.gmtime(at))
+    return [Reason(STALE_RUN_REASON.format(id=run, repo=repo, checked=clock),
+                   STALE_RUN_SHORT.format(id=run, checked=clock)) for repo, run in stale]
 
 
 # The one line or the full section (quiet-interface decision 2, B, 2026-12-31): the full section
@@ -2465,15 +2588,16 @@ def load_copy():
     return saved if isinstance(saved, dict) else None
 
 
-def save_copy(path, now, state):
-    """Save what the reply to the operator showed, with its time; a failure only makes the next
-    reply give the full section."""
+def save_copy(path, now, state, sitting=False):
+    """Save what the reply to the operator showed, with its time; sitting keeps a sitting's full
+    section due (a one-line reply written again after a block at a sitting's start). A failure
+    only makes the next reply give the full section."""
     try:
         target = state_path(LAST_COPY)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         temp = f'{target}.{os.getpid()}.tmp'
         with open(temp, 'w', encoding='utf-8') as f:
-            json.dump({'path': path, 'replied_at': now, 'state': state}, f)
+            json.dump({'path': path, 'replied_at': now, 'state': state, 'sitting_due': bool(sitting)}, f)
         os.replace(temp, target)
     except (OSError, ValueError, TypeError):
         pass
@@ -2491,16 +2615,22 @@ def override_after(since):
     return isinstance(set_at, (int, float)) and set_at > since
 
 
-def full_due(saved, state, path, prompt_at):
-    """Why the full section is due, in words, or '' when the one line is enough. A sitting
-    starts with an operator message sent SITTING_GAP (30 minutes) or more after the last reply
-    to the operator, or after an "away" or "back" command recorded since that reply; with no
-    saved copy, or one from another transcript, the reply is a sitting's first."""
+def sitting_starts(saved, path, prompt_at):
+    """True when the reply is a sitting's first: an operator message sent SITTING_GAP (30
+    minutes) or more after the last reply to the operator, an "away" or "back" command recorded
+    since that reply, no saved copy or one from another transcript, or a saved copy that keeps a
+    sitting's full section due (sitting_due: the sitting's first reply had only the one line)."""
     replied = saved.get('replied_at') if isinstance(saved, dict) else None
     if not isinstance(replied, (int, float)) or saved.get('path') != path \
             or not isinstance(saved.get('state'), dict):
-        return 'the first reply of a sitting'
-    if prompt_at - replied >= SITTING_GAP or override_after(replied):
+        return True
+    return bool(saved.get('sitting_due')) or prompt_at - replied >= SITTING_GAP or override_after(replied)
+
+
+def full_due(saved, state, path, prompt_at):
+    """Why the full section is due, in words, or '' when the one line is enough: the first reply
+    of a sitting (sitting_starts()), or what the section shows changed since the saved copy."""
+    if sitting_starts(saved, path, prompt_at):
         return 'the first reply of a sitting'
     changed = [name for key, name in (('items', 'the first three items'), ('runs', 'the waiting runs'),
                                       ('floor', 'the agent floor'))
@@ -2561,7 +2691,9 @@ def block(problems, now):
 def note_bounced_reply(data, path, now):
     """On a Stop after a block (the reply written again, which is never checked twice), keep
     the saved copy current for a reply to the operator: what a full section shows (when the
-    waiting runs are saved for the prompt), or only the time after the one line."""
+    waiting runs are saved for the prompt), or only the time after the one line; when that
+    one-line reply was a sitting's first, the copy keeps the sitting's full section due
+    (sitting_due) until a full section passes, so the bounce cannot skip it."""
     try:
         if not path or agent_turn(path):
             return
@@ -2577,7 +2709,10 @@ def note_bounced_reply(data, path, now):
                 save_copy(path, now, items_state(now, presence_now(now, path), runs))
         elif one_line(reply) is not None and isinstance(saved, dict) and saved.get('path') == path \
                 and isinstance(saved.get('state'), dict):
-            save_copy(path, now, saved['state'])
+            prompt = operator_prompt(path)
+            prompt_at = entry_time(prompt) if prompt else None
+            save_copy(path, now, saved['state'],
+                      sitting=sitting_starts(saved, path, now if prompt_at is None else prompt_at))
     except Exception:  # noqa: BLE001 - bookkeeping only, never a block
         pass
 
@@ -2590,7 +2725,7 @@ def start_lookup(path, now):
         try:
             box['result'] = cached_waiting_runs(path, now)
         except Exception as error:  # noqa: BLE001 - the lookup warns, never blocks
-            box['result'] = ([], [f'the lookup failed: {error}'])
+            box['result'] = ([], [f'the lookup failed: {error}'], None)
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
@@ -2598,17 +2733,18 @@ def start_lookup(path, now):
 
 
 def finish_lookup(lookup):
-    """(runs, warnings) of a lookup start_lookup() started, waiting at most a little past its
-    deadline; a lookup still running then warns."""
+    """(runs, warnings, checked) of a lookup start_lookup() started, waiting at most a little past
+    its deadline; a lookup still running then warns, and checked is None."""
     thread, box = lookup
     thread.join(WAITING_TIMEOUT + 1)
-    return box.get('result', ([], [f'the lookup did not finish within {WAITING_TIMEOUT + 1} s']))
+    return box.get('result', ([], [f'the lookup did not finish within {WAITING_TIMEOUT + 1} s'], None))
 
 
 def decide(data, now=None):
     """The hook's output for its input: None to let the stop through, or a block."""
     now = time.time() if now is None else now
     path = data.get('transcript_path') or ''
+    save_input_sample(data, now)
     if data.get('stop_hook_active'):
         note_bounced_reply(data, path, now)
         return None
@@ -2631,7 +2767,7 @@ def decide(data, now=None):
     resume = resume_problems(reply, path, now, presence, data, quiet)
     if not reply:
         return block(stop + floor + resume, now)
-    runs, warnings = finish_lookup(lookup) if lookup is not None else (None, [])
+    runs, warnings, checked = finish_lookup(lookup) if lookup is not None else (None, [], None)
     state = None
     if quiet:
         # No operator message since the last reply: no text, and no Open items (2026-12-31).
@@ -2643,7 +2779,7 @@ def decide(data, now=None):
         due = full_due(load_copy(), state, path, now if prompt_at is None else prompt_at)
         problems = open_items_problems(reply, path, now, presence, data, due)
         problems += waiting_problems(reply, runs, open_items_decisions() if runs else None)
-        problems += stale_run_problems(reply, runs, warnings, path, now)
+        problems += stale_run_problems(reply, runs, checked, path, now)
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
     problems += answer_problems(reply)

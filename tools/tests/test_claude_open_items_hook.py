@@ -1396,6 +1396,23 @@ class PaceFloorTest(unittest.TestCase):
         (self.dir / 'independent-work.md').unlink()
         self.assertIsNotNone(self.decide('', lines))
 
+    def test_agent_only_turn_escapes_on_the_no_work_line_too(self):
+        # Interim, pending quiet-interface decision 5: the I1-161 line may stand as the turn's
+        # only text, beside the list alone, so neither earlier rule is narrowed.
+        # With no saved list, the list gives no escape and the line alone does (I1-161: a missing
+        # list never blocks the line).
+        self.save()
+        lines = WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        (self.dir / 'independent-work.md').unlink(missing_ok=True)
+        self.assertEqual(hook.quiet_problems(SCANNER_LINE), [])
+        self.assertIsNotNone(self.decide('', lines))
+        self.assertIsNone(self.decide(SCANNER_LINE, lines))
+        self.assertEqual(self.decide(SCANNER_LINE + 'Merged #12.\n', lines)['reason'], hook.QUIET_REASON)
+        result = self.decide(OLD_SCANNER_LINE, lines)  # text allowed, but a stale run is no escape
+        self.assertNotIn(hook.QUIET_REASON, result['reason'])
+        self.assertIn('start 11 agents', result['reason'])
+        self.assertIn(hook.ESCAPE_LINE, hook.ESCAPE_LIST)
+
     def test_ahead_accepted(self):
         self.save(seven=55.0)
         self.assertIsNone(self.decide(floor_reply(0), WAKE + [OPERATOR]))
@@ -1919,6 +1936,20 @@ class ResumeScheduledTest(unittest.TestCase):
         self.assertIn('a rescan within 60 minutes', reason)
         self.assertIsNone(self.decide(cron_create('15 19 28 12 *', when=NOW - 30) + [OPERATOR], reply))
 
+    def test_scanner_list_relaxes_the_deadline_on_an_agent_only_turn(self):
+        # Interim, pending quiet-interface decision 5: the list alone is an escape there.
+        self.save(five=10.0, seven=45.0)
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        work_list(0, run='2026-12-28 18:05')
+        reason = self.blocked(lines, '')
+        self.assertIn('2026-12-28 19:20 New York or earlier', reason)
+        self.assertIn('a rescan within 60 minutes', reason)
+        self.assertIsNone(self.decide(cron_create('15 19 28 12 *', when=NOW - 30) + lines, ''))
+        # On an operator turn the list alone does not relax it.
+        self.assertIn('2026-12-28 18:50 New York or earlier',
+                      self.blocked(cron_create('15 19 28 12 *', when=NOW - 30) + [OPERATOR],
+                                   floor_reply(0) + '\n'))
+
     def test_suggested_minute_avoids_the_half_hour(self):
         self.assertEqual(hook.resume_minute(NOW + 600, NOW), NOW + 600 - 60)  # 18:30 becomes 18:29
         self.assertEqual(hook.resume_minute(NOW + 630, NOW), NOW + 600 - 60)
@@ -2276,6 +2307,20 @@ class OneLineTest(unittest.TestCase):
                                        'transcript_path': path}, now=NOW + 30))
         self.assertIsNone(self.decide(ONE, now=NOW + 60, path=path))
 
+    def test_a_one_line_bounce_at_a_sittings_start_keeps_the_full_section_due(self):
+        path = transcript(TEN + [prompt('go', uuid='u-9')])
+        self.assertIsNone(self.decide(floor_reply(10), path=path))
+        later = NOW + hook.SITTING_GAP + 60  # a new sitting
+        self.assertIn('first reply of a sitting', self.decide(ONE, now=later, path=path)['short'])
+        # Written again with only the one line: never checked twice, and the sitting stays due.
+        self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': ONE,
+                                       'transcript_path': path}, now=later + 30))
+        self.assertTrue(self.saved()['sitting_due'])
+        self.assertIn('first reply of a sitting', self.decide(ONE, now=later + 60, path=path)['short'])
+        self.assertIsNone(self.decide(floor_reply(10), now=later + 90, path=path))
+        self.assertFalse(self.saved()['sitting_due'])
+        self.assertIsNone(self.decide(ONE, now=later + 120, path=path))
+
 
 class InputArraysTest(unittest.TestCase):
     """The running work from the Stop input's background_tasks and session_crons, the transcript
@@ -2340,6 +2385,57 @@ class InputArraysTest(unittest.TestCase):
         self.assertIsNone(decide(data, now=NOW))
         self.assertIsNone(hook.input_wake({'background_tasks': []}, NOW))
 
+    def test_unrecognized_types_fall_back_to_the_transcript(self):
+        # The documented values are not yet confirmed from a real input: a list naming no agent
+        # type, or an empty list while the transcript shows agents, gives the transcript's count.
+        path = transcript([launch(a) for a in FLOOR_AGENTS[:3]] + [OPERATOR])
+        for tasks in ([{'id': 'x1', 'type': 'task', 'status': 'running', 'agent_type': 'prep'}], []):
+            self.assertIsNone(hook.input_agents({'background_tasks': tasks}))
+            self.assertEqual(len(hook.agents_now({'background_tasks': tasks}, path)), 3, tasks)
+        for kind in ('subagent', 'agent', 'local_agent'):
+            tasks = [{'id': 'k1', 'type': kind, 'status': 'running', 'agent_type': 'prep', 'description': 'Build'}]
+            self.assertEqual(hook.agents_now({'background_tasks': tasks}, path), {'k1'}, kind)
+        # Only finished agents listed: the type is recognized, so the input's empty count stands.
+        done = [{'id': 'k2', 'type': 'subagent', 'status': 'completed', 'agent_type': 'prep'}]
+        self.assertEqual(hook.agents_now({'background_tasks': done}, path), set())
+        # An empty list with no agent in the transcript: 0 either way.
+        self.assertEqual(hook.agents_now({'background_tasks': []}, transcript([OPERATOR])), set())
+
+    def test_wake_adds_the_transcript_agents_when_the_list_names_none(self):
+        path = transcript([launch(FLOOR_AGENTS[0]), OPERATOR])
+        running, _ = hook.input_wake({'background_tasks': [], 'session_crons': []}, NOW, path)
+        self.assertEqual(running, {FLOOR_AGENTS[0]})
+        tasks = [{'id': 'k1', 'type': 'subagent', 'status': 'completed'}]
+        running, _ = hook.input_wake({'background_tasks': tasks, 'session_crons': []}, NOW, path)
+        self.assertEqual(running, set())
+
+    def test_schedule_wakeup_counts_on_the_input_path(self):
+        # A ScheduleWakeup is no session cron: the transcript's pending one is a wake source.
+        self.assertIsNone(self.resume([], [], wakeup(1200, NOW - 60) + [OPERATOR]))
+        self.assertIn(RESUME, self.resume([], [], wakeup(1200, NOW - 60, stop=True) + [OPERATOR])['reason'])
+        self.assertIn(RESUME, self.resume([], [], wakeup(3600, NOW - 60) + [OPERATOR])['reason'])  # 19:19, too late
+
+    def test_each_stop_writes_a_sample_without_prompts_or_commands(self):
+        sample = STATE / 'stop-input-sample.json'
+        sample.unlink(missing_ok=True)
+        tasks = self.agents(1) + [{'id': 'b1', 'type': 'shell', 'status': 'running', 'description': 'secret words',
+                                   'command': 'cat secret'}]
+        crons = [{'id': 'c1', 'schedule': '47 18 28 12 *', 'recurring': False, 'prompt': 'Pace check: x'}]
+        hook.decide({'stop_hook_active': True, 'background_tasks': tasks, 'session_crons': crons}, now=NOW)
+        saved = json.loads(sample.read_text(encoding='utf-8'))
+        self.assertEqual(saved['background_tasks'], [
+            {'id': 'a0', 'type': 'subagent', 'status': 'running', 'agent_type': 'prep'},
+            {'id': 'b1', 'type': 'shell', 'status': 'running'}])
+        self.assertEqual(saved['session_crons'], [{'id': 'c1', 'schedule': '47 18 28 12 *', 'recurring': False}])
+        self.assertEqual((saved['saved_at'], saved['agent_count_from']), (NOW, 'background_tasks'))
+        self.assertNotIn('secret', sample.read_text(encoding='utf-8'))
+        self.assertNotIn('Pace check', sample.read_text(encoding='utf-8'))
+        hook.decide({'stop_hook_active': True}, now=NOW)
+        saved = json.loads(sample.read_text(encoding='utf-8'))
+        self.assertEqual((saved['background_tasks'], saved['session_crons'], saved['agent_count_from']),
+                         (None, None, 'transcript'))
+        sample.unlink()
+
 
 class StaleRunTest(unittest.TestCase):
     """A run named as waiting that no longer waits is refused (2026-12-31: an approved apply run
@@ -2354,15 +2450,58 @@ class StaleRunTest(unittest.TestCase):
     def test_a_run_no_longer_waiting_is_refused(self):
         self.fake(infra='[]')
         result = self.decide(self.reply(f'- Waiting approvals: russetleaf-infra apply run {INFRA_URL} (waiting 1 h)\n'))
-        self.assertTrue(result['short'].startswith(f'Run {INFRA_RUN} is no longer waiting (last check 18:20): remove '
+        self.assertTrue(result['short'].startswith(f'Run {INFRA_RUN} is not in the waiting list at 18:20: remove '
                                                    'it from the reply and from open-items.md.'), result['short'])
-        self.assertIn('approved, rejected or finished', result['reason'])
+        self.assertIn('not in the waiting list the hook\'s lookup of russetleaf-infra gave at 18:20 New York',
+                      result['reason'])
+        self.assertIn('approved, rejected or finished before then, or never waited', result['reason'])
 
     def test_as_an_action_item_too_and_after_the_one_line(self):
         self.fake(infra='[]')
         reply = self.reply().replace('1. None', f'1. Approve russetleaf-infra apply run {INFRA_URL}.')
-        self.assertIn(f'Run {INFRA_RUN} is no longer waiting', self.decide(reply)['short'])
-        self.assertEqual(hook.listed_runs(ONE + f'\nWaiting approvals: {INFRA_URL}'), [str(INFRA_RUN)])
+        self.assertIn(f'Run {INFRA_RUN} is not in the waiting list', self.decide(reply)['short'])
+        self.assertEqual(hook.listed_runs(ONE + f'\nWaiting approvals: {INFRA_URL}'),
+                         [('russetleaf-infra', str(INFRA_RUN))])
+
+    def test_a_run_in_a_repo_without_a_clone_is_not_refused(self):
+        # Clones of russetleaf-docs and russetleaf-infra only: a gitops run cannot be checked.
+        self.fake(infra='[]')
+        gitops = 'https://github.com/russetleaf/russetleaf-gitops/actions/runs/777'
+        result = self.decide(self.reply(f'- Waiting approvals: {gitops}\n- Waiting approvals: {INFRA_URL}\n'))
+        self.assertIn(f'Run {INFRA_RUN} is not in the waiting list', result['short'])
+        self.assertNotIn('Run 777', result['short'])
+        self.assertIsNone(self.decide(self.reply(f'- Waiting approvals: {gitops}\n')))
+
+    def test_a_repo_whose_lookup_failed_is_not_checked(self):
+        # The infra lookup fails; the docs lookup answers: an infra run is not refused.
+        self.fake(infra='not json')
+        result = self.decide(self.reply(f'- Waiting approvals: {INFRA_URL}\n'))
+        self.assertNotIn('decision', result)
+        self.assertIn('russetleaf-infra: rl-agent-gh gave no JSON list', result['systemMessage'])
+        docs = 'https://github.com/russetleaf/russetleaf-docs/actions/runs/555'
+        result = self.decide(self.reply(f'- Waiting approvals: {docs}\n'))
+        self.assertIn('Run 555 is not in the waiting list', result['short'])
+
+    def test_a_reused_lookup_refuses_only_runs_known_before_it(self):
+        # The lookup ran at the operator's prompt (NOW); a tick an hour later reuses it. A run
+        # first named in the transcript after the lookup may have started waiting since: no
+        # refusal. One named before it is refused.
+        self.fake(infra='[]')
+        other = 'https://github.com/russetleaf/russetleaf-infra/actions/runs/888'
+        first = [prompt('go', uuid='u-1'), stamped('assistant', [{'type': 'text', 'text': f'Seen {INFRA_URL}'}],
+                                                    when=NOW - 600)]
+        path = transcript(first)
+        self.assertIsNotNone(decide({'last_assistant_message': 'Done.', 'transcript_path': path}, now=NOW))
+        later = first + [reply_entry('Done.'), TICK,
+                         stamped('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': other}],
+                                 when=NOW + 3000)]
+        Path(path).write_text('\n'.join(later) + '\n', encoding='utf-8')
+        self.assertIsNone(decide({'last_assistant_message': self.reply(f'- Waiting approvals: {other}\n'),
+                                  'transcript_path': path}, now=NOW + 3600))
+        result = decide({'last_assistant_message': self.reply(f'- Waiting approvals: {INFRA_URL}\n'),
+                         'transcript_path': path}, now=NOW + 3600)
+        self.assertIn(f'Run {INFRA_RUN} is not in the waiting list at 18:20', result['short'])
+        Path(hook.state_path(hook.WAITING_CACHE)).unlink(missing_ok=True)
 
     def test_a_run_link_elsewhere_passes(self):
         self.fake(infra='[]')
@@ -2377,6 +2516,16 @@ class StaleRunTest(unittest.TestCase):
         result = self.decide(self.reply(f'- Waiting approvals: {INFRA_URL}\n'))
         self.assertNotIn('decision', result)
         self.assertIn('rl-agent-gh exited 1', result['systemMessage'])
+
+    def test_the_one_line_count_below_the_runs_is_refused(self):
+        self.fake()
+        (self.state / 'open-items.md').write_text(f'# Open items\n\n## Decisions\n\n1. Approve {INFRA_URL}\n',
+                                                  encoding='utf-8')
+        line = ONE  # "0 approvals waiting" while one run waits
+        with mock.patch.object(hook, 'full_due', return_value=''):
+            result = self.decide(line)
+            self.assertIn('Open items: 0 approvals waiting written, 1 runs wait - write 1.', result['short'])
+            self.assertIsNone(self.decide(line.replace('0 approvals waiting', '1 approval waiting')))
 
 
 class TasksHookTest(unittest.TestCase):
