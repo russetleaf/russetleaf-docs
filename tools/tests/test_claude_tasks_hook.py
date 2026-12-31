@@ -122,12 +122,12 @@ class UpdateTasksTest(StateTestCase):
         tasks_hook.handle(stop_input(), NOW - 60)
         tasks_hook.handle(dict(stop_input(), background_tasks=[]), NOW)
         self.assertEqual(self.saved()['sessions']['s-main-0001'],
-                         {'saved_at': NOW, 'event': 'Stop', 'tasks': [], 'recent': []})
+                         {'saved_at': NOW, 'event': 'Stop', 'tasks': [], 'recent': [], 'ended_first': {}})
 
     def test_a_session_without_an_id_is_unknown(self):
         tasks_hook.handle({'background_tasks': []}, NOW)
         self.assertEqual(self.saved()['sessions'],
-                         {'unknown': {'saved_at': NOW, 'event': '', 'tasks': [], 'recent': []}})
+                         {'unknown': {'saved_at': NOW, 'event': '', 'tasks': [], 'recent': [], 'ended_first': {}}})
 
     def test_an_unreadable_or_malformed_file_starts_again(self):
         self.state.mkdir(parents=True)
@@ -354,13 +354,30 @@ class AttentionTest(StateTestCase):
         tasks_hook.handle(dict(stop_input(), background_tasks=[]), NOW + 1)
         self.assertEqual(self.recent(), [])
 
-    def test_one_recent_entry_per_id_newest_first(self):
+    def test_one_recent_entry_per_id_the_first_seen_newest_first(self):
         failed = {'id': 'f1', 'type': 'subagent', 'status': 'failed'}
         tasks_hook.handle(dict(stop_input(), background_tasks=[failed]), NOW - 20)
         tasks_hook.handle(dict(stop_input(), background_tasks=[dict(failed, id='f2')]), NOW - 10)
         tasks_hook.handle(dict(stop_input(), background_tasks=[dict(failed, status='killed')]), NOW)
-        self.assertEqual([(item['id'], item['attention_reason']) for item in self.recent()],
-                         [('f1', 'ended killed'), ('f2', 'ended failed')])
+        self.assertEqual([(item['id'], item['attention_reason'], item['ended_at']) for item in self.recent()],
+                         [('f2', 'ended failed', NOW - 10), ('f1', 'ended failed', NOW - 20)])
+
+    def test_a_failed_task_still_listed_keeps_its_first_end_time(self):
+        # Review of #1129: the 60 minutes run from the first sighting, not the last, and a task
+        # a list still holds does not come back once they are over.
+        data = dict(stop_input(), background_tasks=[{'id': 'f1', 'type': 'subagent', 'status': 'failed'}])
+        tasks_hook.handle(data, NOW - tasks_hook.RECENT_FOR)
+        tasks_hook.handle(data, NOW - 60)
+        self.assertEqual([item['ended_at'] for item in self.recent()], [NOW - tasks_hook.RECENT_FOR])
+        tasks_hook.handle(data, NOW + 1)
+        self.assertEqual(self.recent(), [])
+        self.assertEqual(self.saved()['sessions']['s-main-0001']['ended_first'], {'f1': NOW - tasks_hook.RECENT_FOR})
+
+    def test_a_stop_failure_keeps_the_first_end_time_too(self):
+        tasks_hook.handle(event('StopFailure', error='rate_limit'), NOW - 30)
+        tasks_hook.handle(event('StopFailure', error='server_error'), NOW)
+        self.assertEqual([(item['ended_at'], item['attention_reason']) for item in self.recent()],
+                         [(NOW - 30, 'API error: rate_limit')])
 
     def test_a_stop_failure_in_an_agent_is_a_recent_error(self):
         tasks_hook.handle(stop_input(), NOW - 30)

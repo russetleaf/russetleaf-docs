@@ -34,7 +34,9 @@ Two modes:
               the order to stop the agents and when to schedule their restart. Nothing in the
               console's test session (RL_CONSOLE_TEST=1, CONSOLE_TEST_ENV, set by
               scripts/workstation/rl-console.sh --test), which runs no agents; see
-              tools/claude_open_items_hook.py.
+              tools/claude_open_items_hook.py. Pending the operator (quiet-interface
+              decision 6): the variable is not tied to the launcher, so any session that sets
+              it loses this line and its stop order.
 
 Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catch-up, answered
 2026-12-30; pace_plan()):

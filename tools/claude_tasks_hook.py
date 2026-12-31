@@ -27,13 +27,23 @@ Where "needs you" comes from. The hooks reference and the subagents page, read 2
   denies a tool call." and "The hook doesn't run when you deny a permission dialog, when a
   `PreToolUse` hook blocks a call, or when a `deny` rule matches."
 - https://code.claude.com/docs/en/hooks#common-input-fields: `agent_id` is the "Unique
-  identifier for the subagent or in-process teammate the hook fires in.", and "When a subagent
-  calls a tool, tool events such as `PreToolUse` and `PostToolUse` fire the same configured
-  hooks as in the main conversation, and the input carries the `agent_id` and `agent_type`
-  common input fields that identify the subagent."
+  identifier for the subagent or in-process teammate the hook fires in."
+- https://code.claude.com/docs/en/hooks#hook-locations: "When a subagent calls a tool, tool
+  events such as `PreToolUse` and `PostToolUse` fire the same configured hooks as in the main
+  conversation, and the input carries the `agent_id` and `agent_type` common input fields that
+  identify the subagent."
+- https://code.claude.com/docs/en/sub-agents#api-errors-in-subagents: a background subagent
+  whose run ends on an API error: "**Background**: the subagent is marked failed, and when it
+  ends, Claude receives a message that names the API error and includes the subagent's last
+  output." This is the documented path to `error`: the task's `failed` status in a
+  `background_tasks` list.
 - https://code.claude.com/docs/en/hooks#stopfailure: "Runs instead of Stop when the turn ends
   due to an API error", with `error`, the "Error type: `rate_limit`, `authentication_failed`, ...
-  or `unknown`".
+  or `unknown`". This describes the turn of the session; neither page says that StopFailure
+  fires inside a subagent with its `agent_id`, so the subagent StopFailure path below is
+  unconfirmed. It is kept (review of pull request #1129, 2026-12-31): it acts only on an input
+  that carries an `agent_id`, so if Claude Code never sends one it never runs, and if it does,
+  the error shows at once instead of at the next stop.
 
 The Notification hook was not chosen: its `agent_needs_input` type fires for "A background
 session" (a separate session, not a subagent) and only "while agent view is open in a
@@ -41,7 +51,8 @@ terminal", and its input names no agent. So the hook marks an agent `needs_you` 
 inputs that carry the agent's `agent_id`: a PermissionRequest (the agent is waiting on a prompt
 in the operator's window) and a PermissionDenied (auto mode refused one of its calls, which by
 AGENTS.md ("Never route around a refusal") the agent brings to the operator). It marks an agent
-`error` from a StopFailure in the agent, and from a task whose status is `failed` or `killed`.
+`error` from a task whose status is `failed` or `killed` (the documented path), and from a
+StopFailure whose input carries the agent's `agent_id` (unconfirmed, see above).
 No marker is written by an agent: an agent does not know its own `agent_id`, and an agent that
 stops for a decision or a push needing SSH says so in its report, which the main session puts
 in `open-items.md` (the console's pane 5). A refusal by a PreToolUse hook (the guard hook) or a
@@ -60,7 +71,8 @@ On each event, the hook writes:
 
 - **~/.local/state/russetleaf/background-tasks.json,** the contract the console reads
   (tools/claude_console.py, pane 4): `{"version": 2, "sessions": {<session id>: {"saved_at":
-  <Unix seconds>, "event": <hook event name>, "tasks": [...], "recent": [...]}}}`. Each task has
+  <Unix seconds>, "event": <hook event name>, "tasks": [...], "recent": [...], "ended_first":
+  {...}}}}`. Each task has
   `id`, `type`, `status`, `description` and `agent_type` (each only when given; a shell task's
   `command` is never kept, since a command line can name anything), and always `attention`
   (null, "needs_you" or "error") and `attention_reason` (null or short text built by this hook
@@ -70,7 +82,10 @@ On each event, the hook writes:
   RECENT_FOR (60 minutes) after `ended_at`, the tasks that ended with `attention` "error" (status
   failed or killed, or a StopFailure in the agent) and the agents that stopped while marked
   "needs_you" (the marker's reason), each with the task's fields and `ended_at`; one entry per
-  `id`, the newest kept. `saved_at` is when `tasks` was last read from a `background_tasks`
+  `id`, the oldest kept. `ended_at` is the time the task was first seen ended, not the last time
+  a list still held it: `ended_first` maps each such `id` to that time, kept for STALE_AFTER, so
+  a failed task that later lists still hold neither restarts its 60 minutes nor returns to
+  `recent` once they are over (review of pull request #1129, 2026-12-31). `saved_at` is when `tasks` was last read from a `background_tasks`
   list; a PermissionRequest, PermissionDenied or StopFailure rewrites only the attention fields,
   adding a subagent task with the input's `agent_id` and `agent_type` when the list does not
   hold it yet (and the session's entry, with `saved_at` set, when there is none). One entry per
@@ -228,8 +243,26 @@ def read_sessions(now):
             and now - value['saved_at'] <= STALE_AFTER}
 
 
+def first_ended(old_first, new, now):
+    """(first, entries): the first `ended_at` seen for each id, kept for STALE_AFTER, and the new
+    entries with that time, so that a failed task a later list still holds keeps the time it was
+    first seen ended, even after its entry has left `recent`."""
+    first = {str(key): value for key, value in (old_first if isinstance(old_first, dict) else {}).items()
+             if isinstance(value, (int, float)) and now - value <= STALE_AFTER}
+    entries = []
+    for entry in new:
+        key = str(entry.get('id'))
+        if key in first:
+            entry = dict(entry, ended_at=min(first[key], entry['ended_at']))
+        else:
+            first[key] = entry['ended_at']
+        entries.append(entry)
+    return first, entries
+
+
 def merge_recent(old, new, now):
-    """The recent entries younger than RECENT_FOR, one per id (the newest), newest first."""
+    """The recent entries younger than RECENT_FOR, one per id (the oldest, the time it was first
+    seen ended), newest first."""
     by_id = {}
     for entry in list(old if isinstance(old, list) else []) + list(new):
         if not isinstance(entry, dict) or not isinstance(entry.get('ended_at'), (int, float)):
@@ -237,7 +270,7 @@ def merge_recent(old, new, now):
         if now - entry['ended_at'] > RECENT_FOR:
             continue
         key = str(entry.get('id'))
-        if key not in by_id or entry['ended_at'] >= by_id[key]['ended_at']:
+        if key not in by_id or entry['ended_at'] < by_id[key]['ended_at']:
             by_id[key] = entry
     return sorted(by_id.values(), key=lambda entry: -entry['ended_at'])
 
@@ -256,9 +289,11 @@ def update_tasks(data, tasks, recent, now):
     fresh sessions."""
     sessions = read_sessions(now)
     key = session_key(data)
-    old = sessions.get(key, {}).get('recent')
+    old = sessions.get(key, {})
+    first, recent = first_ended(old.get('ended_first'), recent, now)
     sessions[key] = {'saved_at': now, 'event': str(data.get('hook_event_name') or ''),
-                     'tasks': with_attention(tasks), 'recent': merge_recent(old, recent, now)}
+                     'tasks': with_attention(tasks), 'recent': merge_recent(old.get('recent'), recent, now),
+                     'ended_first': first}
     write_sessions(sessions)
     return sessions
 
@@ -276,7 +311,9 @@ def refresh_attention(data, now, recent=()):
         tasks.append({key: str(value) for key, value in (('id', agent), ('type', 'subagent'), ('status', 'running'),
                                                          ('agent_type', data.get('agent_type'))) if value})
     tasks = [task for task in tasks if str(task.get('id')) not in ended]
-    entry = dict(entry, tasks=with_attention(tasks), recent=merge_recent(entry.get('recent'), recent, now))
+    first, recent = first_ended(entry.get('ended_first'), recent, now)
+    entry = dict(entry, tasks=with_attention(tasks), recent=merge_recent(entry.get('recent'), recent, now),
+                 ended_first=first)
     sessions[key] = entry
     write_sessions(sessions)
     return sessions

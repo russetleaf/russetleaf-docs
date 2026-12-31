@@ -2599,9 +2599,23 @@ class ConsoleTestSessionTest(unittest.TestCase):
         (self.dir / 'usage.json').unlink(missing_ok=True)
 
     def decide(self, reply, lines=()):
+        """hook.decide() in the test session, which writes no hook-reason.md: the reason is the
+        full text, given as 'short' too; a normal session goes through the module's decide()."""
         path = transcript([entry('user', 'how do I copy out of tmux?')] + list(lines))
-        return decide({'transcript_path': path, 'last_assistant_message': reply,
-                       'background_tasks': [], 'session_crons': []}, now=NOW)
+        data = {'transcript_path': path, 'last_assistant_message': reply,
+                'background_tasks': [], 'session_crons': []}
+        if not hook.console_test_session():
+            return decide(data, now=NOW)
+        REASON_PATH.unlink(missing_ok=True)
+        result = hook.decide(data, now=NOW)
+        self.assertFalse(REASON_PATH.exists(), 'the test session wrote hook-reason.md')
+        return dict(result, short=result['reason']) if result else result
+
+    def test_a_block_writes_no_reason_file_and_carries_the_full_text(self):
+        result = self.decide(MERGE)
+        self.assertEqual(result['decision'], 'block')
+        self.assertNotIn(hook.REASON_FILE_TEXT, result['reason'])
+        self.assertIn(hook.COPY_REASON, result['reason'])
 
     def test_the_name_is_fixed_for_the_launcher(self):
         self.assertEqual(hook.CONSOLE_TEST_ENV, 'RL_CONSOLE_TEST')
@@ -2642,7 +2656,7 @@ class ConsoleTestSessionTest(unittest.TestCase):
     def test_a_reply_line_answering_a_decision_is_still_checked(self):
         result = self.decide('Done.\n\nReply: 4.7: C')
         self.assertEqual(result['decision'], 'block')
-        self.assertIn('Reply line', result['short'])
+        self.assertIn('answers decision 4.7', result['reason'])
 
     def test_no_waiting_runs_lookup(self):
         with mock.patch.object(hook, 'start_lookup', side_effect=AssertionError('lookup started')):

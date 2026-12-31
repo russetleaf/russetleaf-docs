@@ -318,11 +318,21 @@ skips the coordinator's duties: the Open items line and section, the quiet agent
 idle-capacity count, the pace line and the agent floor, the usage stop, the resume check
 ("Nothing ends with no way back", which asks for a CronCreate job the session cannot make) and
 the waiting-approvals lookup; and it writes none of the coordinator's state (open-items-last.json,
-stop-input-sample.json, waiting-runs.json), so a test session cannot change what the coordinator's
-next reply is checked against. A reason it does send back is still written to hook-reason.md.
-The variable relaxes only this hook: the guard hook (tools/claude_guard_hook.py) and every other
-check are unchanged, and an agent cannot set it for a session already running, since a hook
-inherits the environment of the Claude Code process, not of the agent's commands.
+stop-input-sample.json, waiting-runs.json, hook-reason.md), so a test session cannot change what
+the coordinator's next reply is checked against; a reason it sends back carries its full text
+in the block itself, since hook-reason.md is not written. The variable relaxes only this hook:
+the guard hook (tools/claude_guard_hook.py) and every other check are unchanged, and an agent
+cannot set it for a session already running, since a hook inherits the environment of the
+Claude Code process, not of the agent's commands.
+
+PENDING THE OPERATOR (review of pull request #1129, 2026-12-31; quiet-interface decision 6):
+the variable is not tied to the launcher. Set in any normal session (an `env` block of any
+settings file, a --settings flag, or the operator's shell), it turns off the usage stop, the
+resume check, the agent floor and the Open items checks, and tools/claude_usage.py drops its
+usage line; the test session's real protection is the launcher's --disallowedTools, which this
+hook does not check. Whether to keep it, tie it to the launcher, narrow it or remove it is a
+security decision (a control that can be turned off) reserved to the operator; until it is
+answered, the exemption is built as described above and is not accepted.
 
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
@@ -2744,11 +2754,14 @@ def write_reasons(problems, now):
         pass
 
 
-def block(problems, now):
+def block(problems, now, write=True):
     """The block for the problems, or None: one short line each, the last naming the file
-    that holds the full text."""
+    that holds the full text. With write False (the console's test session, which writes no
+    state), nothing is written and the reason is the full text itself."""
     if not problems:
         return None
+    if not write:
+        return {'decision': 'block', 'reason': '\n\n'.join(str(problem) for problem in problems)}
     write_reasons(problems, now)
     lines = [getattr(problem, 'short', None) or str(problem) for problem in problems]
     return {'decision': 'block', 'reason': '\n'.join(lines) + f' (full text: {REASON_FILE_TEXT})'}
@@ -2830,7 +2843,8 @@ def decide(data, now=None):
         # The console's test session: only the safety checks, never the coordinator's duties.
         if not reply:
             return None
-        return block(handoff_problems(reply, calls) + decision_problems(reply) + answer_problems(reply), now)
+        return block(handoff_problems(reply, calls) + decision_problems(reply) + answer_problems(reply), now,
+                     write=False)
     presence = presence_now(now, path)
     quiet = agent_turn(path)
     lookup = None
