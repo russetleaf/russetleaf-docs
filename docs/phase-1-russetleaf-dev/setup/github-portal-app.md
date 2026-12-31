@@ -18,6 +18,7 @@ Have these ready:
 - **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), signed in on `https://github.com` in the browser, with a YubiKey. GitHub may ask to confirm access (its **sudo mode**) before creating the App, a key or a client secret; GitHub's App pages do not say whether it does, so this is checked on the screen: choose the security key and touch the YubiKey (no PIN); if GitHub asks for the account's password instead, it is in the Bitwarden item `GitHub personal - operator login`.
 - **No GitHub CLI sign-in:** the operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D), so this guide's GitHub checks are made in the browser, and the App's IDs are read from GitHub's API as the App itself, with a JSON Web Token signed by the downloaded key (Part 5).
 - **The Bitwarden CLI** in the project's data folder ([workstation Bitwarden setup guide](workstation-bitwarden.md#part-2-the-cli)).
+- **`openssl`, `curl` and `jq`,** which Part 5 uses to sign the JSON Web Token, call GitHub's API and build the Bitwarden items; `curl` and `jq` are installed by `scripts/workstation/setup-ubuntu.sh`, and `openssl` comes with Ubuntu. Part 1 checks for them.
 - **The secret `rl/onprem/backstage/github-app`** in the russetleaf-onprem account, created empty by `russetleaf-infra` in step 8.3's build (the spec's task for the Secrets Manager entries), for Part 7 only; Parts 1 to 6 do not need it.
 
 Names used in this guide, from the [naming standard](../../standards/naming.md) ("GitHub Apps: `russetleaf-<purpose>`", and the Bitwarden rule `<subject> - <purpose>` with the GitHub App's name as the account):
@@ -33,15 +34,23 @@ Names used in this guide, from the [naming standard](../../standards/naming.md) 
 
 ## Part 1: Check first
 
-Read-only: the signed-in account owns the organization, and the App does not exist yet.
+Read-only: the signed-in account owns the organization, the App does not exist yet, and the tools are installed.
 
 1. **Check the account and the App,** in the browser, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). GitHub's pages give the click paths, not the addresses; if an address below does not open the page, follow the click path:
 
-    1. **The account owns the organization:** open `https://github.com/orgs/russetleaf/people`, the organization's **People** page (from `https://github.com`: profile picture → **Your organizations** → `russetleaf` → **People** under the organization name, as [maintaining ownership continuity for your organization](https://docs.github.com/en/organizations/managing-peoples-access-to-your-organization-with-roles/maintaining-ownership-continuity-for-your-organization) gives it). **Expected:** the operator's account listed with the role **Owner** (how the page shows the role is an on-screen check: GitHub's page does not describe it). Any other role: the account is not an owner of `russetleaf`; stop. <!-- style: allow -->
+    1. **The account owns the organization:** open `https://github.com/orgs/russetleaf/people`, the organization's **People** page (from `https://github.com`: profile picture → **Organizations** (GitHub's ownership page; its App pages say **Your organizations**: an on-screen check) → `russetleaf` → **People** under the organization name, as [maintaining ownership continuity for your organization](https://docs.github.com/en/organizations/managing-peoples-access-to-your-organization-with-roles/maintaining-ownership-continuity-for-your-organization) gives it). **Expected:** the operator's account listed with the role **Owner** (how the page shows the role is an on-screen check: GitHub's page does not describe it). Any other role: the account is not an owner of `russetleaf`; stop. <!-- style: allow -->
     2. **The App does not exist yet:** open `https://github.com/organizations/russetleaf/settings/apps`, the organization's **Settings** → **Developer settings** → **Registered GitHub Apps** (GitHub's page, [modifying a GitHub App registration](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration), calls the item **GitHub Apps**). **Expected:** the organization's own Apps, without `russetleaf-portal`.
     3. **The App is not installed:** open `https://github.com/organizations/russetleaf/settings/installations`, the organization's **Settings** → **GitHub Apps** under "Third-party Access" in the sidebar (the screen showed **Installed GitHub Apps** on 2026-12-30; [reviewing and modifying installed GitHub Apps](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps)). **Expected:** the installed Apps, without `russetleaf-portal`.
 
     If the App already exists, go on with the first part it still lacks instead of creating it again. App names are unique across GitHub, so GitHub may still refuse the name in Part 2 if another account holds it.
+
+    Then **check the tools**, in a terminal (read-only):
+
+    ```bash
+    for t in openssl curl jq; do command -v "$t" >/dev/null || echo "$t: NOT installed"; done
+    ```
+
+    **Expected:** no output. A line such as `jq: NOT installed` names a missing tool; install it with `sudo apt-get install -y <tool>` (`sudo` asks for a YubiKey touch, no PIN, then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`), then run this check again.
 
 ## Part 2: Create the app
 
@@ -129,7 +138,7 @@ Run these steps in one terminal.
     unset cid
     ```
 
-    **Expected:** no output. Then save the item. Reading the App's own record with its key also shows that the Client ID and the file belong together; the command stops if the file, the App or its installation is not found:
+    **Expected:** no output. Then save the item. Reading the App's own record with its key also shows that the Client ID and the file belong together; the command stops if the file, the App or its installation is not found. `jq` reads the key from the file itself (`--rawfile`), so the key never appears as a process argument, which other processes on the workstation can read:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -150,7 +159,7 @@ Run these steps in one terminal.
     fi
     echo "key file $([ -n "${pem}" ] && echo found || echo MISSING), app $([ -n "${ids}" ] && echo read || echo NOT READ), installation $([ -n "${inst}" ] && echo found || echo NOT FOUND)"
     [ -n "${pem}" ] && [ -n "${ids}" ] && [[ "${inst}" =~ ^[0-9]+$ ]] && bw get template item \
-      | jq --arg n "GitHub russetleaf-portal - app private key" --arg notes "$(cat "${pem}")" \
+      | jq --arg n "GitHub russetleaf-portal - app private key" --rawfile notes "${pem}" \
            --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
         '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
          | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
@@ -171,7 +180,7 @@ Run these steps in one terminal.
     pem="$(ls -t ~/Downloads/russetleaf-portal.*.private-key.pem 2>/dev/null | head -n 1)"
     item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
     jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
-    cmp -s <(jq -r '.[0].notes' <<<"${item}") "${pem}" && echo "note: matches the key file" || echo "note: DIFFERS from the key file"
+    cmp -s <(jq -j '.[0].notes' <<<"${item}") "${pem}" && echo "note: matches the key file" || echo "note: DIFFERS from the key file"
     printf 'fingerprint: SHA256:'; jq -r '.[0].notes' <<<"${item}" | openssl rsa -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64
     cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
     iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
@@ -187,6 +196,8 @@ Run these steps in one terminal.
     ```
 
     **Expected:** `1 item(s) named GitHub russetleaf-portal - app private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; `note: matches the key file`; a `fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the key (GitHub's page gives this command for that comparison, there reading the `.pem` file); a line with `"token":"minted"`, `"repository_selection":"all"` and the permissions that Part 4's check lists for the option chosen (**PENDING decision 5**); then `revoked: 204`. Anything else: keep the `.pem` file and fix the item or the App's permissions.
+
+    The note comparison prints the note with `jq -j`, which adds no line break, since `--rawfile` stored the file whole, its final line break included. Whether GitHub's download ends with a line break, and whether Bitwarden keeps it, is not documented, so the operator checks it on the screen once, the first time this step runs: `note: DIFFERS from the key file` together with a matching `fingerprint:` line means only a final line break differs; record that here, and fix the comparison to match.
 
 5. **PENDING decision 5. Read the client secret into the terminal,** in a block of its own, not logged, since `read` prompts and the variable must reach the next step. On the App's settings page left open in Part 3, step 3, copy the client secret (whether the page offers a copy button is not documented; otherwise select the secret and copy it), then paste it at the prompt `Client secret:` and press Enter; nothing is shown as it is pasted:
 
@@ -272,11 +283,11 @@ Once `russetleaf-infra` has created the secret `rl/onprem/backstage/github-app` 
     sec="$(bw list items --search 'GitHub russetleaf-portal - client secret' | jq -c '[.[] | select(.name == "GitHub russetleaf-portal - client secret")]')"
     aws secretsmanager describe-secret --profile rl-onprem-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
       && [ "$(jq length <<<"${key}")" = 1 ] && [ "$(jq length <<<"${sec}")" = 1 ] \
-      && jq -n -c --argjson k "${key}" --argjson s "${sec}" \
-        '{appId: ($k[0].fields[] | select(.name == "App ID") | .value),
-          clientId: ($k[0].fields[] | select(.name == "Client ID") | .value),
-          clientSecret: $s[0].login.password,
-          privateKey: $k[0].notes}' \
+      && jq -n -c --slurpfile k <(printf '%s' "${key}") --slurpfile s <(printf '%s' "${sec}") \
+        '{appId: ($k[0][0].fields[] | select(.name == "App ID") | .value),
+          clientId: ($k[0][0].fields[] | select(.name == "Client ID") | .value),
+          clientSecret: $s[0][0].login.password,
+          privateKey: $k[0][0].notes}' \
       | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
           --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
     unset key sec
@@ -390,7 +401,7 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
         unset cid
         ```
 
-        **Expected:** no output. Then save the key in Bitwarden, as a **Note** item named `GitHub russetleaf-portal - app private key`, the key in the note and the custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API with the new key (`GET /app` and `GET /app/installations`, [REST API endpoints for GitHub Apps](https://docs.github.com/en/rest/apps/apps)); the command stops if the file, the App or its installation is not found:
+        **Expected:** no output. Then save the key in Bitwarden, as a **Note** item named `GitHub russetleaf-portal - app private key`, the key in the note and the custom fields `App ID`, `Client ID` and `Installation ID` read from GitHub's API with the new key (`GET /app` and `GET /app/installations`, [REST API endpoints for GitHub Apps](https://docs.github.com/en/rest/apps/apps)); the command stops if the file, the App or its installation is not found. As in Part 5, step 3, `jq` reads the key from the file itself (`--rawfile`), never as a process argument:
 
         ```bash
         export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -412,7 +423,7 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
         echo "key file $([ -n "${pem}" ] && echo found || echo MISSING), app $([ -n "${ids}" ] && echo read || echo NOT READ), installation $([ -n "${inst}" ] && echo found || echo NOT FOUND)"
         rm -f /dev/shm/rl-russetleaf-portal-client-id
         [ -n "${pem}" ] && [ -n "${ids}" ] && [[ "${inst}" =~ ^[0-9]+$ ]] && bw get template item \
-          | jq --arg n "GitHub russetleaf-portal - app private key" --arg notes "$(cat "${pem}")" \
+          | jq --arg n "GitHub russetleaf-portal - app private key" --rawfile notes "${pem}" \
                --arg aid "$(cut -f1 <<<"${ids}")" --arg cid "$(cut -f2 <<<"${ids}")" --arg iid "${inst}" \
             '.type = 2 | .secureNote = {type: 0} | .name = $n | .notes = $notes | .login = null
              | .fields = [{name: "App ID", value: $aid, type: 0}, {name: "Client ID", value: $cid, type: 0},
@@ -432,7 +443,7 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
         pem="$(ls -t ~/Downloads/russetleaf-portal.*.private-key.pem 2>/dev/null | head -n 1)"
         item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
         jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
-        cmp -s <(jq -r '.[0].notes' <<<"${item}") "${pem}" && echo "note: matches the key file" || echo "note: DIFFERS from the key file"
+        cmp -s <(jq -j '.[0].notes' <<<"${item}") "${pem}" && echo "note: matches the key file" || echo "note: DIFFERS from the key file"
         printf 'fingerprint: SHA256:'; jq -r '.[0].notes' <<<"${item}" | openssl rsa -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64
         cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
         iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
@@ -447,7 +458,7 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
           | curl -s -o /dev/null -w 'revoked: %{http_code}\n' -X DELETE --header @- https://api.github.com/installation/token
         ```
 
-        **Expected:** `1 item(s) named GitHub russetleaf-portal - app private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; `note: matches the key file`; a `fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the new key; a line with `"token":"minted"`, `"repository_selection":"all"` and the permissions that Part 4's check lists for the option chosen (**PENDING decision 5**); then `revoked: 204`. Anything else: keep the `.pem` file and fix the item or the App's permissions before going on.
+        **Expected:** `1 item(s) named GitHub russetleaf-portal - app private key`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; `note: matches the key file`; a `fingerprint: SHA256:` line equal to the fingerprint the App's **Key pairs** page lists for the new key; a line with `"token":"minted"`, `"repository_selection":"all"` and the permissions that Part 4's check lists for the option chosen (**PENDING decision 5**); then `revoked: 204`. Anything else: keep the `.pem` file and fix the item or the App's permissions before going on. The note comparison uses `jq -j`, as in Part 5, step 4, whose on-screen check of the final line break applies here too.
 
         Only once every check above has passed, delete the download:
 
@@ -474,11 +485,11 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
         sec="$(bw list items --search 'GitHub russetleaf-portal - client secret' | jq -c '[.[] | select(.name == "GitHub russetleaf-portal - client secret")]')"
         aws secretsmanager describe-secret --profile rl-onprem-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
           && [ "$(jq length <<<"${key}")" = 1 ] && [ "$(jq length <<<"${sec}")" = 1 ] \
-          && jq -n -c --argjson k "${key}" --argjson s "${sec}" \
-            '{appId: ($k[0].fields[] | select(.name == "App ID") | .value),
-              clientId: ($k[0].fields[] | select(.name == "Client ID") | .value),
-              clientSecret: $s[0].login.password,
-              privateKey: $k[0].notes}' \
+          && jq -n -c --slurpfile k <(printf '%s' "${key}") --slurpfile s <(printf '%s' "${sec}") \
+            '{appId: ($k[0][0].fields[] | select(.name == "App ID") | .value),
+              clientId: ($k[0][0].fields[] | select(.name == "Client ID") | .value),
+              clientSecret: $s[0][0].login.password,
+              privateKey: $k[0][0].notes}' \
           | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
               --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
         unset key sec
@@ -660,11 +671,11 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
         sec="$(bw list items --search 'GitHub russetleaf-portal - client secret' | jq -c '[.[] | select(.name == "GitHub russetleaf-portal - client secret")]')"
         aws secretsmanager describe-secret --profile rl-onprem-admin --region us-east-1 --secret-id "${sid}" --query Name --output text \
           && [ "$(jq length <<<"${key}")" = 1 ] && [ "$(jq length <<<"${sec}")" = 1 ] \
-          && jq -n -c --argjson k "${key}" --argjson s "${sec}" \
-            '{appId: ($k[0].fields[] | select(.name == "App ID") | .value),
-              clientId: ($k[0].fields[] | select(.name == "Client ID") | .value),
-              clientSecret: $s[0].login.password,
-              privateKey: $k[0].notes}' \
+          && jq -n -c --slurpfile k <(printf '%s' "${key}") --slurpfile s <(printf '%s' "${sec}") \
+            '{appId: ($k[0][0].fields[] | select(.name == "App ID") | .value),
+              clientId: ($k[0][0].fields[] | select(.name == "Client ID") | .value),
+              clientSecret: $s[0][0].login.password,
+              privateKey: $k[0][0].notes}' \
           | aws secretsmanager put-secret-value --profile rl-onprem-admin --region us-east-1 \
               --secret-id "${sid}" --secret-string file:///dev/stdin --query Name --output text
         unset key sec
@@ -749,7 +760,7 @@ These match the parts of step 8.3's test that depend on the App: the catalog lis
     pem="$(ls -t ~/Downloads/russetleaf-portal.*.private-key.pem 2>/dev/null | head -n 1)"
     item="$(bw list items --search "${n}" | jq --arg n "${n}" '[.[] | select(.name == $n)]')"
     jq -r --arg n "${n}" '"\(length) item(s) named \($n)", (.[] | "notes: \(if (.notes // "") == "" then "empty" else "set" end)", (.fields[]? | "\(.name): \(if (.value // "") == "" then "empty" else "set" end)"))' <<<"${item}"
-    cmp -s <(jq -r '.[0].notes' <<<"${item}") "${pem}" && echo "note: matches the key file" || echo "note: DIFFERS from the key file"
+    cmp -s <(jq -j '.[0].notes' <<<"${item}") "${pem}" && echo "note: matches the key file" || echo "note: DIFFERS from the key file"
     printf 'fingerprint: SHA256:'; jq -r '.[0].notes' <<<"${item}" | openssl rsa -pubout -outform DER 2>/dev/null | openssl sha256 -binary | openssl base64
     cid="$(jq -r '.[0].fields[] | select(.name == "Client ID") | .value' <<<"${item}")"
     iid="$(jq -r '.[0].fields[] | select(.name == "Installation ID") | .value' <<<"${item}")"
