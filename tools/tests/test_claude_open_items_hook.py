@@ -2434,6 +2434,30 @@ class InputArraysTest(unittest.TestCase):
         running, _ = hook.input_wake({'background_tasks': tasks, 'session_crons': []}, NOW, path)
         self.assertEqual(running, set())
 
+    def test_a_one_shot_without_a_day_or_month_never_fires_in_the_past(self):
+        # NOW is 2026-12-28 18:20 New York. A daily schedule read from 7 days back would always
+        # find a match already due; with no creation time its next match after now is taken.
+        daily = {'id': 'c6', 'schedule': '30 9 * * *', 'recurring': False}
+        self.assertEqual(hook.cron_fire(daily, NOW), NOW + 15 * 3600 + 10 * 60)  # 09:30 tomorrow
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='40 18 * * *'), NOW), NOW + 20 * 60)
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='30 9 * 12 *'), NOW), NOW + 15 * 3600 + 10 * 60)
+        # A pinned day and month still reads its single fire time from the past: due, so now.
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='0 18 28 12 *'), NOW), NOW)
+        # A creation time wins: the first match after it, or now once that has passed.
+        self.assertEqual(hook.cron_fire(daily, NOW, created=NOW - 86400), NOW)  # 09:30 today, due
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='50 19 * * *'), NOW, created=NOW - 86400),
+                         NOW)  # 19:50 yesterday, so now
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='50 19 * * *'), NOW, created=NOW - 3600),
+                         NOW + 90 * 60)  # 19:50 today
+        self.assertIsNone(hook.cron_fire(dict(daily, schedule='not a cron'), NOW))
+        self.assertIn('Wake: nothing wakes the session by 2026-12-28 18:47', self.resume([], [daily])['short'])
+
+    def test_a_one_shot_reads_its_creation_time_from_the_transcript(self):
+        late = [{'id': 'j7', 'schedule': '50 19 * * *', 'recurring': False, 'prompt': 'Pace check: resume'}]
+        self.assertIn('Wake: nothing wakes', self.resume([], late)['short'])  # 19:50 today
+        made = cron_create('50 19 * * *', job='j7', when=NOW - 86400 + 3600)  # 19:20 yesterday
+        self.assertIsNone(self.resume([], late, made + [OPERATOR]))  # 19:50 yesterday: due, fires now
+
     def test_schedule_wakeup_counts_on_the_input_path(self):
         # A ScheduleWakeup is no session cron: the transcript's pending one is a wake source.
         self.assertIsNone(self.resume([], [], wakeup(1200, NOW - 60) + [OPERATOR]))

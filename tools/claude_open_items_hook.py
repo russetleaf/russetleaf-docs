@@ -199,8 +199,11 @@ check", "Writing each step"); checked on every reply:
   both `background_tasks` and `session_crons` as lists, they are the wake sources
   (input_wake()): every task in flight, of any type, is (a) to (c), and each scheduled job is
   (d), firing at the next match of its `schedule` after now when `recurring` is not false, and
-  for a one-shot job at its schedule's match from up to 7 days back (ONE_SHOT_BACK), now when
-  that has passed (a job still listed has not fired, so it fires as the turn ends); a schedule
+  for a one-shot job at its schedule's first match after the job was created (from the
+  transcript's CronCreate of the same ID), or, with no creation time, from up to 7 days back
+  (ONE_SHOT_BACK) when the schedule pins both the day of the month and the month and from now
+  when it does not, now when that has passed (a job still listed has not fired, so it fires as
+  the turn ends); a schedule
   that cannot be read is pending at an unknown time. On this path two wake sources still come
   from the transcript: a pending ScheduleWakeup (as in (d) below), which is not a session cron,
   is added to the jobs; and when the list names no agent type (AGENT_TYPES, as for the count
@@ -820,8 +823,9 @@ def running_agents(path, every=False):
 # the list empty included) the transcript's count is used, which for an empty list and no agent
 # in the transcript is the same empty count. Each Stop writes the arrays' fields (never a prompt
 # or command) to ~/.local/state/russetleaf/stop-input-sample.json (INPUT_SAMPLE), so the real
-# values can be checked. A one-shot cron's schedule encodes its single fire time, read from up
-# to ONE_SHOT_BACK before now, so one already due fires now.
+# values can be checked. A one-shot cron whose schedule pins the day and the month encodes its
+# single fire time, read from up to ONE_SHOT_BACK before now when its creation time is unknown,
+# so one already due fires now (cron_fire()).
 ONE_SHOT_BACK = 7 * 86400
 # One list with the status line (claude_usage.AGENT_TASK_TYPES); without that module no type is
 # trusted, so the agents are read from the transcript.
@@ -896,11 +900,22 @@ def save_input_sample(data, now):
         pass
 
 
-def cron_fire(cron, now):
-    """The next fire time of one `session_crons` entry, or None when it cannot be known."""
+def cron_fire(cron, now, created=None):
+    """The next fire time of one `session_crons` entry, or None when it cannot be known.
+
+    A one-shot job fires at its schedule's first match after it was created (`created`, Unix
+    seconds, from the transcript's CronCreate when known), or now when that has passed. Without
+    a creation time, a schedule that pins both the day of the month and the month encodes one
+    fire time, read from up to ONE_SHOT_BACK before now; any other schedule (a daily "30 9 * * *",
+    say) matches every day, so reading it from the past would always find a match already due:
+    its next match after now is taken instead."""
     schedule = cron.get('schedule')
     if cron.get('recurring') is False:
-        fire = cron_next(schedule, now - ONE_SHOT_BACK)
+        if created is None:
+            fields = str(schedule or '').split()
+            pinned = len(fields) == 5 and not fields[2].startswith('*') and not fields[3].startswith('*')
+            created = now - ONE_SHOT_BACK if pinned else now
+        fire = cron_next(schedule, created)
         return now if fire is not None and fire < now else fire
     return cron_next(schedule, now)
 
@@ -909,7 +924,8 @@ def input_wake(data, now, path=None):
     """(running, resumes) from the Stop input as wake_sources() gives them from the transcript:
     every task in flight (any type), and each scheduled job's fire time; None unless both
     arrays are lists. When the list names no agent (input_names_agents()), the agents the
-    transcript shows running are added. A ScheduleWakeup is not a session cron, so the
+    transcript shows running are added. A one-shot job's creation time comes from the
+    transcript's CronCreate of the same ID, when there is one (cron_fire()). A ScheduleWakeup is not a session cron, so the
     transcript's pending one is added to the resumes (transcript_wakeup()). An unreadable
     transcript adds nothing."""
     tasks, crons = input_tasks(data), (data or {}).get('session_crons')
@@ -918,7 +934,9 @@ def input_wake(data, now, path=None):
     running = {str(task.get('id')) for task in tasks}
     if path and not input_names_agents(data):
         running |= running_agents(path, every=True) or set()
-    resumes = [cron_fire(cron, now) for cron in crons if isinstance(cron, dict)]
+    jobs = ((scan(path) or {}).get('jobs') or {}) if path else {}
+    created = {job_id: job.get('created') for job_id, job in jobs.items() if isinstance(job, dict)}
+    resumes = [cron_fire(cron, now, created.get(str(cron.get('id')))) for cron in crons if isinstance(cron, dict)]
     return running, resumes + (transcript_wakeup(path, now) if path else [])
 
 
