@@ -84,8 +84,9 @@ On each event, the hook writes:
   "needs_you" (the marker's reason), each with the task's fields and `ended_at`; one entry per
   `id`, the oldest kept. `ended_at` is the time the task was first seen ended, not the last time
   a list still held it: `ended_first` maps each such `id` to that time, kept for as long as each
-  `background_tasks` list holds the task, whatever its age, and for STALE_AFTER once a list no
-  longer holds it, so a failed task that later lists still hold neither restarts its 60 minutes
+  `background_tasks` list holds the task, whatever its age, and, once a list no longer holds
+  it, only until STALE_AFTER after that first `ended_at` (an id first seen ended more than
+  STALE_AFTER ago goes as soon as a list leaves it out), so a failed task that later lists still hold neither restarts its 60 minutes
   nor returns to `recent` once they are over (review of pull request #1129, 2026-12-31). The one
   exception is a session whose entry is dropped (below): its `ended_first` goes with it. `saved_at` is when `tasks` was last read from a `background_tasks`
   list; a PermissionRequest, PermissionDenied or StopFailure rewrites only the attention fields,
@@ -258,7 +259,8 @@ def first_ended(old_first, new, now, listed=None):
     """(first, entries): the first `ended_at` seen for each id and the new entries with that
     time, so that a failed task a later list still holds keeps the time it was first seen ended,
     even after its entry has left `recent`. An id is kept while `listed` (the ids of the input's
-    list) holds it, whatever its age; one the list no longer holds is kept for STALE_AFTER; and
+    list) holds it, whatever its age; one the list no longer holds is kept only until STALE_AFTER
+    after its first `ended_at` (so at once dropped when that is already past); and
     without a list (`listed` None) every id is kept, since nothing shows it has left."""
     first = {str(key): value for key, value in (old_first if isinstance(old_first, dict) else {}).items()
              if isinstance(value, (int, float))
