@@ -2421,6 +2421,11 @@ class InputArraysTest(unittest.TestCase):
         # An empty list with no agent in the transcript: 0 either way.
         self.assertEqual(hook.agents_now({'background_tasks': []}, transcript([OPERATOR])), set())
 
+    def test_agent_types_are_the_status_lines(self):
+        # One list for both: the status line's agent count and the hook's.
+        self.assertIs(hook.AGENT_TYPES, hook.usage.AGENT_TASK_TYPES)
+        self.assertIn('local_agent', hook.AGENT_TYPES)
+
     def test_wake_adds_the_transcript_agents_when_the_list_names_none(self):
         path = transcript([launch(FLOOR_AGENTS[0]), OPERATOR])
         running, _ = hook.input_wake({'background_tasks': [], 'session_crons': []}, NOW, path)

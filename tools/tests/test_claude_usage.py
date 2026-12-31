@@ -561,6 +561,14 @@ class ActivityLineTest(unittest.TestCase):
         self.write('background-tasks.json', 'not json')
         self.assertEqual(self.mod.tasks_segment(NOW), '')
 
+    def test_every_agent_task_type_counts(self):
+        tasks = [{'id': f'a{n}', 'type': kind, 'agent_type': 'prep'}
+                 for n, kind in enumerate(sorted(self.mod.AGENT_TASK_TYPES))]
+        self.tasks(tasks=tasks + [{'id': 'b1', 'type': 'shell'}, {'id': 'm1', 'type': 'monitor'}])
+        self.assertEqual(self.mod.tasks_segment(NOW), f'agents {len(tasks)} running ({len(tasks)} prep)')
+        self.tasks(tasks=[{'id': 'a1', 'type': 'local_agent'}])
+        self.assertEqual(self.mod.tasks_segment(NOW), 'agents 1 running (1 agent)')
+
     def test_item_title_and_key(self):
         self.assertEqual(self.mod.item_title("R46's rating and treatment (the job's actions): 3 min"),
                          "R46's rating and treatment")

@@ -154,6 +154,11 @@ DECISION_ITEM = re.compile(r'^(?:[-*+]|\d+[a-z0-9]*[.)])\s+(\S.*)$')
 EMPHASIS = re.compile(r'\*\*|__|`')
 # A background-task list older than this is shown with its age.
 TASKS_AGE_SHOWN = 10 * 60
+# The `type` values of a background task that count as an agent, here and in the Stop hook
+# (tools/claude_open_items_hook.py imports it as AGENT_TYPES): `subagent` and `agent` from the
+# documentation (https://code.claude.com/docs/en/hooks#stop-input), and `local_agent`, the type
+# Claude Code gives a background agent in its task notices.
+AGENT_TASK_TYPES = frozenset({'subagent', 'agent', 'local_agent'})
 
 
 def threshold_override():
@@ -679,7 +684,8 @@ def read_state_json(name):
 
 def tasks_segment(now):
     """The agents segment, "agents 3 running (2 prep, 1 reviewer)", from background-tasks.json
-    (tools/claude_tasks_hook.py; sessions saved within STALE_AFTER), with the list's age when it
+    (tools/claude_tasks_hook.py; sessions saved within STALE_AFTER; tasks whose type is one of
+    AGENT_TASK_TYPES), with the list's age when it
     is TASKS_AGE_SHOWN or older; '' when there is no list."""
     data = read_state_json(TASKS_FILE)
     sessions = data.get('sessions') if isinstance(data, dict) else None
@@ -692,7 +698,7 @@ def tasks_segment(now):
             continue
         newest = saved if newest is None else max(newest, saved)
         for task in session.get('tasks') or []:
-            if isinstance(task, dict) and task.get('type') == 'subagent':
+            if isinstance(task, dict) and task.get('type') in AGENT_TASK_TYPES:
                 kind = str(task.get('agent_type') or 'agent')
                 kinds[kind] = kinds.get(kind, 0) + 1
     if newest is None:

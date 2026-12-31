@@ -823,7 +823,9 @@ def running_agents(path, every=False):
 # values can be checked. A one-shot cron's schedule encodes its single fire time, read from up
 # to ONE_SHOT_BACK before now, so one already due fires now.
 ONE_SHOT_BACK = 7 * 86400
-AGENT_TYPES = {'subagent', 'agent', 'local_agent'}
+# One list with the status line (claude_usage.AGENT_TASK_TYPES); without that module no type is
+# trusted, so the agents are read from the transcript.
+AGENT_TYPES = usage.AGENT_TASK_TYPES if usage else frozenset()
 INPUT_SAMPLE = 'stop-input-sample.json'
 SAMPLE_FIELDS = ('id', 'type', 'status', 'agent_type', 'schedule', 'recurring')
 
