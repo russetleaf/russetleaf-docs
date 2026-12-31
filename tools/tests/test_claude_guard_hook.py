@@ -1747,9 +1747,24 @@ class Brief299Test(unittest.TestCase):
                 self.assertTrue(claude_guard_hook.graphql_endpoint(endpoint))
         for endpoint in (None, 'repos/o/r/pulls/1/merge?graphql', 'repos/o/graphql/pulls/1/merge', 'graphqlx',
                          'repos/graphql', 'https://api.github.com/repos/o/graphql', 'https://example.com/graphql',
-                         'x/graphql'):
+                         'x/graphql', 'graphql%23/../repos/o/r/pulls/1/merge',
+                         'graphql%3F/../repos/o/r/pulls/1/merge', 'graphql/../repos/o/r/pulls/1/merge',
+                         '%67raphql', 'https://api.github.com/graphql%2F'):
             with self.subTest(endpoint=endpoint):
                 self.assertFalse(claude_guard_hook.graphql_endpoint(endpoint))
+
+    def test_encoded_or_dotted_graphql_endpoints_are_read_as_rest_and_refused(self):
+        for command in ('gh api -X PUT graphql%23/../repos/o/r/pulls/1/merge',
+                        'gh api -X PUT graphql%3F/../repos/o/r/pulls/1/merge',
+                        'gh api -X PUT graphql/../repos/o/r/pulls/1/merge'):
+            with self.subTest(command=command):
+                call = claude_guard_hook.gh_api_call(command)
+                self.assertFalse(call['graphql'])
+                gh = FakeGh(NOT_PRODUCTION_BODY)
+                self.assertEqual(claude_guard_hook.merge_refusal(command, self.cwd, run=gh),
+                                 claude_guard_hook.MERGE_ELSEWHERE_REASON)
+                self.assertEqual(gh.calls, [])
+        self.assertTrue(claude_guard_hook.gh_api_call("gh api graphql -f query='{ viewer { login } }'")['graphql'])
         # The full address with a query that is not an inline literal is still refused.
         self.assertEqual(claude_guard_hook.merge_refusal('gh api https://api.github.com/graphql -F query=@q',
                                                          self.cwd, run=FakeGh(NOT_PRODUCTION_BODY)),

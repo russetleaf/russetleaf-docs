@@ -1158,16 +1158,17 @@ def gh_api_call(text):
             break
         decoded = urllib.parse.unquote(decoded)
     return {'method': method or ('POST' if fields else 'GET'), 'endpoint': decoded, 'raw_endpoint': endpoint,
-            'graphql': graphql_endpoint(decoded), 'segment': text[:end]}
+            'graphql': graphql_endpoint(endpoint), 'segment': text[:end]}
 
 
 def graphql_endpoint(endpoint):
-    """Return True only when a decoded `gh api` endpoint is the GraphQL endpoint itself:
-    `graphql`, with any leading or trailing slash, or the full address on api.github.com, once a
-    query string or fragment is dropped. Any other endpoint, even one that holds the word (a
-    query `?graphql`, a repository named for it), is read as REST, so its merge and pull-request
-    write checks apply."""
-    if endpoint is None:
+    """Return True only when a raw `gh api` endpoint, as written and before any decoding, is the
+    GraphQL endpoint itself: it holds no `%`, and its path, split on a raw `?` or `#`, is
+    `graphql`, with any leading or trailing slash, in any letter case, or the full address on
+    api.github.com. Any other endpoint, even one that holds the word (a query `?graphql`, a
+    repository named for it, an encoded `graphql%23/../repos/o/r/pulls/1/merge` or `%3F`, a `..`
+    path), is read as REST, so its merge and pull-request write checks apply."""
+    if endpoint is None or '%' in endpoint:
         return False
     path = re.split(r'[?#]', endpoint, maxsplit=1)[0]
     path = re.sub(r'^https?://api\.github\.com\.?(?::443)?(?=/)', '', path, flags=re.IGNORECASE)
