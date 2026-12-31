@@ -223,6 +223,8 @@ Cloudflare
 Cloudflare Tunnel
 CloudFront(?:'s)?
 containerd(?:'s)?
+DNS Firewall(?:'s)?
+EKS Protection
 External Secrets
 Gateway API
 Git
@@ -235,6 +237,7 @@ HashiCorp Vault
 Helm
 Hubble
 Identity Center
+Inspector
 IPsec
 Istio
 kube-bench
@@ -250,6 +253,7 @@ RDS Proxy
 Rook
 seccomp
 Secrets Manager
+Security Hub
 Security Reference Architecture
 Security Tooling
 Site Editor

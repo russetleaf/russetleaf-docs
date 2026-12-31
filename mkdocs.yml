@@ -5,8 +5,11 @@ repo_url: https://github.com/russetleaf/russetleaf-docs
 repo_name: russetleaf/russetleaf-docs
 edit_uri: edit/main/docs/
 # Dot-folders are left out of the site by default; .well-known holds security.txt (RFC 9116).
+# Drafts whose name or place waits on a pending decision are listed by exact path, so they stay
+# out of the site (and are linked by their full GitHub URL) until the decision is answered.
 exclude_docs: |
   !.well-known/
+  reviews/aws-security-review-draft.md
 copyright: 'Copyright &copy; 2026 Steven Scully &middot; Licensed under the <a href="https://github.com/russetleaf/russetleaf-docs/blob/main/LICENSE">GNU GPL v3.0</a>, except the RussetLeaf name and logo, which are reserved'
 
 theme:
