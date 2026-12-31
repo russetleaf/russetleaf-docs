@@ -121,6 +121,22 @@ Firefox keeps the project's sign-ins apart from the operator's personal ones in 
 
 If a personal account was signed in to the project's profile before the split, sign it out there: Google's profile picture, then **Sign out of all accounts**, then sign back in with the Workspace account only, removing the personal account from Google's account list; and the personal Microsoft account from OneDrive's profile picture.
 
+## Part 8: Check the operator console command
+
+The setup script (Part 6, step 6) installs the operator console's short command, `rl-console`, as a symbolic link `~/.local/bin/rl-console` to the clone's `scripts/workstation/rl-console.sh`, and the packages the console uses: `tmux` for its panes, `libnotify-bin` for its desktop notifications (`notify-send`), `wl-clipboard` for copying (`wl-copy`) and `procps` (`pgrep`). Whether the command stays a link into the clone or becomes an installed copy, as `rl-agent-push` and `rl-agent-gh` are, is pending the operator ("Decision 7 of 7: the console launcher's install" in the quiet-interface spec, [pull request #1129](https://github.com/russetleaf/russetleaf-docs/pull/1129)); this part checks what the script installs today.
+
+1. **Check the command and its packages,** in a new terminal opened after the setup script has run:
+
+    ```bash
+    command -v rl-console
+    readlink ~/.local/bin/rl-console
+    tmux -V
+    command -v notify-send wl-copy pgrep
+    ```
+
+    **Expected:** `command -v rl-console` prints `<home>/.local/bin/rl-console`; `readlink` prints the path of `scripts/workstation/rl-console.sh` in the clone the setup script ran from (`<home>/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh`); `tmux -V` prints `tmux 3.4` (the version Ubuntu 24.04 ships); and the last line prints three paths, `/usr/bin/notify-send`, `/usr/bin/wl-copy` and `/usr/bin/pgrep`. If `command -v rl-console` prints nothing while `readlink` prints the path, `~/.local/bin` is not on the `PATH` of this shell: Ubuntu's `~/.profile` adds `$HOME/.local/bin` to the `PATH` only when the folder exists at sign-in, so sign out, sign in again and repeat the check. If `readlink` prints nothing, the setup script did not finish: run it again and read its last error.
+2. **Use the console** as the [operator console guide](operator-console.md) sets out: its first run (Parts 1 to 3) once the [workstation YubiKey setup guide](workstation-yubikey.md) and Claude Code are set up, then its daily use.
+
 ## Checks
 
 - [ ] `hostnamectl --static` shows the name from the naming convention (`rl-onprem-ws01` for the first workstation).
@@ -133,6 +149,7 @@ If a personal account was signed in to the project's profile before the split, s
 - [ ] After the setup script: `sudo ufw status verbose` shows `Status: active` and `Default: deny (incoming), allow (outgoing)`.
 - [ ] The new items are in Bitwarden, and the disk passphrase is memorized.
 - [ ] `profiles.ini` lists the Firefox profiles `russetleaf` (with `Default=1`) and `personal`, and `russetleaf` has no personal Google or Microsoft sign-in (Part 7).
+- [ ] After the setup script: `command -v rl-console` prints `<home>/.local/bin/rl-console`, a link to the clone's `scripts/workstation/rl-console.sh`, and `tmux -V` prints `tmux 3.4` (Part 8).
 
 ## References
 
