@@ -33,11 +33,11 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 
 | Credential | Where it lives | What it reaches | Rotation | What breaks while it is replaced |
 |---|---|---|---|---|
+| `age` backup key | The break-glass kit only: the identity, encrypted with its passphrase, on the USB stick in the safe, printed in the kit and inside its encrypted copy; the passphrase and the recipient in the Bitwarden item `age russetleaf - backups key`; the cluster holds only the recipient ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#the-backup-key)) | Decrypting the backup copies in Cloudflare R2 | Pending the operator ([break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#pending-decision-how-often-the-backup-key-is-replaced)); on events until then | Nothing, until the backups are encrypted to a new key |
 | Bitwarden API key | The break-glass kit only (printed and encrypted copies), never the vault (decision log, 2026-12-27) | Signs the Bitwarden CLI in to the project's account without a YubiKey; the vault still needs the master password to unlock | On events | The CLI on the workstation, until it signs in with the new key |
 | Git signing key | The workstation (`~/.ssh/`, its passphrase in `rl-onprem-ws01 - RussetLeaf Git signing key`); its public part on GitHub and GitLab | Commits that show as verified | On events | Signed commits, until the new key is added |
 | GitHub CLI token | The workstation: the system keyring, or `~/.config/gh/hosts.yml` when there is none (`gh auth status` shows which) | The operator's GitHub account, with the scopes granted at `gh auth login` | On events | `gh` on the workstation, until it signs in again |
 | GitLab personal access tokens, one per repo | Bitwarden items `GitLab russetleaf/<repo> - personal access token`; the `GITLAB_PAT` secret of each repo's `gitlab-sync` environment | Pushing code to that one mirror project | Yearly (they expire after 12 months) | That repo's mirror to GitLab; it catches up at the next push |
-| GPG backup key | Bitwarden item `GnuPG russetleaf - backups key`; the break-glass kit | Decrypting the backup copies in Cloudflare R2 and the kit's cloud copies | Its expiry is extended every 2 years | Nothing, until the backups are encrypted to a new key |
 | Internal CA root | The Secret `internal-ca-root` in `cert-manager` on `rl-onprem`; Bitwarden item `rl-onprem - internal root CA` | Issuing any certificate that the cluster's internal TLS clients trust | On events; replaced by the CA rotation runbook (step 7.2) | Internal TLS connections, until every certificate is reissued from the new root and every client has the new bundle |
 | OpenTofu state passphrase | Bitwarden item `OpenTofu russetleaf - state passphrase`; the Secrets Manager secret `rl/org/opentofu/state-passphrase` in russetleaf-shared-services, read by CI and each folder's `.envrc`; the break-glass kit | Decrypting the OpenTofu state, which holds resource attributes and secrets ([ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-state-and-plan-encryption.md)) | Yearly, and at once after a suspected leak | OpenTofu plans and applies, during the rotation |
 | Renovate app private key | Bitwarden item `GitHub russetleaf-renovate - app private key`; the `RENOVATE_APP_PRIVATE_KEY` secret of the `renovate` environment in `russetleaf-docs` | Acting as the `russetleaf-renovate` app on the four repos: contents, pull requests, issues and workflows | Yearly | Renovate's runs, until the new key is saved |
@@ -898,9 +898,9 @@ The client `rl-onprem-access` in the Google Cloud project `russetleaf`; its secr
 6. **Delete the old secret** with the delete button next to it, which "cannot be undone". Expected: one secret, whose last four characters match the new value's.
 7. **Move the reminder:** set `rl-reminder-rotate-google-oauth` to two weeks before the next due date, a year from today, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
 
-### GPG backup key
+### `age` backup key
 
-The key decrypts every backup copy, so its leak is handled as a break-glass kit compromise: follow the [break-glass kit compromise runbook](break-glass-kit-compromise.md), which replaces the key and re-encrypts the copies.
+The key decrypts every backup copy in Cloudflare R2, and is kept only in the break-glass kit, so its leak is handled as a break-glass kit compromise: follow the [break-glass kit compromise runbook](break-glass-kit-compromise.md), whose Part 13 replaces the key and the copies encrypted to it.
 
 ### Internal CA root
 
