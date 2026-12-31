@@ -99,6 +99,26 @@ def shell_launch(task='bl0bjrrw5'):
                         result={'backgroundTaskId': task})]
 
 
+def monitor_start(task='blvot0kc5', when=None, timeout_ms=300000, persistent=False, details=True):
+    """A Monitor call and its result, as recorded on 2026-11-28."""
+    text = (f'Monitor started (task {task}, expires in 5m unless the source ends first; you get one notice '
+            'at expiry \u2014 re-arm if you still need the watch). You will be notified on each event.')
+    result = {'taskId': task, 'timeoutMs': timeout_ms, 'persistent': persistent} if details else None
+    return [tool_call('m' + task, 'Monitor', {'command': 'until false; do sleep 15; done',
+                                              'description': 'Wait for CI'}, when),
+            tool_result('m' + task, text, when, result)]
+
+
+def monitor_expired(task='blvot0kc5', queued=False):
+    text = (f'<task-notification>\n<task-id>{task}</task-id>\n<summary>Monitor event: "Wait for CI"</summary>\n'
+            '<event>[Monitor expired after 5m with no events delivered. Re-arm it if you still need the '
+            'watch.]</event>\n</task-notification>')
+    if queued:
+        return json.dumps({'type': 'queue-operation', 'operation': 'remove', 'content': text})
+    return json.dumps({'type': 'user', 'origin': {'kind': 'task-notification'}, 'message': {'role': 'user',
+                                                                                         'content': text}})
+
+
 def shell_note(task='bl0bjrrw5', status='completed'):
     return json.dumps({'type': 'user', 'origin': {'kind': 'task-notification'}, 'turnOrigin': 'task_notification',
                        'message': {'role': 'user', 'content': f'<task-notification>\n<task-id>{task}</task-id>\n'
@@ -1752,7 +1772,7 @@ class ResumeScheduledTest(unittest.TestCase):
         self.save()
         reason = self.blocked([OPERATOR])
         self.assertIn('no resume is scheduled for 2026-12-28 18:47 New York or earlier', reason)
-        self.assertIn('the pace holds until about 18:42 New York', reason)
+        self.assertIn('the pace holds, and lifts or must be checked again by about 18:42 New York', reason)
         self.assertIn('one-shot CronCreate job (recurring false) for 2026-12-28 18:47 New York, cron '
                       '"47 18 28 12 *"', reason)
         self.assertIn('"' + hook.RESUME_PROMPT + '"', reason)
@@ -1913,6 +1933,127 @@ class ResumeScheduledTest(unittest.TestCase):
         for cron in ('every day at noon', '0 12 * JAN *', '60 * * * *', '* * *', '0 12 ? * *'):
             self.assertIsNone(self.decide(cron_create(cron, when=NOW - 30) + [OPERATOR]), cron)
 
+    def test_one_shot_fired_by_its_system_entry_blocks(self):
+        self.save()
+        fired = json.dumps({'type': 'system', 'subtype': 'scheduled_task_fire', 'taskId': '2f76259b',
+                            'content': 'Running scheduled task (Dec 28 6:45pm)'})
+        self.blocked(cron_create('45 18 28 12 *', when=NOW - 30) + [fired, OPERATOR])
+
+    def test_running_monitor_passes_until_it_ends(self):
+        self.save()
+        self.assertIsNone(self.decide(monitor_start(when=NOW - 60) + [OPERATOR]))
+        # Its timeout has passed, its expiry notice came (queued or not), or TaskStop stopped it.
+        self.blocked(monitor_start(when=NOW - 600) + [OPERATOR])
+        self.blocked(monitor_start(when=NOW - 60) + [monitor_expired(), OPERATOR])
+        self.blocked(monitor_start(when=NOW - 60) + [monitor_expired(queued=True), OPERATOR])
+        stopped = [tool_call('k2', 'TaskStop', {'task_id': 'blvot0kc5'}),
+                   tool_result('k2', '{"message":"Successfully stopped task: blvot0kc5 (until false)"}')]
+        self.blocked(monitor_start(when=NOW - 60) + stopped + [OPERATOR])
+        # A persistent monitor runs until it ends; without toolUseResult, the text's "expires in 5m".
+        self.assertIsNone(self.decide(monitor_start(when=NOW - 3600, persistent=True) + [OPERATOR]))
+        self.assertIsNone(self.decide(monitor_start(when=NOW - 60, details=False) + [OPERATOR]))
+        self.blocked(monitor_start(when=NOW - 600, details=False) + [OPERATOR])
+
+    def test_scanner_line_does_not_push_back_the_restart(self):
+        # A stop recorded, the five-hour window resetting at 18:30: the restart at 18:31 sets a
+        # deadline of 18:36, which a scanner run that found nothing does not move to 19:20.
+        (self.dir / 'usage.json').write_text(json.dumps({
+            'five_hour_used_percentage': 95.0, 'five_hour_resets_at': NOW + 600,
+            'seven_day_used_percentage': 52.0, 'seven_day_resets_at': SEVEN_RESET, 'saved_at': NOW - 60}),
+            encoding='utf-8')
+        reply = floor_reply(0, SCANNER_LINE + '- Agents stopped at threshold: none running.\n')
+        reason = self.blocked([OPERATOR], reply)
+        self.assertIn('2026-12-28 18:36 New York or earlier', reason)
+        self.assertNotIn('rescan', reason)
+
+
+class TranscriptScanTest(unittest.TestCase):
+    """The shared, incremental reading of the transcript and the readers that read from its end
+    (review of #1120: the hook took 10.5 s of its 10 on a 381 MB transcript)."""
+
+    def setUp(self):
+        self.saved = hook.SCAN_BUDGET, hook.SCAN_CHECK
+        hook.SCAN_MEMO.clear()
+
+    def tearDown(self):
+        hook.SCAN_BUDGET, hook.SCAN_CHECK = self.saved
+        hook.SCAN_MEMO.clear()
+
+    def append(self, path, lines):
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write('\n'.join(lines) + '\n')
+
+    def test_a_later_stop_reads_only_the_lines_appended(self):
+        path = transcript([launch(a) for a in AGENTS[:3]] + [notification(AGENTS[0])])
+        self.assertEqual(hook.running_agents(path), set(AGENTS[1:3]))
+        self.append(path, [notification(AGENTS[1]), launch(AGENTS[3])])
+        hook.SCAN_MEMO.clear()
+        with mock.patch.object(hook.json, 'loads', wraps=json.loads) as loads:
+            self.assertEqual(hook.running_agents(path), {AGENTS[2], AGENTS[3]})
+        self.assertEqual(loads.call_count, 3)  # the saved scan, then the two lines appended
+
+    def test_a_changed_prefix_is_read_again_from_the_start(self):
+        path = transcript([launch(a) for a in AGENTS[:3]])
+        self.assertEqual(hook.running_agents(path), set(AGENTS[:3]))
+        Path(path).write_text('\n'.join([launch(AGENTS[5])] * 4) + '\n', encoding='utf-8')
+        hook.SCAN_MEMO.clear()
+        self.assertEqual(hook.running_agents(path), {AGENTS[5]})
+
+    def test_a_line_still_being_written_waits(self):
+        path = transcript([launch(AGENTS[0])])
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(notification(AGENTS[0])[:-5])
+        self.assertEqual(hook.running_agents(path), {AGENTS[0]})
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(notification(AGENTS[0])[-5:] + '\n')
+        hook.SCAN_MEMO.clear()
+        self.assertEqual(hook.running_agents(path), set())
+
+    def test_an_unreadable_saved_scan_is_read_again(self):
+        path = transcript([launch(AGENTS[0])])
+        hook.running_agents(path)
+        Path(hook.scan_file(path)).write_text('not json', encoding='utf-8')
+        hook.SCAN_MEMO.clear()
+        self.assertEqual(hook.running_agents(path), {AGENTS[0]})
+
+    def test_the_budget_stops_the_pass_and_the_next_stop_goes_on(self):
+        hook.SCAN_BUDGET, hook.SCAN_CHECK = -1, 2
+        path = transcript([launch(a) for a in AGENTS[:7]] + [notification(AGENTS[0])])
+        results = []
+        for _ in range(10):
+            hook.SCAN_MEMO.clear()
+            results.append(hook.running_agents(path))
+            if results[-1] is not None:
+                break
+        self.assertIsNone(results[0])
+        self.assertEqual(results[-1], set(AGENTS[1:7]))
+
+    def test_the_turn_is_read_from_the_end(self):
+        # 2,000 earlier replies; the readers of the last turn parse only the lines back to the
+        # last operator prompt and the reply before it.
+        old = [reply_entry(f'old {n}') for n in range(2000)]
+        path = transcript(old + [OPERATOR, reply_entry('Done.')])
+        with mock.patch.object(hook.json, 'loads', wraps=json.loads) as loads:
+            self.assertEqual(hook.read_turn(path), ('Done.', []))
+            self.assertFalse(hook.agent_turn(path))
+            self.assertIsNone(hook.prompt_key(path))  # the operator's prompt has no uuid or timestamp
+        self.assertLess(loads.call_count, 10)
+
+    def test_backward_readers_match_the_forward_rules(self):
+        for lines, kinds in (([OPERATOR, reply_entry('x'), DONE_NOTE], ['agent']),
+                             ([reply_entry('x'), OPERATOR, DONE_NOTE], ['operator', 'agent']),
+                             ([OPERATOR, DONE_NOTE, reply_entry('x')], ['operator', 'agent']),
+                             ([OPERATOR, reply_entry('x'), DONE_NOTE, HANDBACK, reply_entry('y')],
+                              ['agent', 'agent']),
+                             ([], [])):
+            self.assertEqual(hook.turn_inputs(transcript(lines) if lines else transcript([''])), kinds, lines)
+
+    def test_blocks_split_lines_correctly(self):
+        lines = [json.dumps({'type': 'user', 'n': n, 'pad': 'x' * (n % 7)}) for n in range(300)]
+        path = transcript(lines)
+        got = [json.loads(line)['n'] for line in hook.reverse_lines(path, block=97)]
+        self.assertEqual(got, list(range(299, -1, -1)))
+
 
 class CronNextTest(unittest.TestCase):
     """The cron parser reads New York local time, as CronCreate does."""
@@ -1937,6 +2078,19 @@ class CronNextTest(unittest.TestCase):
         self.assertEqual(self.ny(hook.cron_next('0 9 * * 1-5', NOW)), '2026-12-29 09:00')
         # Day of the month and day of the week both restricted: either matches.
         self.assertEqual(self.ny(hook.cron_next('0 12 1 * 1', NOW)), '2027-01-01 12:00')
+
+    def test_daylight_saving_time(self):
+        # 2027-03-14: 02:00 EST jumps to 03:00 EDT. A time in the skipped hour is read an hour
+        # later, and the day's times are in order of the instant.
+        before = hook.cron_next('0 0 14 3 *', NOW)  # midnight that day
+        self.assertEqual(self.ny(hook.cron_next('30 2 14 3 *', before)), '2027-03-14 03:30')
+        self.assertEqual(self.ny(hook.cron_next('0,30 2,3 14 3 *', before)), '2027-03-14 03:00')
+        # From 01:00 EST, the first of 02:00 (read 03:00 EDT), 02:30, 03:00 and 03:30 is two hours
+        # after midnight, at 03:00 EDT.
+        self.assertEqual(hook.cron_next('0,30 2,3 14 3 *', before + 3600) - before, 2 * 3600)
+        # 2027-11-07: 01:30 happens twice; the first, in EDT, is the one read.
+        first = hook.cron_next('30 1 7 11 *', NOW)
+        self.assertEqual(time.strftime('%H:%M', time.gmtime(first)), '05:30')
 
     def test_strictly_after(self):
         self.assertEqual(hook.cron_next('20 18 28 12 *', NOW - 1), NOW)

@@ -137,43 +137,56 @@ check", "Writing each step"); checked on every reply:
   block (decision log, 2026-12-29: overnight, turns started by agents' notices never see the
   UserPromptSubmit line, and a watch armed by hand is lost with the session).
 - **Nothing ends with no way back:** a Claude Code session acts only on an event (an operator
-  message, a background agent's or background shell command's notice, or a scheduled job), so
+  message, a background agent's, shell command's or monitor's notice, or a scheduled job), so
   on every turn, agent-only turns and empty replies included, the reply is sent back when the
   turn would end with nothing to wake the session in time (the operator's order, decision log,
   2026-12-30: at about 21:15 New York the pace held with the five-hour window ahead of its
   line, the session ended its turn with no agent running and nothing scheduled, and sat idle
   for about 55 minutes after the hold lifted at the 21:40 reset). The wake sources, read from
-  the transcript: (a) background agents running, scanners, watchers and waits included
-  (running_agents()); (b) background shell commands running (the result "Command running in
-  background with ID: <id>", with no task notification giving that ID a final status, queued
-  or not, and no TaskStop of it); (c) resumes pending: a CronCreate job whose result succeeded (its job ID
-  from the result), not cancelled by a CronDelete of that ID; a one-shot job until it fires
-  (its fire time, the result's nextFireAt or else the next match of its five-field cron after
-  its creation in New York time, has passed, or a later scheduled turn carries its prompt); a
+  the transcript (wake_sources()): (a) background agents running, scanners, watchers and waits
+  included (running_agents()); (b) background shell commands running (the result "Command
+  running in background with ID: <id>", with no task notification giving that ID a final
+  status, queued or not, and no TaskStop of it); (c) monitors running (the result "Monitor
+  started (task <id>, ...)", until its timeout after its start passes, from the result's
+  timeoutMs or else the "expires in" of its text, never for a persistent one; or a notice says
+  "[Monitor expired"; or a final status or TaskStop ends it); (d) resumes pending: a CronCreate
+  job whose result succeeded (its job ID from the result), not cancelled by a CronDelete of
+  that ID; a one-shot job until it fires (its fire time, the result's nextFireAt or else the
+  next match of its five-field cron after its creation in New York time, has passed; a system
+  entry scheduled_task_fire names its taskId; or a later scheduled turn carries its prompt); a
   recurring job while not cancelled and less than 30 days old (the expiry), at the next match
   of its cron after now; and the last ScheduleWakeup without stop true, at its entry's time
   plus delaySeconds clamped to 60 to 3600 seconds, until that time passes. The cron parser
-  reads numbers, `*`, `*/n`, ranges and lists; a cron it cannot read, or a job whose fire time
+  reads numbers, `*`, `*/n`, ranges and lists; on the spring-forward day a time in the skipped
+  hour is read an hour later and the day's times are taken in order of the instant, and on the
+  fall-back day a repeated time is its first. A cron it cannot read, or a job whose fire time
   cannot be known, counts as pending at an unknown time, which meets any deadline (failing
-  toward not blocking). The check applies when the usage record is fresh and (a) and (b) are
-  empty; it then requires a resume from (c) firing no later than a deadline: when no stop is
-  due and the pace holds, 5 minutes after the hold lifts (claude_usage.hold_lifts_at(): the
-  seven-day reset when the week is used up, the five-hour reset at the ceiling, and, ahead of
-  the line, the moment the line comes within 5 points of the reading, capped at the reset);
+  toward not blocking). The check applies when the usage record is fresh and (a) to (c) are
+  empty; it then requires a resume from (d) firing no later than a deadline: when no stop is
+  due and the pace holds, 5 minutes after claude_usage.hold_lifts_at() (the seven-day reset
+  when the week is used up; at the ceiling, the five-hour reset; ahead of the line, the moment
+  the line comes within 5 points of the reading or the week falls behind its own line, capped
+  at the reset; for those two, never later than the next presence change by the clock or 30
+  minutes from now, since away, idle or catching up raises the ceiling and the line rises);
   when it does not hold, 30 minutes from now (the floor check already asks for agents; this
   covers the turn it could not send back twice); after a "No background work available:" line
   that passes the floor's escape (a fresh scanner run that found nothing), at least 60 minutes
-  from now (a rescan). While a stop is due, the stop's own rule applies until its "Agents
-  stopped at threshold:" line is recorded; after that, the deadline is 5 minutes after the
-  restart time (claude_usage.restart_time()). Away mode is no exception. The reason names the
-  deadline in New York time and gives the remedy: a one-shot CronCreate job at that minute (a
-  minute earlier when it is :00 or :30), its cron, and the prompt "Pace check: resume from
-  ~/.local/state/russetleaf/resume.md; resume any agent stopped by the limit with SendMessage,
-  then start background work to the pace", or starting background agents now if the pace
-  allows. Missing or stale usage figures, an unreadable transcript and any error never block.
-  The gap the check cannot close: the hook never blocks twice in a row (`stop_hook_active`),
-  so a turn that ignores the first reason ends anyway; the first block is the one that counts.
-  Not checked: that the job's prompt is the one given, and that the session stays open (a job
+  from now (a rescan), unless a stop is recorded. While a stop is due, the stop's own rule
+  applies until its "Agents stopped at threshold:" line is recorded; after that, the deadline
+  is 5 minutes after the restart time (claude_usage.restart_time()). Away mode is no
+  exception. The reason names the deadline in New York time and gives the remedy: a one-shot
+  CronCreate job at that minute (a minute earlier when it is :00 or :30), its cron, and the
+  prompt "Pace check: resume from ~/.local/state/russetleaf/resume.md; resume any agent stopped
+  by the limit with SendMessage, then start background work to the pace", or starting
+  background agents now if the pace allows. Missing or stale usage figures, an unreadable
+  transcript, a first reading of the transcript that runs out of its time (below) and any
+  error never block. The gaps the check cannot close: the hook never blocks twice in a row
+  (`stop_hook_active`), so a turn that ignores the first reason ends anyway, and the first
+  block is the one that counts; and a transcript resumed by a new process (claude --resume)
+  keeps the shells, monitors, agents and CronCreate jobs of the process before, which ended
+  with it, so they read as running or pending and the check passes when it should not (it
+  fails open; no restart marker in the transcript was found to tell the processes apart). Not
+  checked: that the job's prompt is the one given, and that the session stays open (a job
   lives only in the session).
 - **Runs waiting for a deployment approval are hand-offs:** on every turn with an operator
   message, the hook lists the GitHub Actions runs waiting for an approval (environments with
@@ -214,8 +227,27 @@ with the reasons, which Claude Code passes back to Claude to fix the reply. It n
 blocks twice in a row (`stop_hook_active`), so it cannot loop, and it lets the stop
 through when it cannot read the reply.
 
+How the transcript is read, so the hook stays within the 10 seconds .claude/settings.json gives
+it (review of pull request #1120: on a 381 MB transcript it took 10.5 to 10.9 s, and a timeout
+loses every check silently). The reply, the turn's tool calls, the turn's kind and the
+operator prompt's key are read backward from the end of the file, back to the last prompt
+(read_turn(), turn_inputs(), prompt_key()). The agents, the wake sources and the stop lines
+share one forward pass (read_scan()), which parses only lines that hold one of its key words,
+after skipping the line kinds that hold no message; it saves its state, with the byte offset
+reached, to ~/.local/state/russetleaf/transcript-scans/ (one file per transcript), and the next
+Stop reads only the lines appended since, once hashes of the file's first 64 KiB and of the
+4 KiB before that offset show the prefix unchanged (otherwise, and when the saved state cannot
+be read, it starts again). A first pass that runs SCAN_BUDGET seconds (4) saves the offset it
+reached and gives no result, so the checks that need it let that stop through and the next
+Stop goes on from there. The waiting-runs lookup runs in a thread started at the beginning, so
+its wait overlaps with the reading. Measured on that transcript: 3.5 s for the first pass, 0.04
+s for a later Stop, 5.0 s with a 5-second lookup (7.5 s on main before this check). Not guarded:
+an agent can write the saved state, as it can edit the hook, so a forged state could show an
+agent running until the transcript's prefix changes.
+
 Configured in .claude/settings.json.
 """
+import hashlib
 import html
 import json
 import os
@@ -223,6 +255,7 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 
@@ -580,51 +613,144 @@ def queued_texts(entry):
 def ended_tasks(text):
     """The task IDs a text ends: a task notification with a final status, an agent's hand-back,
     or a stop by TaskStop."""
-    ended = [task for task, status in AGENT_NOTE.findall(text) if status in AGENT_ENDS]
-    return ended + AGENT_HANDBACK.findall(text) + AGENT_STOPPED.findall(text)
+    ended = [task for task, status in AGENT_NOTE.findall(text) if status in AGENT_ENDS] if '<status>' in text else []
+    if 'hand-back' in text:
+        ended += AGENT_HANDBACK.findall(text)
+    if 'stopped task' in text:
+        ended += AGENT_STOPPED.findall(text)
+    return ended
 
 
 def running_agents(path, every=False):
     """The substantive agents' agentIds the transcript shows running, or None when it cannot
     be read; with every, scanners, watchers and waits too (each one's end wakes the session)."""
-    state = agent_state(path)
+    state = scan(path)
     if state is None:
         return None
-    running, minor = state
-    return {agent for agent, alive in running.items() if alive and (every or agent not in minor)}
+    return {agent for agent, alive in state['running'].items()
+            if alive and (every or agent not in state['minor'])}
 
 
-# The transcript's line kinds that never hold a message, a tool result or a queued notice; large
-# transcripts are mostly these, so the readers skip them before any other test.
-NOISE = ('{"type":"file-history-snapshot"', '{"type":"data-flow-records"', '{"type":"api-request',
-         '{"type":"pr-link"', '{"type":"last-prompt"')
-# One reading of the agents per transcript state (path, size, modification time) per Stop: the
-# count, the floor and the resume checks all ask for it.
-AGENT_CACHE = {}
+# Reading a large transcript is the hook's main cost: one of 381 MB took about 2.4 s a pass, and
+# the hook has 10 seconds in all, up to 6 of them for the waiting-runs lookup. So the readers
+# that need the whole history (the agents, the wake sources and the stop lines) share one
+# forward pass, read as bytes, parsing only the lines that hold one of SCAN_KEYS (or the ID of a
+# pending ScheduleWakeup call, for its result), after skipping the line kinds that never hold a
+# message, a tool result or a queued notice (NOISE). The pass is incremental: its state is saved
+# with the byte offset it reached (SCAN_DIR, one file per transcript), and the next Stop reads
+# only the lines appended since, once hashes of the file's first 64 KiB and of the 4 KiB before
+# the offset show the prefix unchanged; otherwise, and when the saved state cannot be read, it
+# starts again from the first line. In one Stop the result is kept in memory per transcript
+# state (path, size, modification time). A line not yet ended by a newline waits for the next
+# Stop. The readers that need only the last turn (read_turn(), turn_inputs(), prompt_key())
+# read backward from the end of the file.
+NOISE = (b'{"type":"file-history-snapshot"', b'{"type":"data-flow-records"', b'{"type":"api-request',
+         b'{"type":"pr-link"', b'{"type":"last-prompt"')
+SCAN_KEYS = tuple(key.encode() for key in AGENT_KEYS + (
+    '"Cron', 'Scheduled one-shot task', 'Scheduled recurring job', 'Cancelled job', '"ScheduleWakeup"',
+    'Monitor', 'Command running in background', 'scheduled', 'Agents stopped at threshold'))
+SCAN_VERSION = 1
+SCAN_DIR = 'transcript-scans'
+SCAN_HEAD, SCAN_TAIL = 64 * 1024, 4 * 1024
+SCAN_MEMO = {}
+# A pass that has run SCAN_BUDGET seconds (checked every SCAN_CHECK lines) saves the offset it
+# reached and gives no result, so the hook lets the stop through this once and the next Stop
+# goes on from there: the first pass over a large transcript never takes the hook past its
+# 10 seconds.
+SCAN_BUDGET, SCAN_CHECK = 4.0, 2000
 
 
-def agent_state(path):
-    """(running, minor) read from the transcript, or None when it cannot be read: running maps
-    each launched agent to whether it is still running, minor holds the scanners, watchers and
-    waits."""
+def fresh_scan():
+    """The state of a scan that has read nothing."""
+    return {'offset': 0, 'running': {}, 'minor': set(), 'agent_calls': {}, 'calls': {}, 'call_ids': set(),
+            'shells': {}, 'monitors': {}, 'jobs': {}, 'deleted': set(), 'fired': set(), 'wake': None,
+            'stops': []}
+
+
+SCAN_SETS = ('minor', 'call_ids', 'deleted', 'fired')
+
+
+def scan_file(path):
+    """The saved scan's file for a transcript: ~/.local/state/russetleaf/transcript-scans/<hash>.json."""
+    return state_path(os.path.join(SCAN_DIR, hashlib.sha256(path.encode()).hexdigest()[:32] + '.json'))
+
+
+def prefix_marks(f, offset):
+    """Hashes of the file's first 64 KiB (or less, before offset) and of the 4 KiB before offset."""
+    f.seek(0)
+    head = hashlib.sha256(f.read(min(SCAN_HEAD, offset))).hexdigest()
+    f.seek(max(0, offset - SCAN_TAIL))
+    tail = hashlib.sha256(f.read(offset - max(0, offset - SCAN_TAIL))).hexdigest()
+    return head, tail
+
+
+def load_scan(path, f, size):
+    """The saved scan for this transcript when its prefix is unchanged, else a fresh one."""
+    try:
+        with open(scan_file(path), encoding='utf-8') as saved_file:
+            saved = json.load(saved_file)
+        if not isinstance(saved, dict) or saved.get('version') != SCAN_VERSION or saved.get('path') != path:
+            return fresh_scan()
+        state, offset = saved['state'], saved['state']['offset']
+        if not isinstance(offset, int) or not 0 < offset <= size \
+                or list(prefix_marks(f, offset)) != saved.get('marks'):
+            return fresh_scan()
+        for name in SCAN_SETS:
+            state[name] = set(state[name])
+        return state
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return fresh_scan()
+
+
+def save_scan(path, f, state):
+    """Save the scan's state with the offset it reached; a failure only costs a full pass later."""
+    try:
+        data = {'version': SCAN_VERSION, 'path': path, 'marks': list(prefix_marks(f, state['offset'])),
+                'state': dict(state, **{name: sorted(state[name]) for name in SCAN_SETS})}
+        target = scan_file(path)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        temp = f'{target}.{os.getpid()}.tmp'
+        with open(temp, 'w', encoding='utf-8') as out:
+            json.dump(data, out)
+        os.replace(temp, target)
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def scan(path):
+    """The shared reading of the transcript (read_scan()), or None when it cannot be read."""
     try:
         info = os.stat(path)
     except OSError:
         return None
     key = (path, info.st_size, info.st_mtime_ns)
-    if key not in AGENT_CACHE:
-        AGENT_CACHE.clear()
-        AGENT_CACHE[key] = read_agents(path)
-    return AGENT_CACHE[key]
+    if key not in SCAN_MEMO:
+        SCAN_MEMO.clear()
+        SCAN_MEMO[key] = read_scan(path)
+    return SCAN_MEMO[key]
 
 
-def read_agents(path):
-    """agent_state() without the cache."""
-    running, calls, minor = {}, {}, set()
+def read_scan(path):
+    """The forward pass over the transcript, from the saved offset, or None when it cannot be
+    read: the agents (running: agentId to whether it still runs; minor: scanners, watchers and
+    waits), the raw wake sources (wake_sources() reads them) and the stop lines since the last
+    launch (stop_recorded() reads them)."""
     try:
-        with open(path, encoding='utf-8') as f:
-            for line in f:
-                if line.startswith(NOISE) or not any(key in line for key in AGENT_KEYS):
+        with open(path, 'rb') as f:
+            size = os.fstat(f.fileno()).st_size
+            state = load_scan(path, f, size)
+            start = state['offset']
+            f.seek(start)
+            pos, began, complete = start, time.monotonic(), True
+            for count, line in enumerate(f, 1):
+                if not line.endswith(b'\n'):
+                    break  # still being written; read at the next Stop
+                if count % SCAN_CHECK == 0 and time.monotonic() - began > SCAN_BUDGET:
+                    complete = False
+                    break
+                pos += len(line)
+                if line.startswith(NOISE) or (not any(key in line for key in SCAN_KEYS)
+                                              and not wanted_call(line, state)):
                     continue
                 try:
                     entry = json.loads(line)
@@ -632,32 +758,52 @@ def read_agents(path):
                     continue
                 if not isinstance(entry, dict):
                     continue
-                for text in queued_texts(entry):
-                    for agent in ended_tasks(text):
-                        if agent in running:
-                            running[agent] = False
-                content = (entry.get('message') or {}).get('content')
-                if entry.get('type') == 'assistant':
-                    calls.update(agent_calls(content))
-                    continue
-                for text, call_id in result_ids(content):
-                    if 'Async agent launched' in text or 'Fork started' in text:
-                        for agent in AGENT_LAUNCH.findall(text):
-                            running[agent] = True
-                            if call_id in calls and not substantive(calls[call_id]):
-                                minor.add(agent)
-                    for agent in ended_tasks(text):
-                        if agent in running:
-                            running[agent] = False
-                    for agent, status in AGENT_SUMMARY.findall(text):
-                        if agent in running and status != 'running':
-                            running[agent] = False
-                    for agent in AGENT_RESUMED.findall(text):
-                        if agent in running:
-                            running[agent] = True
+                agents_entry(entry, state)
+                wake_entry(entry, state)
+                stop_entry(entry, state)
+            state['offset'] = pos
+            if pos != start:
+                save_scan(path, f, state)
     except OSError:
         return None
-    return running, minor
+    return state if complete else None
+
+
+def wanted_call(line, state):
+    """True when the line holds the ID of a pending ScheduleWakeup call, whose result text has no
+    fixed words to look for."""
+    return any(call.encode() in line for call in state['call_ids'])
+
+
+def agents_entry(entry, state):
+    """Read one transcript entry for the agents' launches, ends and resumes."""
+    running, minor, calls = state['running'], state['minor'], state['agent_calls']
+    for text in queued_texts(entry):
+        for agent in ended_tasks(text):
+            if agent in running:
+                running[agent] = False
+    content = (entry.get('message') or {}).get('content')
+    if entry.get('type') == 'assistant':
+        # Only what substantive() reads is kept, until the launch's result.
+        calls.update({call: {'subagent_type': args.get('subagent_type'), 'description': args.get('description')}
+                      for call, args in agent_calls(content).items()})
+        return
+    for text, call_id in result_ids(content):
+        if 'Async agent launched' in text or 'Fork started' in text:
+            for agent in AGENT_LAUNCH.findall(text):
+                running[agent] = True
+                if call_id in calls and not substantive(calls[call_id]):
+                    minor.add(agent)
+            calls.pop(call_id, None)
+        for agent in ended_tasks(text):
+            if agent in running:
+                running[agent] = False
+        for agent, status in AGENT_SUMMARY.findall(text) if 'local_agent' in text else []:
+            if agent in running and status != 'running':
+                running[agent] = False
+        for agent in AGENT_RESUMED.findall(text) if 'resumedAgentId' in text else []:
+            if agent in running:
+                running[agent] = True
 
 
 # Which input started the turn (decision log, 2026-12-28: a reply on every finished agent made
@@ -698,31 +844,59 @@ def input_kind(entry):
     return 'operator'
 
 
+def reverse_lines(path, block=1 << 20):
+    """The transcript's non-empty lines as bytes, last first, read in blocks from the end, so a
+    reader that needs only the last turn never reads the rest. Raises OSError when the file
+    cannot be read."""
+    with open(path, 'rb') as f:
+        f.seek(0, os.SEEK_END)
+        pos, rest = f.tell(), b''
+        while pos > 0:
+            size = min(block, pos)
+            pos -= size
+            f.seek(pos)
+            lines = (f.read(size) + rest).split(b'\n')
+            rest = lines[0]
+            for line in reversed(lines[1:]):
+                if line.strip():
+                    yield line
+        if rest.strip():
+            yield rest
+
+
+def entries_backward(path):
+    """The transcript's entries (dicts), last first; the line kinds in NOISE and lines that are
+    not JSON are skipped. Raises OSError when the file cannot be read."""
+    for line in reverse_lines(path):
+        if line.startswith(NOISE):
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            yield entry
+
+
 def turn_inputs(path):
-    """The kinds of input since the last reply ended, or None when the transcript cannot be read."""
-    inputs, ended = [], False
+    """The kinds of input since the last reply ended, or None when the transcript cannot be read.
+
+    Read backward: the inputs after the last reply that ended, or, when none came after it, the
+    inputs before it, back to the reply that ended before them (a reply ends the turn; the next
+    input starts a new one)."""
+    inputs = []
     try:
-        with open(path, encoding='utf-8') as f:
-            for line in f:
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(entry, dict):
-                    continue
-                if entry.get('type') == 'assistant':
-                    if (entry.get('message') or {}).get('stop_reason') in REPLY_ENDS:
-                        ended = True
-                    continue
-                kind = input_kind(entry)
-                if kind is None:
-                    continue
-                if ended:
-                    inputs, ended = [], False
+        for entry in entries_backward(path):
+            if entry.get('type') == 'assistant':
+                if inputs and (entry.get('message') or {}).get('stop_reason') in REPLY_ENDS:
+                    break
+                continue
+            kind = input_kind(entry)
+            if kind is not None:
                 inputs.append(kind)
     except OSError:
         return None
-    return inputs
+    return inputs[::-1]
 
 
 def agent_turn(path):
@@ -735,27 +909,27 @@ def read_turn(path):
     """(text, calls): what Claude wrote and called after the operator's last prompt.
 
     text is None when there is none; calls is None when the transcript cannot be read,
-    otherwise each tool call's input as JSON text."""
-    texts, calls = [], []
+    otherwise each tool call's input as JSON text. Read backward to the last prompt."""
+    groups = []
     try:
-        with open(path, encoding='utf-8') as f:
-            for line in f:
-                try:
-                    entry = json.loads(line)
-                except ValueError:
+        for entry in entries_backward(path):
+            if is_prompt(entry):
+                break
+            if entry.get('type') != 'assistant':
+                continue
+            texts, calls = [], []
+            for block in (entry.get('message') or {}).get('content') or []:
+                if not isinstance(block, dict):
                     continue
-                if is_prompt(entry):
-                    texts, calls = [], []
-                elif entry.get('type') == 'assistant':
-                    for block in (entry.get('message') or {}).get('content') or []:
-                        if not isinstance(block, dict):
-                            continue
-                        if block.get('type') == 'text':
-                            texts.append(block.get('text') or '')
-                        elif block.get('type') == 'tool_use':
-                            calls.append(json.dumps(block.get('input') or {}))
+                if block.get('type') == 'text':
+                    texts.append(block.get('text') or '')
+                elif block.get('type') == 'tool_use':
+                    calls.append(json.dumps(block.get('input') or {}))
+            groups.append((texts, calls))
     except OSError:
         return None, None
+    texts = [text for group in reversed(groups) for text in group[0]]
+    calls = [call for group in reversed(groups) for call in group[1]]
     return ('\n'.join(texts) if texts else None), calls
 
 
@@ -1319,37 +1493,27 @@ def entry_time(entry):
         return None
 
 
+def stop_entry(entry, state):
+    """Read one transcript entry for an "Agents stopped at threshold:" line (with its time) or
+    an agent launched or resumed, in order."""
+    content = (entry.get('message') or {}).get('content')
+    if entry.get('type') == 'assistant':
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get('type') == 'text' and STOPPED.search(block.get('text') or ''):
+                state['stops'].append(entry_time(entry))
+        return
+    for text in entry_texts(content):
+        launched = ('Async agent launched' in text or 'Fork started' in text) and AGENT_LAUNCH.search(text)
+        if launched or AGENT_RESUMED.search(text):
+            state['stops'] = []  # a launch or resume voids every stop line before it
+
+
 def stop_recorded(path, since):
     """True when the transcript has an "Agents stopped at threshold:" line written at or after
     since (Unix seconds), with no agent launched or resumed after it. A line with no timestamp
     counts; an unreadable transcript records nothing."""
-    stopped = False
-    try:
-        with open(path, encoding='utf-8') as f:
-            for line in f:
-                if 'Agents stopped at threshold' not in line and not any(k in line for k in AGENT_KEYS):
-                    continue
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(entry, dict):
-                    continue
-                if entry.get('type') == 'assistant':
-                    for block in (entry.get('message') or {}).get('content') or []:
-                        if isinstance(block, dict) and block.get('type') == 'text' \
-                                and STOPPED.search(block.get('text') or ''):
-                            when = entry_time(entry)
-                            stopped = stopped or when is None or when >= since
-                    continue
-                for text in entry_texts((entry.get('message') or {}).get('content')):
-                    launched = ('Async agent launched' in text or 'Fork started' in text) \
-                        and AGENT_LAUNCH.search(text)
-                    if launched or AGENT_RESUMED.search(text):
-                        stopped = False
-    except OSError:
-        return False
-    return stopped
+    state = scan(path)
+    return bool(state) and any(when is None or when >= since for when in state['stops'])
 
 
 def usage_problems(path, reply, now, presence=None):
@@ -1392,17 +1556,19 @@ WAKE_MIN, WAKE_MAX, CRON_MAX_AGE = 60, 3600, 30 * 86400
 SHELL_LAUNCH = re.compile(r'Command running in background with ID: (\w+)')
 CRON_ID = re.compile(r'Scheduled (?:one-shot task|recurring job) (\w+)')
 CRON_CANCELLED = re.compile(r'Cancelled job (\w+)')
-# The tool calls that schedule or cancel a resume, and the words a transcript line must hold to be
-# read at all (or the ID of one of those calls, for its result).
-WAKE_TOOLS = ('CronCreate', 'CronDelete', 'ScheduleWakeup')
-WAKE_KEYS = ('"CronCreate"', '"CronDelete"', '"ScheduleWakeup"', 'Command running in background',
-             'task-notification', 'stopped task', '"scheduled"')
+# A Monitor's start ("Monitor started (task <id>, expires in 5m ..."; its result's toolUseResult
+# gives taskId, timeoutMs and persistent) and its end notice ("[Monitor expired ...").
+MONITOR_START = re.compile(r'Monitor started \(task (\w+)(?:, expires in (\d+)\s*([smh]))?')
+MONITOR_END = re.compile(r'<task-id>(\w+)</task-id>(?:(?!</task-notification>).)*?\[Monitor expired', re.DOTALL)
+SECONDS = {'s': 1, 'm': 60, 'h': 3600}
+# The tool calls whose results start or cancel a wake source.
+WAKE_TOOLS = ('CronCreate', 'CronDelete', 'ScheduleWakeup', 'Monitor')
 # The five cron fields' ranges: minute, hour, day of the month, month, day of the week (0 or 7
 # is Sunday).
 CRON_FIELDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
 RESUME_REASON = (
-    'Nothing will wake this session once the turn ends: no background agent or background command is '
-    'running, and no resume is scheduled for {deadline} New York or earlier ({why}).{later} CLAUDE.md '
+    'Nothing will wake this session once the turn ends: no background agent, background command or '
+    'monitor is running, and no resume is scheduled for {deadline} New York or earlier ({why}).{later} CLAUDE.md '
     '("Nothing ends with no way back"): a Claude Code session acts only on an event (an operator message, '
     'a background task\'s notice or a scheduled job). Before ending the turn, schedule a one-shot '
     'CronCreate job (recurring false) for {at} New York, cron "{cron}", with the prompt "' + RESUME_PROMPT +
@@ -1461,11 +1627,14 @@ def cron_next(expr, after):
         else:
             match = on_day or on_weekday
         if day.month in months and match:
-            for hour in sorted(hours):
-                for minute in sorted(minutes):
-                    when = datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone).timestamp()
-                    if when > after:
-                        return when
+            # On the spring-forward day a local time in the skipped hour (02:30) is read with the
+            # offset before the change, an hour later in the day (03:30 EDT), so the day's times
+            # are sorted after conversion; on the fall-back day a repeated time is its first.
+            times = sorted(datetime(day.year, day.month, day.day, hour, minute, tzinfo=zone).timestamp()
+                           for hour in hours for minute in minutes)
+            later = [when for when in times if when > after]
+            if later:
+                return later[0]
         day += timedelta(days=1)
     return None
 
@@ -1484,106 +1653,134 @@ def same_prompt(prompt, text):
     return bool(prompt) and (text == prompt or text.startswith(prompt[:200]))
 
 
+def end_tasks(text, state):
+    """Mark the shells and monitors a text ends as ended."""
+    for task in ended_tasks(text) + MONITOR_END.findall(text):
+        if task in state['shells']:
+            state['shells'][task] = False
+        if task in state['monitors']:
+            state['monitors'][task]['alive'] = False
+
+
+def wake_entry(entry, state):
+    """Read one transcript entry for the wake sources."""
+    for text in queued_texts(entry):
+        end_tasks(text, state)
+    if entry.get('type') == 'system' and entry.get('subtype') == 'scheduled_task_fire' \
+            and isinstance(entry.get('taskId'), str):
+        state['fired'].add(entry['taskId'])
+    if entry.get('type') not in ('assistant', 'user'):
+        return
+    content = (entry.get('message') or {}).get('content')
+    when = entry_time(entry)
+    calls = state['calls']
+    if entry.get('type') == 'assistant':
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get('type') == 'tool_use' and block.get('name') in WAKE_TOOLS:
+                calls[block.get('id')] = (block.get('name'), block.get('input') or {}, when)
+                if block.get('name') == 'ScheduleWakeup':
+                    state['call_ids'].add(str(block.get('id')))
+        return
+    if scheduled_turn(entry):
+        text = '\n'.join(entry_texts(content))
+        for job_id, job in state['jobs'].items():
+            if not job['recurring'] and same_prompt(job['prompt'], text):
+                state['fired'].add(job_id)
+    details = entry.get('toolUseResult') if isinstance(entry.get('toolUseResult'), dict) else {}
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict) or block.get('type') != 'tool_result' or block.get('is_error'):
+            continue
+        text = '\n'.join(entry_texts(block.get('content')))
+        for shell in SHELL_LAUNCH.findall(text):
+            state['shells'].setdefault(shell, True)
+        name, args, called = calls.pop(block.get('tool_use_id'), (None, {}, None))
+        state['call_ids'].discard(block.get('tool_use_id'))
+        args = args if isinstance(args, dict) else {}
+        start = called or when
+        if name == 'CronCreate':
+            found = CRON_ID.search(text)
+            job = found.group(1) if found else details.get('id') if isinstance(details.get('id'), str) else None
+            if job and job not in state['jobs'] and job not in state['deleted']:
+                recurring = 'one-shot' not in text if found else args.get('recurring') is not False
+                own = details if details.get('id') == job else {}
+                fire, age = own.get('nextFireAt'), own.get('maxAgeMs')
+                state['jobs'][job] = {'cron': args.get('cron'), 'prompt': args.get('prompt'),
+                                      'recurring': recurring, 'created': start,
+                                      'fire': fire / 1000 if isinstance(fire, (int, float)) else None,
+                                      'max_age': age / 1000 if isinstance(age, (int, float)) else CRON_MAX_AGE}
+        elif name == 'CronDelete':
+            found = CRON_CANCELLED.search(text)
+            job = found.group(1) if found else args.get('id')
+            if job:
+                state['deleted'].add(job)
+                state['jobs'].pop(job, None)
+        elif name == 'ScheduleWakeup':
+            if args.get('stop') is True:
+                state['wake'] = None
+            else:
+                delay = args.get('delaySeconds')
+                delay = min(WAKE_MAX, max(WAKE_MIN, delay)) if isinstance(delay, (int, float)) else WAKE_MIN
+                state['wake'] = {'fire': None if start is None else start + delay}
+        elif name == 'Monitor':
+            found = MONITOR_START.search(text)
+            task = details.get('taskId') if isinstance(details.get('taskId'), str) else found and found.group(1)
+            if task:
+                timeout = details.get('timeoutMs')
+                if isinstance(timeout, (int, float)):
+                    length = timeout / 1000
+                elif found and found.group(2):
+                    length = int(found.group(2)) * SECONDS[found.group(3)]
+                else:
+                    length = None
+                persistent = details.get('persistent') is True
+                expires = None if persistent or length is None or start is None else start + length
+                state['monitors'][task] = {'alive': True, 'expires': expires}
+    for text in entry_texts(content):
+        end_tasks(text, state)
+
+
 def wake_sources(path, now):
-    """(shells, resumes): the background shell commands still running (their task IDs), and the
-    fire time of each resume still pending (None when it cannot be known), from the transcript;
-    None when it cannot be read.
+    """(running, resumes): the background shell commands and monitors still running (their task
+    IDs), and the fire time of each resume still pending (None when it cannot be known), from
+    the transcript; None when it cannot be read.
 
     A shell runs from the tool result "Command running in background with ID: <id>" until a
-    task notification gives it a final status or TaskStop stops it. A CronCreate job is pending
-    from its successful result (the job ID from the result) until a CronDelete cancels it; a
-    one-shot job also ends once it fires: its fire time (the result's nextFireAt, else the next
-    match of its cron after it was created) has passed, or a later scheduled turn carries its
-    prompt. A recurring job's next fire is the next match after now, until it expires. The last
-    ScheduleWakeup is pending until its fire time (its entry's time plus delaySeconds, clamped to
-    60 to 3600 seconds); one with stop true cancels it."""
-    calls, shells, jobs, deleted, scheduled = {}, {}, {}, set(), []
-    wake = None
-    with open(path, encoding='utf-8') as f:
-        for number, line in enumerate(f):
-            # Only lines that can matter are parsed: a large transcript holds hundreds of
-            # thousands, and the hook has 10 seconds in all.
-            if line.startswith(NOISE) or (not any(key in line for key in WAKE_KEYS)
-                                          and not any(call in line for call in calls)):
-                continue
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(entry, dict):
-                continue
-            for text in queued_texts(entry):
-                for task in ended_tasks(text):
-                    if task in shells:
-                        shells[task] = False
-            if entry.get('type') not in ('assistant', 'user'):
-                continue
-            content = (entry.get('message') or {}).get('content')
-            when = entry_time(entry)
-            if entry.get('type') == 'assistant':
-                for block in content if isinstance(content, list) else []:
-                    if isinstance(block, dict) and block.get('type') == 'tool_use' \
-                            and block.get('name') in WAKE_TOOLS:
-                        calls[block.get('id')] = (block.get('name'), block.get('input') or {}, when)
-                continue
-            if scheduled_turn(entry):
-                scheduled.append((number, '\n'.join(entry_texts(content))))
-            details = entry.get('toolUseResult') if isinstance(entry.get('toolUseResult'), dict) else {}
-            for block in content if isinstance(content, list) else []:
-                if not isinstance(block, dict) or block.get('type') != 'tool_result' or block.get('is_error'):
-                    continue
-                text = '\n'.join(entry_texts(block.get('content')))
-                for shell in SHELL_LAUNCH.findall(text):
-                    shells.setdefault(shell, True)
-                name, args, called = calls.get(block.get('tool_use_id'), (None, {}, None))
-                args = args if isinstance(args, dict) else {}
-                if name == 'CronCreate':
-                    found = CRON_ID.search(text)
-                    job = found.group(1) if found else details.get('id') if isinstance(details.get('id'), str) else None
-                    if job and job not in jobs and job not in deleted:
-                        recurring = 'one-shot' not in text if found else args.get('recurring') is not False
-                        own = details if details.get('id') == job else {}
-                        fire, age = own.get('nextFireAt'), own.get('maxAgeMs')
-                        jobs[job] = {'cron': args.get('cron'), 'prompt': args.get('prompt'), 'line': number,
-                                     'recurring': recurring, 'created': called or when,
-                                     'fire': fire / 1000 if isinstance(fire, (int, float)) else None,
-                                     'max_age': age / 1000 if isinstance(age, (int, float)) else CRON_MAX_AGE}
-                elif name == 'CronDelete':
-                    found = CRON_CANCELLED.search(text)
-                    job = found.group(1) if found else args.get('id')
-                    if job:
-                        deleted.add(job)
-                        jobs.pop(job, None)
-                elif name == 'ScheduleWakeup':
-                    if args.get('stop') is True:
-                        wake = None
-                    else:
-                        delay = args.get('delaySeconds')
-                        delay = min(WAKE_MAX, max(WAKE_MIN, delay)) if isinstance(delay, (int, float)) else WAKE_MIN
-                        start = called or when
-                        wake = {'fire': None if start is None else start + delay}
-            for text in entry_texts(content):
-                for task in ended_tasks(text):
-                    if task in shells:
-                        shells[task] = False
+    task notification gives it a final status or TaskStop stops it. A monitor runs from "Monitor
+    started (task <id>, ...)" until it expires (its result's timeoutMs, else the "expires in"
+    of its text, after its start; never for a persistent one), a notice says it expired, or a
+    final status or TaskStop ends it. A CronCreate job is pending from its successful result
+    (the job ID from the result) until a CronDelete cancels it; a one-shot job also ends once it
+    fires: its fire time (the result's nextFireAt, else the next match of its cron after it was
+    created) has passed, a system entry records the job's firing (scheduled_task_fire with its
+    taskId), or a later scheduled turn carries its prompt. A recurring job's next fire is the
+    next match after now, until it expires. The last ScheduleWakeup is pending until its fire
+    time (its entry's time plus delaySeconds, clamped to 60 to 3600 seconds); one with stop true
+    cancels it."""
+    state = scan(path)
+    if state is None:
+        return None
     resumes = []
-    for job in jobs.values():
+    for job_id, job in state['jobs'].items():
         if job['recurring']:
             if job['created'] is not None and now - job['created'] > job['max_age']:
                 continue
             resumes.append(cron_next(job['cron'], now))
+            continue
+        if job_id in state['fired']:
             continue
         fire = job['fire']
         if fire is None and job['created'] is not None:
             fire = cron_next(job['cron'], job['created'])
         if fire is not None and fire <= now:
             continue
-        if any(number > job['line'] and same_prompt(job['prompt'], text) for number, text in scheduled):
-            continue
         resumes.append(fire)
+    wake = state['wake']
     if wake is not None and (wake['fire'] is None or wake['fire'] > now):
         resumes.append(wake['fire'])
-    return {shell for shell, alive in shells.items() if alive}, resumes
+    running = {shell for shell, alive in state['shells'].items() if alive}
+    running |= {task for task, monitor in state['monitors'].items()
+                if monitor['alive'] and (monitor['expires'] is None or monitor['expires'] > now)}
+    return running, resumes
 
 
 def resume_minute(deadline, now):
@@ -1596,8 +1793,9 @@ def resume_minute(deadline, now):
 
 
 def resume_deadline(reply, path, record, now, presence):
-    """(deadline, why) for the resume, or None when the check does not apply (a stop due and not
-    yet recorded, which the stop's own rule handles, or no pacing plan)."""
+    """(deadline, why, stopped) for the resume, or None when the check does not apply (a stop
+    due and not yet recorded, which the stop's own rule handles, or no pacing plan); stopped is
+    True after a recorded usage stop."""
     history = usage.load_history()
     due = usage.should_stop(record, history, now, usage.threshold_override(), presence)
     if due:
@@ -1605,19 +1803,20 @@ def resume_deadline(reply, path, record, now, presence):
             return None
         restart = usage.restart_time(due, presence)
         if restart is None:
-            return now + RESUME_DUE, 'agents are stopped at a usage limit with no known reset'
+            return now + RESUME_DUE, 'agents are stopped at a usage limit with no known reset', True
         return restart + RESUME_SLACK, (f'agents are stopped at a usage limit until the restart at '
-                                        f'{usage.ny_time(restart)} New York')
+                                        f'{usage.ny_time(restart)} New York'), True
     plan = usage.pace_plan(record, history, now, presence)
     if not plan:
         return None
     if not plan['hold']:
         return now + RESUME_DUE, (f'the pace allows agents now: floor {plan["agents_floor"]}, ceiling '
-                                  f'{plan["agents_ceiling"]}')
+                                  f'{plan["agents_ceiling"]}'), False
     lifts = usage.hold_lifts_at(record, history, now, presence)
     if lifts is None:
-        return now + RESUME_DUE, f'the pace holds with no known end: {plan["hold"]}'
-    return lifts + RESUME_SLACK, f'the pace holds until about {usage.ny_time(lifts)} New York: {plan["hold"]}'
+        return now + RESUME_DUE, f'the pace holds with no known end: {plan["hold"]}', False
+    return lifts + RESUME_SLACK, (f'the pace holds, and lifts or must be checked again by about '
+                                  f'{usage.ny_time(lifts)} New York: {plan["hold"]}'), False
 
 
 def resume_problems(reply, path, now, presence=None):
@@ -1634,15 +1833,19 @@ def resume_problems(reply, path, now, presence=None):
         found = resume_deadline(reply, path, record, now, presence)
         if found is None:
             return []
-        deadline, why = found
-        if scanner_line(reply, now) and deadline < now + RESUME_RESCAN:
+        deadline, why, stopped = found
+        # A scanner run that found nothing allows a rescan later, never a restart after a stop.
+        if not stopped and deadline < now + RESUME_RESCAN and scanner_line(reply, now):
             deadline = now + RESUME_RESCAN
             why += '; the scanner found no work, so a rescan within 60 minutes'
         agents = running_agents(path, every=True)
         if agents is None or agents:
             return []
-        shells, resumes = wake_sources(path, now)
-        if shells or any(fire is None or fire <= deadline for fire in resumes):
+        found = wake_sources(path, now)
+        if found is None:
+            return []
+        running, resumes = found
+        if running or any(fire is None or fire <= deadline for fire in resumes):
             return []
         later = min(resumes, default=None)
         at = resume_minute(deadline, now)
@@ -1779,23 +1982,18 @@ def state_path(name):
 def prompt_key(path):
     """The key of the operator's last prompt in the transcript: its path and the prompt entry's
     uuid (or timestamp), or None when the transcript cannot be read or holds no operator prompt.
-    Scheduled ticks and hook feedback are meta entries, never operator prompts."""
+    Scheduled ticks and hook feedback are meta entries, never operator prompts. Read backward to
+    the last operator prompt."""
     if not path:
         return None
-    key = None
     try:
-        with open(path, encoding='utf-8') as f:
-            for line in f:
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(entry, dict) and input_kind(entry) == 'operator':
-                    mark = entry.get('uuid') or entry.get('timestamp')
-                    key = f'{path}#{mark}' if isinstance(mark, str) and mark else None
+        for entry in entries_backward(path):
+            if input_kind(entry) == 'operator':
+                mark = entry.get('uuid') or entry.get('timestamp')
+                return f'{path}#{mark}' if isinstance(mark, str) and mark else None
     except OSError:
         return None
-    return key
+    return None
 
 
 def cached_waiting_runs(path, now):
@@ -1870,6 +2068,29 @@ def waiting_problems(reply, runs, decisions):
     return [WAITING_REASON.format(runs=listed, where='Missing from ' + ' and '.join(where) + '.')]
 
 
+def start_lookup(path, now):
+    """Start cached_waiting_runs() in a thread; finish_lookup() collects its result."""
+    box = {}
+
+    def run():
+        try:
+            box['result'] = cached_waiting_runs(path, now)
+        except Exception as error:  # noqa: BLE001 - the lookup warns, never blocks
+            box['result'] = ([], [f'the lookup failed: {error}'])
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread, box
+
+
+def finish_lookup(lookup):
+    """(runs, warnings) of a lookup start_lookup() started, waiting at most a little past its
+    deadline; a lookup still running then warns."""
+    thread, box = lookup
+    thread.join(WAITING_TIMEOUT + 1)
+    return box.get('result', ([], [f'the lookup did not finish within {WAITING_TIMEOUT + 1} s']))
+
+
 def decide(data, now=None):
     """The hook's output for its input: None to let the stop through, or a block."""
     if data.get('stop_hook_active'):
@@ -1881,8 +2102,14 @@ def decide(data, now=None):
     if isinstance(last, str) and last.strip():
         reply = last
     presence = presence_now(now, path)
-    stop = usage_problems(path, reply, now, presence)
     quiet = agent_turn(path)
+    lookup = None
+    if reply and not quiet:
+        # Runs waiting for an approval, at most one lookup per operator message (decision log,
+        # 2026-12-30, "A as refined"), started first so that its rl-agent-gh calls, which wait
+        # on the network, overlap with the transcript's reading.
+        lookup = start_lookup(path, now)
+    stop = usage_problems(path, reply, now, presence)
     # On an agent-only turn the floor still holds: finished agents are replaced (2026-12-29).
     floor = floor_problems(reply or '', path, now, presence) if quiet else []
     # Nothing ends with no way back, on every turn (the operator's order, 2026-12-30).
@@ -1907,16 +2134,14 @@ def decide(data, now=None):
         problems = count_problems(reply, running_agents(path) if path else None)
         problems += pace_problems(reply, path, now, presence)
     warnings = []
-    if not quiet:
-        # Runs waiting for an approval, at most one lookup per operator message (decision log,
-        # 2026-12-30, "A as refined").
-        runs, warnings = cached_waiting_runs(path, now)
+    if lookup is not None:
+        runs, warnings = finish_lookup(lookup)
         problems += waiting_problems(reply, runs, open_items_decisions() if runs else None)
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
     problems += answer_problems(reply)
     problems = stop + problems + resume
-    result ={'decision': 'block', 'reason': ' '.join(problems)} if problems else {}
+    result = {'decision': 'block', 'reason': ' '.join(problems)} if problems else {}
     if warnings:
         result['systemMessage'] = WAITING_WARNING.format(causes='; '.join(warnings))
     return result or None

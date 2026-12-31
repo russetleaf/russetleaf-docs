@@ -70,8 +70,9 @@ Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catc
 Figures older than 6 hours, a missing record and a window whose reset has passed never stop
 the agents and set no floor. The Stop hook, tools/claude_open_items_hook.py, imports
 threshold_override(), should_stop(), restart_time(), restart_text(), pace_plan(),
-hold_lifts_at(), plan_text(), current_presence() and load_history() from here, so the hook, the status bar and the prompt
-line agree. Both modes always exit 0: a problem here never blocks the status line or a message.
+hold_lifts_at(), plan_text(), current_presence() and load_history() from here, so the hook,
+the status bar and the prompt line agree. Both modes always exit 0: a problem here never
+blocks the status line or a message.
 
 Usage (from .claude/settings.json):
   python3 "$CLAUDE_PROJECT_DIR/tools/claude_usage.py" statusline
@@ -122,8 +123,10 @@ DEFAULT_RATE, MIN_RATE_POINTS, RATE_BOUNDS = 0.25, 30.0, (0.01, 1.0)
 # ceiling floor + AGENT_SPAN.
 BASE_AGENTS, KP, KI, INTEGRAL_SPAN, INTEGRAL_LIMIT = 4, 4.0, 2.0, 5 * 3600, 2.0
 FLOOR_MAX, AGENT_SPAN = 16, 4
-# The five-hour window is ahead of its own line by more than PACE_SLACK points: hold.
+# The five-hour window is ahead of its own line by more than PACE_SLACK points: hold. A ceiling or
+# line hold is checked again at least every HOLD_RECHECK seconds (hold_lifts_at()).
 PACE_SLACK = 5.0
+HOLD_RECHECK = 30 * 60
 # A return less than RETURN_RESTART seconds after the stopped window's reset sets the restart.
 RETURN_RESTART = WINDOW / 2
 PRESENT = {'mode': 'present', 'return_at': None, 'why': 'present'}
@@ -337,9 +340,25 @@ def pace_plan(record, history, now, presence=None):
             'agents_floor': floor, 'agents_ceiling': 0 if hold else min(FLOOR_MAX, floor + AGENT_SPAN)}
 
 
+def presence_changes_at(now):
+    """The next time the operator's presence can change by the clock, in Unix seconds, or None:
+    the schedule's next start or end of working hours (presence.toml), or the override's
+    `until`. The idle threshold is not a clock time; HOLD_RECHECK covers it."""
+    try:
+        times = [presence_mod.next_boundary(presence_mod.load_schedule(), now)]
+        override = presence_mod.read_override(now)
+        if override and number(override.get('until')):
+            times.append(override['until'])
+    except Exception:  # noqa: BLE001 - an unknown change leaves the re-check cap
+        return None
+    times = [t for t in times if number(t) and t > now]
+    return min(times) if times else None
+
+
 def hold_lifts_at(record, history, now, presence=None):
-    """When the plan's hold lifts, in Unix seconds, if no agent adds to the five-hour meter; None
-    when the plan does not hold (or has no plan) or the time cannot be known (no reset time).
+    """When the plan's hold lifts, or must be checked again, in Unix seconds, if no agent adds
+    to the five-hour meter; None when the plan does not hold (or has no plan) or the time cannot
+    be known (no reset time).
 
     - The week is used up: the seven-day reset.
     - The five-hour window at its ceiling: the five-hour reset.
@@ -347,8 +366,12 @@ def hold_lifts_at(record, history, now, presence=None):
       target) x the window's elapsed share, comes within PACE_SLACK of the reading, that is,
       when the elapsed share reaches (five - PACE_SLACK) / min(ceiling, five-hour target),
       or earlier if the week falls behind its target line first (which ends the line hold);
-      never later than the five-hour reset. The target is taken as it stands now; it grows
-      slowly as the windows left shrink, so the hold can lift a few minutes earlier."""
+      never later than the five-hour reset.
+
+    The ceiling and the line can rise before then (away at the end of working hours raises the
+    ceiling to 97%, idle to 87.5%; catching up raises it with the gap; the target grows as the
+    windows left shrink), so for those two holds the time is never later than the next presence
+    change by the clock (presence_changes_at()) or HOLD_RECHECK from now."""
     plan = pace_plan(record, history, now, presence)
     if not plan or not plan['hold']:
         return None
@@ -357,19 +380,18 @@ def hold_lifts_at(record, history, now, presence=None):
     five_reset = live(record, 'five_hour', now)[1]
     if five_reset is None:
         return None
-    if plan['hold_kind'] != 'line':
-        return int(five_reset)
+    lifts = five_reset
     pace = min(plan['ceiling'], plan['five_target'])
-    if pace <= 0:
-        return int(five_reset)
-    share = (plan['five'] - PACE_SLACK) / pace
-    lifts = five_reset - WINDOW * (1 - share) if share < 1 else five_reset
-    week_reset = live(record, 'seven_day', now)[1]
-    if week_reset is not None:
-        # The week's target line passes the week's reading (gap above 0) at this moment.
-        behind = week_reset - WEEK * (1 - plan['week'] / WEEK_AIM)
-        lifts = min(lifts, behind)
-    return int(min(five_reset, max(now, lifts)))
+    if plan['hold_kind'] == 'line' and pace > 0:
+        share = (plan['five'] - PACE_SLACK) / pace
+        if share < 1:
+            lifts = five_reset - WINDOW * (1 - share)
+        week_reset = live(record, 'seven_day', now)[1]
+        if week_reset is not None:
+            # The week's target line passes the week's reading (gap above 0) at this moment.
+            lifts = min(lifts, week_reset - WEEK * (1 - plan['week'] / WEEK_AIM))
+    times = [five_reset, lifts, now + HOLD_RECHECK, presence_changes_at(now)]
+    return int(max(now, min(t for t in times if t is not None)))
 
 
 def five_stop_for(plan, presence, five_reset):
@@ -489,7 +511,8 @@ def pace_segment(plan):
     """The status bar's pacing segment, or '' without a plan."""
     if not plan:
         return ''
-    parts = [f'Pace 7d U{plan["week"]:.0f}%/L{plan["line"]:.0f}% {pace_arrow(plan["week"], plan["line"], plan["budget"])}',
+    arrow = pace_arrow(plan['week'], plan['line'], plan['budget'])
+    parts = [f'Pace 7d U{plan["week"]:.0f}%/L{plan["line"]:.0f}% {arrow}',
              f'budget {plan["budget"]:.1f}%/window', f'rate {plan["rate"]:.2f} {plan["rate_source"]}',
              f'5h C{plan["ceiling"]:.0f}%' + (' catch-up' if plan['catching_up'] else ''),
              f'agents {plan["agents_floor"]}-{plan["agents_ceiling"]}', plan['mode']]

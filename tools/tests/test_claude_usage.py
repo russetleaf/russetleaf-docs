@@ -1,6 +1,7 @@
 # This program is licensed under the terms of the GNU General Public License v3.0.
 """Tests for tools/claude_usage.py: saving the figures, the even-flow pacing and the stops."""
 import importlib.util
+import json
 import os
 import tempfile
 import unittest
@@ -358,9 +359,32 @@ class HoldLiftsTest(unittest.TestCase):
         self.assertIsNone(self.lifts(record(saved=NOW - 7 * HOUR)))  # stale: no plan
 
     def test_at_the_ceiling_lifts_at_the_five_hour_reset(self):
-        rec = record(five=80.0)
+        rec = record(five=80.0, five_left=20 * 60)
         self.assertEqual(self.mod.pace_plan(rec, [], NOW)['hold_kind'], 'ceiling')
-        self.assertEqual(self.lifts(rec), NOW + 3 * HOUR)
+        self.assertEqual(self.lifts(rec), NOW + 20 * 60)
+
+    def test_a_later_reset_is_checked_again_within_30_minutes(self):
+        # The ceiling can rise before the reset (catching up, idle), so the hold is checked again.
+        self.assertEqual(self.lifts(record(five=80.0)), NOW + 30 * 60)
+        self.assertEqual(self.lifts(record(five=15.0, five_left=HOUR, week=52.0)), NOW + HOUR - 2250)
+
+    def state(self, name):
+        path = Path(self.tmp.name) / 'russetleaf' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def test_end_of_working_hours_comes_first(self):
+        # NOW is 18:20 New York on a Monday; working hours end at 18:30, when away raises the
+        # ceiling to 97%.
+        self.state('presence.toml').write_text('[hours]\nweekdays = "08:00-18:30"\nweekends = ""\n',
+                                               encoding='utf-8')
+        self.assertEqual(self.lifts(record(five=80.0)), NOW + 600)
+
+    def test_the_override_until_comes_first(self):
+        self.state('presence-override').write_text(
+            json.dumps({'mode': 'back', 'until': NOW + 900, 'set_at': NOW}), encoding='utf-8')
+        self.assertEqual(self.lifts(record(five=80.0)), NOW + 900)
+        self.assertEqual(self.mod.presence_changes_at(NOW), NOW + 900)
 
     def test_ahead_of_the_line_lifts_when_the_line_comes_within_the_slack(self):
         # The week 2 points ahead (52% at a 49.95% line), so the week's own line passes it only
@@ -372,8 +396,9 @@ class HoldLiftsTest(unittest.TestCase):
         self.assertEqual(self.lifts(rec), NOW + HOUR - 2250)
 
     def test_ahead_of_the_line_capped_at_the_reset(self):
-        rec = record(five=40.0, five_left=HOUR, week=52.0)  # 35 points over a 11.43% target
-        self.assertEqual(self.lifts(rec), NOW + HOUR)
+        rec = record(five=40.0, five_left=20 * 60, week=52.0)  # 35 points over a 11.43% target
+        self.assertEqual(self.mod.pace_plan(rec, [], NOW)['hold_kind'], 'line')
+        self.assertEqual(self.lifts(rec), NOW + 20 * 60)
 
     def test_week_falling_behind_its_line_lifts_the_line_hold_first(self):
         # The week at 50% against a 49.95% line: the line passes 50% in 302 seconds, when the
