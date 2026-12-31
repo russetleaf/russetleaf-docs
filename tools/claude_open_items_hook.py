@@ -51,7 +51,10 @@ check", "Writing each step"); checked on every reply:
   with closed, refused, waits, waiting or timed out, or a connection closed), and, as an
   interim third text until the operator answers decision 5 of the quiet-interface spec
   (docs/specs/phase-1/quiet-interface.md), a line starting "No background work available:"
-  (the floor's escape of I1-161, checked by the floor below); anything else is sent back. The
+  (the floor's escape of I1-161), only while the floor below is unmet and the line names a
+  scanner run less than 30 minutes old that found nothing, checked as the floor checks it; a
+  stale line, or one written while the floor is met, is text like any other. Anything else is
+  sent back. The
   other checks below still apply to whatever the reply says. Decisions an agent's result raises go to the decision log, the spec and open-items.md, and the next
   reply to the operator lists them. The turn's kind is read from the transcript's source
   fields; when they are missing or unknown, it is an operator turn.
@@ -402,9 +405,10 @@ REASON_FILE = 'hook-reason.md'
 REASON_FILE_TEXT = '~/.local/state/russetleaf/' + REASON_FILE
 # On an agent-only turn, the only text allowed: a line about a usage stop or a closed SSH
 # connection (quiet-interface decision 3, B, 2026-12-31), and, until the operator answers decision
-# 5 of the quiet-interface spec, the floor's "No background work available:" line (I1-161).
+# 5 of the quiet-interface spec, the floor's "No background work available:" line (NO_WORK), only
+# while the floor is unmet and the line is fresh (I1-161; quiet_problems()).
 QUIET_LINE = re.compile(
-    r'^\s*([-*]\s*)?(\*\*|__)?(agents stopped at threshold:|no background work available:)|\b(usage|limit)\b.*\b(stop|stops|stopped|reached)\b|'
+    r'^\s*([-*]\s*)?(\*\*|__)?agents stopped at threshold:|\b(usage|limit)\b.*\b(stop|stops|stopped|reached)\b|'
     r'\b(stop|stopped)\b.*\b(usage|limit)\b|\bssh\b.*\b(closed|refused|waits|waiting|timed out)\b|'
     r'\bconnection\b.*\bclosed\b', re.IGNORECASE)
 # Pointers to another reply that stand in for items; a line naming open-items.md, the full
@@ -549,10 +553,11 @@ QUIET_REASON = Reason(
     'operator\'s hands are needed now (a usage stop, a closed SSH connection); decisions an agent raises '
     'go to the decision log, the spec and open-items.md, for the next reply to the operator to list '
     '(quiet-interface decision 3, B, 2026-12-31). Until the operator answers decision 5 of the '
-    'quiet-interface spec, a "No background work available:" line (I1-161) may stand too. End the turn '
-    'with no text.',
-    'Agent-only turn: write no text (only a usage stop, a closed SSH connection or a "No background work '
-    'available:" line may be said).')
+    'quiet-interface spec, a "No background work available:" line (I1-161) may stand too, but only '
+    'while the floor is unmet and the line names a scanner run less than 30 minutes old that found '
+    'nothing. End the turn with no text.',
+    'Agent-only turn: write no text (only a usage stop, a closed SSH connection or, with the floor unmet, '
+    'a fresh "No background work available:" line may be said).')
 RULE = (
     'CLAUDE.md ("Background work is paced to the usage windows"): "while work that needs '
     'neither the operator nor the cluster exists, the agent keeps the agents\' usage on an even '
@@ -927,7 +932,10 @@ def input_wake(data, now, path=None):
 # starts again from the first line. In one Stop the result is kept in memory per transcript
 # state (path, size, modification time). A line not yet ended by a newline waits for the next
 # Stop. The readers that need only the last turn (read_turn(), turn_inputs(), prompt_key())
-# read backward from the end of the file.
+# read backward from the end of the file. A change of SCAN_VERSION discards every saved state, so
+# the first Stop after it reads the whole transcript: measured on 2026-12-31 with read_scan() from
+# a fresh state (no state saved), the largest transcript then on the workstation (381 MB) took
+# 3.4 s, best of 3, and finished within SCAN_BUDGET.
 NOISE = (b'{"type":"file-history-snapshot"', b'{"type":"data-flow-records"', b'{"type":"api-request',
          b'{"type":"pr-link"', b'{"type":"last-prompt"')
 SCAN_KEYS = tuple(key.encode() for key in AGENT_KEYS + (
@@ -1315,11 +1323,16 @@ def one_line_linked(reply, found):
     return bool(FULL_LIST.search(reply[found.start():]))
 
 
-def quiet_problems(reply):
+def quiet_problems(reply, escape=False):
     """The reason an agent-only turn's reply has text, if any: only lines about a usage stop or
-    a closed SSH connection may stand (quiet-interface decision 3, B, 2026-12-31)."""
+    a closed SSH connection may stand (quiet-interface decision 3, B, 2026-12-31). Interim, until
+    the operator answers decision 5 of the quiet-interface spec, a "No background work
+    available:" line may stand too, but only when escape is True: the floor is unmet and the
+    line names a scanner run less than 30 minutes old that found nothing (I1-161; decide() checks
+    both with floor_unmet() and scanner_line()). Otherwise the line is text like any other."""
     lines = [line for line in (reply or '').splitlines() if line.strip()]
-    return [] if all(QUIET_LINE.search(line) for line in lines) else [QUIET_REASON]
+    allowed = all(QUIET_LINE.search(line) or (escape and NO_WORK.match(line)) for line in lines)
+    return [] if allowed else [QUIET_REASON]
 
 
 def presence_now(now, path):
@@ -1462,6 +1475,24 @@ def stop_due(record, now, presence=None):
         return False
 
 
+def floor_unmet(path, now, presence=None, data=None):
+    """(plan, running) when the substantive agents running are fewer than the floor, else None.
+    Missing, unreadable or stale figures, an unreadable transcript and a due stop give None."""
+    record = usage_record(now)
+    if record is None or stop_due(record, now, presence):
+        return None
+    try:
+        plan = usage.pace_plan(record, usage.load_history(), now, presence)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, ZeroDivisionError):
+        return None
+    if not plan or plan['agents_floor'] <= 0:
+        return None
+    running = agents_now(data, path)
+    if running is None or len(running) >= plan['agents_floor']:
+        return None
+    return plan, running
+
+
 def floor_problems(text, path, now, presence=None, data=None, quiet=False):
     """The reason the running agents are fewer than the floor, if any. text is where the
     escape line may stand (the Open items section, or the whole reply after the one line or on
@@ -1469,20 +1500,12 @@ def floor_problems(text, path, now, presence=None, data=None, quiet=False):
     decision 5 of the quiet-interface spec). The agents
     come from the Stop input (data) when it lists them, else from the transcript. Missing,
     unreadable or stale figures, an unreadable transcript and a due stop never block."""
-    record = usage_record(now)
-    if record is None or stop_due(record, now, presence):
+    unmet = floor_unmet(path, now, presence, data)
+    if unmet is None:
         return []
-    try:
-        plan = usage.pace_plan(record, usage.load_history(), now, presence)
-    except (OSError, ValueError, TypeError, AttributeError, KeyError, ZeroDivisionError):
-        return []
-    if not plan or plan['agents_floor'] <= 0:
-        return []
-    running = agents_now(data, path)
-    if running is None:
-        return []
+    plan, running = unmet
     floor = plan['agents_floor']
-    if len(running) >= floor or escape_found(text, now, quiet):
+    if escape_found(text, now, quiet):
         return []
     full, short = scanner_state(floor, now)
     need = floor - len(running)
@@ -2771,7 +2794,9 @@ def decide(data, now=None):
     state = None
     if quiet:
         # No operator message since the last reply: no text, and no Open items (2026-12-31).
-        problems = quiet_problems(reply) + floor
+        # The no-work line stands only while the floor is unmet and the line is fresh (I1-161).
+        escape = scanner_line(reply, now) and floor_unmet(path, now, presence, data) is not None
+        problems = quiet_problems(reply, escape) + floor
     else:
         prompt = operator_prompt(path)
         prompt_at = entry_time(prompt) if prompt else None

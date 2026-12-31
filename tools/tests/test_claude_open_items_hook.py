@@ -1404,14 +1404,34 @@ class PaceFloorTest(unittest.TestCase):
         self.save()
         lines = WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         (self.dir / 'independent-work.md').unlink(missing_ok=True)
-        self.assertEqual(hook.quiet_problems(SCANNER_LINE), [])
+        self.assertEqual(hook.quiet_problems(SCANNER_LINE, escape=True), [])
+        self.assertEqual(hook.quiet_problems(SCANNER_LINE), [hook.QUIET_REASON])
         self.assertIsNotNone(self.decide('', lines))
         self.assertIsNone(self.decide(SCANNER_LINE, lines))
         self.assertEqual(self.decide(SCANNER_LINE + 'Merged #12.\n', lines)['reason'], hook.QUIET_REASON)
-        result = self.decide(OLD_SCANNER_LINE, lines)  # text allowed, but a stale run is no escape
-        self.assertNotIn(hook.QUIET_REASON, result['reason'])
-        self.assertIn('start 11 agents', result['reason'])
         self.assertIn(hook.ESCAPE_LINE, hook.ESCAPE_LIST)
+
+    def test_agent_only_turn_refuses_a_stale_no_work_line(self):
+        # The floor unmet but the line's run 40 minutes old: no escape, and the line is text.
+        self.save()
+        lines = WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        (self.dir / 'independent-work.md').unlink(missing_ok=True)
+        result = self.decide(OLD_SCANNER_LINE, lines)
+        self.assertIn(hook.QUIET_REASON, result['reason'])
+        self.assertIn('start 11 agents', result['reason'])
+        for line in ('- No background work available: every queue is empty.\n',
+                     '- No background work available: the scanner found nothing.\n'):
+            self.assertIn(hook.QUIET_REASON, self.decide(line, lines)['reason'], line)
+
+    def test_agent_only_turn_refuses_the_no_work_line_with_the_floor_met(self):
+        # A fresh line, but the floor is met: no escape is needed, so the line is text.
+        self.save()
+        lines = self.running(12) + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        (self.dir / 'independent-work.md').unlink(missing_ok=True)
+        self.assertIsNone(self.decide('', lines))
+        self.assertEqual(self.decide(SCANNER_LINE, lines)['reason'], hook.QUIET_REASON)
+        self.save(seven=55.0)  # ahead of the line: a floor of 0
+        self.assertEqual(self.decide(SCANNER_LINE, lines)['reason'], hook.QUIET_REASON)
 
     def test_ahead_accepted(self):
         self.save(seven=55.0)
