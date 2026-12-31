@@ -543,7 +543,7 @@ The key is replaced when it may have been exposed (by the [break-glass kit compr
     6. Part 4, step 6: the CLI locked and the folder in memory deleted.
     7. Replace the printed pages in the safe with the new ones, shred the old ones, and put the stick back in the safe.
 4. **Give the new recipient to the cluster's backup job** (from step 2.5, as its procedure sets out), and check that the next copy in R2 decrypts with the new key ([Using the key](#using-the-key)).
-5. **Delete the retired key** once its delete date has passed and no R2 copy encrypted to it remains: in the Bitwarden desktop app, delete `age russetleaf (retired v<n>) - backups key`, and delete it again from the app's trash; then, with the stick plugged in, delete its two files and check:
+5. **Delete the retired key** once its delete date has passed and no R2 copy encrypted to it remains: in the Bitwarden desktop app, delete `age russetleaf (retired v<n>) - backups key`, and delete it again from the app's trash; then, with the stick plugged in, delete its two files and check (deleting them with `rm`, rather than destroying a stick kept for each key, is option A of [decision 13 of step 2.5's spec](../../specs/phase-1/2.5-disaster-recovery-copies.md#pending-decisions-2026-12-31-the-backup-key), pending the operator):
 
     ```bash
     n=1      # the generation of the retired key
