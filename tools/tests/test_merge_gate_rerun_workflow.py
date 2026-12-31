@@ -115,6 +115,17 @@ class MergeGateRerunWorkflowTest(unittest.TestCase):
         self.assertRegex(self.job, r'(?m)^    timeout-minutes: \d+$')
         self.assertIn('deadline', self.text)
 
+    def test_all_waits_together_end_inside_the_timeout(self):
+        """The budget ends before timeout-minutes, and every wait is capped by it."""
+        minutes = int(re.search(r'(?m)^    timeout-minutes: (\d+)$', self.job).group(1))
+        budget = int(re.search(r'budget_end=\$\(\(SECONDS \+ (\d+)\)\)', self.text).group(1))
+        self.assertLess(budget, minutes * 60)
+        self.assertNotRegex(self.text, r'deadline=\$\(\(SECONDS')
+        self.assertIn('deadline="$(deadline_in 300)"', self.text)
+        self.assertIn('deadline="$(deadline_in "$3")"', self.text)
+        self.assertIn('wanted < budget_end ? wanted : budget_end', self.text)
+        self.assertRegex(self.text, r'if \(\(SECONDS >= budget_end\)\); then\s+printf')
+
     def test_a_newer_review_never_cancels_re_runs_part_way(self):
         concurrency = block(self.text, 'concurrency', 0)
         self.assertIn('cancel-in-progress: false', concurrency)

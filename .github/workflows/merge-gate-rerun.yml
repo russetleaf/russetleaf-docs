@@ -22,6 +22,12 @@ name: merge-gate-rerun
 # reviews through the API when it runs, so it judges the current reviews of the same commit; a
 # later push starts a new run that needs a new approval.
 #
+# A known case (decision 20, the review of 2026-12-30): a re-run joins merge-gate.yml's
+# concurrency group of the same pull request and event, so a re-run of the reviewed commit that
+# starts after a newer push's run began cancels that newer run. It fails closed: the newer
+# commit's `merge-gate` row shows canceled until the operator approves that commit, whose review
+# re-runs it.
+#
 # A reusable workflow: russetleaf-docs runs it on its own pull requests through the trigger
 # below, and each of the other four repositories calls it from a workflow of the same name:
 #
@@ -48,8 +54,8 @@ name: merge-gate-rerun
 # review but the pull request's head commit. The residual risk (Scorecard's Token-Permissions:
 # "`actions` - May allow an attacker to steal GitHub secrets by approving to run an action that
 # needs approval.") is R46 in the risk register. A run can be re-run 50 times at most; past that,
-# the merge gate setup guide's by-hand step (a new push, or closing and reopening the pull
-# request) applies.
+# the merge gate setup guide's fallback applies: a new commit on the pull request's branch,
+# whose runs start afresh, and a new approval of it.
 on:
   pull_request_review:
     types: [submitted, edited, dismissed]
@@ -81,6 +87,16 @@ jobs:
           set -euo pipefail
           runs_url="repos/${REPO}/actions/workflows/merge-gate.yml/runs"
 
+          # Every wait ends within 14 minutes of the start, inside timeout-minutes (15), so the
+          # job fails with its own message rather than being stopped by the timeout.
+          budget_end=$((SECONDS + 840))
+
+          # Prints the time $1 seconds from now, or the end of the budget if that comes first.
+          deadline_in() {
+            local wanted=$((SECONDS + $1))
+            printf '%s\n' "$((wanted < budget_end ? wanted : budget_end))"
+          }
+
           # Prints "<id> <status>" for each pull_request run of merge-gate.yml on the head
           # commit, oldest first.
           list_runs() {
@@ -89,9 +105,11 @@ jobs:
               --jq '.workflow_runs | sort_by(.created_at) | .[] | "\(.id) \(.status)"'
           }
 
-          # Waits until run $1 is completed with an attempt above $2, within $3 seconds.
+          # Waits until run $1 is completed with an attempt above $2, within $3 seconds and the
+          # budget.
           wait_for_run() {
-            local id="$1" after_attempt="$2" deadline=$((SECONDS + $3)) state
+            local id="$1" after_attempt="$2" deadline state
+            deadline="$(deadline_in "$3")"
             while :; do
               state="$(gh api "repos/${REPO}/actions/runs/${id}" \
                 --jq '"\(.run_attempt) \(.status) \(.conclusion)"')"
@@ -111,7 +129,7 @@ jobs:
 
           # Wait for the head commit's runs to exist and to finish (a review can come just after
           # a push, before its run starts or ends).
-          deadline=$((SECONDS + 300))
+          deadline="$(deadline_in 300)"
           while :; do
             runs="$(list_runs)"
             if [[ -n "${runs}" ]] && ! grep -qv ' completed$' <<<"${runs}"; then
@@ -132,6 +150,10 @@ jobs:
 
           # Re-run each, oldest first, one at a time.
           while read -r id _; do
+            if ((SECONDS >= budget_end)); then
+              printf '::error::No time left to re-run run %s; re-run the gate by hand (merge gate setup guide).\n' "${id}"
+              exit 1
+            fi
             attempt="$(gh api "repos/${REPO}/actions/runs/${id}" --jq '.run_attempt')"
             gh api --method POST "repos/${REPO}/actions/runs/${id}/rerun" >/dev/null
             wait_for_run "${id}" "${attempt}" 240
