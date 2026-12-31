@@ -93,15 +93,19 @@ Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked,
 
     Expected: one line of base64 text, 44 characters ending in `=` (the SHA-256 hash, as GitHub's page, [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), gives the command for), identical to the fingerprint the page shows next to the new key; where the page puts a prefix such as `SHA256:` before it, compare the text after the prefix. A different value, or an error that no file matches: stop, since the file is not the key just generated; delete it with `shred -u` and generate a new key (step 1).
 
-4. **Note the Client ID,** which identifies the app and is not a secret (the private key is): on the app's settings page (step 1's path, then **Edit** next to `russetleaf-renovate`), the **General** page shows it as **Client ID** (an on-screen check: GitHub's pages do not say where it is shown). Copy it, and in a block of its own, not logged, since it prompts, paste it when asked; it is kept in memory in `/dev/shm` for step 5, since a logged block's variables do not reach the next one:
+4. **Note the Client ID,** which identifies the app and is not a secret (the private key is). GitHub: "You can find your app's IDs on the settings page for your GitHub App." ([generating a JSON Web Token (JWT) for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)); that it is on the **General** page, labeled **Client ID**, is an on-screen check. It is kept in memory in `/dev/shm` for step 5, since a logged block's variables do not reach the next one. First run this block, in a block of its own, not logged, since it waits at a prompt:
 
     ```bash
-    read -r -p "russetleaf-renovate Client ID: " client_id && printf '%s\n' "${client_id}" >/dev/shm/rl-renovate-client-id
-    cat /dev/shm/rl-renovate-client-id
-    unset client_id
+    read -r -p "russetleaf-renovate Client ID: " client_id && printf '%s\n' "${client_id}" >/dev/shm/rl-renovate-client-id; unset client_id
     ```
 
-    Expected: the prompt, then one line, the Client ID, the same value the settings page shows under **Client ID**. A different or empty value: run the block again.
+    **Expected:** the prompt `russetleaf-renovate Client ID:`, waiting. In the browser, on the app's settings page (step 1's path, then **Edit** next to `russetleaf-renovate`), copy the value shown under **Client ID** on the **General** page, paste it at the prompt and press Enter. **Expected:** the prompt returns, with no output. Then show the saved value:
+
+    ```bash
+    cat /dev/shm/rl-renovate-client-id
+    ```
+
+    **Expected:** one line, the Client ID, the same value the settings page shows under **Client ID**. A different or empty value: run both blocks again.
 
 5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub russetleaf-renovate - app private key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The block finds the file and reads the Client ID from step 4's file itself, and stops if either is empty:
 
@@ -152,12 +156,12 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
     2. Click **New environment**, type the name `renovate`, and click **Configure environment**. **Expected:** the environment's page, with its protection rules.
     3. In the **Deployment branches** dropdown (the screen may label it **Deployment branches and tags**), select **Selected branches and tags**. Click **Add deployment branch or tag rule**; in the **Ref type** dropdown select **Branch**, type the name pattern `main`, and click **Add rule**. Add no reviewer. **Expected:** after a reload, the page lists one rule, the branch `main`, and no required reviewer.
 
-2. **Add the two secrets** from the Bitwarden item, as a by-hand `gh` job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach and signed in only for the job, since the operator keeps no `gh` sign-in for routine work. The values are piped from Bitwarden in the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator` ("If a command is specified, it is passed to the shell as a simple command using the -c option", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so the key is never shown, copied or put on a command line:
+2. **Add the two secrets** from the Bitwarden item, as a by-hand `gh` job in the workstation account `rl-operator` ([agent merge gate setup guide](agent-merge-gate.md), Part 5), out of agents' reach and signed in only for the job, since the operator keeps no `gh` sign-in for routine work. The values are piped from Bitwarden in the operator's own terminal into `gh` run as `rl-operator` with `sudo -iu rl-operator` ("If a command is specified, it is passed to the shell as a simple command using the -c option", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/)), so the key is never shown, copied or put on a command line. The manual does not say what happens to standard input; `sudo` passes it to the command in practice, and sub-steps 4 and 6 show that each value arrived:
 
     > [!IMPORTANT]
-    > **Pending the operator:** piping the values through `sudo -iu rl-operator` is decision 1 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31, written here as its recommended option; until it is answered, this step is not handed over.
+    > **Pending the operator:** piping the values through `sudo -iu rl-operator` is decision 1 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md#pending-decisions-2026-12-31-the-by-hand-gh-jobs)'s pending decisions of 2026-12-31, written here as its recommended option, with `sudo -k` at the end; until it is answered, this step is not handed over.
 
-    1. **Open the `rl-operator` terminal:** open a new terminal window, and run this; `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
+    1. **Open the `rl-operator` terminal:** open a new terminal window, and run this; `sudo` asks for a touch of a YubiKey, with the line `Please touch the device.`, then for the workstation login password, with the prompt `[sudo] password for <user>:` (the operator's own user name), the password from the Bitwarden item `rl-onprem-ws01 - login` ([workstation YubiKey setup guide](workstation-yubikey.md), Part 2):
 
         ```bash
         sudo -iu rl-operator
@@ -165,23 +169,28 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 
         **Expected:** the prompt changes to `rl-operator@` and the workstation's host name.
 
-    2. **Check it, then sign `gh` in as the operator,** in the `rl-operator` terminal:
+    2. **Check it, then sign `gh` in as the operator,** in the `rl-operator` terminal. First the check (read-only):
 
         ```bash
         whoami
         gh auth status 2>&1 | head -n 1
+        ```
+
+        **Expected:** `rl-operator`, and `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text). If `gh` reports a sign-in instead, an earlier job was not signed out: carry out sub-step 7 first. Then the sign-in, in a block of its own, since it waits for Enter:
+
+        ```bash
         gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
         ```
 
-        **Expected:** `rl-operator`; `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text; if `gh` reports a sign-in instead, an earlier job was not signed out: carry out sub-step 6 first); then `gh` prints a one-time code and asks to press Enter to open the browser. Press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen); if GitHub asks to confirm access, touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login (on screen; not in the manual). The scopes `gh` asks for by itself, "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." ([`gh auth login`](https://cli.github.com/manual/gh_auth_login)), include `repo`, which setting a repository's environment secret needs.
+        `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser. Press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, open `https://github.com/login/device`. If GitHub asks to sign in first, sign in as the operator's personal GitHub account: the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). Type the code from the terminal (type it rather than copy it, so the clipboard is not used), and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen); if GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login (on screen; not in the manual). A terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` may also print a warning that it stored the token in plain text ("If a credential store is not found or there is an issue using it gh will fallback to writing the token to a plain text file.", [`gh auth login`](https://cli.github.com/manual/gh_auth_login)): expected here, since the file is in `rl-operator`'s home folder, out of agents' reach, and sub-step 7 revokes the token. The scopes `gh` asks for by itself, "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`.", include `repo`, which setting a repository's environment secret needs.
 
-    3. **Let the operator's own terminal run `sudo`:** in the terminal from Part 2 (not the `rl-operator` terminal), in a block of its own, not logged, since `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login` ("Update the user's cached credentials, authenticating the user if necessary.", [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/), `-v`):
+    3. **Let the operator's own terminal run `sudo`:** in the terminal from Part 2 (not the `rl-operator` terminal), in a block of its own, not logged, since `sudo` asks for a touch of a YubiKey (`Please touch the device.`), then for the workstation login password (`[sudo] password for <user>:`, from the Bitwarden item `rl-onprem-ws01 - login`): "Update the user's cached credentials, authenticating the user if necessary." ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/), `-v`). The record is kept for this terminal only ("One time stamp record is used for each terminal", [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/), `timestamp_type`), for up to 15 minutes on this workstation (the build's default, unless `/etc/sudoers` sets another). Until sub-step 6 ends it, anything run in this terminal can use `sudo` without a touch: run only this step's blocks in it:
 
         ```bash
         sudo -v
         ```
 
-        **Expected:** the prompt `[sudo] password for <user>:`, then nothing.
+        **Expected:** `Please touch the device.`, then the prompt `[sudo] password for <user>:`, then nothing.
 
     4. **Set the secrets,** in the same terminal, with the Bitwarden CLI still unlocked; each value is checked before it is sent, since `bw` prints nothing when it is locked or in the wrong data folder, and `gh secret set` reads the value from standard input: "The value for the secret (reads from standard input if not specified)" ([`gh secret set`](https://cli.github.com/manual/gh_secret_set)):
 
@@ -198,11 +207,19 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
         sudo -iu rl-operator gh secret list --env renovate -R russetleaf/russetleaf-docs
         ```
 
-        **Expected:** `RENOVATE_APP_CLIENT_ID set`, `RENOVATE_APP_PRIVATE_KEY set`, then the list with both names, `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY`, each with the date it was updated. A `not set` line means the vault is locked or in the wrong data folder (Part 2, step 2's check), the item lacks that field, or `gh` in `rl-operator` is not signed in (sub-step 2). If `sudo` asks for the password again, the cached credentials of sub-step 3 have expired: type it.
+        **Expected:** `RENOVATE_APP_CLIENT_ID set`, `RENOVATE_APP_PRIVATE_KEY set`, then the list with both names, `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY`, each with the date it was updated. A `not set` line means the vault is locked or in the wrong data folder (Part 2, step 2's check), the item lacks that field, or `gh` in `rl-operator` is not signed in (sub-step 2). If `sudo` asks for the touch and the password again, the cached credentials of sub-step 3 have expired: give them.
 
     5. **Check the environment's secrets in the browser:** reload the `renovate` environment's page of step 1. **Expected:** under **Environment secrets**, the two names (that the page lists names and never values is an on-screen check).
 
-    6. **Sign `gh` out and check that nothing is stored,** in the `rl-operator` terminal; this revokes the token on GitHub, and no token is shown:
+    6. **End the operator's terminal's `sudo` record,** in the terminal from Part 2: "When used without a command, invalidates the user's cached credentials for the current session." ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/), `-k`):
+
+        ```bash
+        sudo -k
+        ```
+
+        **Expected:** no output. A later `sudo` in this terminal asks for the touch and the password again.
+
+    7. **Sign `gh` out and check that nothing is stored,** in the `rl-operator` terminal; this revokes the token on GitHub, and no token is shown:
 
         ```bash
         gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
@@ -283,4 +300,4 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Renovate: ["Configuration options"](https://docs.renovatebot.com/configuration-options/) (`schedule`, `osvVulnerabilityAlerts`, `minimumReleaseAge`, `automerge`, `platformCommit`, `customManagers`), checked 2026-11-30
 - GitHub: ["Automatically merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request), checked 2026-11-30
 - GitHub: ["Searching issues and pull requests"](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests) (`author:app/<name>`, `is:pr`, `is:open`), ["Reviewing proposed changes in a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/reviewing-proposed-changes-in-a-pull-request) (**Submit review**, **Approve**) and ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**), for Part 5, step 3, checked 2026-12-31
-- The browser steps and the `rl-operator` job that replaced the operator's `gh` commands (decision 11 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), answered D), checked 2026-12-31: GitHub's ["Modifying a GitHub App registration"](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration) (Part 1, step 1, and Part 2, step 4), ["Reviewing and modifying installed GitHub Apps"](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps) (**Third-party Access**, **GitHub Apps**, **Configure**, **Repository access**; Part 3), ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) and ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) (Part 4), ["Manually running a workflow"](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) and ["Viewing workflow run history"](https://docs.github.com/en/actions/how-tos/monitor-workflows/view-workflow-run-history) (Part 5, step 1), ["Managing auto-merge for pull requests in your repository"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository) (Part 6); the GitHub CLI's ["gh auth login"](https://cli.github.com/manual/gh_auth_login), ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) and ["gh secret set"](https://cli.github.com/manual/gh_secret_set); and the manual page [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/) (`-i` with a command, `-v`) <!-- style: allow -->
+- The browser steps and the by-hand `gh` job in `rl-operator` (decision 11 of the [agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), answered D), checked 2026-12-31: GitHub's ["Modifying a GitHub App registration"](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration) (Part 1, step 1), ["Generating a JSON Web Token (JWT) for a GitHub App"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app) (the app's IDs on its settings page; Part 2, step 4), ["Reviewing and modifying installed GitHub Apps"](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps) (**Third-party Access**, **GitHub Apps**, **Configure**, **Repository access**; Part 3), ["Managing environments for deployment"](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) and ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) (Part 4), ["Manually running a workflow"](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) and ["Viewing workflow run history"](https://docs.github.com/en/actions/how-tos/monitor-workflows/view-workflow-run-history) (Part 5, step 1), ["Managing auto-merge for pull requests in your repository"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository) (Part 6); the GitHub CLI's ["gh auth login"](https://cli.github.com/manual/gh_auth_login), ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) and ["gh secret set"](https://cli.github.com/manual/gh_secret_set); and the manual pages [sudo(8)](https://www.sudo.ws/docs/man/sudo.man/) (`-i` with a command, `-v`, `-k`) and [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/) (`timestamp_type` `tty`) <!-- style: allow -->

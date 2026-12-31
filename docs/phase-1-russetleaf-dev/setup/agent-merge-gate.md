@@ -182,7 +182,7 @@ The setup script creates the workstation account `rl-operator` (decision 2, answ
 
     **Expected:** `main` (if not, commit or stash that clone's work and switch it to `main` with `git -C ~/GitHub/russetleaf-docs switch main` and `git -C ~/GitHub/russetleaf-docs pull --ff-only`); `id: 'rl-operator': no such user`; `ls: cannot access '/usr/bin/gh': No such file or directory`; and `rl-agent-gh: NOT installed`. If `rl-operator`, `/usr/bin/gh` and `rl-agent-gh` all exist, the setup script has already run: go on with step 3.
 
-2. **Run the setup script.** `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
+2. **Run the setup script.** `sudo` asks for a touch of a YubiKey (`Please touch the device.`), then for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login` ([workstation YubiKey setup guide](workstation-yubikey.md), Part 2):
 
     ```bash
     ~/GitHub/russetleaf-docs/scripts/workstation/setup-ubuntu.sh
@@ -273,7 +273,7 @@ GitHub CLI's pages: [`gh auth logout`](https://cli.github.com/manual/gh_auth_log
 
 Carry out steps 1 to 7 each time a by-hand `gh` job is needed; nothing is stored between jobs. While the job runs, a terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` keeps the token in `~rl-operator/.config/gh/hosts.yml` (mode `0600`, in the `0750` home folder) until step 6 signs out and revokes it.
 
-1. **Open a terminal as `rl-operator`.** `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
+1. **Open a terminal as `rl-operator`.** `sudo` asks for a touch of a YubiKey (`Please touch the device.`), then for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login` ([workstation YubiKey setup guide](workstation-yubikey.md), Part 2):
 
     ```bash
     sudo -iu rl-operator
