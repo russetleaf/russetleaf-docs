@@ -364,6 +364,7 @@ function check_repo_tools() {
   check_repo_tool kubescape - required kubescape version
   check_repo_tool aws awscli required aws --version
   check_repo_tool promtool prometheus required promtool --version
+  check_repo_tool age - required age --version
   check_repo_tool k9s - optional k9s version --short
   check_repo_tool stern - optional stern --version
   check_repo_tool kubectx - optional kubectx --version

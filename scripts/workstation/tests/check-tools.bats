@@ -18,7 +18,7 @@ SYSTEM_TOOLS=(
 REPO_TOOLS=(
   tofu tflint terraform-docs infracost talosctl kubectl helm kustomize kind argocd
   kubeconform ct k6 cilium hubble kyverno cosign syft trivy rekor-cli hadolint
-  container-structure-test kubescape aws promtool
+  container-structure-test kubescape aws promtool age
 )
 
 ########################################
