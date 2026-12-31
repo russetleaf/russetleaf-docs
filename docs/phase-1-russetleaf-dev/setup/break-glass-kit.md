@@ -1,45 +1,72 @@
-# Setup guide: the break-glass kit and the GPG key
+# Setup guide: the break-glass kit and the backup key
 
-The step-by-step procedure for the **break-glass kit** (Phase 1 [step 0.1](../plan.md#step-01-accounts-tools-and-budget-alert)): the project's **GPG key**, the **printed copy** in the safe, and the **encrypted copy** in Google Drive and OneDrive. What the kit holds, and why, is in the [disaster recovery plan](../disaster-recovery.md#break-glass-kit); the choices behind this procedure are in the decision log (2026-11-05).
+The step-by-step procedure for the **break-glass kit** (Phase 1 [step 0.1](../plan.md#step-01-accounts-tools-and-budget-alert)): the project's **backup key** (an `age` key pair), the **printed copy** in the safe, and the **encrypted copy** in Google Drive and OneDrive. What the kit holds, and why, is in the [disaster recovery plan](../disaster-recovery.md#break-glass-kit); the choices behind this procedure are in the decision log (2026-11-05, and 2026-12-07 and 2026-12-20 for the backup key).
 
 The kit lives in three places, so that losing any two still leaves a way back in:
 
 | Copy | Where | Opened with | Covers |
 |---|---|---|---|
 | Working copy | Bitwarden | The master password and Bitwarden's two-step login | Day-to-day use |
-| Printed copy | The safe, with `yubikey-backup` and a USB stick holding the GPG key | Physical access to the safe | Losing Bitwarden access |
+| Printed copy | The safe, with `yubikey-backup` and a USB stick holding the backup key | Physical access to the safe | Losing Bitwarden access |
 | Encrypted copy | Google Drive and OneDrive | A **passphrase the operator memorizes**, kept out of Bitwarden and the cloud | Losing the safe and Bitwarden access together |
 
 The printed and encrypted copies hold only the **root credentials**: those that recover everything else. They are seven items from Bitwarden (listed in [Before starting](#before-starting)), plus Bitwarden's account email, two-step login recovery code and personal API key, which are kept out of the vault (the API key since 2026-12-27, decision log). Bitwarden's **master password** is not in the kit: like the kit passphrase, it is only memorized, so a stolen safe does not open the vault. Every other credential is reached through Bitwarden once it is open again, and, if Bitwarden itself is lost, from the encrypted export of the whole vault, renewed after every change and quarterly ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)). So the printed kit changes only when a root credential changes, and the rest of the vault is never printed. This is the usual practice for offline emergency credentials, such as AWS's for the root user's credentials.
 
-## The GPG key
+## The backup key
 
-The GPG key decrypts the backup copies in Cloudflare R2 ([step 2.5](../plan.md#step-25-disaster-recovery-copies)). The cluster holds only its public key. It is **not used for the copies in AWS**: those are encrypted with KMS keys, re-encrypted in the Backup account with that account's own keys, and protected by Object Lock, which already covers a compromised workload account; encrypting them with GPG as well would put this key in every routine restore and staging refresh ([ADR 1043](../adr/1043-database-encryption.md)). The R2 copy is outside AWS, where KMS cannot protect it, so GPG is its only encryption. The secret key is needed only for a restore or the quarterly drill, so it is **kept only in the kit**, never in the workstation's keyring:
+The backup key decrypts the backup copies in Cloudflare R2 ([step 2.5](../plan.md#step-25-disaster-recovery-copies)). It is an **`age` key pair with a post-quantum hybrid key** (ML-KEM-768 with X25519), made with `age` 1.4.0 or later, which replaced the GPG key before that key encrypted anything ([decision log](../plan.md#decision-log), 2026-12-07 and 2026-12-20; [cryptography inventory](../../security/cryptography.md)). The R2 copies hold every Secret and are kept where they could be recorded, so they need a post-quantum algorithm; `age`'s manual: "The post-quantum hybrid keys are secure against future quantum computers and are the recommended recipient type for most applications." Its public half, the **recipient** (a line starting `age1pq1`, about 1,960 characters long), is all the cluster holds. Its private half, the **identity** (a line starting `AGE-SECRET-KEY-PQ-1`), decrypts the copies.
 
-- a passphrase-protected **export** on the USB stick in the safe, and inside the encrypted kit in Google Drive and OneDrive;
-- a **`paperkey` printout** in the safe, in case the USB stick fails.
+The key is **not used for the copies in AWS**: those are encrypted with KMS keys, re-encrypted in the Backup account with that account's own keys, and protected by Object Lock, which already covers a compromised workload account; encrypting them with `age` as well would put this key in every routine restore and staging refresh ([ADR 1043](../adr/1043-database-encryption.md)). The R2 copy is outside AWS, where KMS cannot protect it, so `age` is its only encryption. The identity is needed only for a restore or the quarterly drill, so it is **kept only in the kit**, never on the workstation's disk or in the cluster ([disaster recovery plan](../disaster-recovery.md#break-glass-kit)):
 
-The USB stick itself is **not encrypted**. It holds the GPG key's three files, the two encrypted vault exports ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)) and the server network router's encrypted configuration backup ([server network setup guide](server-network.md#part-5-backups-and-bios-passwords)). The secret parts in the key's export and its `paperkey` file stay encrypted with the key's passphrase, since `gpg` exports a protected key as it is and `paperkey` copies those parts unchanged; the public key needs no protection; and the vault exports are encrypted with the memorized kit passphrase, like the cloud copies. The GPG key's passphrase is in the printed kit (in its Bitwarden item), so the safe is what protects the key's files on the stick, as it protects the printed passwords; the kit passphrase is never written down, so the vault exports stay protected even if the safe is stolen. Encrypting the whole stick would add a third secret to keep, and would stop it opening on any computer at hand, which is why it is exFAT.
+- **encrypted with its own passphrase** (`age --passphrase`) on the USB stick in the safe, and inside the encrypted kit in Google Drive and OneDrive;
+- the same encrypted file **printed** in the kit, about eight lines of text, in case the USB stick fails;
+- its **recipient and passphrase** in the Bitwarden item `age russetleaf - backups key`.
 
-For a restore or a drill, it is loaded into a keyring in memory (`/dev/shm`) and deleted afterwards ([Using the key](#using-the-key)). Its passphrase, kept in Bitwarden and in the kit, protects it while it is in use.
+`age`'s manual says of passphrase-protected identity files: "Note that passphrase-protected identity files are not necessary for most use cases, where access to the encrypted identity file implies access to the whole system." Here, access to the file does not give access to anything else: the USB stick leaves the safe for every drill and kit refresh, and holds nothing that opens the identity, so its passphrase keeps a lost or copied stick from giving away the key.
 
-Both of the operator's YubiKeys are Security Key NFC, which have no OpenPGP function, so neither can hold the key. Moving the key onto a **YubiKey 5 series** key later adds a PIN and a touch to every use, and changes nothing else ([Moving the key to a YubiKey later](#moving-the-key-to-a-yubikey-later)); it is [improvement I1-1](../improvements.md). Commits are signed with SSH, not this key ([workstation configuration](../plan.md#4-configuration)).
+The USB stick itself is **not encrypted**. It holds the identity and the recipient, the two encrypted vault exports ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)) and the server network router's encrypted configuration backup ([server network setup guide](server-network.md#part-5-backups-and-bios-passwords)). The identity stays encrypted with its passphrase; the recipient needs no protection; and the vault exports are encrypted with the memorized kit passphrase, like the cloud copies. The identity's passphrase is in the printed kit (in its Bitwarden item), so the safe is what protects the identity on the stick, as it protects the printed passwords; the kit passphrase is never written down, so the vault exports stay protected even if the safe is stolen. Encrypting the whole stick would add a third secret to keep, and would stop it opening on any computer at hand, which is why it is exFAT.
+
+For a restore or a drill, `age` reads the encrypted identity file as it is and decrypts it in memory after asking for its passphrase, so no plain copy of the identity is written ([Using the key](#using-the-key)).
+
+No YubiKey holds the key: moving a key onto a YubiKey ([improvement I1-1](../improvements.md)) was dropped with the move to `age` (decision log, 2026-12-07). Commits are signed with SSH, not this key ([workstation configuration](../plan.md#4-configuration)). The kit's encrypted copy and the vault exports stay encrypted with `gpg --symmetric` and the kit passphrase, which the move to `age` does not affect (decision log, 2026-12-07).
+
+## Pending decision: how often the backup key is replaced
+
+> [!IMPORTANT]
+> This decision is pending the operator. Until it is answered, the key is replaced only on the events in [Replacing the backup key](#replacing-the-backup-key), and [ADR 1061](../adr/1061-credential-rotation.md) shows its interval as pending.
+
+**Decision 1 of 1: how often the backup key is replaced.**
+
+**The problem:** the GPG key this guide used to describe expired after two years, and [ADR 1061](../adr/1061-credential-rotation.md) set its interval as "Its expiry is extended every 2 years (the key itself is kept, so existing backups still decrypt)". An `age` key has no expiry: `age-keygen`'s manual lists only the options `-pq=false`, `-o` and `-y`, none of them a lifetime. So that interval no longer applies, and the ADR's rule that "Machine credentials are rotated on a schedule" needs an interval for the new key, or a recorded departure. Replacing the key means a new recipient in the cluster's backup job, a reprinted kit, and the old identity kept until the last R2 copy encrypted to it has expired (35 days).
+
+**The standard:**
+
+- NIST SP 800-57 Part 1 Rev. 5, *Recommendation for Key Management* (<https://doi.org/10.6028/NIST.SP.800-57pt1r5>), section 5.3.6, on the private key-transport key: "The cryptoperiod of the private key is the length of time during which any keys encrypted by the corresponding public key-transport key need to be decrypted." and "a cryptoperiod of no more than two years is recommended for a private key-transport key." On the public key-transport key: "a recommendation for the cryptoperiod is no more than one or two years." Table 1 gives "Private Key Transport Key < 2 years", "Public Key Transport Key 1 to 2 years", and "1 to 2 years" for both the private and the public static key-agreement key. `age` encrypts each file's key to the recipient with HPKE, whose KEM is "MLKEM768-X25519" ([age specification](https://github.com/C2SP/C2SP/blob/main/age.md), "mlkem768x25519 recipient stanza"), so the identity is a long-term private key of either kind, and both figures apply.
+- The vendor: no vendor guidance found on how long an `age` key is used; the pages searched were the [age README](https://github.com/FiloSottile/age), the [`age(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age.1.ronn) and [`age-keygen(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-keygen.1.ronn) manuals at v1.4.0, and the SOPS page on [age identities](https://getsops.io/docs/usage/identities/age/), a comparable tool that keeps its `age` keys in a file and gives no interval either.
+
+**Options:**
+
+- **A: replace the key every year.** What gets built: the procedure in [Replacing the backup key](#replacing-the-backup-key), run yearly; a desktop reminder pair `rl-reminder-rotate-backups-key` two weeks before it is due ([ADR 1061](../adr/1061-credential-rotation.md)'s update of 2026-12-25: "Each scheduled rotation that no provider warns of also has a desktop reminder two weeks before it is due"), built at step 2.5 with the key; the ADR's row set to yearly. Cost: about 1 hour at step 2.5, then about 2 hours a year (a new key, the recipient in the cluster, a reprinted kit, the retired key deleted 35 days later); no money. Risk: each replacement touches the restore path once a year, which Part 1's test and the quarterly drill check. Leaves for later: nothing. Departure: none; the recipient is used for at most a year and the identity for a year and 35 days, within every figure in Table 1.
+- **B: replace the key every two years.** What gets built: as A, every two years. Cost: about 1 hour at step 2.5, then about 2 hours every two years; no money. Risk: as A, half as often. Leaves for later: nothing. Departure: the identity is kept for two years and 35 days, beyond SP 800-57's "no more than two years" for a private key-transport key by the 35 days its last copies are kept; within the 1 to 2 years for the public key and for static key-agreement keys.
+- **C: replace the key only on events** (a suspected exposure, by the [break-glass kit compromise runbook](../../runbooks/break-glass-kit-compromise.md)). What gets built: [ADR 1061](../adr/1061-credential-rotation.md)'s row set to "on events", recorded as a controlled departure. Cost: about 15 minutes; no money. Risk: the key has no cryptoperiod, so a copy of the identity taken unnoticed decrypts every R2 copy made afterwards for as long as the key is used. Leaves for later: nothing. Departure: SP 800-57's cryptoperiods, and the ADR's rule for machine credentials; the limits that remain are that the identity is kept offline in the kit, encrypted with its passphrase, and decrypted only in memory for a restore or a drill.
+
+**Recommendation: A.** It is the only option within every cryptoperiod SP 800-57 recommends for the key's two possible kinds, and it puts the key on the same yearly cycle as the project's other keys in [ADR 1061](../adr/1061-credential-rotation.md), so one reminder habit covers them. Its cost is small because the R2 copies expire after 35 days, so a retired identity is kept only that long.
 
 ## Before starting
 
 Have these ready:
 
-- **The workstation**, set up with [`setup-ubuntu.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh), which installs `gnupg` and `paperkey`.
+- **The workstation**, set up with [`setup-ubuntu.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh), which installs `gnupg` (the kit's and the vault exports' encryption) and mise, with this repo cloned at `~/GitHub/russetleaf-docs`. **`age` comes from mise:** this repo's `.mise.toml` pins `age` 1.4.0 (decision log, 2026-12-20), which mise installs in the clone and Renovate keeps current; Ubuntu 24.04's own `age` package is 1.1.1, which has no post-quantum keys ("Support for post-quantum keys is built into age v1.3.0 and later", [age README](https://github.com/FiloSottile/age)).
 - **The project's Bitwarden account open,** with the kit's seven items, as text in each item's fields or notes (not as attachments, which the kit cannot read). The generator in Part 2 finds them by these names, so each item is named exactly so (capitals aside); what each is for is in the [disaster recovery plan](../disaster-recovery.md#break-glass-kit). Three of them are in the `Shared accounts` collection of the project's organization ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden)):
+    - `age russetleaf - backups key`
     - `AWS russetleaf-management - root login`
     - `Google personal - operator login`
     - `Google Workspace russetleaf - operator login`
     - `Google Workspace russetleaf - super admin login` (the Workspace super administrator; decision log, 2026-12-27)
     - `Microsoft personal - operator login`
-    - `GnuPG russetleaf - backups key`
     - `YubiKeys - PINs`
 
-    Part 1 adds the **Note** item for the GPG key, `GnuPG russetleaf - backups key`, with its passphrase in a hidden field and its fingerprint in a text field, and the public key in the notes.
+    Part 1 adds the **Note** item for the backup key, `age russetleaf - backups key`, with the identity's passphrase in a hidden field and the recipient in the notes.
 - **The Bitwarden CLI (`bw`) signed in** with the account's personal API key, since the CLI cannot use a security key: in the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the master password) shows the `client_id` and `client_secret`, which are never saved in the vault: the kit holds their only copy (Part 2, step 2; [account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden), step 3); run `bw login --apikey` in the project's CLI data folder (set up below) and paste them from that page when asked ([workstation configuration](../plan.md#4-configuration)). `bw status` then shows `locked` and the Workspace address.
 - **A USB stick** for the safe, used for nothing else, formatted as **exFAT** (which Linux, Windows and macOS all read and write, so any computer at hand can open it years later) and named **`RL-KIT`**. Formatting erases the stick. Disks offers exFAT once `exfatprogs` is installed, which the setup script does.
     1. Open **Disks**: press the Super key (the Windows-logo key), type `Disks`, and press **Enter**.
@@ -57,7 +84,7 @@ Have these ready:
 - **Sign-ins to Google Drive and OneDrive:** the personal Google Account's Drive and the personal Microsoft account, in the Firefox profile `personal` ([workstation install guide, Part 7](workstation-install.md#part-7-two-firefox-profiles)), never in the project's profile. The Workspace account's Drive is not used: that account depends on russetleaf.dev and on credentials the kit itself holds, so it can be out of reach in exactly the cases the kit is for, and as the project's sign-in everywhere it is the account most exposed to attack; a third copy would also be one more to replace at every refresh.
 - **The kit passphrase:** generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with Bitwarden's generator (six words, separated by `-`, capitalized, with a number) **without saving it**, and memorize it. It is written down nowhere except, optionally, a sealed copy with a trusted person. Everything in the encrypted copy depends on remembering it, so the 6-monthly check below tests it.
 
-The first line points `bw` at the project's account rather than any personal one. All secret files, and the keyring the key is created in, are made in memory (`/dev/shm`), so they never reach the disk, and they are deleted at the end. Every later block uses what this block sets, so it is copied on its own and not logged (a logged block runs in a child shell, whose variables do not last); each later block that runs `bw` also sets the data folder itself:
+The first line points `bw` at the project's account rather than any personal one. All secret files, and the GnuPG folder that `gpg --symmetric` uses for the kit, are made in memory (`/dev/shm`), so they never reach the disk, and they are deleted at the end. The last line moves into the clone, where mise puts the pinned `age` on the `PATH`. Every later block uses what this block sets, so it is copied on its own and not logged (a logged block runs in a child shell, whose variables do not last); each later block that runs `bw` also sets the data folder itself:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -65,45 +92,67 @@ RL_KIT=/dev/shm/rl-kit
 mkdir -m 700 "${RL_KIT}"
 export GNUPGHOME="${RL_KIT}/gnupg"
 mkdir -m 700 "${GNUPGHOME}"
+cd ~/GitHub/russetleaf-docs
 ```
 
-## Part 1: Create the GPG key
+Then check that the pinned `age` is installed and the one in use:
 
-1. **Create the key:** a primary key for certifying (it renews the key's expiry) and an encryption subkey, both expiring after two years. First create the item in Bitwarden: **New → Note**, named `GnuPG russetleaf - backups key`, then generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number) and in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `GnuPG russetleaf - backups key`; exactly one item is found, with the custom field `Passphrase` filled. It **works** when `gpg` accepts it, copied from the item, below, and step 3's test decryption succeeds with it. When `gpg` asks for the key's passphrase (twice, in a passphrase window), paste it from the item.
+```bash
+mise install age
+mise current age
+mise which age
+```
 
-    ```bash
-    gpg --quick-generate-key "RussetLeaf backups" ed25519 cert 2y
-    FPR="$(gpg --list-keys --with-colons "RussetLeaf backups" | awk -F: '/^fpr/ {print $10; exit}')"
-    gpg --quick-add-key "${FPR}" cv25519 encr 2y
-    echo "${FPR}"    # add to the item as a Text custom field named Fingerprint
-    ```
+**Expected:** `mise current age` prints `1.4.0` (or the later version Renovate has since pinned in `.mise.toml`), and `mise which age` prints a path under `~/.local/share/mise/installs/age/` with that version in it. `mise install age` installs it first if the daily `rl-mise-install.timer` has not yet done so. If `mise which age` reports an error, the clone's `.mise.toml` is not trusted: run `mise trust` in the clone, then this block again.
 
-2. **Export it;** this block and the next find the key's fingerprint again themselves, since a logged block's variables do not reach the next one:
+## Part 1: Create the backup key
 
-    ```bash
-    FPR="$(gpg --list-keys --with-colons "RussetLeaf backups" | awk -F: '/^fpr/ {print $10; exit}')"
-    gpg --armor --export "${FPR}" >"${RL_KIT}/gpg-public-key.asc"
-    gpg --armor --export-secret-keys "${FPR}" >"${RL_KIT}/gpg-secret-key.asc"
-    gpg --export-secret-keys "${FPR}" | paperkey --output "${RL_KIT}/gpg-paperkey.txt"
-    ```
+1. **Create the Bitwarden item:** in the Bitwarden desktop app, **New → Note**, named `age russetleaf - backups key`. Generate a [passphrase](account-sign-in.md#generated-passwords-and-passphrases) with the generator (six words, separated by `-`, capitalized, with a number); in the item's **Custom fields** section, select **Add field** and add a field of type **Hidden**, with the **Name** `Passphrase` and the passphrase as its **Value**, and save. **Check the item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)): with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), search for `age russetleaf - backups key`; exactly one item is found, with the custom field `Passphrase` filled. It **works** when step 4's test decryption succeeds with the passphrase copied from the item; step 6 checks the finished item with the CLI.
 
-    The export stays protected by the key's passphrase. The `paperkey` file holds only the secret parts, so restoring from it also needs the public key, which is kept with it.
-
-3. **Test the export** in a second scratch keyring, so a bad backup is found now rather than in a disaster:
+2. **Generate the key pair** in memory: `age-keygen` writes the identity to a file (the manual: "If <OUTPUT> already exists, it is not overwritten"), and `-y` writes its recipient to a second file:
 
     ```bash
-    FPR="$(gpg --list-keys --with-colons "RussetLeaf backups" | awk -F: '/^fpr/ {print $10; exit}')"
-    test_home="$(mktemp -d -p /dev/shm)"
-    gpg --homedir "${test_home}" --import "${RL_KIT}/gpg-secret-key.asc"
-    echo "backup test" | gpg --homedir "${test_home}" --trust-model always --encrypt --recipient "${FPR}" |
-      gpg --homedir "${test_home}" --decrypt
-    gpgconf --homedir "${test_home}" --kill gpg-agent
-    rm -rf "${test_home}"
+    RL_KIT=/dev/shm/rl-kit
+    age-keygen -o "${RL_KIT}/age-identity.txt"
+    age-keygen -y -o "${RL_KIT}/age-recipient.txt" "${RL_KIT}/age-identity.txt"
+    grep -c '^AGE-SECRET-KEY-PQ-1' "${RL_KIT}/age-identity.txt"
+    grep -c '^age1pq1' "${RL_KIT}/age-recipient.txt"
     ```
 
-    The decryption prints `backup test` after asking for the key's passphrase.
+    **Expected:** `Public key: age1pq1` followed by a long line of letters and digits (the manual: "If the output is not going to a terminal, `age-keygen` prints the public key to standard error"), then `1` and `1`: one post-quantum identity and one post-quantum recipient. A line starting `AGE-SECRET-KEY-1` or a recipient starting `age1` without `pq1` would be a traditional key, which `age-keygen` makes only with `-pq=false`; if either count is `0`, check `mise current age` again (Before starting).
 
-4. **Save the public key in Bitwarden:** paste the contents of `gpg-public-key.asc` (`cat "${RL_KIT}/gpg-public-key.asc"`) into the notes of `GnuPG russetleaf - backups key`, and save. Step 2.5 gives it to the cluster's backup job. **Check the finished item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). First check the CLI, read-only, in the project's data folder:
+3. **Encrypt the identity with its passphrase,** in a block of its own, not logged, since `age` asks for the passphrase in the terminal. Only the identity line is encrypted, without the comments `age-keygen` adds (the recipient among them), so the encrypted file stays short enough to print and type back; `--armor` writes it as text:
+
+    ```bash
+    grep '^AGE-SECRET-KEY-PQ-1' "${RL_KIT}/age-identity.txt" | age --passphrase --armor --output "${RL_KIT}/age-identity.txt.age"
+    ```
+
+    `age` asks `Enter passphrase (leave empty to autogenerate a secure one):`, then `Confirm passphrase:` (the prompts in `age`'s source, [`cmd/age/age.go`](https://github.com/FiloSottile/age/blob/v1.4.0/cmd/age/age.go)): paste, each time, the **Passphrase** field of `age russetleaf - backups key`, copied from the Bitwarden app. Never press **Enter** on an empty prompt: `age` would make up a passphrase of its own and print it. Then clear the clipboard:
+
+    ```bash
+    wl-copy --clear && echo "clipboard cleared"
+    ```
+
+    **Expected:** nothing after the two prompts, then `clipboard cleared`. `head -n 1 "${RL_KIT}/age-identity.txt.age"` prints `-----BEGIN AGE ENCRYPTED FILE-----` (the manual: "`age` armor is a strict version of PEM with type `AGE ENCRYPTED FILE`"). If `age` prints `passphrases didn't match`, run the block again.
+
+4. **Test the encrypted identity,** so a bad copy is found now rather than in a disaster: encrypt a test line to the recipient, and decrypt it with the encrypted identity file, in a block of its own, not logged, since `age` asks for the identity's passphrase:
+
+    ```bash
+    printf 'backup test\n' | age --encrypt -R "${RL_KIT}/age-recipient.txt" | age --decrypt -i "${RL_KIT}/age-identity.txt.age"
+    ```
+
+    `age` asks `Enter passphrase for identity file "/dev/shm/rl-kit/age-identity.txt.age":` (its source, [`cmd/age/parse.go`](https://github.com/FiloSottile/age/blob/v1.4.0/cmd/age/parse.go)): paste the **Passphrase** field of `age russetleaf - backups key` again, then clear the clipboard with `wl-copy --clear`. **Expected:** `backup test`. This shows the identity, its passphrase and the recipient belong together; the manual: "If an identity file passed to `-i` is a passphrase encrypted age file, it will be automatically decrypted" ([age README](https://github.com/FiloSottile/age)).
+
+5. **Save the recipient in Bitwarden:** put it on the clipboard (it is public, so the clipboard is safe for it):
+
+    ```bash
+    RL_KIT=/dev/shm/rl-kit
+    wl-copy <"${RL_KIT}/age-recipient.txt" && echo "recipient on the clipboard"
+    ```
+
+    **Expected:** `recipient on the clipboard`. In the Bitwarden desktop app, edit `age russetleaf - backups key`, paste it into **Notes**, and save. Step 2.5 gives it to the cluster's backup job.
+
+6. **Check the finished item** ([check of a new Bitwarden item](account-sign-in.md#checking-a-new-bitwarden-item)). First check the CLI, read-only, in the project's data folder:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -121,24 +170,25 @@ mkdir -m 700 "${GNUPGHOME}"
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    n='GnuPG russetleaf - backups key'
+    RL_KIT=/dev/shm/rl-kit
+    n='age russetleaf - backups key'
     bw sync
     bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
-    [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .notes')" = "$(cat "${RL_KIT}/gpg-public-key.asc")" ] \
-      && echo "Public key matches the export" || echo "Public key differs from the export"
+    [ "$(bw list items --search "${n}" | jq -r --arg n "${n}" '.[] | select(.name == $n) | .notes')" = "$(cat "${RL_KIT}/age-recipient.txt")" ] \
+      && echo "Recipient matches the key" || echo "Recipient differs from the key"
     ```
 
-    Expected: `Syncing complete.`, then `1 item(s) named GnuPG russetleaf - backups key`, then `notes: set` and `fields: Passphrase, Fingerprint`, then `Public key matches the export`, which shows the saved public key **works** as the exported one. The CLI stays unlocked for Part 2, in the same terminal; Part 4, step 6 locks it.
-5. **Close the keyring in memory,** so the key exists only as the export, in a block of its own, not logged, since `unset` must act on the terminal itself:
+    Expected: `Syncing complete.`, then `1 item(s) named age russetleaf - backups key`, then `notes: set` and `fields: Passphrase`, then `Recipient matches the key`, which shows the saved recipient **works** as the key's own. On `Recipient differs from the key`, paste the recipient into the notes again (step 5), with nothing before or after it. The CLI stays unlocked for Part 2, in the same terminal; Part 4, step 6 locks it.
+
+7. **Delete the plain identity,** so the key exists only encrypted with its passphrase:
 
     ```bash
-    gpgconf --kill gpg-agent
-    rm -rf "${GNUPGHOME}"
-    unset GNUPGHOME
-    ls -d "${RL_KIT}/gnupg" 2>/dev/null || echo "keyring in memory deleted"
+    RL_KIT=/dev/shm/rl-kit
+    rm "${RL_KIT}/age-identity.txt"
+    ls "${RL_KIT}"
     ```
 
-    **Expected:** `keyring in memory deleted`, and nothing else.
+    **Expected:** `age-identity.txt.age`, `age-recipient.txt` and `gnupg`, and no `age-identity.txt`.
 
 ## Part 2: The kit file and the printed copy
 
@@ -163,8 +213,9 @@ The kit file is generated from Bitwarden rather than typed, so every password an
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync
-    kit_items='["AWS russetleaf-management - root login", "Google personal - operator login", "Google Workspace russetleaf - operator login",
-      "Google Workspace russetleaf - super admin login", "Microsoft personal - operator login", "GnuPG russetleaf - backups key", "YubiKeys - PINs"]'
+    kit_items='["age russetleaf - backups key", "AWS russetleaf-management - root login", "Google personal - operator login",
+      "Google Workspace russetleaf - operator login", "Google Workspace russetleaf - super admin login", "Microsoft personal - operator login",
+      "YubiKeys - PINs"]'
     bw list items \
       | jq --argjson names "${kit_items}" \
         '($names | map(ascii_downcase)) as $want | [.[] | select((.name | ascii_downcase) as $n | $want | index($n))]' \
@@ -245,43 +296,55 @@ The kit file is generated from Bitwarden rather than typed, so every password an
 
     **The master password is not added.** The recovery code replaces only the second factor (the YubiKeys); the master password is needed with it, and Bitwarden cannot recover or reset it (its encryption is zero-knowledge). Keeping it only in memory, like the kit passphrase, means a stolen safe gives the thief the recovery code but not the vault. If it is forgotten, the vault is rebuilt in a new Bitwarden account from the latest encrypted vault export ([Part 4](#part-4-the-encrypted-export-of-the-bitwarden-vault)), opened with the kit passphrase, so the two memorized secrets are kept **different**, and only forgetting both loses the vault. The 6-monthly check below confirms both.
 
-3. **Print** the kit file, the `paperkey` file and the public key, on a printer connected by USB or on the main network, straight from memory: `lpstat -p` lists the printers, then
+3. **Append the encrypted identity** to the kit file, so the printed kit is its paper copy and the encrypted kit holds it too. It is about eight lines, so it is printed whole; the recipient is already in the file, in the notes of `age russetleaf - backups key`:
 
     ```bash
-    lp -d <printer> "${RL_KIT}/kit.txt" "${RL_KIT}/gpg-paperkey.txt" "${RL_KIT}/gpg-public-key.asc"
+    RL_KIT=/dev/shm/rl-kit
+    {
+      printf '\nThe backup key: the age identity, encrypted with the Passphrase of "age russetleaf - backups key"\n'
+      cat "${RL_KIT}/age-identity.txt.age"
+    } >>"${RL_KIT}/kit.txt"
+    grep -c -- '-----BEGIN AGE ENCRYPTED FILE-----' "${RL_KIT}/kit.txt"
+    tail -n 1 "${RL_KIT}/kit.txt"
     ```
 
-    The kit file carries the date it was generated on its first page.
-4. **Append the GPG key's exports** to the kit file, for the encrypted copy (Part 3), after printing, so the long secret key export is not printed (the `paperkey` printout is its paper form):
+    **Expected:** `1`, then `-----END AGE ENCRYPTED FILE-----`.
+
+4. **Print** the kit file on a printer connected by USB or on the main network, straight from memory: `lpstat -p` lists the printers, then
 
     ```bash
-    cat "${RL_KIT}/gpg-public-key.asc" "${RL_KIT}/gpg-secret-key.asc" >>"${RL_KIT}/kit.txt"
+    lp -d <printer> "${RL_KIT}/kit.txt"
     ```
 
-5. **Copy to the USB stick** `gpg-public-key.asc`, `gpg-secret-key.asc` and `gpg-paperkey.txt`, check the copies, and unmount the stick, which also finishes writing to it, before removing it:
+    **Expected:** `request id is <printer>-<number> (1 file(s))`, and the pages printed. The kit file carries the date it was generated on its first page, and the encrypted identity on its last.
+
+5. **Copy to the USB stick** `age-identity.txt.age` and `age-recipient.txt`, check the copies, and unmount the stick, which also finishes writing to it, before removing it:
 
     ```bash
+    RL_KIT=/dev/shm/rl-kit
     kit_usb="/media/${USER}/RL-KIT"
-    cp "${RL_KIT}"/gpg-{public-key.asc,secret-key.asc,paperkey.txt} "${kit_usb}/"
-    for f in gpg-public-key.asc gpg-secret-key.asc gpg-paperkey.txt; do
+    cp "${RL_KIT}"/age-{identity.txt.age,recipient.txt} "${kit_usb}/"
+    for f in age-identity.txt.age age-recipient.txt; do
       cmp "${RL_KIT}/${f}" "${kit_usb}/${f}" && echo "${f}: copied"
     done
     udisksctl unmount --block-device "$(findmnt -no SOURCE "${kit_usb}")"
     ```
 
-    Each file is reported as copied, and `udisksctl` reports the stick unmounted. If it reports `target is busy`, a program still has the stick open, most often **Files**, which keeps running in the background after its windows close: `fuser -vm "${kit_usb}"` names the program. For Files, select the eject button next to **RL-KIT** in the Files sidebar, which unmounts the stick, or quit Files with `nautilus -q` and run the `udisksctl` line again.
+    **Expected:** each file reported as copied, and `udisksctl` reporting the stick unmounted. If it reports `target is busy`, a program still has the stick open, most often **Files**, which keeps running in the background after its windows close: `fuser -vm "${kit_usb}"` names the program. For Files, select the eject button next to **RL-KIT** in the Files sidebar, which unmounts the stick, or quit Files with `nautilus -q` and run the `udisksctl` line again.
 6. **Put in the safe:** the printed pages and `yubikey-backup`; the USB stick follows at the end of Part 4, which adds the vault exports to it. The safe then holds the AWS root password and an MFA device together, which is accepted for a safe (decision log, 2026-11-05).
 
 ## Part 3: The encrypted copy in Google Drive and OneDrive
 
-1. **Encrypt the kit file with the memorized passphrase,** using AES-256 and a slow passphrase hash, which makes guessing the passphrase from a stolen copy expensive:
+1. **Encrypt the kit file with the memorized passphrase,** using AES-256 and a slow passphrase hash, which makes guessing the passphrase from a stolen copy expensive. `gpg` asks for the kit passphrase, twice, in a passphrase window: type it from memory.
 
     ```bash
     gpg --symmetric --cipher-algo AES256 --s2k-digest-algo SHA512 --s2k-count 65011712 \
       --output "${RL_KIT}/russetleaf-break-glass-kit.txt.gpg" "${RL_KIT}/kit.txt"
     ```
 
-2. **Prove the passphrase,** after clearing the passphrase that `gpg-agent` has just cached (otherwise the test proves nothing):
+    **Expected:** on a first build, `gpg: keybox '/dev/shm/rl-kit/gnupg/pubring.kbx' created`, since the GnuPG folder in memory is new; then no other output, and the file `russetleaf-break-glass-kit.txt.gpg` in `/dev/shm/rl-kit`.
+
+2. **Prove the passphrase,** after clearing the passphrase that `gpg-agent` has just cached (otherwise the test proves nothing); `gpg` asks for the kit passphrase in a passphrase window, typed from memory:
 
     ```bash
     gpgconf --reload gpg-agent
@@ -385,41 +448,37 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
     unset GNUPGHOME
     ```
 
-    **Expected:** `Your vault is locked.`, and nothing else. `gpgconf --kill gpg-agent` stops the agent of whichever keyring `GNUPGHOME` names at that moment, which clears the kit passphrase it cached during Parts 3 and 4. On a first build, Part 1, step 5 has already unset `GNUPGHOME`, so this is the workstation's own agent. The kit refresh and the 6-monthly check below start from the setup lines in "Before starting" and never run Part 1, so there `GNUPGHOME` still names `${RL_KIT}/gnupg`: the agent stopped is the kit's, and the `unset GNUPGHOME` after the folder is deleted keeps later `gpg` commands in this terminal off a folder that no longer exists. The next `gpg` command starts a new agent either way.
+    **Expected:** `Your vault is locked.`, and nothing else. `GNUPGHOME` still names the GnuPG folder in memory that the setup lines in [Before starting](#before-starting) made, so `gpgconf --kill gpg-agent` stops that folder's agent, which clears the kit passphrase it cached during Parts 3 and 4; the `unset GNUPGHOME` after the folder is deleted keeps later `gpg` commands in this terminal off a folder that no longer exists.
 
 **Reading the exports without Bitwarden:** on any computer with GnuPG, decrypt each into memory (`gpg --output /dev/shm/vault.json --decrypt russetleaf-vault-export.json.gpg`), read the entries with a text editor or `jq` (for example `jq '.items[] | {name, login}' /dev/shm/vault.json`), and delete the file when done. The same file imports into a new password manager that reads Bitwarden's JSON format, Bitwarden included.
 
 ## Checks
 
-- [ ] The secret key export decrypted a test message in a scratch keyring (Part 1, step 3).
-- [ ] With `FPR` set to the key's fingerprint, `gpg --list-secret-keys "${FPR}"` in the workstation's own keyring finds **no** key.
+- [ ] The encrypted identity, opened with the passphrase from `age russetleaf - backups key`, decrypted a test line encrypted to the recipient (Part 1, step 4).
+- [ ] No plain identity is left: `age-identity.txt` was deleted from memory (Part 1, step 7), and `/dev/shm/rl-kit` no longer exists (Part 4, step 6).
 - [ ] The encrypted kit decrypts with the memorized passphrase after `gpgconf --reload gpg-agent` (Part 3, step 2), and the copies **downloaded from Google Drive** and **from OneDrive** are identical to it (Part 3, step 4).
-- [ ] The kit file holds the seven items and Bitwarden's four lines (the account email, the recovery code and the API key's `client_id` and `client_secret`; no master password), and nothing else from the vault (Part 2, steps 1 and 2); the kit's copy of the API key signs in (Part 2, step 2); the vault has no item holding the API key, and none in its trash: `bw list items --search Bitwarden | jq '[.[] | select(.name | test("api key"; "i"))] | length'`, and the same with `--trash` after `items`, both print `0`.
-- [ ] The safe holds the printed pages, the `paperkey` printout, the USB stick and `yubikey-backup`.
-- [ ] Bitwarden holds the GPG key's fingerprint, passphrase and public key.
+- [ ] The kit file holds the seven items, Bitwarden's four lines (the account email, the recovery code and the API key's `client_id` and `client_secret`; no master password) and the encrypted identity, and nothing else from the vault (Part 2, steps 1 to 3); the kit's copy of the API key signs in (Part 2, step 2); the vault has no item holding the API key, and none in its trash: `bw list items --search Bitwarden | jq '[.[] | select(.name | test("api key"; "i"))] | length'`, and the same with `--trash` after `items`, both print `0`.
+- [ ] The safe holds the printed pages, with the encrypted identity on the last one, the USB stick (with `age-identity.txt.age`, `age-recipient.txt` and the two vault exports) and `yubikey-backup`.
+- [ ] Bitwarden holds the identity's passphrase and the recipient, in `age russetleaf - backups key`, and the recipient matches the key (Part 1, step 6).
 - [ ] Both exports (the vault and the `Shared accounts` collection) decrypt with the memorized passphrase after `gpgconf --reload gpg-agent`, and their item counts add up to the number `bw` lists (Part 4, step 4); the copies downloaded from Google Drive and OneDrive are identical to them, and copies are on the USB stick.
-- [ ] `/dev/shm/rl-kit` no longer exists.
 
 ## Using the key
 
-For a restore from Cloudflare R2 or the quarterly drill, load the key from the USB stick (or from the encrypted kit) into a keyring in memory, decrypt, then delete the keyring:
+For a restore from Cloudflare R2 or the quarterly drill, decrypt with the encrypted identity on the USB stick: `age` decrypts the identity in memory, so no plain copy is written. On the workstation, run it in the clone (`cd ~/GitHub/russetleaf-docs`), where mise provides the pinned `age`; on another computer, use `age` 1.3.0 or later, from its pre-built binaries ("On Windows, Linux, macOS, and FreeBSD you can use the pre-built binaries", [age README](https://github.com/FiloSottile/age)), since older versions have no post-quantum keys. With `<copy>` standing for the downloaded file's name without `.age`:
 
 ```bash
-export GNUPGHOME="$(mktemp -d -p /dev/shm)"
-gpg --import /media/"${USER}"/RL-KIT/gpg-secret-key.asc
-gpg --output mariadb-dump.sql.gz --decrypt mariadb-dump.sql.gz.gpg
-gpgconf --kill gpg-agent
-rm -rf "${GNUPGHOME}"
-unset GNUPGHOME
+age --decrypt -i "/media/${USER}/RL-KIT/age-identity.txt.age" -o <copy> <copy>.age
 ```
+
+`age` asks `Enter passphrase for identity file "/media/<user>/RL-KIT/age-identity.txt.age":`: paste the **Passphrase** field of `age russetleaf - backups key`, then clear the clipboard with `wl-copy --clear`. **Expected:** no output, and the decrypted `<copy>` next to the downloaded file; `age` "will exit 0 if and only if encryption or decryption are successful for the full length of the input" (its manual). If the USB stick is not at hand, take the encrypted identity from the encrypted kit (the block from `-----BEGIN AGE ENCRYPTED FILE-----` to `-----END AGE ENCRYPTED FILE-----` at its end), saved to a file in `/dev/shm`, and give that file to `-i`.
 
 Put the USB stick back in the safe afterwards.
 
 ## Keeping the kit current
 
 - **When a kit item changes** (one of the seven items, or Bitwarden's recovery code or API key: for example a replaced YubiKey's PIN, a used or regenerated backup code, a rotated API key; [ADR 1061](../adr/1061-credential-rotation.md)): update Bitwarden when the change is to one of the seven items, then refresh the whole kit in one sitting (a new recovery code or API key goes straight into the kit file at Part 2, step 2):
-    1. Run the setup lines in [Before starting](#before-starting), plug in the USB stick, and copy the GPG key's three exports from it into memory, since Part 2 prints them and appends them to the kit file: `cp "/media/${USER}/RL-KIT"/gpg-{public-key.asc,secret-key.asc,paperkey.txt} "${RL_KIT}/"`.
-    2. Repeat Part 2, steps 1 to 4 (Part 2, step 5 is skipped, as the stick already holds the key's exports), and Part 3, steps 1 and 2.
+    1. Run the setup lines in [Before starting](#before-starting), plug in the USB stick, and copy the encrypted identity and the recipient from it into memory, since Part 2 appends the identity to the kit file: `cp "/media/${USER}/RL-KIT"/age-{identity.txt.age,recipient.txt} "${RL_KIT}/"`.
+    2. Repeat Part 2, steps 1 to 4 (Part 2, step 5 is skipped, as the stick already holds the key), and Part 3, steps 1 and 2.
     3. Make a new vault export (Part 4, steps 1 to 4), so the kit and the exports are replaced together.
     4. Replace the three files (the kit and both exports) in both cloud folders in one pass (see **Replacing a cloud copy** below), and check the six downloaded copies as in Part 3, step 4.
     5. Copy the exports to the USB stick and clean up (Part 4, steps 5 and 6), then replace the printed pages in the safe and shred the old ones.
@@ -429,7 +488,13 @@ Put the USB stick back in the safe afterwards.
 - **Replacing a cloud copy** (a refreshed kit, new vault exports, a new router configuration backup): **delete the old file first**, then upload the new one, since uploading over a file can keep the old one as an earlier version; then delete the old file from the trash too, where both services otherwise keep it for 30 days, so a superseded copy does not linger:
     - **Google Drive** (`drive.google.com`): in the folder, select the file and delete it; then **Trash** in the left panel, select the file, and **Delete forever** (**Empty trash** deletes everything in the trash).
     - **OneDrive** (`onedrive.live.com`): in the folder, select the file and delete it; then **Recycle bin** in the left navigation, select the file, and **Delete** at the top (**Empty recycle bin** deletes everything in it).
-- **Every 6 months** (in May and November, by the [exercise program](../../exercises.md#calendar)'s calendar): confirm both memorized secrets, signing in to the Bitwarden web app with the master password typed (not filled in) and decrypting the cloud copies with the kit passphrase; download both cloud copies and decrypt them after `gpgconf --reload gpg-agent`, check the GPG key's expiry date (`gpg --show-keys gpg-public-key.asc`), and check the kit for **drift** from Bitwarden: generate a fresh kit file (Part 2, step 1, after the setup lines in [Before starting](#before-starting)), and compare its Bitwarden items with the cloud copy's, without printing either:
+- **Every 6 months** (in May and November, by the [exercise program](../../exercises.md#calendar)'s calendar): confirm both memorized secrets, signing in to the Bitwarden web app with the master password typed (not filled in) and decrypting the cloud copies with the kit passphrase; download both cloud copies and decrypt them after `gpgconf --reload gpg-agent`; check the backup key; and check the kit for **drift** from Bitwarden. First run the setup lines in [Before starting](#before-starting) and plug in the USB stick. **Check the backup key,** in a block of its own, not logged, since `age` asks for the identity's passphrase:
+
+    ```bash
+    age --decrypt "/media/${USER}/RL-KIT/age-identity.txt.age" | age-keygen -y | cmp -s - "/media/${USER}/RL-KIT/age-recipient.txt" && echo "The backup key matches its recipient" || echo "The backup key does NOT match its recipient"
+    ```
+
+    `age` asks `Enter passphrase:` (the file is decrypted with its passphrase alone): paste the **Passphrase** field of `age russetleaf - backups key`, then clear the clipboard with `wl-copy --clear`. **Expected:** `The backup key matches its recipient`. The identity is decrypted only into the pipe to `age-keygen -y`, which prints its recipient. Then generate a fresh kit file (Part 2, step 1), and compare its Bitwarden items with the cloud copy's, without printing either:
 
     ```bash
     items='/^==== /,/^---- end of the Bitwarden items ----$/p'
@@ -439,39 +504,48 @@ Put the USB stick back in the safe afterwards.
     ```
 
     A stale kit means a refresh was missed: refresh it as above.
-- **Renew the GPG key** at least a month before it expires: load it as in [Using the key](#using-the-key), run `gpg --quick-set-expire "${FPR}" 2y` and `gpg --quick-set-expire "${FPR}" 2y '*'`, and export the public key, the secret key and the `paperkey` file again (Part 1, step 2). Update the public key in Bitwarden and in the cluster's backup job (step 2.5), replace the files on the USB stick and the printout, and refresh the kit (Part 2, steps 1 to 4, and Part 3). The key and its fingerprint do not change, so existing backups still decrypt.
 
-## Moving the key to a YubiKey later
+## Replacing the backup key
 
-A **YubiKey 5 series** key (for example the YubiKey 5 NFC; OpenPGP with Ed25519 needs firmware 5.2.3 or later, shown by `ykman info`) can hold the key, so that every use needs the YubiKey, a PIN and a touch. The setup script already installs `scdaemon`, `pcscd` and `yubikey-manager` for this. The key, its fingerprint and its public key stay the same, so the cluster and existing backups are not affected.
+The key is replaced when it may have been exposed (by the [break-glass kit compromise runbook](../../runbooks/break-glass-kit-compromise.md)), and on the interval in [Pending decision: how often the backup key is replaced](#pending-decision-how-often-the-backup-key-is-replaced) once the operator sets one. Copies already in R2 stay encrypted to the old key, so its identity is kept, as a retired key ([naming standard](../../standards/naming.md#bitwarden)), until the last of them has expired (35 days after the cluster stops using its recipient):
 
-1. **Load the key** into a keyring in memory, as in [Using the key](#using-the-key), but keep the keyring until step 5.
-2. **Set the OpenPGP PINs:** generate a **PIN** and an **Admin PIN** in Bitwarden (a [PIN](account-sign-in.md#generated-passwords-and-passphrases) each: 8 digits, `0-9` only), then replace the defaults (PIN `123456`, Admin PIN `12345678`) with `gpg --card-edit`, then `admin`, then `passwd`: option **1** changes the PIN and option **3** the Admin PIN.
-3. **Require a touch:** `ykman openpgp keys set-touch sig on` and `ykman openpgp keys set-touch dec on` (each asks for the Admin PIN).
-4. **Move the keys** with `gpg --edit-key "${FPR}"`: `keytocard` (the primary key, to the **Signature key** slot), then `key 1` and `keytocard` (to the **Encryption key** slot), then `save`. If `gpg --card-status` finds no card while `ykman info` does, add `disable-ccid` to `scdaemon.conf` in the keyring folder and run `gpgconf --kill scdaemon`.
-5. **Delete the keyring in memory,** and in the workstation's own keyring import the public key and run `gpg --card-status`, which creates stubs pointing to the YubiKey. Check that `gpg --list-secret-keys` shows `sec>` and `ssb>` (the `>` means the key is on the card).
-6. **Keep the exports** on the USB stick and in the kit as the backup, add the PINs to Bitwarden and the kit, and update this guide, the [disaster recovery plan](../disaster-recovery.md#break-glass-kit) and the decision log.
+1. **Retire the current item:** in the Bitwarden desktop app, rename `age russetleaf - backups key` to `age russetleaf (retired v<n>) - backups key`, `<n>` being the generation it was (`v1` for the first key), and add to its notes the date it was retired and the date to delete it, 35 days after step 4. Then rename its files on the USB stick, with the stick plugged in:
+
+    ```bash
+    n=1      # the generation of the key being retired
+    kit_usb="/media/${USER}/RL-KIT"
+    mv "${kit_usb}/age-identity.txt.age" "${kit_usb}/age-identity-retired-v${n}.txt.age"
+    mv "${kit_usb}/age-recipient.txt" "${kit_usb}/age-recipient-retired-v${n}.txt"
+    ls "${kit_usb}"
+    ```
+
+    **Expected:** the listing shows `age-identity-retired-v1.txt.age` and `age-recipient-retired-v1.txt`, and no `age-identity.txt.age`.
+2. **Create the new key:** run the setup lines in [Before starting](#before-starting), then [Part 1](#part-1-create-the-backup-key), which makes a new item `age russetleaf - backups key`.
+3. **Refresh the kit** with the new key: Part 2, steps 1 to 5 (step 5 copies the new key to the stick), Part 3, and Part 4, steps 5 and 6, then replace the printed pages in the safe and shred the old ones.
+4. **Give the new recipient to the cluster's backup job** (from step 2.5, as its procedure sets out), and check that the next copy in R2 decrypts with the new key ([Using the key](#using-the-key)).
+5. **Delete the retired key** once its delete date has passed and no R2 copy encrypted to it remains: delete `age russetleaf (retired v<n>) - backups key` in Bitwarden (and from its trash), and its two files from the USB stick.
 
 ## If something goes wrong
 
-- **The USB stick fails or is lost:** take the export from the encrypted kit in Google Drive or OneDrive, or rebuild it from the `paperkey` printout (type the printed text into `gpg-paperkey.txt`, then `gpg --dearmor <gpg-public-key.asc >pub.gpg` and `paperkey --pubring pub.gpg --secrets gpg-paperkey.txt >gpg-secret-key.gpg`), and write a new stick.
-- **The GPG key's passphrase is lost:** copies of it are in Bitwarden, the printed kit and the encrypted kit; if all are lost, the R2 copies cannot be decrypted. Create a new key (Part 1), give its public key to the cluster, and rely on the copies in AWS until the R2 copies made with the old key have expired (35 days).
+- **The USB stick fails or is lost:** the encrypted identity is also at the end of the printed kit and of the encrypted kit. From the printed kit, type its lines, from `-----BEGIN AGE ENCRYPTED FILE-----` to `-----END AGE ENCRYPTED FILE-----`, into `/dev/shm/rl-kit/age-identity.txt.age` with `vim -n -i NONE -c 'setlocal noundofile nobackup nowritebackup'`; the recipient is in the notes of `age russetleaf - backups key`. Check the typed file with the 6-monthly **Check the backup key** block, with the two paths pointed at the files in memory, then write a new stick ([Before starting](#before-starting), then Part 2, step 5, and Part 4, step 5). A stick that may have been taken, rather than broken, is an exposure: follow the [break-glass kit compromise runbook](../../runbooks/break-glass-kit-compromise.md).
+- **The identity's passphrase is lost:** copies of it are in Bitwarden, the printed kit and the encrypted kit; if all are lost, the R2 copies cannot be decrypted. Create a new key ([Replacing the backup key](#replacing-the-backup-key)), give its recipient to the cluster, and rely on the copies in AWS until the R2 copies made with the old key have expired (35 days).
 - **The kit passphrase is forgotten:** the cloud copies cannot be opened. While the printed copy and Bitwarden are still available, generate a new [passphrase](account-sign-in.md#generated-passwords-and-passphrases) (six words, separated by `-`, capitalized, with a number) and repeat Part 3, replacing both cloud copies.
 - **The kit may be exposed, or the safe is stolen:** follow the [break-glass kit compromise runbook](../../runbooks/break-glass-kit-compromise.md).
-- **The Google or Microsoft account is compromised:** the copy stays protected by the passphrase. Secure the account, then make a new copy with a new kit [passphrase](account-sign-in.md#generated-passwords-and-passphrases) (six words, separated by `-`, capitalized, with a number), and change the most important items in it (the AWS root password, the Bitwarden master password, the GPG key) if the passphrase could have been weak or seen.
+- **The Google or Microsoft account is compromised:** the copy stays protected by the passphrase. Secure the account, then make a new copy with a new kit [passphrase](account-sign-in.md#generated-passwords-and-passphrases) (six words, separated by `-`, capitalized, with a number), and change the most important items in it (the AWS root password, the Bitwarden master password, the backup key) if the passphrase could have been weak or seen.
 
 ## References
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
-- GnuPG: ["OpenPGP Key Management"](https://gnupg.org/documentation/manuals/gnupg/OpenPGP-Key-Management.html), checked 2026-11-12
+- age: ["age" README](https://github.com/FiloSottile/age) (post-quantum keys from v1.3.0, passphrase-protected key files, pre-built binaries), checked 2026-12-30
+- age: [`age(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age.1.ronn) and [`age-keygen(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-keygen.1.ronn) manuals, v1.4.0 (`--passphrase`, `--armor`, `-R`, `-i` with a passphrase-encrypted identity file, `-o`, `-y`, the exit status), checked 2026-12-30
+- age: the prompts in its source, [`cmd/age/age.go`](https://github.com/FiloSottile/age/blob/v1.4.0/cmd/age/age.go) and [`cmd/age/parse.go`](https://github.com/FiloSottile/age/blob/v1.4.0/cmd/age/parse.go), v1.4.0, checked 2026-12-30
+- C2SP: ["The age file encryption format"](https://github.com/C2SP/C2SP/blob/main/age.md) (the `mlkem768x25519` and `scrypt` stanzas), checked 2026-12-30
+- NIST: ["Recommendation for Key Management: Part 1 – General (SP `800-57pt1r5`)"](https://doi.org/10.6028/NIST.SP.800-57pt1r5) (section 5.3.6 and Table 1, cryptoperiods), checked 2026-12-30
 - GnuPG: ["Operational GPG Commands (export and symmetric encryption)"](https://gnupg.org/documentation/manuals/gnupg/Operational-GPG-Commands.html), checked 2026-11-12
 - GnuPG: ["OpenPGP Options (the s2k options)"](https://gnupg.org/documentation/manuals/gnupg/OpenPGP-Options.html), checked 2026-11-12
 - GnuPG: ["Invoking GPG-AGENT"](https://gnupg.org/documentation/manuals/gnupg/Invoking-GPG_002dAGENT.html), checked 2026-11-12
 - GnuPG: ["Invoking gpgconf"](https://gnupg.org/documentation/manuals/gnupg/Invoking-gpgconf.html), checked 2026-11-12
-- `paperkey`: ["Paperkey - an OpenPGP key archiver"](https://www.jabberwocky.com/software/paperkey/), checked 2026-11-12
-- Yubico: ["Importing keys (keytocard)"](https://developers.yubico.com/PGP/Importing_keys.html), checked 2026-11-12
-- Yubico: ["OpenPGP Commands (YubiKey Manager CLI)"](https://docs.yubico.com/software/yubikey/tools/ykman/OpenPGP_Commands.html), checked 2026-11-12
 - Google: ["Delete files in Google Drive"](https://support.google.com/drive/answer/2375102?hl=en&co=GENIE.Platform%3DDesktop) (the trash, **Delete forever**), checked 2026-11-24
 - Microsoft: ["Delete files or folders in OneDrive"](https://support.microsoft.com/en-us/onedrive/delete-files-or-folders-in-onedrive) (the recycle bin), checked 2026-11-24
 - Bitwarden: ["Forgot My Master Password"](https://bitwarden.com/help/forgot-master-password/) (zero-knowledge: the master password cannot be reset) and ["Two-step Login Recovery Code"](https://bitwarden.com/help/two-step-recovery-code/), checked 2026-11-23

@@ -5,7 +5,7 @@
 
 ## Summary
 
-The **break-glass kit** holds the root credentials: Bitwarden's two-step login recovery code and API key, AWS root, the Google Accounts, Microsoft, the YubiKeys' PINs, and the GPG key that decrypts the backup copies in Cloudflare R2. Bitwarden's master password is not in it, so the kit alone does not open the vault; but the Google Accounts it exposes are the sign-in or email for other services (Cloudflare, Slack, the uptime checker), and the vault may have been opened if the master password was ever seen, so this runbook secures every account ([disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#break-glass-kit), [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)). This runbook is for any exposure of the kit. Its worst case is the **theft of the safe**, which takes the printed kit, the USB stick with the GPG key, and `yubikey-backup` with its PIN (in the kit) together, so the thief holds a password and a second factor for almost every account.
+The **break-glass kit** holds the root credentials: Bitwarden's two-step login recovery code and API key, AWS root, the Google Accounts, Microsoft, the YubiKeys' PINs, and the backup key (an `age` identity, encrypted with its passphrase) that decrypts the backup copies in Cloudflare R2. Bitwarden's master password is not in it, so the kit alone does not open the vault; but the Google Accounts it exposes are the sign-in or email for other services (Cloudflare, Slack, the uptime checker), and the vault may have been opened if the master password was ever seen, so this runbook secures every account ([disaster recovery plan](../phase-1-russetleaf-dev/disaster-recovery.md#break-glass-kit), [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)). This runbook is for any exposure of the kit. Its worst case is the **theft of the safe**, which takes the printed kit, the USB stick with the backup key, and `yubikey-backup` with its PIN (in the kit) together, so the thief holds a password and a second factor for almost every account.
 
 The response follows the incident response life cycle of NIST SP 800-61 Rev. 3, which maps it onto the CSF 2.0 Functions: **Detect** (the exposure is found and its scope estimated), **Respond** (the incident is managed, analyzed, reported and mitigated: contained, then eradicated), **Recover** (restoration, verified, then the end of recovery declared), and **Improvement** (lessons learned). Containment comes first and in order of **blast radius**: the accounts that can reset others (Bitwarden, then the two Google Accounts, whose mailboxes receive every other account's resets) before the rest. NIST SP 800-63B-4, section 4.5, adds the rule for the stolen key: a compromised authenticator is invalidated promptly, since "the consequences of not invalidating a compromised authenticator are usually more significant than the denial-of-service potential of invalidating one in error."
 
@@ -22,10 +22,10 @@ The rule for when credentials change is [ADR 1061](../phase-1-russetleaf-dev/adr
 
 | Exposed | What it gives | Severity |
 |---|---|---|
-| The **safe** (printed kit, USB stick and `yubikey-backup`) | A password and a second factor (the key and its PIN) for every root account in the kit, and so the services that sign in through the Google Accounts or send links to them; Bitwarden's recovery code and API key (not its master password); the GPG key and its passphrase | SEV1 |
+| The **safe** (printed kit, USB stick and `yubikey-backup`) | A password and a second factor (the key and its PIN) for every root account in the kit, and so the services that sign in through the Google Accounts or send links to them; Bitwarden's recovery code and API key (not its master password); the backup key's encrypted identity and its passphrase | SEV1 |
 | The **printed kit** only, or a decrypted kit file | The same, except the second factor: accounts with security keys still need a YubiKey, but each one's recovery codes bypass it | SEV1 |
 | The **kit passphrase** only, with the cloud copies intact | Nothing until a cloud copy is also obtained; then the same as the kit | SEV2 |
-| The **USB stick** only | The GPG key's secret part, still encrypted with its passphrase (in the kit), and the vault exports, still encrypted with the kit passphrase | SEV2 |
+| The **USB stick** only | The backup key's identity, still encrypted with its passphrase (in the kit), and the vault exports, still encrypted with the kit passphrase | SEV2 |
 
 The severities are those of the planned incident response runbook (`docs/runbooks/incident-response.md` in `russetleaf-gitops`). The steps below assume the worst case; for a lesser exposure, skip the steps for what was not exposed (for example, the YubiKey steps when only a decrypted file leaked).
 
@@ -34,7 +34,7 @@ The severities are those of the planned incident response runbook (`docs/runbook
 1. **Record the start:** the date and time the exposure was found, the last time the kit was known to be safe, and what is missing or exposed (NIST SP 800-61r3, RS.MA-02 and RS.AN-06: the facts and every action are recorded as they happen). Keep the record on paper or in a file on the workstation, not in a service that may be compromised. Every step below adds its time and outcome to it.
 2. **Decide which computer is trusted:** the workstation, if it was not taken and shows no sign of tampering. If it was taken too, use another computer with a fresh browser profile, and treat the workstation as retired ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md#a-second-or-replacement-workstation), step 3).
 3. **Have `yubikey-primary` at hand,** with its PIN. Every account is secured with it, and it becomes each account's only security key until a replacement arrives.
-4. **Order a replacement YubiKey** (a Security Key NFC, or a YubiKey 5 series key, which can also hold the GPG key later: [improvement I1-1](../phase-1-russetleaf-dev/improvements.md)) at once, so the accounts have a second key again as soon as possible.
+4. **Order a replacement YubiKey** (a Security Key NFC, like the one stolen; [ADR 1056](../phase-1-russetleaf-dev/adr/1056-aws-root-mfa-two-security-keys.md)) at once, so the accounts have a second key again as soon as possible.
 5. **Report a theft to the police,** for the insurance claim and the record (NIST SP 800-61r3, RS.CO-02, R5). Do not wait for the report before starting the fixes.
 
 ## Likely causes
@@ -353,13 +353,13 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
     **Expected:** `Your vault is locked.`
 
-### Part 13: The GPG key
+### Part 13: The backup key
 
-The thief holds the secret key (on the USB stick and the `paperkey` page) and its passphrase (in the kit), so the key is replaced. It was never published to a keyserver, so there is nothing to revoke publicly: what matters is that nothing new is encrypted to it.
+The thief holds the identity, encrypted with its passphrase (on the USB stick and at the end of the printed kit), and the passphrase (in the kit), so the key is replaced. Its recipient was never published, only given to the cluster's backup job, so there is nothing to revoke publicly: what matters is that nothing new is encrypted to it. **Bitwarden item:** `age russetleaf - backups key`.
 
-1. **Create a new key** with the [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#part-1-create-the-gpg-key), Part 1, in a new item; rename the old item by adding `(compromised <date>)` to its name.
-2. **After step 2.5,** give the new public key to the cluster's backup job, and make a fresh copy to Cloudflare R2. The R2 copies encrypted to the old key can be read by anyone with both the old key and access to the bucket: replace the R2 credentials, and delete the old copies once fresh ones exist, rather than waiting for them to expire (35 days).
-3. **Delete the old item** once no copy encrypted to the old key remains.
+1. **Retire the old key and create a new one** with the [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#replacing-the-backup-key)'s **Replacing the backup key**, steps 1 and 2: the old item is renamed `age russetleaf (retired v<n>) - backups key` ([naming standard](../standards/naming.md#bitwarden)), with the date of this incident in its notes, and the new key gets the item `age russetleaf - backups key`. Its step 1 renames the old key's files on the USB stick; after a theft of the safe, there is no stick, and the new key goes on the new one (Part 15).
+2. **After step 2.5,** give the new recipient to the cluster's backup job, and make a fresh copy to Cloudflare R2. The R2 copies encrypted to the old key can be read by anyone with both the old identity and access to the bucket: replace the R2 credentials, and delete the old copies once fresh ones exist, rather than waiting for them to expire (35 days).
+3. **Delete the retired item** once no copy encrypted to the old key remains.
 
 ### Part 14: The workstation and the YubiKeys
 
@@ -373,7 +373,7 @@ The thief holds the secret key (on the USB stick and the `paperkey` page) and it
 ### Part 15: A new kit
 
 1. **Generate a new kit passphrase** (a [passphrase](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases): six words, separated by `-`, capitalized, with a number; [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md#before-starting)), since the old one may have been exposed with the kit, and memorize it.
-2. **Make the kit again** with the setup guide, Parts 2 to 4, with Bitwarden's new recovery code and new API key (Part 1), a new USB stick, and the new GPG key. Delete the old cloud copies of the kit and the vault exports from Google Drive and OneDrive.
+2. **Make the kit again** with the setup guide, Parts 2 to 4, with Bitwarden's new recovery code and new API key (Part 1), a new USB stick, and the new backup key (Part 13). Delete the old cloud copies of the kit and the vault exports from Google Drive and OneDrive.
 3. **Keep the safe somewhere new,** or change its combination, and put in it the new printed kit, the new USB stick and the replacement `yubikey-backup`.
 
 ### Part 16: Close the incident
@@ -440,7 +440,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Slack: ["auth.revoke"](https://docs.slack.dev/reference/methods/auth.revoke) and ["Quickstart: app settings"](https://docs.slack.dev/app-management/quickstart-app-settings), checked 2026-11-18
 - Better Stack: ["Two-factor authentication"](https://betterstack.com/docs/uptime/two-factor-authentication/), checked 2026-11-18
 - healthchecks.io: the account settings templates in its source code ([`profile.html`](https://github.com/healthchecks/healthchecks/blob/master/templates/accounts/profile.html), [`remove_credential.html`](https://github.com/healthchecks/healthchecks/blob/master/templates/accounts/remove_credential.html), [`set_password.html`](https://github.com/healthchecks/healthchecks/blob/master/templates/accounts/set_password.html)), checked 2026-11-18
-- GnuPG: ["OpenPGP Key Management"](https://gnupg.org/documentation/manuals/gnupg/OpenPGP-Key-Management.html), checked 2026-11-18
+- age: [`age(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age.1.ronn) and [`age-keygen(1)`](https://github.com/FiloSottile/age/blob/v1.4.0/doc/age-keygen.1.ronn) manuals, v1.4.0, checked 2026-12-30
 - Yubico: ["FIDO Commands (YubiKey Manager CLI)"](https://docs.yubico.com/software/yubikey/tools/ykman/FIDO_Commands.html), checked 2026-11-18
 - Ubuntu: ["cryptsetup-luksChangeKey"](https://manpages.ubuntu.com/manpages/noble/en/man8/cryptsetup-luksChangeKey.8.html) (Ubuntu 24.04), checked 2026-11-18
 - OpenSSH: `man ssh-keygen` (`-p`, changing a key's passphrase; OpenSSH 9.6 on Ubuntu 24.04), checked 2026-11-18
