@@ -3,7 +3,7 @@
 The step-by-step procedure for **`russetleaf-promotion`**, the GitHub App with which the `russetleaf-wordpress` release workflow opens a pull request on `russetleaf-gitops` for each release, moving russetleaf.dev to the new image and chart (Phase 1 [step 5.3](../plan.md#step-53-image-promotion), [spec](../../specs/phase-1/5.3-image-promotion.md)). The App is installed on `russetleaf-gitops` only, with **Contents** and **Pull requests** write; its private key is the secret `PROMOTION_APP_PRIVATE_KEY` of the environment `release` in `russetleaf-wordpress`, which only `main` can use (spec decision 2A), and a required check in `russetleaf-gitops`, `promotion-paths`, fails any pull request of the App that changes more than the WordPress image's and chart's digests (decision 1A). Step 5.7 adds a second key of the same App, for its `promote-to-prod` job.
 
 > [!WARNING]
-> Pending the operator: the spec's decisions 5 to 11 ([step 5.3 spec](../../specs/phase-1/5.3-image-promotion.md#pending-the-operator)) may change this guide before it is followed: where `promotion-paths` takes its code from (5, Part 7 and Before starting), the two-line rule (6, Part 7 and Part 8), the rules on every pull request (7), administrators' bypass on `release` (8, Part 5), whether the weekly rebuild promotes (9, Part 8), the `read:packages` scope (10, Before starting, Part 1 and Part 8, step 1) and how the App may write its `promote/` branches, which the `agent-branches` ruleset refuses today (11, Before starting and Part 8). Each place is marked; follow the guide only once all seven are answered and the guide matches them.
+> Pending the operator: the spec's decisions 5 to 11 ([step 5.3 spec](../../specs/phase-1/5.3-image-promotion.md#pending-the-operator)) may change this guide before it is followed: where `promotion-paths` takes its code from (5, Part 7 and Before starting), the two-line rule (6, Part 7 and Part 8), the rules on every pull request (7), administrators' bypass on `release` (8, Part 5), whether the weekly rebuild promotes (9, Part 8), the `read:packages` scope (10, Before starting, Part 1 and Part 8, step 1) and how the App may write its `promote/` branches, which the `agent-branches` ruleset refuses today (11, Before starting and Part 8). Each place is marked; follow the guide only once all seven are answered and the guide matches them. Also open: Before starting, Part 1 and [Last: sign `gh` out](#last-sign-gh-out) follow the agent merge gate spec's decision 11 (answered D: `gh` only in a terminal of `rl-operator`, signed in per sitting), but several blocks of Parts 4, 5, 7 and 8 still run `gh` together with the operator's own Bitwarden session or the key file in the operator's `~/Downloads`, which `rl-operator` cannot reach; how the App's private key and the Bitwarden values reach the `rl-operator` terminal is a credential-handling point for the operator, and those blocks are split once it is answered.
 
 > [!IMPORTANT]
 > This guide was written on 2026-12-28 by the prep agent. The findings of five checks by the verifier and of the second review by the reviewer (all 2026-12-28) are applied; the fifth check passed the changed blocks once its two small findings (an empty pull-request number, and testing `openssl rsa -check` by its output) were fixed. Several labels and dialogs are not in GitHub's documentation, and each such place says so.
@@ -18,7 +18,8 @@ The step-by-step procedure for **`russetleaf-promotion`**, the GitHub App with w
 
 Have these ready:
 
-- **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), with a YubiKey, and `gh` signed in to it on the workstation with the `read:org` and `read:packages` scopes (`read:packages` for the package check in Part 8, step 1: "OAuth app tokens and personal access tokens (classic) need the read:packages scope to use this endpoint", GitHub's page for getting an organization's package). Pending the operator: the scope is spec decision 10, which recommends an anonymous check in its place.
+- **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), with a YubiKey, signed in on `https://github.com` in the browser of the workstation.
+- **The workstation account `rl-operator` and the root-owned `/usr/bin/gh`,** installed by the setup script ([agent merge gate setup guide, Part 5](agent-merge-gate.md#part-5-install-rl-operator-usrbingh-and-rl-agent-gh)), with the operator's own account signed out of `gh` ([agent merge gate setup guide, Part 7](agent-merge-gate.md#part-7-move-the-operators-gh-sign-in-out-of-agents-reach)). The operator keeps no stored `gh` sign-in ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30): every `gh` command in this guide runs in a terminal of `rl-operator`, opened with `sudo -iu rl-operator` and signed in with `gh auth login --web` in Part 1, and that terminal is signed out with `gh auth logout` in [Last: sign `gh` out](#last-sign-gh-out) when the guide's sitting ends, or before it is left for a break. The sign-in asks for `gh`'s minimum scopes and `read:packages` (for the package check in Part 8, step 1: "OAuth app tokens and personal access tokens (classic) need the read:packages scope to use this endpoint", GitHub's page for getting an organization's package). Pending the operator: the scope is spec decision 10, which recommends an anonymous check in its place.
 - **Bitwarden,** with the `bw` CLI signed in to the project's data folder ([workstation Bitwarden setup guide](workstation-bitwarden.md)).
 - **Auto-merge allowed in `russetleaf-gitops`** ([Renovate setup guide, Part 6](renovate.md#part-6-allow-auto-merge-for-each-repo)), for the test in Part 7.
 - **The three pull requests of step 5.3, merged in this order,** since each needs the one before:
@@ -30,34 +31,75 @@ Have these ready:
 
 ## Part 1: Check first
 
-Read-only. Run it in the terminal used for the rest of this guide:
+The operator keeps no stored `gh` sign-in ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so this part opens a terminal of `rl-operator`, signs `gh` in there for this sitting, and runs the read-only checks in it. Every later `gh` command in this guide runs in that terminal; [Last: sign `gh` out](#last-sign-gh-out) signs it out and revokes the token. GitHub CLI's pages: [`gh auth login`](https://cli.github.com/manual/gh_auth_login) ("The minimum required scopes for the token are: `repo`, `read:org`, and `gist`."; `--scopes`: "Additional authentication scopes to request"; `--web`: "Open a browser to authenticate") and [`gh auth logout`](https://cli.github.com/manual/gh_auth_logout).
 
-```bash
-gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
-gh api apps/russetleaf-promotion --jq .slug 2>/dev/null | grep -x russetleaf-promotion || echo "russetleaf-promotion: does not exist"
-gh api orgs/russetleaf/installations --jq '.installations[].app_slug' 2>/dev/null | grep -v '^{' || echo "installations: not readable"
-gh api repos/russetleaf/russetleaf-wordpress/environments/release --jq '.name' 2>/dev/null | grep -x release || echo "release: no environment"
-gh api repos/russetleaf/russetleaf-wordpress/environments/release/deployment-branch-policies --jq '.branch_policies[].name' 2>/dev/null | grep -v '^{'
-gh api repos/russetleaf/russetleaf-gitops/rules/branches/main \
-  --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("promotion-paths") != null'
-```
-
-Expected: signed in as the operator, with `read:org` (or `admin:org`) and `read:packages` among the token's scopes; `russetleaf-promotion: does not exist`; the installed apps, without `russetleaf-promotion`; `release`, then `main` alone; then `true`. The `grep` filters are there because, when GitHub answers with an error (a `404` for an App or environment that does not exist yet, which is normal on the first run), `gh api` writes GitHub's error body, a line starting `{"message":`, to standard output instead of applying `--jq` (in `gh`'s source, the filter runs only `if opts.FilterOutput != "" && serverError == ""`); the filters keep only the expected names, so the screen shows the `echo` lines instead of the error body. `installations: not readable` is the case below.
-
-Two of these calls rest on behavior GitHub's pages leave open:
-
-- **The installations list** ("List app installations for an organization") is for an organization owner, which the operator is; its page names an `admin:read` scope, which is not in GitHub's list of OAuth scopes. If it prints `installations: not readable` (a `403` or `404` with `read:org`), add `admin:org` with the `gh auth refresh` block below, its `-s` list being `admin:org,read:packages`, and run Part 1 again.
-- **`gh api apps/russetleaf-promotion`:** GitHub does not document whether a user's token can read a private App (one installable **Only on this account**). The call fails safe: when it cannot read the App it prints `does not exist`, so the installations list, which shows the App once it is installed, is the check that counts here, and Part 4, step 3 takes the IDs from the installation when this call returns nothing.
-
-- If the App already exists, go on with the first part not yet done instead of creating it again.
-- If `read:org` or `read:packages` is missing from the scopes, add both in a block of its own, since it prompts (pending the operator: `read:packages` is spec decision 10):
+1. **Check the operator's own terminal** (read-only), in a terminal of the operator's own account:
 
     ```bash
-    gh auth refresh -h github.com -s read:org,read:packages
+    command -v gh
+    gh auth status 2>&1 | head -n 1
+    id -un rl-operator
     ```
 
-    It prints a one-time code and asks to press **Enter** to open `https://github.com/login/device` in the browser; press **Enter**, enter the code on that page, authorize GitHub CLI, and touch a YubiKey if GitHub asks to confirm access with a security key. GitHub's sign-in page asks for the operator's GitHub password, from the Bitwarden item `GitHub personal - operator login`, and a YubiKey touch, only if the browser is not already signed in. The device page's buttons are not checked by the verifier: follow the screen. Expected: `✓ Authentication complete.` Then run the check above again.
-- If `release: no environment` or `false` is printed, the `russetleaf-infra` pull request has not been applied: stop until its `opentofu-apply` run has finished.
+    **Expected:** `/usr/bin/gh`; `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text); and `rl-operator`. If the operator's own account is still signed in to `gh`, or `rl-operator` does not exist, stop: carry out [Part 5](agent-merge-gate.md#part-5-install-rl-operator-usrbingh-and-rl-agent-gh) and [Part 7](agent-merge-gate.md#part-7-move-the-operators-gh-sign-in-out-of-agents-reach) of the agent merge gate setup guide first.
+
+2. **Open a terminal as `rl-operator`,** in a block of its own, since it prompts. `sudo` asks `[sudo] password for` the operator's user: the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    sudo -iu rl-operator
+    ```
+
+    **Expected:** the prompt changes to `rl-operator@` and the workstation's host name. Keep this terminal open for the rest of the guide.
+
+3. **Check the terminal** (read-only), in the `rl-operator` terminal:
+
+    ```bash
+    whoami
+    command -v gh
+    gh auth status 2>&1 | head -n 1
+    ```
+
+    **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in, an earlier sitting was not signed out: carry out [Last: sign `gh` out](#last-sign-gh-out), then open the terminal again with step 2.
+
+4. **Sign `gh` in as the operator,** in the `rl-operator` terminal, in a block of its own, since it prompts. It asks for `gh`'s minimum scopes and `read:packages` (pending the operator: `read:packages` is spec decision 10):
+
+    ```bash
+    gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web --scopes read:packages
+    ```
+
+    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press **Enter** to open the browser; press **Enter** (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; follow the screen). If the browser is not signed in, GitHub's sign-in page asks for the operator's GitHub password, from the Bitwarden item `GitHub personal - operator login`, then a YubiKey touch; if GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.` and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual).
+
+5. **Check the sign-in and the state this guide assumes** (read-only), in the `rl-operator` terminal; no token is shown:
+
+    ```bash
+    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+        gh api apps/russetleaf-promotion --jq .slug 2>/dev/null | grep -x russetleaf-promotion || echo "russetleaf-promotion: does not exist"
+    gh api orgs/russetleaf/installations --jq '.installations[].app_slug' 2>/dev/null | grep -v '^{' || echo "installations: not readable"
+    gh api repos/russetleaf/russetleaf-wordpress/environments/release --jq '.name' 2>/dev/null | grep -x release || echo "release: no environment"
+    gh api repos/russetleaf/russetleaf-wordpress/environments/release/deployment-branch-policies --jq '.branch_policies[].name' 2>/dev/null | grep -v '^{'
+    gh api repos/russetleaf/russetleaf-gitops/rules/branches/main \
+      --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("promotion-paths") != null'
+    ```
+
+    **Expected:** `Logged in to github.com account`, the operator's login and the path of `rl-operator`'s `gh` file under `/home/rl-operator`, with `read:org` and `read:packages` among the token's scopes; `russetleaf-promotion: does not exist`; the installed apps, without `russetleaf-promotion`; `release`, then `main` alone; then `true`. The `grep` filters are there because, when GitHub answers with an error (a `404` for an App or environment that does not exist yet, which is normal on the first run), `gh api` writes GitHub's error body, a line starting `{"message":`, to standard output instead of applying `--jq` (in `gh`'s source, the filter runs only `if opts.FilterOutput != "" && serverError == ""`); the filters keep only the expected names, so the screen shows the `echo` lines instead of the error body. `installations: not readable` is the case below.
+
+    Two of these calls rest on behavior GitHub's pages leave open:
+
+    - **The installations list** ("List app installations for an organization") is for an organization owner, which the operator is; its page names an `admin:read` scope, which is not in GitHub's list of OAuth scopes. If it prints `installations: not readable` (a `403` or `404` with `read:org`), carry out step 6, then run this step again.
+    - **`gh api apps/russetleaf-promotion`:** GitHub does not document whether a user's token can read a private App (one installable **Only on this account**). The call fails safe: when it cannot read the App it prints `does not exist`, so the installations list, which shows the App once it is installed, is the check that counts here, and Part 4, step 3 takes the IDs from the installation when this call returns nothing.
+
+    If the state differs:
+
+    - If the App already exists, go on with the first part not yet done instead of creating it again.
+    - If `release: no environment` or `false` is printed, the `russetleaf-infra` pull request has not been applied: carry out [Last: sign `gh` out](#last-sign-gh-out), and stop until its `opentofu-apply` run has finished.
+
+6. **Only if step 5 printed `installations: not readable`, add `admin:org`** for this sitting, in the `rl-operator` terminal, in a block of its own, since it prompts. The token is still revoked by [Last: sign `gh` out](#last-sign-gh-out):
+
+    ```bash
+    gh auth refresh --hostname github.com --scopes admin:org
+    ```
+
+    It prints a one-time code and asks to press **Enter** to open `https://github.com/login/device`; press **Enter** (the browser may not open from this terminal: open the page by hand), enter the code on that page, authorize **GitHub CLI**, and touch a YubiKey if GitHub asks to confirm access with a security key. The device page's buttons are not checked by the verifier: follow the screen. **Expected:** `✓ Authentication complete.` ([`gh auth refresh`](https://cli.github.com/manual/gh_auth_refresh): `--scopes`, "Additional authentication scopes for gh to have"). Then run step 5 again; **Expected:** `admin:org` among the token's scopes, and the installed apps instead of `installations: not readable`.
 
 ## Part 2: Create the app
 
@@ -564,6 +606,27 @@ The step's test ([step 5.3](../plan.md#step-53-image-promotion)). The trivial ch
     ```
 
     Expected: `promotion: <number>, image sha256:…`, then the comment's address on GitHub. `promotion PR: NONE` or `image NONE` posts nothing: look at the merged pull request on GitHub, and run the block again.
+
+## Last: sign `gh` out
+
+At the end of the sitting, and before leaving the `rl-operator` terminal for a break, sign `gh` out, so nothing is stored ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 11, answered D). The next sitting starts again at Part 1, step 2.
+
+1. **Sign out,** in the `rl-operator` terminal; this revokes the token on GitHub:
+
+    ```bash
+    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    ```
+
+    **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual). If the command exits with an error instead, the token was not revoked and is still stored: if revocation fails, `gh` keeps the local credentials so the logout can be retried ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)). Check the network and run the block again; do not use `--no-revoke`, and do not type `exit` until this step succeeds.
+
+2. **Check that nothing is stored,** in the `rl-operator` terminal; no token is shown:
+
+    ```bash
+    gh auth status 2>&1 | head -n 1
+    if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "gh file: token LEFT"; else echo "gh file: no token"; fi
+    ```
+
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text), and `gh file: no token`. If a token is left, run step 1 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
 
 ## Checks
 
