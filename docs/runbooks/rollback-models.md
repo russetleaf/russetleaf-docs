@@ -49,7 +49,7 @@ git -C ~/GitHub/russetleaf-gitops log --oneline --since="14 days ago" origin/mai
 
 **Expected:** a list of the commits that changed the gateway's routing or the summarizer's values, newest first. Note the commit whose time matches the start of the symptoms. If there is none, the cause is not a change in Git (a Bedrock model update, or a change of the posts themselves): go to [Escalation](#escalation).
 
-**Check 3. Which prompt version and model wrote the recent summaries.** The summarizer's spans carry both as attributes (step 5.2). In Grafana, open **Explore**, choose the Tempo data source, and run this TraceQL query over the last 7 days:
+**Check 3. Which prompt version and model wrote the recent summaries.** The summarizer's spans carry both as attributes (step 5.2). Open Grafana's **Explore** page, `https://monitoring.russetleaf.dev/explore`, which asks, in order, for Cloudflare Access's one-time PIN, sent to the operator's address and read from that mailbox, then Google sign-in through Dex as the operator's Workspace account: its address and password from the Bitwarden item `Google Workspace russetleaf - operator login`, then a touch of a YubiKey (Google asks for neither while the browser holds a Google session). Choose the Tempo data source, set the time range to **Last 7 days**, and run this TraceQL query:
 
 ```text
 { resource.service.name = "post-summarizer" && name = "save summary" } | select(span.prompt_version, span.model)
@@ -57,9 +57,9 @@ git -C ~/GitHub/russetleaf-gitops log --oneline --since="14 days ago" origin/mai
 
 **Expected:** each saved summary with its prompt version and the model that answered. The versions and models after the commit in Check 2 differ from those before it. Write down the earlier version (`<good-version>`) and the bad one (`<bad-version>`), or the earlier and bad model (`<good-model>`, `<bad-model>`).
 
-**Check 4. The evaluation report of the change.** Every routing change cites an evaluation report, and every prompt version has one in MLflow (step 4.4). Open the pull request of the commit in Check 2 on GitHub and follow its link to the report.
+**Check 4. The evaluation report of the change.** Every routing change cites an evaluation report, and every prompt version has one in MLflow (step 4.4). Open the commit found in Check 2, `https://github.com/russetleaf/russetleaf-gitops/commit/<commit>`; below its commit message, GitHub links the pull request that merged it (`#<n>`): click it, which opens `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, and follow the link to the report in its description. A routing change's report and a prompt version's run are in MLflow, at `https://<mlflow-host>/`, whose hostname is the [step 4.4 spec](../specs/phase-2/4.4-mlflow.md)'s decision 2, **PENDING** the operator ([Gaps closed at the first drill](#gaps-closed-at-the-first-drill)).
 
-**Expected:** the report shows the bad version passed the evaluation gate. If it did not, record that in the incident thread: the gate let it through, and the postmortem looks at why.
+**Expected:** the commit page shows `#<n>` below the commit message, and the report shows the bad version passed the evaluation gate. If it did not, record that in the incident thread: the gate let it through, and the postmortem looks at why.
 
 ## Likely causes
 
@@ -81,11 +81,18 @@ Every fix is a production change in `russetleaf-gitops`: it changes files outsid
     ```bash
     git -C ~/GitHub/russetleaf-gitops branch --show-current
     git -C ~/GitHub/russetleaf-gitops status --short
+    ssh-add -l
     ```
 
-    **Expected:** the name of the branch checked out (often `main`), then no output from `status --short`. If `status --short` lists any file, stop: the clone holds uncommitted work, which the next block's `switch` would carry onto the revert branch or refuse over. Commit that work on its own branch, or bring it to whoever left it, and run this block again.
+    **Expected:** the name of the branch checked out (often `main`), then no output from `status --short`; then the SSH agent's keys, among them a line ending `<hostname> russetleaf git signing (ED25519)`, the commit-signing key ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md), Part 1, step 5). If `status --short` lists any file, stop: the clone holds uncommitted work, which the next block's `switch` would carry onto the revert branch or refuse over. Commit that work on its own branch, or bring it to whoever left it, and run this block again. If no line names `russetleaf git signing` (or the agent prints `The agent has no identities.`), the signing key is locked: unlock it, in a block of its own, with
 
-2. **Make and push the revert branch.** The pull and the push each ask for a touch of the security key that holds the SSH key (no PIN):
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    which asks `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`: the passphrase, copied from the **Password** of the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`. **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`.
+
+2. **Make and push the revert branch.** The prompts, in order: the pull asks for a touch of `yubikey-primary`, the security key that holds the SSH key (no PIN), unless a connection opened in the last 10 minutes is reused; `revert` makes a commit, which Git signs (`commit.gpgsign = true`) through the SSH agent with the signing key unlocked in step 1, with no prompt; the push reuses the pull's connection, so it asks for another touch of `yubikey-primary` only if that connection has closed:
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops switch main
@@ -114,6 +121,12 @@ Every fix is a production change in `russetleaf-gitops`: it changes files outsid
     - **Rollback:** revert this pull request's merge commit the same way, in about 15 minutes.
     - **Window:** `when merged`.
     - **Verified:** left for the comment added after the merge (step 6).
+
+    Under **Checklist**, tick each item by changing its `- [ ]` to `- [x]`, or leave it empty with the reason on the line under it:
+    - **Docs updated, or not needed:** tick; a revert to the routing that ran before needs no change to the documents (a runbook gap the incident finds goes in its postmortem).
+    - **Decisions recorded:** tick; the revert makes no decision, and the incident thread records it.
+    - **Deferred work recorded:** tick; none.
+    - **Checks pass locally:** leave empty, and write under it `Not run: a revert of a merged commit made during an incident; the required checks run on this pull request.`
 
     For an emergency change, in the right sidebar, click **Labels**, then click `emergency`, and click outside the list to close it. Click **Create pull request**. **Expected:** the pull request's page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with its checks starting at the bottom and, for an emergency change, the label `emergency` in the sidebar. Note `<n>`.
 
@@ -162,11 +175,18 @@ kubectl -n llm-gateway rollout status deployment/litellm --timeout=180s
     ```bash
     git -C ~/GitHub/russetleaf-gitops branch --show-current
     git -C ~/GitHub/russetleaf-gitops status --short
+    ssh-add -l
     ```
 
-    **Expected:** the name of the branch checked out, then no output from `status --short`. If `status --short` lists any file, stop: the clone holds uncommitted work, which the next block's `switch` would carry onto the revert branch or refuse over. Commit that work on its own branch, or bring it to whoever left it, and run this block again.
+    **Expected:** the name of the branch checked out, then no output from `status --short`; then the SSH agent's keys, among them a line ending `<hostname> russetleaf git signing (ED25519)`, the commit-signing key. If `status --short` lists any file, stop: the clone holds uncommitted work, which the next block's `switch` would carry onto the revert branch or refuse over. Commit that work on its own branch, or bring it to whoever left it, and run this block again. If no line names `russetleaf git signing` (or the agent prints `The agent has no identities.`), the signing key is locked: unlock it, in a block of its own, with
 
-2. **Make and push the revert branch.** The pull and the push each ask for a touch of the security key that holds the SSH key (no PIN):
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    which asks `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`: the passphrase, copied from the **Password** of the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`. **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`.
+
+2. **Make and push the revert branch.** The prompts, in order: the pull asks for a touch of `yubikey-primary`, the security key that holds the SSH key (no PIN), unless a connection opened in the last 10 minutes is reused; `revert` makes a commit, which Git signs (`commit.gpgsign = true`) through the SSH agent with the signing key unlocked in step 1, with no prompt; the push reuses the pull's connection, so it asks for another touch of `yubikey-primary` only if that connection has closed:
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops switch main
@@ -195,6 +215,12 @@ kubectl -n llm-gateway rollout status deployment/litellm --timeout=180s
     - **Rollback:** revert this pull request's merge commit the same way, in about 15 minutes.
     - **Window:** `when merged`.
     - **Verified:** left for the comment added after the merge (step 6).
+
+    Under **Checklist**, tick each item by changing its `- [ ]` to `- [x]`, or leave it empty with the reason on the line under it:
+    - **Docs updated, or not needed:** tick; a revert to the prompt version that ran before needs no change to the documents (a runbook gap the incident finds goes in its postmortem).
+    - **Decisions recorded:** tick; the revert makes no decision, and the incident thread records it.
+    - **Deferred work recorded:** tick; none.
+    - **Checks pass locally:** leave empty, and write under it `Not run: a revert of a merged commit made during an incident; the required checks run on this pull request.`
 
     For an emergency change, in the right sidebar, click **Labels**, then click `emergency`, and click outside the list to close it. Click **Create pull request**. **Expected:** the pull request's page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with its checks starting at the bottom. Note `<n>`.
 
@@ -248,11 +274,18 @@ Its settings come from the Job's environment: `WORDPRESS_URL` (WordPress's in-cl
     ```bash
     git -C ~/GitHub/russetleaf-gitops branch --show-current
     git -C ~/GitHub/russetleaf-gitops status --short
+    ssh-add -l
     ```
 
-    **Expected:** the name of the branch checked out, then no output from `status --short`. If `status --short` lists any file, stop: commit that work on its own branch, or bring it to whoever left it, and run this block again.
+    **Expected:** the name of the branch checked out, then no output from `status --short`; then the SSH agent's keys, among them a line ending `<hostname> russetleaf git signing (ED25519)`, the commit-signing key. If `status --short` lists any file, stop: commit that work on its own branch, or bring it to whoever left it, and run this block again. If no line names `russetleaf git signing` (or the agent prints `The agent has no identities.`), the signing key is locked: unlock it, in a block of its own, with
 
-2. **Make the branch.** The pull asks for a touch of the security key that holds the SSH key (no PIN):
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    which asks `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`: the passphrase, copied from the **Password** of the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`. **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`.
+
+2. **Make the branch.** The pull asks for a touch of `yubikey-primary`, the security key that holds the SSH key (no PIN), unless a connection opened in the last 10 minutes is reused:
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops switch main
@@ -270,7 +303,7 @@ Its settings come from the Job's environment: `WORDPRESS_URL` (WordPress's in-cl
 
     Add the `resummarize` block shown above at the top level of the file, with `<bad-version>` from Check 3 (or `model: <bad-model>` in place of `promptVersion`), and save with `:wq`. **Expected:** vim closes with no error.
 
-4. **Commit and push.** The commit asks for a touch of the security key that signs commits, and the push for a touch of the security key that holds the SSH key:
+4. **Commit and push.** The prompts, in order: the commit is signed through the SSH agent with the signing key unlocked in step 1, with no prompt; the push asks for a touch of `yubikey-primary`, the security key that holds the SSH key (no PIN), unless the connection of step 2 is still open (it is reused for 10 minutes):
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops diff
@@ -297,14 +330,29 @@ Its settings come from the Job's environment: `WORDPRESS_URL` (WordPress's in-cl
     - **Window:** `when merged`.
     - **Verified:** left for the comment added after the Job completes (step 8).
 
+    Under **Checklist**, tick each item by changing its `- [ ]` to `- [x]`, or leave it empty with the reason on the line under it:
+    - **Docs updated, or not needed:** tick; setting the Job's value is a step of this runbook and changes no document.
+    - **Decisions recorded:** tick; none made, and the incident thread records the run.
+    - **Deferred work recorded:** tick; the follow-up that removes the value is step 9 of this runbook, not deferred work.
+    - **Checks pass locally:** leave empty, and write under it `Not run: a one-value change made during an incident; the required checks run on this pull request.`
+
     For an emergency change, in the right sidebar, click **Labels**, then click `emergency`, and click outside the list to close it. Click **Create pull request**. **Expected:** the pull request's page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with its checks starting at the bottom. Note `<n>`.
 
-6. **Wait for the checks:** on `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, scroll down to the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check, `merge-gate / merge-gate` among them, since the check passes the operator's own pull request from a branch outside `agent/` (decision 8, answered A).
+6. **Wait for the checks:** on `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, scroll down to the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check, `merge-gate / merge-gate` among them, since the check passes the operator's own pull request from a branch outside `agent/` (decision 8, answered A); go on to step 7.
     - **If the `merge-gate / merge-gate` row fails:** decision 8 applies only once `russetleaf-gitops`' `merge-gate` workflow runs the check with `--operator-prs pass`. If the pull request does not show as blocked, the ruleset `merge-gate` is not yet applied: go on to step 7. If it shows as blocked, follow the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#if-something-goes-wrong)'s "If something goes wrong": open `https://github.com/russetleaf/russetleaf-gitops`; under the repository name, click **Settings**; in the left sidebar, under **Code, planning, and automation**, click **Rules**, then **Rulesets** (follow the screen); click `merge-gate`; set the ruleset's status to **Disabled**; at the bottom of the page, click **Save changes**. **Expected:** `merge-gate`'s status icon is no longer green (its hover text gives it as disabled), and the pull request no longer shows as blocked. After the merge, set the status back to **Active** the same way (an on-screen label). **Expected:** the status icon is green, its hover text giving it as active. Record both changes in the incident thread.
     - **If any other required check fails:** do not merge, and do not disable a ruleset to get past it. Click the pull request's **Checks** tab, click the failed check, and read its log; fix the branch with a new commit and push it with `git -C ~/GitHub/russetleaf-gitops push`, or, if the same check fails on `main`, go to [Escalation](#escalation).
     - **If an agent opened the pull request** from an `agent/` branch in place of steps 1 to 5, approve its head commit (decision 7, answered A): open `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with `<n>` the number the agent reported; click the **Files changed** tab (the screen may label it **Files**) and read the diff, which adds only the `resummarize` block; click the green **Submit review** button; in the box that opens, leave the comment empty or type one (an on-screen check that it is optional); select **Approve**; click **Submit review** in that box. **Expected:** within a few minutes the `merge-gate-rerun / merge-gate-rerun` row passes, the `merge-gate / merge-gate` row passes on its re-run, and the pull request no longer shows as blocked. If it still shows as blocked with a failed `merge-gate / merge-gate` row, re-run it ([re-running workflows and jobs](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/re-running-workflows-and-jobs)): open `https://github.com/russetleaf/russetleaf-gitops/actions`; in the left sidebar, click the workflow `merge-gate`; click the name of the failed run for this pull request; in the upper-right corner, select the **Re-run jobs** drop-down menu and click **Re-run failed jobs**; in the dialog, leave **Enable debug logging** unselected; click **Re-run jobs**; wait for the run to finish (the failed row's **Details** link is an undocumented shortcut to the same run). **Expected:** the re-run passes. A run can be re-run only up to 30 days after its first run, at most 50 times, on the same commit; past 50, ask the agent to push a new, empty, signed commit (`git commit --allow-empty -S -m "Merge gate: new head commit, the old one past its 50 re-runs"`) and approve the new head commit as above. **Expected:** both merge-gate rows pass.
 
-7. **Merge `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`,** once every check on it shows a green check and it no longer shows as blocked ([merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): scroll down to the bottom of the pull request; click the merge drop-down, select **Squash and merge**, and click **Squash and merge**; in the commit message box, accept the default message; if the operator is the pull request's author and the account has more than one verified email address, click the email address drop-down menu (shown only to the pull request's author) and select the address to use as the Git author email address; click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**. Optionally, click **Delete branch** to delete `p2-5.2-resummarize-posts`.
+7. **Count the affected posts, then merge.** First, count every published post whose stored summary has the bad version (read-only, against the cluster of Check 1). The count is taken before the merge, since each post drops out of it once its new summary is saved; it covers all of them, not only Check 3's last 7 days:
+
+    ```bash
+    kubectl config current-context
+    kubectl -n wordpress exec deploy/wordpress -c wordpress -- wp post list --post_type=post --post_status=publish --meta_key=_rl_summary_prompt_version --meta_value=<bad-version> --format=count
+    ```
+
+    For a model, use `--meta_key=_rl_summary_model --meta_value=<bad-model>` in place of the two prompt-version options. **Expected:** `admin@rl-onprem`, then one number, for example `12`: note it as `<affected-count>`. If the context differs, stop and switch as in Check 1. The meta keys are **PENDING**, as under the components above.
+
+    Then merge `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, once every check on it shows a green check and it no longer shows as blocked ([merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): scroll down to the bottom of the pull request; click the merge drop-down, select **Squash and merge**, and click **Squash and merge**; in the commit message box, accept the default message; if the operator is the pull request's author and the account has more than one verified email address, click the email address drop-down menu (shown only to the pull request's author) and select the address to use as the Git author email address; click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**. Optionally, click **Delete branch** to delete `p2-5.2-resummarize-posts`.
 
 8. **Check the Job** (read-only):
 
@@ -314,24 +362,45 @@ Its settings come from the Job's environment: `WORDPRESS_URL` (WordPress's in-cl
     kubectl -n post-summarizer logs -l app.kubernetes.io/component=resummarize --tail=5
     ```
 
-    **Expected:** the Application line reads, for example, `Synced Healthy 7a1d0c5e…`, with the revision starting with the merge commit's short hash; `job.batch/<job name> condition met`; then the log, whose last line gives the number of posts queued, for example `INFO russetleaf_llm_summarizer.requeue: queued 12 posts for a new summary`, where the number matches the number of summaries with the bad version in Check 3 (with no match, the last line is the count, for example `0 published posts have a summary with prompt version '<bad-version>'`, and nothing is queued). After the queue drains (the LLM dashboard's queue depth back to 0), `wordpress_posts_without_summary` is 0, and the TraceQL query of Check 3 shows only `<good-version>` or `<good-model>` on the new summaries. Add the **Verified** comment on the pull request, naming those results.
+    **Expected:** the Application line reads, for example, `Synced Healthy 7a1d0c5e…`, with the revision starting with the merge commit's short hash (if it shows the commit before the merge, wait a minute and run the block again); `job.batch/<job name> condition met`, since the command exited 0; then the log, whose last two lines give the number of posts found and the number queued, for example:
+
+    ```text
+    INFO russetleaf_llm_summarizer.requeue: 12 published posts have a summary with prompt version '<bad-version>'
+    INFO russetleaf_llm_summarizer.requeue: queued 12 posts for a new summary
+    ```
+
+    (`model '<bad-model>'` in place of the prompt version for a model), where both numbers equal `<affected-count>` from step 7. With no match, the last line is the count, `INFO russetleaf_llm_summarizer.requeue: 0 published posts have a summary with prompt version '<bad-version>'`, nothing is queued and the command still exits 0; `<affected-count>` was then `0` too. If `kubectl wait` prints `error: no matching resources found`, Argo CD has not created the Job yet: wait a minute and run the block again. If it times out instead, the command failed: exit code 1 (WordPress refused the user, a credential file is missing or SQS refused a message) ends the log with an `ERROR` line naming the cause (`reading the posts failed: …` or `queueing failed: …`), and exit code 2 (bad arguments, such as an empty `resummarize` value or a missing setting) ends it with a usage line and an `error:` line naming the argument; go to [Escalation](#escalation).
+
+    Then watch the queue drain on the LLM dashboard (step 2.5): open `https://monitoring.russetleaf.dev/dashboards?query=LLM` (the same sign-in as Check 3) and click the LLM dashboard. **Expected:** its queue depth panel falls back to 0. Then, on `https://monitoring.russetleaf.dev/explore`, choose the Prometheus data source and run `wordpress_posts_without_summary`. **Expected:** `0`. Run the TraceQL query of Check 3 again over the last hour. **Expected:** only `<good-version>` or `<good-model>` on the new summaries. Run step 7's count block again. **Expected:** `0`. A post whose new summary failed the guardrails keeps its old summary and stays in this count, with its message in the dead-letter queue: record the number in the incident thread and go to [Escalation](#escalation) if it is more than a few. Add the **Verified** comment on the pull request, naming those results.
 
 9. **Remove the value,** so the Job is not rendered again: check the clone, branch, edit, commit and push:
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops status --short
+    ssh-add -l
+    ```
+
+    **Expected:** no output from `status --short`, then the SSH agent's keys, among them a line ending `<hostname> russetleaf git signing (ED25519)`. If `status --short` lists any file, stop: commit that work on its own branch, or bring it to whoever left it, and run this block again. If no line names `russetleaf git signing` (or the agent prints `The agent has no identities.`), unlock the signing key, in a block of its own, with
+
+    ```bash
+    ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
+    ```
+
+    which asks `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`: the passphrase, copied from the **Password** of the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`. **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. Then make the branch; the pull asks for a touch of `yubikey-primary`, the security key that holds the SSH key (no PIN), unless a connection opened in the last 10 minutes is reused:
+
+    ```bash
     git -C ~/GitHub/russetleaf-gitops switch main
     git -C ~/GitHub/russetleaf-gitops pull --ff-only
     git -C ~/GitHub/russetleaf-gitops switch -c p2-5.2-remove-resummarize
     ```
 
-    **Expected:** no output from `status --short` (if it lists any file, stop, as in step 1); `Switched to branch 'main'`; the pull's list of updated files; `Switched to a new branch 'p2-5.2-remove-resummarize'`. Then:
+    **Expected:** `Switched to branch 'main'`; the pull's list of updated files, or `Already up to date.`; `Switched to a new branch 'p2-5.2-remove-resummarize'`. Then:
 
     ```bash
     vim ~/GitHub/russetleaf-gitops/<values-file>
     ```
 
-    Delete the `resummarize` block and save with `:wq`. **Expected:** vim closes with no error. Then, with a touch of the signing key and of the SSH key:
+    Delete the `resummarize` block and save with `:wq`. **Expected:** vim closes with no error. Then commit and push. The prompts, in order: the commit is signed through the SSH agent with the signing key unlocked above, with no prompt; the push asks for a touch of `yubikey-primary` (no PIN) unless the pull's connection is still open:
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops diff
@@ -340,17 +409,21 @@ Its settings come from the Job's environment: `WORDPRESS_URL` (WordPress's in-cl
     git -C ~/GitHub/russetleaf-gitops push -u origin p2-5.2-remove-resummarize
     ```
 
-    **Expected:** the diff removes only the `resummarize` block; `1 file changed`; the push ends, for example, with `branch 'p2-5.2-remove-resummarize' set up to track 'origin/p2-5.2-remove-resummarize'.` Open `https://github.com/russetleaf/russetleaf-gitops/compare/main...p2-5.2-remove-resummarize`. **Expected:** **base:** `main`, **compare:** `p2-5.2-remove-resummarize`, and a diff that removes only the `resummarize` block. Click **Create pull request**; type the title `Remove the re-summarize Job's value`; fill in **Summary**, **Links** and the seven **Change** fields (**Type:** `normal`; **Risk:** `low`, it removes a Job that has finished; **Impact:** none on posts, summaries, security or privacy; **Tested:** the required checks; **Rollback:** revert the merge commit, in about 15 minutes; **Window:** `when merged`; **Verified:** left for the comment after the merge); click **Create pull request**. **Expected:** the page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<m>`. Wait for its checks on that page, with the same handling of a failed row as step 6. **Expected:** every check shows a green check. Merge `https://github.com/russetleaf/russetleaf-gitops/pull/<m>`: at the bottom, click the merge drop-down, select **Squash and merge**, click **Squash and merge**, accept the default message in the commit message box, select the Git author email address in the email drop-down if it is shown (only to the author, with more than one verified address), and click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**; optionally click **Delete branch**. Then add the **Verified** comment once `kubectl -n argocd get application post-summarizer -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision}{"\n"}'` prints, for example, `Synced Healthy 2c8f4e7b…`, with the revision starting with this merge commit's short hash.
+    **Expected:** the diff removes only the `resummarize` block; `1 file changed`; the push ends, for example, with `branch 'p2-5.2-remove-resummarize' set up to track 'origin/p2-5.2-remove-resummarize'.` Open `https://github.com/russetleaf/russetleaf-gitops/compare/main...p2-5.2-remove-resummarize`. **Expected:** **base:** `main`, **compare:** `p2-5.2-remove-resummarize`, and a diff that removes only the `resummarize` block. Click **Create pull request**; type the title `Remove the re-summarize Job's value`; fill in **Summary**, **Links** and the seven **Change** fields (**Type:** `normal`; **Risk:** `low`, it removes a Job that has finished; **Impact:** none on posts, summaries, security or privacy; **Tested:** the required checks; **Rollback:** revert the merge commit, in about 15 minutes; **Window:** `when merged`; **Verified:** left for the comment after the merge); under **Checklist**, change each `- [ ]` to `- [x]` for **Docs updated, or not needed** (removing the Job's value changes no document), **Decisions recorded** (none made) and **Deferred work recorded** (none), and leave **Checks pass locally** empty with the line `Not run: removes one value; the required checks run on this pull request.` under it; click **Create pull request**. **Expected:** the page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<m>`. Wait for its checks: scroll down to the list of checks. **Expected:** within about five minutes every check shows a green check, `merge-gate / merge-gate` among them (decision 8, answered A); go on to the merge below.
+    - **If the `merge-gate / merge-gate` row fails:** decision 8 applies only once `russetleaf-gitops`' `merge-gate` workflow runs the check with `--operator-prs pass`. If the pull request does not show as blocked, the ruleset `merge-gate` is not yet applied: go on to the merge below. If it shows as blocked, open `https://github.com/russetleaf/russetleaf-gitops`; under the repository name, click **Settings**; in the left sidebar, under **Code, planning, and automation**, click **Rules**, then **Rulesets** (follow the screen); click `merge-gate`; set the ruleset's status to **Disabled**; at the bottom of the page, click **Save changes** ([agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#if-something-goes-wrong)). **Expected:** `merge-gate`'s status icon is no longer green (its hover text gives it as disabled), and the pull request no longer shows as blocked. After the merge, set the status back to **Active** the same way (an on-screen label). **Expected:** the status icon is green, its hover text giving it as active. Record both changes in the incident thread.
+    - **If any other required check fails:** do not merge, and do not disable a ruleset to get past it. Click the pull request's **Checks** tab, click the failed check, and read its log; fix the branch with a new commit and push it with `git -C ~/GitHub/russetleaf-gitops push`, or, if the same check fails on `main`, go to [Escalation](#escalation).
+
+    Merge `https://github.com/russetleaf/russetleaf-gitops/pull/<m>`: at the bottom, click the merge drop-down, select **Squash and merge**, click **Squash and merge**, accept the default message in the commit message box, select the Git author email address in the email drop-down if it is shown (only to the author, with more than one verified address), and click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**; optionally click **Delete branch**. Then add the **Verified** comment once `kubectl -n argocd get application post-summarizer -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision}{"\n"}'` prints, for example, `Synced Healthy 2c8f4e7b…`, with the revision starting with this merge commit's short hash.
 
 ## Drill
 
 In staging, with the [exercise program](../exercises.md)'s procedure, before this runbook is marked **Written**, and then with the Phase 2 drills:
 
-1. Release a deliberately worse prompt version to staging (for example, one that asks for summaries of 400 words, which the output validation's length limit blocks).
-2. Publish three posts in staging and let them be summarized with it.
-3. Roll it back with Fix 2, then re-summarize with Fix 3.
+1. Release a deliberately worse prompt version to staging that the output check still lets through, so its summaries are saved: one that asks for each summary in French, kept under 600 characters, as plain text with no URL. The output check of the [step 2.3 spec](../specs/phase-2/2.3-summarizer-code.md#approach) tests only length, markup, URLs and paragraphs, so it saves these summaries, while they miss the English `required_keywords` that the evaluation set's rule-based scorers check (step 4.1), so the online evaluation's rule checks (step 4.6) mark them unacceptable. A prompt the output check blocks (for example, one asking for 400 words) would save no summary at all: each message would be retried once and then go to the dead-letter queue, and Fix 3 would find nothing to queue.
+2. Publish three posts in staging and let them be summarized with it. **Expected:** the three summaries show above the posts in French, and Check 3's query shows the bad version on them.
+3. Roll it back with Fix 2, then re-summarize with Fix 3. **Expected:** step 7's count of Fix 3 gives `3`, and the Job's log ends `queued 3 posts for a new summary`.
 
-**Expected:** the three posts' summaries return to the earlier prompt version (their prompt version in the post meta, `_rl_summary_prompt_version` once the step 2.3 spec's decisions 1 and 2 are answered, is the earlier one), as the [step 5.2 spec](../specs/phase-2/5.2-ai-observability-and-operations.md)'s acceptance criteria ask. Record the date in the runbook index.
+**Expected:** the three posts' summaries are in English again and return to the earlier prompt version (their prompt version in the post meta, `_rl_summary_prompt_version` once the step 2.3 spec's decisions 1 and 2 are answered, is the earlier one), as the [step 5.2 spec](../specs/phase-2/5.2-ai-observability-and-operations.md)'s acceptance criteria ask. Record the date in the runbook index.
 
 ## Escalation
 
@@ -375,4 +448,7 @@ In staging, with the [exercise program](../exercises.md)'s procedure, before thi
 - The command finds the posts through the `meta` object of WordPress's posts endpoint, so step 1.4's plugin must register the three meta keys with `show_in_rest`; that registration waits on the [step 2.3 spec](../specs/phase-2/2.3-summarizer-code.md#decisions)'s decisions 1 and 2.
 - Whether the chart's `resummarize` values offer the command's `--dry-run`, to list the posts before they are queued, comes from step 2.4's chart, not yet written.
 - The first prompt version, `summary-v1`, is in `prompts/summary-v1.yaml` on the step 2.3 branch of `russetleaf-llm-summarizer` ([pull request #3](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/3), not yet merged); later versions come from step 4.4.
+- MLflow's hostname (`<mlflow-host>` in Check 4) is the [step 4.4 spec](../specs/phase-2/4.4-mlflow.md)'s decision 2, **PENDING** the operator.
+- The LLM dashboard's title and UID come from step 2.5's `chart/dashboards/llm.json`, not yet written, so Fix 3's step 8 opens it from a search of Grafana's dashboards; once the UID is set, the step links `https://monitoring.russetleaf.dev/d/<uid>` directly.
+- The count in Fix 3's step 7 uses `wp post list` with the proposed meta keys; the keys follow the step 2.3 spec's decision 2.
 - `SummaryQualityBudgetBurn` depends on the [step 5.2 spec](../specs/phase-2/5.2-ai-observability-and-operations.md#decisions)'s decision 1, **PENDING** the operator.
