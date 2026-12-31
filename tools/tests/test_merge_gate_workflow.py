@@ -8,7 +8,8 @@ so the tool and the pinned workflow are one commit. Merge-gate decision 18, opti
 russetleaf-docs' own pull requests, it takes them at the base branch's commit,
 `github.event.pull_request.base.sha`, so a pull request never runs its own edited tool. Neither
 branch is `github.workflow_sha`, which in a reusable workflow names the caller's commit, nor a
-branch such as `main`.
+branch such as `main`. Merge-gate decision 8, answered A: the tool runs with
+`--operator-prs pass`, once decision 2's account and the `agent-branches` ruleset are in force.
 """
 import re
 import unittest
@@ -79,6 +80,11 @@ class MergeGateWorkflowTest(unittest.TestCase):
                 self.assertNotEqual(ref, 'main')
                 self.assertNotRegex(ref, r'^(refs/heads/)?[A-Za-z][\w/-]*$')
                 self.assertRegex(ref, r'(^|\.)(workflow_sha|sha)$')
+
+    def test_the_operators_own_pull_requests_pass(self):
+        """Merge-gate decision 8, answered A: the tool runs with `--operator-prs pass`."""
+        self.assertRegex(self.text, r'(?m)^\s*--operator-prs pass\s*$')
+        self.assertNotRegex(self.text, r'(?m)^\s*--operator-prs gate\s*$')
 
     def test_a_caller_cannot_choose_the_version(self):
         self.assertRegex(self.text, r'(?m)^  workflow_call:\s*$')

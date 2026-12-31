@@ -66,7 +66,7 @@ Read-only: the signed-in account owns the organization, the App does not exist y
 GitHub's page: [registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app).
 
 1. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Your organizations** (the screen showed **Organizations** on 2026-12-24), and click **Settings** to the right of `russetleaf`. <!-- style: allow -->
-2. In the left sidebar, click **Developer settings**, then **GitHub Apps** (the screen showed **Registered GitHub Apps** on 2026-12-24), then **New GitHub App**. **Expected:** the **Register new GitHub App** form.
+2. In the left sidebar, click **Developer settings**, then **Registered GitHub Apps** (the screen's label; GitHub's page calls it **GitHub Apps**), then **New GitHub App**. **Expected:** the **Register new GitHub App** form.
 3. Fill in the form, from the top:
     - **GitHub App name:** `russetleaf-agent-push`
     - **Description** (on 2026-12-24 a box with **Write** and **Preview** tabs below the name, which GitHub's page does not describe; check on the screen): `Background coding agents' pushes to agent/ branches in the RussetLeaf repositories`
@@ -90,7 +90,7 @@ GitHub's page: [registering a GitHub App](https://docs.github.com/en/apps/creati
 
 GitHub's page: [managing private keys for GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps).
 
-1. On the App's settings (from `https://github.com`: profile picture → **Your organizations** → **Settings** to the right of `russetleaf` → **Developer settings** → **GitHub Apps** → **Edit** next to `russetleaf-agent-push`), in the left sidebar, click **Credentials**, then **Key pairs**. <!-- style: allow -->
+1. On the App's settings (from `https://github.com`: profile picture → **Your organizations** → **Settings** to the right of `russetleaf` → **Developer settings** → **Registered GitHub Apps** → **Edit** next to `russetleaf-agent-push`), in the left sidebar, click **Credentials**, then **Key pairs**. <!-- style: allow -->
 2. Click **New key**. **Expected:** the browser downloads a private key in PEM format to `~/Downloads`, named `russetleaf-agent-push.<date>.private-key.pem`, as the OpenTofu Apps' keys were ([GitHub organization setup guide](github-organization.md#part-13-the-opentofu-apps-step-24)); GitHub's page names no file, so check the name on the screen (the browser's downloads list), since Part 5 finds the file by it. The page lists the new key with its SHA256 fingerprint, which Part 5 compares. The download is the only copy of the private key: "GitHub only stores the public portion of the key".
 
 ## Part 4: Install the app

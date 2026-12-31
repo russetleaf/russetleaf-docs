@@ -28,7 +28,7 @@ To add a record in Cloudflare: **Account home → russetleaf.dev → DNS → Rec
 
 ## Part 2: Require two-factor authentication
 
-1. Open `https://github.com/organizations/russetleaf/settings/profile`, the organization's settings (Profile picture → **Organizations** → **russetleaf** → **Settings**, under the organization name).
+1. Open `https://github.com/organizations/russetleaf/settings/profile`, the organization's settings (Profile picture → **Organizations** → **russetleaf** → **Settings**, under the organization name; on a narrow window, the **Settings** tab is under the **⋯** menu).
 2. In the **Security** section of the sidebar, select **Authentication security**.
 3. Under **Two-factor authentication**, select "Require two-factor authentication for everyone in your organization" and "Only allow secure two-factor methods", then **Save**. GitHub's next two steps, word for word: "If prompted, read the information about members and outside collaborators who will be removed from the organization." "To confirm the change, click **Confirm**."
 
@@ -504,7 +504,7 @@ The organization's members get **Read** on every repo by default ([ADR 1060](../
     Expected: two lines, the base permission (`read` once this part is done) and whether members can create repositories (`true` or `false`). Both fields are part of the organization's full details, which GitHub returns only to an owner: "To see the full details about an organization, the authenticated user must be an organization owner", and a personal access token (classic) or OAuth app token, which `gh` uses, needs "the admin:org scope to see the full details about an organization". If both lines are `null`, the signed-in account or its token lacks that access, and the check is made on the page in step 3 instead. If the first line is already `read`, the part is done: skip steps 2 to 5.
 
 2. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Organizations**, and click **russetleaf**.
-3. Under the organization name, click **Settings** (if the **Settings** tab is not shown, open the **More** menu, then click **Settings**). In the **Access** section of the sidebar, click **Member privileges**. Expected: the **Member privileges** page, with **Base permissions** near the top and its menu showing the current level.
+3. Under the organization name, click **Settings** (on a narrow window, the **Settings** tab is under the **⋯** menu). In the **Access** section of the sidebar, click **Member privileges**. Expected: the **Member privileges** page, with **Base permissions** near the top and its menu showing the current level.
 4. Under **Base permissions**, open the menu and click **Read**. GitHub asks to review the change: click **Change default permission to Read** (the button names the level chosen, as in "Change default permission to PERMISSION"). Expected: the **Base permissions** menu shows **Read**.
 5. **Check the change:** reload the page, and run the command of step 1 again. Expected: **Base permissions** still shows **Read** after the reload, and the command's first line is `read` (or `null`, for the reason in step 1, in which case the page is the check).
 
@@ -521,7 +521,7 @@ The organization is on the **GitHub Team** plan, one seat at $4 a month, because
     Expected: `free` before this part, `team` once it is done. The field is part of the organization's full details, which GitHub returns only to an owner with the `admin:org` scope (Part 14, step 1); if the command prints nothing or `null`, the plan is read on the page in step 3 instead. If it prints `team`, the part is done: skip steps 2 to 4.
 
 2. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Organizations**, and click **russetleaf**.
-3. Under the organization name, click **Settings** (if the **Settings** tab is not shown, open the **More** menu, then click **Settings**). In the sidebar, click **Billing and licensing**, then **Licensing**. Expected: the **Licensing** page, with "Current GitHub Base plan" and an **Upgrade to Team** button next to it.
+3. Under the organization name, click **Settings** (on a narrow window, the **Settings** tab is under the **⋯** menu). In the sidebar, click **Billing and licensing**, then **Licensing**. Expected: the **Licensing** page, with "Current GitHub Base plan" and an **Upgrade to Team** button next to it.
 4. Click **Upgrade to Team**, enter the payment details if asked, keep one seat, and confirm the purchase with the final button on the page that follows (its label was not recorded on 2026-12-28; it is the one button that completes the purchase, beside the order's total of $4 a month). Expected: the **Licensing** page names the Team plan as the current plan.
 5. **Check the change:** run the command of step 1 again. Expected: `team`.
 
