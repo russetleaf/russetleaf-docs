@@ -64,7 +64,7 @@ Claude Code's built-in `web-fetch` agent stands in for a missing web-fetch tool 
 
 ## Hooks
 
-Configured in `.claude/settings.json`; each module's docstring and its tests in `tools/tests/` describe exactly what it checks. In short: `tools/claude_guard_hook.py` enforces Git over SSH, the credential files, credential text on command lines and no merge of a production change; `tools/claude_open_items_hook.py` enforces the **Open items** section, the background count and pacing floor, the usage stop, the hand-off copy and logging rules, and the decision-brief form; `tools/claude_usage.py` saves the usage figures, computes the even-flow pacing on the weekly limit (the budget per window, the measured exchange rate between the meters, the target line and the agent floor and ceiling) and the stops on readings, and shows them in the status bar; `tools/claude_presence.py`, which it imports, tells whether the operator is present, idle or away, from the working hours, the operator's "away", "away until HH:MM" and "back" commands and the idle time, and is the command those three run. The table is generated from `.claude/settings.json` and the first line of each module's docstring by `tools/gen_agents_readme.py`:
+Configured in `.claude/settings.json`; each module's docstring and its tests in `tools/tests/` describe exactly what it checks. In short: `tools/claude_guard_hook.py` enforces Git over SSH, the credential files, credential text on command lines and no merge of a production change; `tools/claude_open_items_hook.py` enforces the **Open items** section, the background count and pacing floor, the usage stop, the hand-off copy and logging rules, the decision-brief form, and the listing of GitHub Actions runs waiting for a deployment approval (looked up with `rl-agent-gh` at most once per operator message); `tools/claude_usage.py` saves the usage figures, computes the even-flow pacing on the weekly limit (the budget per window, the measured exchange rate between the meters, the target line and the agent floor and ceiling) and the stops on readings, and shows them in the status bar; `tools/claude_presence.py`, which it imports, tells whether the operator is present, idle or away, from the working hours, the operator's "away", "away until HH:MM" and "back" commands and the idle time, and is the command those three run. The table is generated from `.claude/settings.json` and the first line of each module's docstring by `tools/gen_agents_readme.py`:
 
 <!-- BEGIN GENERATED hooks: tools/gen_agents_readme.py; do not edit -->
 
@@ -164,6 +164,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Readable in a terminal | `handoff` skill | None |
 | Record decisions; record deferred work | `AGENTS.md` | `tools/check_improvement_ids.py` (IDs only) |
 | A reply sent back by a hook is never repeated | `CLAUDE.md` | None |
+| Runs waiting for a deployment approval are hand-offs | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
 | Safe to paste, with the logging wrapper | [Documentation style guide](../standards/documentation.md#setup-guides), `handoff` skill | `tools/claude_open_items_hook.py` |
 | Never let a secret pass through a session | `AGENTS.md` (Never) | `tools/check_plan.py` (plans) |
 | Send each rule to its layer | `AGENTS.md` | `tools/check_agents_size.py` (size only) |
