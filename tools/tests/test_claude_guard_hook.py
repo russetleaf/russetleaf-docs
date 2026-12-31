@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -1537,6 +1538,36 @@ class InstalledPathsTest(unittest.TestCase):
             self.assertIn(name, text)
 
 
+class FakePopen:
+    """A stand-in for subprocess.Popen. `script` gives what each communicate() call does in
+    turn: 'exit' returns, 'timeout' raises TimeoutExpired; it records the signals sent and the
+    timeouts given. runner() returns run_client() bound to it, in place of subprocess.run."""
+
+    def __init__(self, script, returncode, stdout=''):
+        self.script, self.final, self.stdout = list(script), returncode, stdout
+        self.signals, self.timeouts, self.returncode, self.args, self.kwargs = [], [], None, None, None
+
+    def __call__(self, args, **kwargs):
+        self.args, self.kwargs = args, kwargs
+        return self
+
+    def communicate(self, timeout=None):
+        self.timeouts.append(timeout)
+        if self.script.pop(0) == 'timeout':
+            raise subprocess.TimeoutExpired('client', timeout)
+        self.returncode = self.final
+        return self.stdout, ''
+
+    def send_signal(self, number):
+        self.signals.append(signal.Signals(number).name)
+
+    def kill(self):
+        self.signals.append('kill')
+
+    def runner(self):
+        return lambda args, **kwargs: claude_guard_hook.run_client(args, popen=self, **kwargs)
+
+
 # The pull-request titles that the Markdown-run rule refused on 2026-12-30 (I1-226).
 REFUSED_TITLES = ('I2-9: trim the AWS SDK for PHP to the services the image uses',
                   'Spec 7.3: source the OpenCost default-prices quote',
@@ -1598,6 +1629,55 @@ class Brief299Test(unittest.TestCase):
                 self.assertEqual(self.agent(command, gh), claude_guard_hook.MERGE_FORM_REASON)
                 self.assertEqual(gh.calls, [])
 
+    def test_exit_code_3_tells_the_operator_a_token_was_left_unrevoked(self):
+        self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', FakeGh(NOT_PRODUCTION_BODY, returncode=3)),
+                         claude_guard_hook.TOKEN_UNREVOKED_REASON)
+        self.assertIn('operator', claude_guard_hook.TOKEN_UNREVOKED_REASON)
+        # Plain gh's exit codes are its own: a 3 from it is only a failed read.
+        self.assertEqual(claude_guard_hook.merge_refusal('gh pr merge 12 --squash', self.cwd,
+                                                         run=FakeGh(NOT_PRODUCTION_BODY, returncode=3)),
+                         claude_guard_hook.MERGE_FETCH_REASON)
+
+    def test_a_timeout_stops_the_client_with_sigterm_before_sigkill(self):
+        for script, returncode, reason in (
+                (['timeout', 'exit'], 1, claude_guard_hook.MERGE_FETCH_REASON),
+                (['timeout', 'exit'], 3, claude_guard_hook.TOKEN_UNREVOKED_REASON),
+                (['timeout', 'timeout', 'exit'], -9, claude_guard_hook.TOKEN_MAYBE_UNREVOKED_REASON),
+                (['timeout', 'timeout', 'timeout'], None, claude_guard_hook.TOKEN_MAYBE_UNREVOKED_REASON)):
+            with self.subTest(script=script, returncode=returncode):
+                popen = FakePopen(script, returncode)
+                self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', popen.runner()), reason)
+                expected = ['SIGTERM'] + (['kill'] if script[1] == 'timeout' else [])
+                self.assertEqual(popen.signals, expected)
+                self.assertEqual(popen.timeouts, [claude_guard_hook.GH_VIEW_TIMEOUT, claude_guard_hook.CLIENT_GRACE]
+                                 + ([claude_guard_hook.CLIENT_KILL_WAIT] if script[1] == 'timeout' else []))
+        self.assertLess(claude_guard_hook.GH_VIEW_TIMEOUT + claude_guard_hook.CLIENT_GRACE
+                        + claude_guard_hook.CLIENT_KILL_WAIT, 10)
+
+    def test_the_client_runner_answers_like_subprocess_run(self):
+        popen = FakePopen(['exit'], 0, stdout=json.dumps({'body': NOT_PRODUCTION_BODY}))
+        self.assertIsNone(self.agent('rl-agent-gh pr merge 12 --squash', popen.runner()))
+        self.assertEqual(popen.signals, [])
+        self.assertEqual(popen.args, [self.client, 'pr', 'view', '12', '--json', 'body'])
+        self.assertEqual(popen.kwargs['cwd'], self.cwd)
+        self.assertIs(popen.kwargs['stdin'], subprocess.DEVNULL)
+        popen = FakePopen(['exit'], 0, stdout=json.dumps({'body': FILLED}))
+        self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', popen.runner()),
+                         claude_guard_hook.PRODUCTION_REASON)
+        popen = FakePopen(['exit'], 3, stdout='')
+        self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', popen.runner()),
+                         claude_guard_hook.TOKEN_UNREVOKED_REASON)
+
+        def missing(*args, **kwargs):
+            raise FileNotFoundError(2, 'missing')
+        runner = lambda args, **kwargs: claude_guard_hook.run_client(args, popen=missing, **kwargs)  # noqa: E731
+        self.assertEqual(self.agent('rl-agent-gh pr merge 12 --squash', runner), claude_guard_hook.MERGE_FETCH_REASON)
+
+    def test_the_default_runner_is_the_gentle_one(self):
+        import inspect
+        for function in (claude_guard_hook.merge_refusal, claude_guard_hook.agent_app_refusal):
+            self.assertIs(inspect.signature(function).parameters['run'].default, claude_guard_hook.run_client)
+
     def test_a_plain_gh_merge_keeps_its_plain_gh_read(self):
         gh = FakeGh(NOT_PRODUCTION_BODY)
         self.assertIsNone(claude_guard_hook.merge_refusal('gh pr merge 12 --squash', self.cwd, run=gh))
@@ -1636,7 +1716,15 @@ class Brief299Test(unittest.TestCase):
         for command in ('gh api -X PUT repos/o/r/pulls/1/merge --jq \'"\\(.merged)"\'',
                         'gh api -X PUT repos/o/r/pulls/1/merge \\\n  -f merge_method=squash',
                         'gh api --method PUT repos/o/r/pulls/1/merge?x=1', 'gh api -X PUT repos/o/r/pulls/1/merge/',
-                        'gh api -X PUT repos/o/r/pulls/1/merge; echo "\\$x"', 'gh api repos/o/r/merges -f base=main'):
+                        'gh api -X PUT repos/o/r/pulls/1/merge; echo "\\$x"', 'gh api repos/o/r/merges -f base=main',
+                        # The review of #1103: "graphql" in a query or a repository's name is not
+                        # the GraphQL endpoint, so the merge check still applies.
+                        'gh api -X PUT repos/o/r/pulls/1/merge?graphql',
+                        'gh api -X PUT repos/o/r/pulls/1/merge#graphql',
+                        'gh api -X PUT repos/o/graphql-tools/pulls/1/merge',
+                        'gh api -X PUT repos/graphql/r/pulls/1/merge',
+                        'gh api -X PUT repos/o/r/pulls/1/merge?q=%67raphql',
+                        'gh api -X PUT https://api.github.com/repos/o/graphql/pulls/1/merge'):
             with self.subTest(command=command):
                 gh = FakeGh(NOT_PRODUCTION_BODY)
                 self.assertEqual(claude_guard_hook.merge_refusal(command, self.cwd, run=gh),
@@ -1645,9 +1733,27 @@ class Brief299Test(unittest.TestCase):
         for command in ('gh api -X POST repos/o/r/pulls -f title=t; echo "\\$x"',
                         'gh api repos/o/r/pulls/12/reviews -f event=APPROVE --jq \'"\\(.id)"\'',
                         'gh api -X PATCH repos/o/r/issues/12 \\\n  -f state=closed',
-                        "gh api graphql -f query='mutation { closePullRequest(input: {}) { x } }'"):
+                        "gh api graphql -f query='mutation { closePullRequest(input: {}) { x } }'",
+                        'gh api -X POST repos/o/r/pulls?graphql -f title=t',
+                        'gh api -X PATCH repos/o/graphql-tools/pulls/12 -f state=closed',
+                        'gh api -X POST repos/graphql/r/issues/12/comments -f body=x'):
             with self.subTest(command=command):
                 self.assertEqual(self.agent(command, FakeGh(NOT_PRODUCTION_BODY)), claude_guard_hook.AGENT_GH_REASON)
+
+    def test_only_the_graphql_endpoint_itself_is_read_as_graphql(self):
+        for endpoint in ('graphql', '/graphql', 'graphql/', 'GraphQL', 'graphql?x=1', 'https://api.github.com/graphql',
+                         'https://API.github.com:443/graphql', 'https://api.github.com./graphql/'):
+            with self.subTest(endpoint=endpoint):
+                self.assertTrue(claude_guard_hook.graphql_endpoint(endpoint))
+        for endpoint in (None, 'repos/o/r/pulls/1/merge?graphql', 'repos/o/graphql/pulls/1/merge', 'graphqlx',
+                         'repos/graphql', 'https://api.github.com/repos/o/graphql', 'https://example.com/graphql',
+                         'x/graphql'):
+            with self.subTest(endpoint=endpoint):
+                self.assertFalse(claude_guard_hook.graphql_endpoint(endpoint))
+        # The full address with a query that is not an inline literal is still refused.
+        self.assertEqual(claude_guard_hook.merge_refusal('gh api https://api.github.com/graphql -F query=@q',
+                                                         self.cwd, run=FakeGh(NOT_PRODUCTION_BODY)),
+                         claude_guard_hook.MERGE_ELSEWHERE_REASON)
 
     def test_gh_api_calls_that_cannot_be_read_stay_refused(self):
         for command in ('gh api -X POST "$E"', 'gh api $E', 'gh api repos/o/r/pulls \\x', "g''h api -X POST repos/o/r/pulls",

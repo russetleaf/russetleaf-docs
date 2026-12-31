@@ -54,7 +54,13 @@ folder or its own .claude folder (its hooks and the agents' settings); a worktre
 scripts and pull-request body files in a clone may name these things; and Grep's content pattern
 is not checked when its path is on the allowlist (its glob, and Glob's pattern, still are). A real
 credential written into a repository file is then left to the secret scanning in CI and
-pre-commit.
+pre-commit. The allowlist also lets a script, a hook or a workflow inside a clone name a
+credential path, the GitHub CLI's token or Git's credential helper; a later Bash command that runs
+it (`bash scripts/x.sh`, a pre-commit hook, `make`) does not name the path, so the Bash check does
+not see it, and secret scanning does not catch it, since the text names a path, not a secret. This
+residual route comes with brief 299's answer A: nothing in the hook stops it, an agent can run such
+a script in its own worktree before any review, and reading the pull request is the only check
+before it runs from `main`.
 
 The content check on Write and Edit, and its Markdown exception, is a speed bump, not a
 boundary: a Markdown file can still be copied and run under another name; an edit can be
@@ -174,7 +180,10 @@ named by its path (AGENT_GH_CLIENT), run in the hook input's folder with the sam
 since the operator's plain gh holds no sign-in for agents (decision brief 299, answered A); every
 fail-closed path stays: a body that cannot be read (rl-agent-gh refusing or failing, a timeout,
 output that is not JSON) or a filled Change section refuses the merge. Each such merge mints one
-App token for the read.
+App token for the read. On a timeout the client gets SIGTERM, on which rl-agent-gh revokes its
+token, and CLIENT_GRACE seconds before SIGKILL (`run_client()`); rl-agent-gh's exit code 3 (a
+token minted and not revoked), or a kill after the grace, refuses the merge with a reason that
+tells the operator a token was, or may have been, left unrevoked.
 
 All of this is defense in depth, not a boundary: the hook reads the agent's own command text,
 and nothing more. It cannot catch a copied or re-created wrapper: any program that reads the
@@ -234,6 +243,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import urllib.parse
@@ -922,6 +932,12 @@ MERGE_VALUE_OPTIONS = {'-A', '--author-email', '-b', '--body', '-F', '--body-fil
                        '--match-head-commit', '-t', '--subject', '-R', '--repo'}
 PR_URL = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+/pull/\d+/?')
 GH_VIEW_TIMEOUT = 6  # seconds; the hook's own timeout in .claude/settings.json is 10
+# After GH_VIEW_TIMEOUT, the client gets SIGTERM and CLIENT_GRACE seconds to revoke its token and
+# exit, then SIGKILL and CLIENT_KILL_WAIT seconds (run_client()): 6 + 2 + 0.5 stays under 10.
+CLIENT_GRACE = 2
+CLIENT_KILL_WAIT = 0.5
+# rl-agent-gh's exit code for a token minted but not revoked (tools/agent_gh.py, EXIT_NOT_REVOKED).
+EXIT_NOT_REVOKED = 3
 # The Change heading, with or without more words after it, as an ATX heading (`## Change ...`)
 # or a setext heading (its text over a line of = or -).
 CHANGE_HEADING = re.compile(r'\s{0,3}(?P<level>#{1,6})\s+[*_]*change\b.*', re.IGNORECASE)
@@ -941,6 +957,14 @@ PRODUCTION_REASON = ("The pull request's Change section is filled, so it is a pr
 MERGE_FETCH_REASON = ("The pull request's body could not be read with `gh pr view` to check its "
                       "Change section, so the merge is refused (fail closed): production changes "
                       "are merged by the operator.")
+TOKEN_UNREVOKED_REASON = ("rl-agent-gh, reading the pull request's body to check its Change section, "
+                          "exited with code 3: an App token was minted and left unrevoked. Report it "
+                          "to the operator now (AGENTS.md: an exit code 3 goes to the operator); the "
+                          "merge is refused (fail closed).")
+TOKEN_MAYBE_UNREVOKED_REASON = ("rl-agent-gh, reading the pull request's body to check its Change "
+                                "section, did not finish or answer SIGTERM in time and was killed, so "
+                                "an App token may have been left unrevoked. Report it to the operator "
+                                "now; the merge is refused (fail closed).")
 MERGE_FORM_REASON = ("`gh pr merge` is checked only as the only command on the line: no other "
                      "command before or after it (an earlier one could change the repository, the "
                      "branch or the environment), one merge, its words unquoted, no prefix, "
@@ -1134,7 +1158,20 @@ def gh_api_call(text):
             break
         decoded = urllib.parse.unquote(decoded)
     return {'method': method or ('POST' if fields else 'GET'), 'endpoint': decoded, 'raw_endpoint': endpoint,
-            'graphql': decoded is not None and 'graphql' in decoded.lower(), 'segment': text[:end]}
+            'graphql': graphql_endpoint(decoded), 'segment': text[:end]}
+
+
+def graphql_endpoint(endpoint):
+    """Return True only when a decoded `gh api` endpoint is the GraphQL endpoint itself:
+    `graphql`, with any leading or trailing slash, or the full address on api.github.com, once a
+    query string or fragment is dropped. Any other endpoint, even one that holds the word (a
+    query `?graphql`, a repository named for it), is read as REST, so its merge and pull-request
+    write checks apply."""
+    if endpoint is None:
+        return False
+    path = re.split(r'[?#]', endpoint, maxsplit=1)[0]
+    path = re.sub(r'^https?://api\.github\.com\.?(?::443)?(?=/)', '', path, flags=re.IGNORECASE)
+    return path.strip('/').lower() == 'graphql'
 
 
 def gh_api_calls(command):
@@ -1283,7 +1320,48 @@ def merge_target(tail):
     return (refs[0] if refs else None), repo
 
 
-def merge_refusal(command, cwd=None, run=subprocess.run, client=None):
+class ClientTimedOut(subprocess.SubprocessError):
+    """The client ran past GH_VIEW_TIMEOUT and exited within CLIENT_GRACE of SIGTERM."""
+
+    def __init__(self, returncode):
+        super().__init__(f'stopped with SIGTERM, exit code {returncode}')
+        self.returncode = returncode
+
+
+class ClientKilled(subprocess.SubprocessError):
+    """The client ran past GH_VIEW_TIMEOUT and CLIENT_GRACE after SIGTERM, and was killed."""
+
+
+def run_client(args, timeout=GH_VIEW_TIMEOUT, cwd=None, popen=subprocess.Popen, **_):
+    """Run the client that reads a pull request's body, as subprocess.run would, but stop it
+    gently on a timeout (decision brief 299's review): subprocess.run kills it with SIGKILL,
+    which would leave rl-agent-gh's token unrevoked, so here SIGTERM goes first (rl-agent-gh
+    revokes its token on SIGTERM), then a bounded wait of CLIENT_GRACE seconds, and only then
+    SIGKILL, with a last wait of CLIENT_KILL_WAIT. GH_VIEW_TIMEOUT + CLIENT_GRACE +
+    CLIENT_KILL_WAIT stays inside the hook's own 10-second limit. Returns a CompletedProcess, or
+    raises ClientTimedOut (stopped by SIGTERM, with its exit code) or ClientKilled; OSError
+    when the client cannot be started."""
+    process = popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, cwd=cwd)
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(args, process.returncode, stdout=stdout, stderr=stderr)
+    except subprocess.TimeoutExpired:
+        pass
+    process.send_signal(signal.SIGTERM)
+    try:
+        process.communicate(timeout=CLIENT_GRACE)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        try:
+            process.communicate(timeout=CLIENT_KILL_WAIT)
+        except subprocess.TimeoutExpired:
+            pass
+        raise ClientKilled() from None
+    raise ClientTimedOut(process.returncode)
+
+
+def merge_refusal(command, cwd=None, run=run_client, client=None):
     """Return the reason a `gh pr merge` in a command is refused, or None.
 
     Every gh at a command's place is read as gh reads its words (gh_command()): global flags
@@ -1301,7 +1379,10 @@ def merge_refusal(command, cwd=None, run=subprocess.run, client=None):
     plain gh holds no sign-in for agents (decision brief 299, answered A). Fail closed: when the
     body cannot be read (the client missing, an error, no pull request, a timeout after
     GH_VIEW_TIMEOUT seconds, output that is not JSON) or the command's form cannot be read for
-    certain, the merge is refused, since an unread body could be a production change. A command
+    certain, the merge is refused, since an unread body could be a production change. The
+    client runs through run_client(), which stops it with SIGTERM before SIGKILL; for
+    rl-agent-gh, an exit code 3, or a kill after the grace, gives TOKEN_UNREVOKED_REASON or
+    TOKEN_MAYBE_UNREVOKED_REASON, so the operator hears of a token left unrevoked. A command
     that does not run `gh pr merge` is otherwise untouched, and no client is called."""
     unquoted = re.sub(r'[\'"\\]', '', command)
     if merge_routes(command):
@@ -1344,7 +1425,14 @@ def merge_refusal(command, cwd=None, run=subprocess.run, client=None):
         result = run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL,
                      timeout=GH_VIEW_TIMEOUT,
                      cwd=cwd if isinstance(cwd, str) and os.path.isdir(cwd) else None)
+        if client and result.returncode == EXIT_NOT_REVOKED:
+            return TOKEN_UNREVOKED_REASON
         body = json.loads(result.stdout)['body'] if result.returncode == 0 else None
+    except ClientKilled:
+        return TOKEN_MAYBE_UNREVOKED_REASON if client else MERGE_FETCH_REASON
+    except ClientTimedOut as stopped:
+        return TOKEN_UNREVOKED_REASON if client and stopped.returncode == EXIT_NOT_REVOKED \
+            else MERGE_FETCH_REASON
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         body = None
     if not isinstance(body, str):
@@ -1515,7 +1603,7 @@ def app_in_force(environ=None, home=None):
     return os.path.lexists(os.path.join(home, APP_MARKER))
 
 
-def agent_app_refusal(command, cwd=None, run=subprocess.run, home=None):
+def agent_app_refusal(command, cwd=None, run=run_client, home=None):
     """Return the reason a Bash command is refused while the agents' App is in force, or None:
     a `gh pr` write (PR_WRITES: create, edit, merge, review, close, ready, comment) or a `gh
     issue` close, comment or edit through the operator's sign-in, at a command's place or as
