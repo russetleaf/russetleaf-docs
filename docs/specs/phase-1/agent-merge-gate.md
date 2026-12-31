@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened with the build
 - **Plan:** outside the plan steps; the operator's answer D to decision brief 259 ([decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), 2026-12-30), raised by [pull request #905](https://github.com/russetleaf/russetleaf-docs/pull/905)'s open question
 - **Tier / estimate:** project work (`pm`) / 10–14 hours (decision 1's option D), plus the answered decisions' own estimates below
-- **Status:** In progress; decisions 1 to 18 answered by the operator on 2026-12-30: decision 1 D, decision 2 A, decision 3 A, decision 4 B, decision 5 A, decision 6 A, decision 7 A, decision 8 A, decision 9 A, decision 10 A, decision 11 D, decision 12 A, decision 13 A, decision 14 B, decision 15 A, decision 16 B, decision 17 A (the naming rule `rl-<role>`, this account `rl-operator`) and decision 18 B (on `russetleaf-docs`' own pull requests, the gate's tools come from the base branch's commit); decision 19 answered B and decision 20 answered C plus E the same day (a review re-runs every `pull_request` run of the head commit, and the gate's concurrency group holds the head commit). The quoted passages were read on 2026-12-30 with WebFetch by the agent that wrote this spec
+- **Status:** In progress; decisions 1 to 18 answered by the operator on 2026-12-30: decision 1 D, decision 2 A, decision 3 A, decision 4 B, decision 5 A, decision 6 A, decision 7 A, decision 8 A, decision 9 A, decision 10 A, decision 11 D, decision 12 A, decision 13 A, decision 14 B, decision 15 A, decision 16 B, decision 17 A (the naming rule `rl-<role>`, this account `rl-operator`) and decision 18 B (on `russetleaf-docs`' own pull requests, the gate's tools come from the base branch's commit); decision 19 answered B and decision 20 answered C plus E the same day (a review re-runs every `pull_request` run of the head commit, and the gate's concurrency group holds the head commit); decision 21 (I1-229's finding, the `pr checks` token in the private repository) pending the operator. The quoted passages were read on 2026-12-30 with WebFetch by the agent that wrote this spec
 - **Dates:** started 2026-12-30
 
 ## Goal
@@ -51,9 +51,9 @@ Still pending the operator: decision 11 of the [agent push credential spec](agen
 
 ## Decisions
 
-Twenty decisions. Decision 19 (I1-230, one approval should pass the gate) was raised on 2026-12-30 when the failed run from before an approval kept [pull request #1102](https://github.com/russetleaf/russetleaf-docs/pull/1102) blocked, and answered B the same day; decision 20 (which runs the review re-runs) was raised by decision 19's build the same day and answered C plus E the same day. Decision 17 (the naming rule for the account `rl-operator`, proposed with decision 2) was written out as a brief of its own on 2026-12-30 and answered A the same day. Decision 18 (the commit the gate's tools are checked out at on `russetleaf-docs`' own pull requests) was raised the same day by the review of [pull request #1000](https://github.com/russetleaf/russetleaf-docs/pull/1000) and answered B the same day. Decision 1 is brief 259, answered D on 2026-12-30; decisions 2 to 13 were answered A, A, B, A, A, A, A, A, A, D, A and A the same day; decision 14 was answered B and decision 15 A the same day; decision 16 (brief 300, raised by the reusable workflow's build in [pull request #1000](https://github.com/russetleaf/russetleaf-docs/pull/1000)) was answered B the same day. Decisions 10 and 11 were raised by decision 2's answer and its build, decision 12 by decision 6's paths list (brief 296), decision 13 by decision 7's build (brief 297), and decisions 14 and 15 by the copies of the paths lists in [`russetleaf-llm-summarizer` #14](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/14) and [`russetleaf-wordpress` #48](https://github.com/russetleaf/russetleaf-wordpress/pull/48), which go beyond decision 6's option A as put; all were added after the first nine. The decisions are given in the order the build needs them, decision 2 first because without it an agent can approve its own pull request as the operator; each is the operator's under `AGENTS.md`'s "Ask the operator first" (category 1: a control, a credential or its permissions; category 2 where it changes an earlier answer).
+Twenty-one decisions. Decision 21 (the `pr checks` token in the private repository) was raised on 2026-12-30 by I1-229's test of `rl-agent-gh` in `russetleaf-llm-summarizer` and is pending the operator. Decision 19 (I1-230, one approval should pass the gate) was raised on 2026-12-30 when the failed run from before an approval kept [pull request #1102](https://github.com/russetleaf/russetleaf-docs/pull/1102) blocked, and answered B the same day; decision 20 (which runs the review re-runs) was raised by decision 19's build the same day and answered C plus E the same day. Decision 17 (the naming rule for the account `rl-operator`, proposed with decision 2) was written out as a brief of its own on 2026-12-30 and answered A the same day. Decision 18 (the commit the gate's tools are checked out at on `russetleaf-docs`' own pull requests) was raised the same day by the review of [pull request #1000](https://github.com/russetleaf/russetleaf-docs/pull/1000) and answered B the same day. Decision 1 is brief 259, answered D on 2026-12-30; decisions 2 to 13 were answered A, A, B, A, A, A, A, A, A, D, A and A the same day; decision 14 was answered B and decision 15 A the same day; decision 16 (brief 300, raised by the reusable workflow's build in [pull request #1000](https://github.com/russetleaf/russetleaf-docs/pull/1000)) was answered B the same day. Decisions 10 and 11 were raised by decision 2's answer and its build, decision 12 by decision 6's paths list (brief 296), decision 13 by decision 7's build (brief 297), and decisions 14 and 15 by the copies of the paths lists in [`russetleaf-llm-summarizer` #14](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/14) and [`russetleaf-wordpress` #48](https://github.com/russetleaf/russetleaf-wordpress/pull/48), which go beyond decision 6's option A as put; all were added after the first nine. The decisions are given in the order the build needs them, decision 2 first because without it an agent can approve its own pull request as the operator; each is the operator's under `AGENTS.md`'s "Ask the operator first" (category 1: a control, a credential or its permissions; category 2 where it changes an earlier answer).
 
-### Decision 1 of 20: require an approving review on `main` for production changes, or accept the guard hook as the only technical stop (answered D)
+### Decision 1 of 21: require an approving review on `main` for production changes, or accept the guard hook as the only technical stop (answered D)
 
 Quotes verified 2026-12-30.
 
@@ -87,7 +87,7 @@ One fact decides most of the options: background agents open and merge pull requ
 
 **Answer (the operator, 2026-12-30): D** ("why not D? can you work on that while I sleep"): agents get their own GitHub identity, and a required check blocks a production change's merge without the operator's approving review. The sub-choices D leaves open are decisions 2 to 9 below.
 
-### Decision 2 of 20: remove agents' access to the operator's `gh` sign-in
+### Decision 2 of 21: remove agents' access to the operator's `gh` sign-in
 
 Quotes verified 2026-12-30.
 
@@ -114,7 +114,7 @@ Was pending the operator (category 1: a credential, a trust boundary and a contr
 
 **Recommendation: A.** LLM06 asks for authorization downstream, and AC-5 and AC-6 ask that a process hold no access its task does not need: an agent needs no access to the operator's identity, and only removing the token from the agents' session makes `merge-gate`'s check of the operator's approval mean anything, as GitHub's own agent works without its user's credential. B leaves the approval open to forgery by any program, and C costs a seat yet leaves the operator's token in reach; GitHub offers no rule that would make C's second factor enforceable.
 
-### Decision 3 of 20: reuse the agent push app for pull requests, or create a second app
+### Decision 3 of 21: reuse the agent push app for pull requests, or create a second app
 
 Quotes verified 2026-12-30.
 
@@ -140,7 +140,7 @@ Was pending the operator (category 1: a credential and its permissions). Estimat
 
 **Recommendation: A.** CICD-SEC-6 and GitHub's own advice ask for least privilege and temporary credentials, which per-call tokens limited to one repository and one permission give with either App. AC-5's separation is between the agents and the operator, which either App provides; a second App adds a second static key in the same keyring (the place GitHub says must be "stored securely and never shared broadly") without separating its exposure, at 3–4 hours more.
 
-### Decision 4 of 20: widen the app's permissions to add pull-request write (and check read)
+### Decision 4 of 21: widen the app's permissions to add pull-request write (and check read)
 
 Quotes verified 2026-12-30.
 
@@ -172,7 +172,7 @@ In both options, each token is minted for one call with only what that call need
 
 **Update 2026-12-30 (the operator, answered A):** the per-call token for `pr create` now also requests **Contents** read, in every repository: `PERMISSIONS["pr create"]` in `tools/agent_gh.py` is `{"pull_requests": "write", "contents": "read"}`. Before it creates anything, `gh pr create` fetches the base repository with the GraphQL query `RepositoryInfo`, which asks for `defaultBranchRef`; in a public repository any token reads it, but in `russetleaf-llm-summarizer`, the one private repository, the call failed with "Resource not accessible by integration (repository.defaultBranchRef)", and GitHub's [permissions required for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps) lists the REST equivalents (`GET /repos/{owner}/{repo}/branches`, `GET /repos/{owner}/{repo}/git/ref/{ref}`) under **Contents** read. The App's own permissions are unchanged, since it already holds **Contents: Read and write**; only the token request widens, still for one repository and one call, revoked after. Once the installed copy is refreshed, a test of `pr create`, `pr edit` and `pr comment` in `russetleaf-llm-summarizer` decides whether the other two need the same line; any that does comes back to the operator as its own brief.
 
-### Decision 5 of 20: let the agents' app merge non-production pull requests past `main-updates`
+### Decision 5 of 21: let the agents' app merge non-production pull requests past `main-updates`
 
 Quotes verified 2026-12-30.
 
@@ -198,7 +198,7 @@ Was pending the operator (category 1: a ruleset's bypass list; category 2: it ch
 
 **Recommendation: A.** CICD-SEC-1 asks that no single entity ship to production "without external verification or validation", and LLM06 asks for authorization downstream: under A, GitHub enforces both through the required check in a ruleset with no bypass, while `exempt` on `main-updates` only restores the merges decision 5 already allows. B keeps the App's narrowest reach but reverses decision 5's answer and stalls agent work; C undoes D.
 
-### Decision 6 of 20: how the gate classifies a production change when the author writes the body
+### Decision 6 of 21: how the gate classifies a production change when the author writes the body
 
 Quotes verified 2026-12-30.
 
@@ -224,7 +224,7 @@ Was pending the operator (category 1: a control's design; category 2: production
 
 **Recommendation: A.** LLM06 asks that authorization not rest on the model's own decision, and CM-3 a. asks that the types of controlled change be determined and documented: a list on `main`, read from the base branch as GitHub reads `CODEOWNERS`, documents them where the agent cannot edit them unreviewed, and the body can still widen the gate. B is stricter in the two deploying repositories at the cost of gating their documentation changes too; it is the option to take if a review finds A's lists missing a path there. C leaves the gap.
 
-### Decision 7 of 20: how the check identifies the operator's approval
+### Decision 7 of 21: how the check identifies the operator's approval
 
 Quotes verified 2026-12-30.
 
@@ -250,7 +250,7 @@ Was pending the operator (category 1: who can authorize a production change). Es
 
 **Recommendation: A.** AC-5 and CM-5 ask that the authorization be defined and enforced: a numeric ID held where only an organization owner can change it, and matched with the review's `commit_id` to the head commit (the protected-branch rule's "most recent reviewable push"), names exactly one approver, whom the App cannot imitate. B adds review requests on every pull request that is not a draft and a login that can change; C widens the approvers to every future admin.
 
-### Decision 8 of 20: how the operator's own production pull requests pass the gate
+### Decision 8 of 21: how the operator's own production pull requests pass the gate
 
 Quotes verified 2026-12-30.
 
@@ -278,7 +278,7 @@ Was pending the operator (category 1: a bypass of a control; category 2: [ADR 10
 
 Recommendation re-checked 2026-12-30: what changed is the review of #924, which found that A's test of the operator's own pull request rests on the author's ID (agents act as the operator until decision 2) and on a branch name (agents control it until the App and its rulesets are in force), and does not check who pushed the head. The recommendation stays A, made conditional: A is switched on (`--operator-prs pass`) only once decision 2's option A and the `agent-branches` ruleset are in force, and until then the operator's production pull requests need an approval like any other. The facts do not favor B or C, since a bypass granted to the operator's identity is equally open to an agent that holds the operator's sign-in, so all three options depend on decision 2; A still keeps the required checks free of a bypass, as [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md) and LLM06 ask.
 
-### Decision 9 of 20: the `main` ruleset and the merge gate in `russetleaf-llm-summarizer`
+### Decision 9 of 21: the `main` ruleset and the merge gate in `russetleaf-llm-summarizer`
 
 Quotes verified 2026-12-30.
 
@@ -304,7 +304,7 @@ Was pending the operator (category 1: a control on a repository; category 3: a c
 
 **Recommendation: A.** CM-5 asks that access restrictions for change be enforced, and CICD-SEC-1 asks for branch protection on code that reaches production; the Team plan's "Protected branches" in private repositories implies, without the plans page saying so, that rulesets are available there, which the apply confirms, so A closes the gap at the cost of one more repository in the same apply. B gates production approvals but leaves `main` open to direct and force pushes, and C leaves `AGENTS.md`'s statement untrue until Phase 2.
 
-### Decision 10 of 20: the app's read-only permissions for agents' `gh` reads outside decision 4's set
+### Decision 10 of 21: the app's read-only permissions for agents' `gh` reads outside decision 4's set
 
 Quotes verified 2026-12-30.
 
@@ -339,7 +339,7 @@ So the permissions this brief asks about, with every call that needs them: **Act
 
 **Recommendation: A.** Each permission is the minimum GitHub's table lists for an endpoint a planned step calls, which is what AC-6 ("necessary to accomplish assigned organizational tasks") and `AGENTS.md`'s rule ask, and GitHub's per-token limits keep each grant to one call, one repository and one hour at most. All are read-only, so none adds a way past the gate; B and C move routine reads onto the operator without reducing a risk that matters.
 
-### Decision 11 of 20: where the account `rl-operator` stores its `gh` token
+### Decision 11 of 21: where the account `rl-operator` stores its `gh` token
 
 Quotes verified 2026-12-30.
 
@@ -375,7 +375,7 @@ Was pending the operator (category 1: a credential and how it is stored), raised
 
 **Recommendation: C, in its `gh auth login` per-use form.** IA-5 (g) asks that authenticator content be protected from disclosure, and SC-28(1) asks for cryptographic protection at rest: C leaves nothing at rest to protect, where A keeps the token unencrypted on disk while the machine runs and B protects it only until the keyring is unlocked, then falls back to plain text silently. The operator's GitHub work by hand is occasional (merges of production changes, approvals, `plan_to_issues.py --apply`), so a sign-in with the security key per use costs about a minute each time. It puts a touch in front of an approval only when GitHub asks for re-authentication, which decision 2's brief found no GitHub rule to require for approvals. If per-use sign-in proves too slow in practice, A with its checks is the fallback, recorded as a controlled deviation from SC-28(1).
 
-### Decision 12 of 20: the agent configuration paths in the merge gate's list
+### Decision 12 of 21: the agent configuration paths in the merge gate's list
 
 Quotes verified 2026-12-30.
 
@@ -405,7 +405,7 @@ Was pending the operator (category 1: a control and its change authority).
 
 The brief as put said "not checked in this session" for how comparable systems handle it, and its options gave no "what gets built" or "work later"; both were added after the answer, on 2026-12-30, at a review's finding. Neither changes the recommendation.
 
-### Decision 13 of 20: the permission that sets `MERGE_GATE_APPROVER` from OpenTofu
+### Decision 13 of 21: the permission that sets `MERGE_GATE_APPROVER` from OpenTofu
 
 Quotes verified 2026-12-30.
 
@@ -434,7 +434,7 @@ Was pending the operator (category 1: a credential's permissions; category 2 for
 
 **Recommendation: A.** AC-6 asks for the accesses "necessary to accomplish assigned organizational tasks", and GitHub's table lists the organization **Variables** permission as the one that reads and writes an organization variable, so A grants exactly what decision 7's planned step needs, read-only to the plan App and write only to the apply App, as `AGENTS.md`'s rule asks. B avoids the permission but moves the approver out of OpenTofu and reopens decision 7's answer; C needs a permission of the same kind across every repository and still departs from decision 7.
 
-### Decision 14 of 20: the production paths of `russetleaf-llm-summarizer` (answered B)
+### Decision 14 of 21: the production paths of `russetleaf-llm-summarizer` (answered B)
 
 Quotes verified 2026-12-30.
 
@@ -473,7 +473,7 @@ Every path is production except the `docs/` folder and Markdown files anywhere. 
 
 **Answer (the operator, 2026-12-30): B.** The list in [`russetleaf-llm-summarizer` #14](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/14) is the one above with `/guardrails/` and `/evals/` after `/prompts/`, so every file under `prompts/`, `guardrails/` and `evals/` is production, Markdown included, and `tools/tests/test_merge_gate_paths_list.py` checks Markdown under `guardrails/` and `evals/` as production (commit `84cf26c`). The departure is recorded as controlled: the list exists because decision 9 puts the repository under the gate and decision 6 needs a list per repository; it is used only to classify this repository's pull requests; and gating `tests/` beside [ADR 1063](../../phase-1-russetleaf-dev/adr/1063-change-management.md)'s exception adds approvals rather than removing them, with the list checked at the monthly review and whenever Phase 2 adds a folder.
 
-### Decision 15 of 20: the production paths of `russetleaf-wordpress` beyond the image, the chart and the workflows (answered A)
+### Decision 15 of 21: the production paths of `russetleaf-wordpress` beyond the image, the chart and the workflows (answered A)
 
 Quotes verified 2026-12-30.
 
@@ -509,7 +509,7 @@ Category 1: a control's design and what it gates; category 2: a list beyond deci
 
 **Answer (the operator, 2026-12-30): A.** The list in [`russetleaf-wordpress` #48](https://github.com/russetleaf/russetleaf-wordpress/pull/48) stands as built (commit `6306c88`): the image paths, `/chart/`, `/.github/` and the list itself, with `/brand/`, `/.vex/`, `/.trivyignore`, `/.trivyignore.yaml`, `/tools/check_merge_gate.py` and `/tools/claude_guard_hook.py`, every pattern anchored to the root, checked by `tools/tests/test_merge_gate_paths_list.py`. The departure from decision 6's option A as put is recorded as controlled: the list exists because decision 6 needs a list per repository; it is used only to classify this repository's pull requests; the paths it adds are the vulnerability exceptions, the logo the image copies and the gate's own code, each a change CM-3 b. asks be approved with explicit consideration for security; and the list is checked at the monthly review. `scripts/`, `renovate.json` and `.claude/settings.json` stay off the list; whether `.claude/settings.json` joins it goes to the operator as its own question if raised.
 
-### Decision 16 of 20: the commit the reusable merge-gate workflow checks out its tools at (answered B)
+### Decision 16 of 21: the commit the reusable merge-gate workflow checks out its tools at (answered B)
 
 Quotes verified 2026-12-30.
 
@@ -536,7 +536,7 @@ Brief 300, raised on 2026-12-30 by the build of the reusable workflow in [pull r
 
 **Answer (the operator, 2026-12-30): B.** The checkout takes `ref: ${{ job.workflow_sha }}`, and `tools/tests/test_merge_gate_workflow.py` checks that it is neither `github.workflow_sha` nor a branch. A fact found in the build: in `russetleaf-docs`' own pull requests, the workflow runs from its own `pull_request` and `pull_request_review` triggers, so `job.workflow_sha` is the pull request's commit and the tool comes from the pull request, as the workflow file already does (the limit the workflow's header states); in the other four repositories it comes from the caller's pinned `russetleaf-docs` commit. The change is committed on pull request #1000's branch, which the operator pushes over SSH, since the agent push App holds no **Workflows** permission.
 
-### Decision 17 of 20: the naming rule for the account `rl-operator` (answered A)
+### Decision 17 of 21: the naming rule for the account `rl-operator` (answered A)
 
 Quotes verified 2026-12-30.
 
@@ -563,7 +563,7 @@ Quotes read on 2026-12-30 (GitHub, Ubuntu, the Linux man-pages project, Debian a
 
 **Answer (the operator, 2026-12-30): A.** The naming standard's rule `rl-<role>` for a workstation user account that holds one role apart from the operator's daily account is in force, and the account is `rl-operator`. The standard's line loses "pending the operator", the decision log has its row, and the PENDING marks on the name are removed from the documents, from the setup script (a production change, in a pull request of its own for the operator) and from [`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202).
 
-### Decision 18 of 20: where the gate's tools come from on `russetleaf-docs`' own pull requests (answered B)
+### Decision 18 of 21: where the gate's tools come from on `russetleaf-docs`' own pull requests (answered B)
 
 Quotes verified 2026-12-30.
 
@@ -593,7 +593,7 @@ The operator's decision, answered B on 2026-12-30 (category 1: which code a secu
 
 **Answer (the operator, 2026-12-30): B.** In `russetleaf-docs`, the reusable workflow checks out its tools at `github.event.pull_request.base.sha`, and the other four repositories keep `job.workflow_sha` (decision 16). The checkout's ref is `${{ github.repository == 'russetleaf/russetleaf-docs' && github.event.pull_request.base.sha || job.workflow_sha }}`; `tools/tests/test_merge_gate_workflow.py` checks the expression, each branch, and that neither branch is `github.workflow_sha` nor a branch name; the workflow's header says where the tool comes from. The change was committed on pull request #1000's branch, which the operator pushed over SSH, since the agent push App holds no **Workflows** permission. Approach part (b) and **Known gaps** say so; the tool's part of the gap closed when [pull request #1000](https://github.com/russetleaf/russetleaf-docs/pull/1000) merged on 2026-12-30.
 
-### Decision 19 of 20: I1-230, one approval should pass the merge gate (answered B)
+### Decision 19 of 21: I1-230, one approval should pass the merge gate (answered B)
 
 Quotes verified 2026-12-30.
 
@@ -629,7 +629,7 @@ The options as put to the operator on 2026-12-30, except the text marked "added 
 - `tools/tests/test_merge_gate_rerun_workflow.py` checks the triggers of both workflows, that the gate stays read-only, that the re-run workflow's one job is `merge-gate-rerun` with `actions: write` only and no checkout, and that no expression is written into its script.
 - The residual risk of the write token is R46 in the [risk register](../../security/risk-register.md).
 
-### Decision 20 of 20: which of the gate's runs a review re-runs (answered C plus E)
+### Decision 20 of 21: which of the gate's runs a review re-runs (answered C plus E)
 
 Quotes verified 2026-12-30.
 
@@ -679,9 +679,57 @@ Checked again on 2026-12-30, after the review of the branch found that the third
 - E's reading, that a re-run keeps its original event's payload, is untested. It is checked on the first re-run of an older commit's run after a newer push, from the `HEAD_SHA` line in that re-run's log: the older commit's SHA there means the reading holds and the third case is closed; the newer commit's SHA means it does not, the third case stands as under C alone, failing closed, and it comes back to the operator, with option D as the fallback brief.
 - The four callers change only their pins of `merge-gate-rerun.yml` and `merge-gate.yml`, moved to the merge commit of the `russetleaf-docs` pull request, in the commits that add their `merge-gate-rerun.yml` callers.
 
+### Decision 21 of 21: the `pr checks` token in the private repository (pending)
+
+Quotes checked 2026-12-31: every page cited below was fetched that day and each quoted passage matched word for word against the page's text; the GitHub CLI's `api/query_builder.go` passages are quoted as the source writes them, one fragment per line of the query, since the source spreads the query over several lines. The brief's quotes were first read with WebFetch on 2026-12-30 and corrected the same day after the verifier's review (the refused `nodes.0` placed at the pull request's commit-list item, the REST table's reading of it, the full GraphQL passage, AC-6's supplemental guidance labeled as such, and the brief's own inferences marked).
+
+Pending the operator (category 1: a credential's permissions). Raised on 2026-12-30 by I1-229's test of `rl-agent-gh` in `russetleaf-llm-summarizer` ([I1-229](../../phase-1-russetleaf-dev/improvements.md#the-list)). Estimate: the operator's 5 minutes to answer, and about 2 minutes to merge the wrapper pull request and rerun `setup-ubuntu.sh` (twice, about 4 minutes, if the test fails and the change is taken back out); unblocks about 1 agent hour (the GraphQL reference reading, the wrapper change, its tests, the spec Update and the retest) and, if the test passes, lets agents wait on checks in `russetleaf-llm-summarizer`.
+
+**The problem:** I1-229's test ran `rl-agent-gh` in `russetleaf-llm-summarizer`, the one private repository. `pr create`, `pr edit` and `pr comment` all worked on [pull request #21](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/21), so I1-229's own question is answered: `pr edit` and `pr comment` need no **Contents** read. But `rl-agent-gh pr checks 21` failed twice with:
+
+```text
+GraphQL: Resource not accessible by integration (node.statusCheckRollup.nodes.0)
+```
+
+The same command worked on 2026-12-30 on `russetleaf-docs` pull requests #1106 to #1114 (a public repository). The wrapper (`tools/agent_gh.py`, line 209) mints the `pr checks` token with `pull_requests: read`, `checks: read` and `statuses: read` only.
+
+The cause, from the sources below (unconfirmed; it needs a test):
+
+1. `gh` prints the full GraphQL error path: `go-gh`'s `pathString()` joins every element of the path with `.`, and `Error()` formats the message as `"GraphQL: %s"` with `"%s (%s)"` for message and path ([go-gh `pkg/api/errors.go`](https://raw.githubusercontent.com/cli/go-gh/trunk/pkg/api/errors.go)). So the failure is at `node.statusCheckRollup.nodes.0` itself, not deeper.
+2. In `gh`'s query, `statusCheckRollup` is an alias for the pull request's commit list, written over several lines as `statusCheckRollup: commits(last: 1) {`, `nodes {`, `commit {` and `statusCheckRollup {`; the check runs sit further below, in `...on CheckRun {` with `checkSuite{workflowRun{workflow{name}}},`, and in `RequiredStatusCheckRollupGraphQL`, `checkSuite{workflowRun{%[3]sworkflow{name}}},`, where `%[3]s` is `eventField := "event,"` ([GitHub CLI `api/query_builder.go`](https://raw.githubusercontent.com/cli/cli/trunk/api/query_builder.go)). So the refused `nodes.0` is the first item of the pull request's commit list, a `PullRequestCommit`, not the `Commit` itself; the commit sits at `nodes.0.commit` and the rollup at `nodes.0.commit.statusCheckRollup`. The refusal comes at the commit-list item, before the commit, the check runs and any **Actions** field are reached.
+3. GitHub's [permissions required for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps) says: "These permissions are required to access private resources. Some endpoints can also be used to access public resources without these permissions." It lists `GET /repos/{owner}/{repo}/pulls/{pull_number}/commits` (read) under "Repository permissions for "Pull requests"" only, which the `pr checks` token already holds, and `GET /repos/{owner}/{repo}/commits/{ref}` and `GET /repos/{owner}/{repo}/commits` under "Repository permissions for "Contents"" (read). A pull request's commits connection matches the first endpoint, the pull request's commit list, more closely than `/commits/{ref}`. So the REST table does not clearly point to **Contents**: by the closest endpoint the token already holds what the list needs, and the cause of the refusal is unconfirmed. **Contents** read remains a candidate only because the item wraps a `Commit`, which the table files under **Contents** for its own endpoints.
+4. The brief's own inference, not a source: in a public repository the commit is public, which would be why the same token works on `russetleaf-docs`. The same page says (read 2026-12-31): "To see whether an endpoint can access public resources without a permission, see the documentation for that endpoint."; the brief has not found a page that says so for this connection.
+5. The brief's own inference, not a source: this resembles decision 4's Update of 2026-12-30, when `gh pr create` failed in the same repository with "Resource not accessible by integration (repository.defaultBranchRef)" and was fixed by adding `contents: read` to the `pr create` token (the comment above `PERMISSIONS` in `tools/agent_gh.py`, lines 201 to 203: "The `pr create` token also holds Contents read, since the base repository's default branch is read before anything is created, and a private repo files that under Contents read"). The resemblance suggests **Contents**, but there the refused field was a branch reference, which is plainly repository content; here it is a pull request's commit-list item.
+
+What the sources do not settle: GitHub publishes no per-field permission table for GraphQL. [Choosing permissions for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app) says: "For GraphQL requests, you should test your app to ensure that it has the required permissions for the GraphQL queries and mutations that you want to make." The same page says a GraphQL call with insufficient permissions "will return a 401 response", which does not match the observed "Resource not accessible by integration", so even the page's description of the failure does not fit this case. The cause is therefore unconfirmed and needs a test. The GraphQL reference pages for `PullRequestCommit` and `Commit` have not been read yet; reading them costs a few agent minutes and may name what the item needs. The next field in the query, `checkSuite{workflowRun{...}}`, is a workflow run, which the REST table files under "Repository permissions for "Actions"" (`GET /repos/{owner}/{repo}/actions/runs/{run_id}`, read), so once the item is readable that field may fail the same way. The listing of check runs itself is under "Repository permissions for "Checks"" (`GET /repos/{owner}/{repo}/commits/{ref}/check-runs`, read), which the token already holds. The brief's own inference: **Metadata** is not the cause, since the error would then fall on the repository or pull request, which `pr edit` and `pr comment` read without trouble. No GitHub page read says that check runs created by GitHub Actions need more than **Checks** read; [REST API endpoints for check runs](https://docs.github.com/en/rest/checks/runs) says only, for that endpoint, "OAuth app tokens and personal access tokens (classic) need the repo scope to use this endpoint on a private repository."
+
+Why `rl-agent-gh pr view 21 --json statusCheckRollup` was not run: the `pr view` token holds `pull_requests: read` only (`tools/agent_gh.py`, line 211), so it would reach the same commit-list item with even fewer permissions and could not show a different result. The same gap affects the scanner's `pr list ... --json ...,statusCheckRollup` and `pr view --json statusCheckRollup` in this repository. Both use the same alias, and their tokens (`pull_requests: read`) lack **Checks** and **Commit statuses** read as well. Decision 10's brief says the `statusCheckRollup` field "needs what `gh pr checks` needs".
+
+What was decided before: decision 4 (B) gave the App **Pull requests: Read and write** and **Checks: Read-only**, and never **Checks** or **Commit statuses** write. Decision 10 (A) gave it **Actions**, **Issues** and **Commit statuses** Read-only. The App already holds **Contents: Read and write** for pushes. Each token is minted for one call and one repository with only what that call needs, then revoked. Decision 5 (A) gives the App the `main-updates` exemption in the four public repositories only, so pull requests in `russetleaf-llm-summarizer` are merged by the operator (Approach part (a)).
+
+**The standard:**
+
+- NIST SP 800-53 Rev. 5, [AC-6 Least Privilege](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-6/): "Employ the principle of least privilege, allowing only authorized accesses for users (or processes acting on behalf of users) that are necessary to accomplish assigned organizational tasks." Its supplemental guidance (the csf.tools label; NIST calls it Discussion): "Organizations employ least privilege for specific duties and systems." and processes "operate at privilege levels no higher than necessary to accomplish organizational missions or business functions."
+- GitHub, [Best practices for creating a GitHub App](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/best-practices-for-creating-a-github-app): "When you register a GitHub App, select the minimum permissions that your GitHub App needs."; "If any keys or tokens for your app become compromised, this will limit the amount of damage that can occur."; "When your GitHub App creates an installation access token or user access token, you can further limit the repositories that the app can access and the permissions that the token has."
+- GitHub, [Choosing permissions for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app): "You should select the minimum permissions required for the app."; "For GraphQL requests, you should test your app to ensure that it has the required permissions for the GraphQL queries and mutations that you want to make."; and "If your app makes a GraphQL API query or mutation with insufficient permissions, the API will return a 401 response." (the observed error is "Resource not accessible by integration", not a `401`).
+- GitHub, [Permissions required for GitHub Apps](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps): "These permissions are required to access private resources. Some endpoints can also be used to access public resources without these permissions."; `GET /repos/{owner}/{repo}/pulls/{pull_number}/commits` under "Pull requests" (read); `GET /repos/{owner}/{repo}/commits/{ref}` under "Contents" (read); `GET /repos/{owner}/{repo}/commits/{ref}/check-runs` under "Checks" (read); `GET /repos/{owner}/{repo}/commits/{ref}/status` under "Commit statuses" (read); `GET /repos/{owner}/{repo}/actions/runs/{run_id}` under "Actions" (read).
+- GitHub CLI manual, [`gh pr checks`](https://cli.github.com/manual/gh_pr_checks): "Show CI status for a single pull request."; its JSON fields include `workflow` and `event`, which `gh` reads from the workflow run (point 2 above). The manual names no permissions.
+- Comparable systems: none found. The pages read for this brief (GitHub's documentation above, the GitHub CLI's manual and its source) describe no other system's token for reading a private repository's check rollup, and no wider search was made.
+- The project's rule, `AGENTS.md`: "Create a credential with the permissions of every planned step that uses it", and "a permission no planned step uses is never granted".
+
+**Options:**
+
+- **A: test first with the smallest candidate, `contents: read` on the `pr checks` token, and bring back anything further.** What gets built, in order: (1) the agent reads GitHub's GraphQL reference for `PullRequestCommit` and `Commit` (a few minutes, no change); if it names a different permission, the brief comes back to the operator with that finding before anything is built. (2) Otherwise `PERMISSIONS["pr checks"]` in `tools/agent_gh.py` becomes `{"pull_requests": "read", "contents": "read", "checks": "read", "statuses": "read"}`, with its comment and tests, marked in this spec as a test pending its result. The App's own permissions do not change, since it already holds **Contents: Read and write**. A test token outside the wrapper is not available: background agents run `gh` only through the installed `rl-agent-gh` (`AGENTS.md`), so the wrapper change, merged and installed, is the test. (3) The agent reruns `rl-agent-gh pr checks 21`. If it passes, decision 4's Update and the table under [Agents' `gh` reads](#agents-gh-reads-decision-2-option-a) record **Contents** read as confirmed, and the scanner's `statusCheckRollup` reads in this repository move to `rl-agent-gh pr checks`, rather than widening the `pr view` and `pr list` tokens. If it fails at the same path, `contents: read` is taken out again, since no step would use it, and the result comes back to the operator. If it fails further on (for example at the workflow run, which the REST table files under **Actions**), `contents: read` stays out until the operator answers, and the new error path comes back to the operator as a new brief; nothing further is added without an answer. The line applies in every repository, not the private one only, as decision 4's Update did for `pr create`; the brief's inference is that it adds nothing in the public repositories, where the token already works, and a per-repository table would add code to the wrapper for no reduction in reach. Cost: about 1 agent hour; $0; the operator's 5 minutes to answer and about 2 minutes to merge the pull request and rerun `setup-ubuntu.sh` (about 4 minutes if the change is taken back out). Risk: for one call, the token can read the private repository's code, which the App's push tokens can already write, and which the agents' own clone already holds. It can set nothing, so the gate's pinned check source is untouched. The test may not fix the refusal, since the REST table points at **Pull requests**, which the token holds. Work later: a further brief if the retest fails. Departure: none; the App's permissions stay as decisions 4 and 10 set them, and only the per-call request widens, as decision 4's Update did. Variant A2, the private repository only: the same build with a per-repository permission table, about 0.5 hours more, and the same reach in practice.
+- **B: agents read workflow runs through `rl-agent-gh run list` instead.** What gets built: in this repository, agents check a pull request through `rl-agent-gh run list --branch <head> --json headSha,status,conclusion,name`, an approved read (decision 10, A; the reads table: **Actions** read), and match `headSha` to the pull request's head. No permission changes. Cost: about 1 agent hour (the scanner's and the sessions' instructions, and a test in the private repository); $0; the operator's 5 minutes to answer. Risk: it shows only the workflow runs of GitHub Actions, not the pull request's check rollup. It cannot tell which checks the ruleset requires, and it misses any status or check set outside Actions. `merge-gate`, a check that matters to a merge, would be seen only as a workflow run, not as the result the ruleset reads. `run list` in the private repository is itself untested with the App's token. Work later: two ways of reading checks, one per kind of repository, kept in step. Departure: none from a standard; it splits the wrapper's one check-reading path (Approach part (d)) by repository.
+- **C: leave it as it is.** What gets built: the I1-229 row and this spec record the finding. In `russetleaf-llm-summarizer`, agents do not wait on checks: the operator merges every pull request there (decision 5, A, gives that repository no exemption) and sees the checks in GitHub. The scanner records "checks unreadable" for that repository's pull requests. Cost: about 0.25 agent hours; $0; the operator's 5 minutes to answer, and about 1 minute per summarizer pull request to look at its checks before merging. Risk: the least reach. Agents cannot fix a failing check in this repository without the operator reporting it, which goes against `CLAUDE.md`'s rule that "an agent fixes a waiting pull request's failing check or conflict before it reaches the batch". Work later: A, if the summarizer's flow of pull requests grows. Departure: from that `CLAUDE.md` rule, for one repository.
+
+**Recommendation: A** (checked again on 2026-12-30 after the verifier's review; it stands, in its test-first form). What changed: the verifier showed the refused `nodes.0` is the pull request's commit-list item, and GitHub's REST table files the pull request's commit list under **Pull requests** read, which the token already holds, so the earlier claim that the table points to **Contents** does not hold; the cause is unconfirmed. Because GitHub publishes no per-field table for GraphQL, its own instruction is to "test your app to ensure that it has the required permissions for the GraphQL queries and mutations that you want to make", and A is now that test: one candidate permission, the smallest one the sources leave open, kept only if the retest shows a step needs it. That is what AC-6 ("necessary to accomplish assigned organizational tasks") and GitHub's "select the minimum permissions" ask, and the project's rule that "a permission no planned step uses is never granted" is why A takes `contents: read` back out if it does not fix the refusal. GitHub's advice to "further limit ... the permissions that the token has" is kept: the App gains nothing, and the token is still one call, one repository, and revoked after. The earlier version's automatic `actions: read` is dropped, since with the cause unconfirmed each further permission is the operator's decision. B gives a weaker signal than the rollup the ruleset reads. C keeps the CI-failure fixes away from one repository without lowering a risk that matters, and remains the fallback if the test fails and the operator declines a further permission. Checked again on 2026-12-31, when the quotes were checked: still A; the only correction, the form of the `api/query_builder.go` passages, changes no fact behind it.
+
+**Either way:** [pull request #21](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/21) (a real `AGENTS.md` fix, not a production change) waits for the operator's merge. Decision 5 (A) gives the App no `main-updates` exemption in `russetleaf-llm-summarizer`, so the operator merges it whatever this decision's answer is.
+
 ## Tasks
 
-Decisions 1 to 20 are answered (decisions 5 and 9 answered A, decision 14 answered B, decision 15 answered A, decision 17 answered A, decision 18 answered B, decision 19 answered B and decision 20 answered C plus E, on 2026-12-30):
+Decisions 1 to 20 are answered (decisions 5 and 9 answered A, decision 14 answered B, decision 15 answered A, decision 17 answered A, decision 18 answered B, decision 19 answered B and decision 20 answered C plus E, on 2026-12-30); decision 21 is pending the operator:
 
 - [x] The operator adds the permissions of decisions 4 and 10 to the App and accepts them for the installation, and moves the operator's own `gh` sign-in as decision 2 sets; the agent push App setup guide gains the steps first. Done 2026-12-30 in step 3 of the hand-off: the App's permissions accepted for the installation (Part B); the OpenTofu Apps given the **Variables** permission (Part D); `MERGE_GATE_APPROVER` set through OpenTofu ([`russetleaf-infra` pull request #202](https://github.com/russetleaf/russetleaf-infra/pull/202), apply run 52841858685, 2026-12-30 21:37Z); `russetleaf-llm-summarizer` added to the App's installation; the settings deny rules added ([pull request #1090](https://github.com/russetleaf/russetleaf-docs/pull/1090)); `setup-ubuntu.sh` installed `rl-operator` (password locked), `/usr/bin/gh` and `rl-agent-gh`; the `agent-app-in-force` marker created; and the operator's `gh` signed out, with its token revoked.
 - [x] `tools/check_merge_gate.py` and its tests ([pull request #924](https://github.com/russetleaf/russetleaf-docs/pull/924)) follow decisions 6, 7 and 8; the reusable workflow `.github/workflows/merge-gate.yml` ([pull request #1000](https://github.com/russetleaf/russetleaf-docs/pull/1000), which also runs on `russetleaf-docs`' own pull requests) and the callers in the other four repositories ([`russetleaf-gitops` #151](https://github.com/russetleaf/russetleaf-gitops/pull/151), [`russetleaf-infra` #207](https://github.com/russetleaf/russetleaf-infra/pull/207), [`russetleaf-wordpress` #51](https://github.com/russetleaf/russetleaf-wordpress/pull/51) and [`russetleaf-llm-summarizer` #19](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/19), merged 2026-12-30), pushed by the operator (the App holds no **Workflows** permission).
@@ -692,7 +740,8 @@ Decisions 1 to 20 are answered (decisions 5 and 9 answered A, decision 14 answer
 - [x] The guard hook's refusal of the operator's token in agent `gh` write commands, with tests ([pull request #926](https://github.com/russetleaf/russetleaf-docs/pull/926)).
 - [x] The documents of Approach part (f) and the governance updates, in three pull requests: the documents in [pull request #933](https://github.com/russetleaf/russetleaf-docs/pull/933), the setup guide's steps in [pull request #928](https://github.com/russetleaf/russetleaf-docs/pull/928) and decision 2's governance changes in [pull request #995](https://github.com/russetleaf/russetleaf-docs/pull/995).
 - [x] The verifier checks every quote above and the App's permission click path: verified 2026-12-30; findings fixed in [pull request #1085](https://github.com/russetleaf/russetleaf-docs/pull/1085) and [pull request #1086](https://github.com/russetleaf/russetleaf-docs/pull/1086).
-- [ ] After [pull request #1102](https://github.com/russetleaf/russetleaf-docs/pull/1102) merges and `setup-ubuntu.sh` is rerun to refresh the installed `rl-agent-gh`, an agent runs `rl-agent-gh pr create`, `rl-agent-gh pr edit` and `rl-agent-gh pr comment` in `russetleaf-llm-summarizer`; any of `pr edit` and `pr comment` that fails for want of **Contents** read comes back to the operator as its own brief (decision 4's Update; [I1-229](../../phase-1-russetleaf-dev/improvements.md#the-list)).
+- [x] After [pull request #1102](https://github.com/russetleaf/russetleaf-docs/pull/1102) merges and `setup-ubuntu.sh` is rerun to refresh the installed `rl-agent-gh`, an agent runs `rl-agent-gh pr create`, `rl-agent-gh pr edit` and `rl-agent-gh pr comment` in `russetleaf-llm-summarizer`; any of `pr edit` and `pr comment` that fails for want of **Contents** read comes back to the operator as its own brief (decision 4's Update; [I1-229](../../phase-1-russetleaf-dev/improvements.md#the-list)). Done 2026-12-30: #1102 merged and the setup script rerun; all three worked on [`russetleaf-llm-summarizer` pull request #21](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/21), opened by the App, so neither `pr edit` nor `pr comment` needs a brief.
+- [ ] `rl-agent-gh pr checks` in `russetleaf-llm-summarizer`: in the same test it was refused on pull request #21 with "Resource not accessible by integration (node.statusCheckRollup.nodes.0)", though it works in `russetleaf-docs`; pending the operator as [decision 21](#decision-21-of-21-the-pr-checks-token-in-the-private-repository-pending) (recommends A) ([I1-229](../../phase-1-russetleaf-dev/improvements.md#the-list)).
 - [ ] Decision 19 (answered B): `.github/workflows/merge-gate-rerun.yml`, `merge-gate.yml` without its `pull_request_review` trigger, and `tools/tests/test_merge_gate_rerun_workflow.py`, on the branch `agent/i1-230-merge-gate-rerun`, pushed by the operator over SSH and merged by the operator (a production change); then the callers in the other four repositories, on branches of the same name, with their pins of `merge-gate-rerun.yml` and `merge-gate.yml` moved to that pull request's merge commit, pushed and merged the same way. Built with decision 20's options C and E.
 - [ ] Decision 20 (answered C plus E): option E, the head commit in `merge-gate.yml`'s concurrency group, with its comments and the check in `tools/tests/test_merge_gate_rerun_workflow.py`, on the same branch and in the same pull request as decision 19's task above; then the check of E's reading on the first re-run of an older commit's run after a newer push, from that re-run's `HEAD_SHA` log line, with the result recorded here.
 
