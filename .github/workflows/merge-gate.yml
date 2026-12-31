@@ -57,9 +57,9 @@ name: merge-gate
 # The approver is the organization Actions variable MERGE_GATE_APPROVER, a numeric GitHub user
 # ID (merge-gate decision 7, answered A); when it is unset, a production change fails closed.
 #
-# --operator-prs gate (fail closed): the operator's own pull requests need an approval like any
-# other. Merge-gate decision 8, answered A (--operator-prs pass), stays off until decision 2's
-# account and the agent-branches ruleset are in force.
+# --operator-prs pass: merge-gate decision 8, answered A, is on, since decision 2's account
+# (rl-operator) and the agent-branches ruleset are in force; a pull request the approver authored
+# from a branch outside agent/ passes as the operator's own change, and every other one is gated.
 #
 # A new push, an edit of the body and a review each run the check again. Whether a run started
 # by pull_request_review reports on the head commit's required check is checked in the build;
@@ -121,4 +121,4 @@ jobs:
             --repo "${REPO}" \
             --pull "${RUNNER_TEMP}/pull.json" \
             --head-sha "${HEAD_SHA}" \
-            --operator-prs gate
+            --operator-prs pass
