@@ -16,18 +16,22 @@ The operator's Claude Code window shows a plain exchange: the operator writes, t
 ## Context
 
 - **Decisions:** the decision-log rows of 2026-12-28 on the **Open items** section ("Open items kept in a file; replies end with the next three actions") and on agent-only turns ("No reply on a turn started only by agents"), which decisions 2 and 3 change; the row of 2026-12-29 "A standing work scanner" and [improvement I1-161](../../phase-1-russetleaf-dev/improvements.md#the-list), which set the floor's escape that decision 5 is about.
-- **Depends on:** Claude Code 2.1.145 or later, whose Stop and SubagentStop hooks receive `background_tasks` and `session_crons` ([hooks reference](https://code.claude.com/docs/en/hooks#stop-input)); the focus-view test T1, run with the operator before the console's first run.
+- **Depends on:** Claude Code 2.1.145 or later, whose Stop and SubagentStop hooks receive `background_tasks` and `session_crons` ([hooks reference](https://code.claude.com/docs/en/hooks#stop-input)); the focus-view test T1, run with the operator on 2026-12-31 ([T1's result](#t1-the-focus-view-test)).
 
 ## Scope
 
 - **In:** `CLAUDE.md` ("State files", "Replies to the operator"), `tools/claude_open_items_hook.py`, a new `tools/claude_tasks_hook.py`, the second status line in `tools/claude_usage.py`, `.claude/settings.json`, the [agent setup README](../../agents/README.md), and the console: `scripts/workstation/rl-console.sh` with its bats test, `tools/claude_console.py` and the `tmux` line in `scripts/workstation/setup-ubuntu.sh`.
-- **Out:** a separate dispatcher session (decision 1, option C) and a Claude Code mod (option D); the `MessageDisplay` hook, built only if T1 shows the rules alone leave text on agent-only turns.
+- **Out:** a separate dispatcher session (decision 1, option C), which T1 showed is not needed, and a Claude Code mod (option D); the `MessageDisplay` hook, which T1 gave no cause to build, built only if agent-only turns are later seen to leave text with the rules alone.
 
 ## Approach
 
-Decision 1 (B) quiets the one session by rules and hooks, and adds the console. The hooks write the running work to state files with no tool call by the agent: `tools/claude_tasks_hook.py` writes `background-tasks.json` and the **Running** section of `agents-status.md` at each stop. The open-items hook sends each reason back as one line, with the full text in `hook-reason.md`. Decision 2 (B) cuts the **Open items** section to one line except on a sitting's first reply and when what it shows changed. Decision 3 (B) leaves agent-only turns with no text, except a usage stop or a closed SSH connection. Decision 4 (A) names the launcher `scripts/workstation/rl-console.sh` and the session `rl-console`; the operator added a fifth pane that shows the running `open-items.md`, so the console has two panes on top and three below.
+Decision 1 (B) quiets the one session by rules and hooks, and adds the console. The hooks write the running work to state files with no tool call by the agent: `tools/claude_tasks_hook.py` writes `background-tasks.json` and the **Running** section of `agents-status.md` at each stop. The open-items hook sends each reason back as one line, with the full text in `hook-reason.md`. Decision 2 (B) cuts the **Open items** section to one line except on a sitting's first reply and when what it shows changed. Decision 3 (B) leaves agent-only turns with no text, except a usage stop or a closed SSH connection. With decision 2, the operator added a fifth pane to the console that shows the full `open-items.md`, zoomed to the full window when wanted, so the console has two panes on top and three below. Decision 4 (A) names the launcher `scripts/workstation/rl-console.sh` and the session `rl-console`.
 
 The agent's choices in the build, recorded in the decision log where the operator may overturn them: what starts a sitting (30 minutes of the operator's inactivity, or an "away" or "back" command), and the reverse waiting-run check (a run listed as waiting that the turn's lookup does not list is refused, failing open per repository). The hook trusts `background_tasks` for the agent count only when an entry's `type` is one of the documented agent types, since the values have not yet been seen in a real input; each stop writes a sample of the arrays' fields to `~/.local/state/russetleaf/stop-input-sample.json` so that they can be checked.
+
+### T1: the focus-view test
+
+Run with the operator on 2026-12-31. With background agents running, Claude Code's focus view folded the agents' finish rows into one "Ran N agents" row and hid the "Message queued" rows inside a "Called 1 tool" row; no "Allowed by auto mode" row appeared, and each "Message from @…" row showed as one collapsed line. The window is therefore quiet enough with decision 1's option B, and the separate dispatcher session (decision 1, option C) is not needed.
 
 ## Decisions
 
@@ -35,11 +39,11 @@ Decisions 1 to 4 were answered by the operator on 2026-12-31: 1 B, 2 B, 3 B, 4 A
 
 ### Decision 1 of 5: how the operator's window is quieted
 
-**Answered by the operator on 2026-12-31: B.** Settings and rule changes in the one session, plus the `tmux` console; the operator added a fifth pane for the running `open-items.md`.
+**Answered by the operator on 2026-12-31: B.** Settings and rule changes in the one session, plus the `tmux` console.
 
 ### Decision 2 of 5: the open items at the end of every reply
 
-**Answered by the operator on 2026-12-31: B.** One line on every reply, `Open items: <n> decisions, <n> approvals waiting - next: <first item>`, with the link; the full section on a sitting's first reply and whenever the first three items, the waiting runs or the agent floor changed.
+**Answered by the operator on 2026-12-31: B.** One line on every reply, `Open items: <n> decisions, <n> approvals waiting - next: <first item>`, with the link; the full section on a sitting's first reply and whenever the first three items, the waiting runs or the agent floor changed. The operator added with this answer ("2 = B plus a fifth pane") a fifth pane in the console that shows the full `open-items.md`, zoomed to the full window when wanted, so the console has two panes on top and three below.
 
 ### Decision 3 of 5: text on agent-only turns
 
@@ -81,9 +85,9 @@ Decisions 1 to 4 were answered by the operator on 2026-12-31: 1 B, 2 B, 3 B, 4 A
 
 - [x] Rule and hook changes, decisions 1 to 3, on the branch `agent/quiet-interface-hooks` (prep agent).
 - [x] The reviewer's findings on that branch, including the interim escape (option C of decision 5).
-- [ ] The console, decisions 1 and 4, on the branch `agent/rl-console` (prep agent): the launcher with its bats test, `tools/claude_console.py` with its tests, five panes, and the setup-script line.
+- [ ] The console, decisions 1, 2 and 4, on the branch `agent/rl-console` (prep agent): the launcher with its bats test, `tools/claude_console.py` with its tests, five panes (the fifth from decision 2), and the setup-script line.
 - [ ] The reviewer's report on each branch.
-- [ ] T1, the focus-view test, with the operator (about 20 minutes, 5 of the operator's).
+- [x] T1, the focus-view test, with the operator, run on 2026-12-31: option C of decision 1 is not needed ([T1's result](#t1-the-focus-view-test)).
 - [ ] Decision 5's answer built, recorded here and in the decision log.
 
 ## Acceptance criteria
