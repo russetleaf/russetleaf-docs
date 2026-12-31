@@ -333,3 +333,6 @@ Radeon
 ROCm(?:'s)?
 SSM(?:'s)?
 kubesec
+Kiro
+kmux(?:'s)?
+tmux(?:'s)?
