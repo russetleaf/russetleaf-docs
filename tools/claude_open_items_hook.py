@@ -133,6 +133,36 @@ check", "Writing each step"); checked on every reply:
   or stale figures (saved more than 6 hours ago, or a window whose reset has passed) never
   block (decision log, 2026-12-29: overnight, turns started by agents' notices never see the
   UserPromptSubmit line, and a watch armed by hand is lost with the session).
+- **Runs waiting for a deployment approval are hand-offs:** on every turn with an operator
+  message, the hook lists the GitHub Actions runs waiting for an approval (environments with
+  required reviewers, such as `plan` and `apply` in russetleaf-infra) by running
+  `~/.local/bin/rl-agent-gh run list --status waiting` in the main clone of each of the five
+  repos under ~/GitHub/ (REPOS; rl-agent-gh takes the repository from the clone's directory),
+  all at once, with one deadline of WAITING_TIMEOUT seconds for all of them, under the hook's
+  own 10-second limit in .claude/settings.json. Each waiting run's ID (the number in its URL)
+  must appear in the reply's Open items section (an action item, or a line starting "Waiting
+  approvals:", which is not counted as an action item), and in the Decisions section of
+  ~/.local/state/russetleaf/open-items.md when that file has one; the reply is sent back with
+  each run's link and how long it has waited (from its creation time). The check runs even
+  when the reply fails an earlier check, since the hook never blocks twice in a row. It is
+  fail-safe: a clone that is missing is skipped, and rl-agent-gh not installed, a run that
+  fails, exits non-zero or misses the deadline (it is sent SIGTERM, on which rl-agent-gh
+  revokes its token), or output that is not a JSON list, never blocks; it adds a warning
+  (Claude Code's `systemMessage`) naming the repo and the cause instead. Not checked: that the
+  reply names how long a run has waited, and runs in repos outside the five (decision log,
+  2026-12-30: apply run #42 in russetleaf-infra waited about 19 hours unreported and blocked
+  the next apply through its concurrency group). The lookup runs at most once per operator
+  message (the operator's answer "A as refined", 2026-12-30): its result (the runs with their
+  creation times, and the warnings) is saved to ~/.local/state/russetleaf/waiting-runs.json
+  (WAITING_CACHE) with a key made of the transcript's path and the operator prompt's entry
+  (its uuid, or its timestamp when it has none), and a later Stop with the same key (a reply
+  sent back and written again in the same turn, or a dispatcher "Pace check" tick, which is a
+  scheduled meta entry and never an operator prompt) reuses the saved result, with each wait
+  measured again from the run's creation time, instead of calling rl-agent-gh again. A Stop
+  with no readable transcript, or no operator prompt in it, runs the lookup and saves nothing.
+  A cache that cannot be read or written only costs a fresh lookup. Not guarded: an agent can
+  write the cache, as it can edit the hook, so a forged cache could hide a run until the next
+  operator message.
 
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
@@ -149,6 +179,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
@@ -168,13 +199,14 @@ TAIL = 4000
 # file, and the written next reply.
 LIST_LINE = re.compile(r'^(\s+\S|\s*([-*+]|\d+[.)])\s|\s*#{1,6}\s|\s*(\*\*|__)|\s*(none|reply:)|'
                        r'\s*independent background work:|\s*no background work available:|'
-                       r'\s*next batch:|\s*pace:|.*open-items\.md)', re.IGNORECASE)
+                       r'\s*next batch:|\s*pace:|\s*waiting approvals:|.*open-items\.md)', re.IGNORECASE)
 # The full list's file, which the section must name (decision log, 2026-12-28).
 FULL_LIST = re.compile(r'open-items\.md', re.IGNORECASE)
 # An action item: a top-level numbered or bulleted line, other than the background, batch and
 # no-work lines and the line naming the full list's file. At most three (2026-12-28).
 ACTION_ITEM = re.compile(r'^([-*+]|\d+[.)])\s+(?!(\*\*|__)?\s*(independent background work:|'
-                         r'next batch:|no background work available:|pace:))', re.IGNORECASE)
+                         r'next batch:|no background work available:|pace:|waiting approvals:))',
+                         re.IGNORECASE)
 MAX_ITEMS = 3
 # Pointers to another reply that stand in for items; a line naming open-items.md, the full
 # list's file, may point to it (decision log, 2026-12-28).
@@ -1245,6 +1277,220 @@ def usage_problems(path, reply, now, presence=None):
                                 figures='; '.join(figures), restart=usage.restart_text(due, presence))]
 
 
+# Runs waiting for a deployment approval are hand-offs (decision log, 2026-12-30). The five
+# repos' main clones, the installed rl-agent-gh, and one deadline for all the lookups, under the
+# hook's 10-second limit in .claude/settings.json. The tests point CLONE_ROOT at an empty folder.
+REPOS = ('russetleaf-docs', 'russetleaf-gitops', 'russetleaf-infra', 'russetleaf-llm-summarizer',
+         'russetleaf-wordpress')
+CLONE_ROOT = os.path.join(os.path.expanduser('~'), 'GitHub')
+AGENT_GH = os.path.join(os.path.expanduser('~'), '.local', 'bin', 'rl-agent-gh')
+WAITING_TIMEOUT = 6
+WAITING_FIELDS = 'databaseId,url,createdAt,workflowName'
+# The last lookup's result and the operator prompt it belongs to, in ~/.local/state/russetleaf/.
+WAITING_CACHE = 'waiting-runs.json'
+WAITING_REASON = (
+    'GitHub Actions runs are waiting for a deployment approval and are not listed: {runs}. '
+    'CLAUDE.md ("State files", open-items.md): a run waiting for an approval (an environment with '
+    'required reviewers, such as plan or apply in russetleaf-infra) is a hand-off, listed in '
+    'open-items.md\'s Decisions section with its run link and how long it has waited, and checked '
+    'at every reply. {where} Add each run there now, for example "Waiting approvals: <repo> '
+    '<workflow> run <link> (waiting 3 h)".'
+)
+WAITING_WARNING = (
+    'Waiting approvals not fully checked ({causes}); the reply was not blocked for them. Check '
+    'the five repos\' runs waiting for approval by hand.'
+)
+DECISIONS_SECTION = re.compile(r'^##\s+Decisions\b', re.IGNORECASE)
+NEXT_H2 = re.compile(r'^##\s')
+
+
+def waited_text(seconds):
+    """A wait as "45 min" or "19 h"."""
+    if seconds is None:
+        return 'waiting since an unknown time'
+    minutes = max(0, int(seconds // 60))
+    return f'waiting {minutes} min' if minutes < 120 else f'waiting {minutes // 60} h'
+
+
+def created_seconds(stamp):
+    """An ISO 8601 time in Unix seconds, or None."""
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return datetime.fromisoformat(stamp.replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
+def parse_runs(repo, out, now):
+    """The waiting runs in rl-agent-gh's JSON output, or None when it is not a JSON list."""
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return None
+    if not isinstance(data, list):
+        return None
+    runs = []
+    for item in data:
+        if not isinstance(item, dict) or not isinstance(item.get('databaseId'), int):
+            continue
+        created = created_seconds(item.get('createdAt'))
+        runs.append({'repo': repo, 'id': item['databaseId'], 'url': str(item.get('url') or ''),
+                     'workflow': str(item.get('workflowName') or ''), 'created': created,
+                     'waited': None if created is None else now - created})
+    return runs
+
+
+def waiting_runs(now):
+    """(runs, warnings): the runs waiting for an approval in the five repos' clones, and why
+    any repo could not be checked. Never raises; a missing clone is skipped."""
+    clones = [(repo, os.path.join(CLONE_ROOT, repo)) for repo in REPOS
+              if os.path.exists(os.path.join(CLONE_ROOT, repo, '.git'))]
+    if not clones:
+        return [], []
+    if not os.access(AGENT_GH, os.X_OK):
+        return [], [f'{AGENT_GH} is not installed']
+    runs, warnings, procs = [], [], []
+    for repo, path in clones:
+        try:
+            procs.append((repo, subprocess.Popen(
+                [AGENT_GH, 'run', 'list', '--status', 'waiting', '--limit', '50', '--json', WAITING_FIELDS],
+                cwd=path, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True)))
+        except (OSError, ValueError) as error:
+            warnings.append(f'{repo}: {error}')
+    deadline = time.monotonic() + WAITING_TIMEOUT
+    for repo, proc in procs:
+        try:
+            out, err = proc.communicate(timeout=max(0.1, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            # rl-agent-gh revokes its token on SIGTERM; the revocation is not waited for.
+            proc.terminate()
+            for pipe in (proc.stdout, proc.stderr):
+                pipe.close()
+            try:
+                proc.wait(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                proc.returncode = -1  # left to finish its revocation after the hook exits
+            warnings.append(f'{repo}: no answer within {WAITING_TIMEOUT} s')
+            continue
+        except (OSError, ValueError) as error:
+            warnings.append(f'{repo}: {error}')
+            continue
+        if proc.returncode != 0:
+            first = (err or '').strip().splitlines()
+            note = ', a token minted and not revoked: report it to the operator' if proc.returncode == 3 else ''
+            warnings.append(f'{repo}: rl-agent-gh exited {proc.returncode}{note}'
+                            + (f' ({first[-1][:160]})' if first else ''))
+            continue
+        found = parse_runs(repo, out, now)
+        if found is None:
+            warnings.append(f'{repo}: rl-agent-gh gave no JSON list')
+            continue
+        runs += found
+    return runs, warnings
+
+
+def state_path(name):
+    """A file in ~/.local/state/russetleaf/."""
+    return os.path.join(str(usage.STATE_DIR), name) if usage is not None \
+        else os.path.expanduser(os.path.join('~/.local/state/russetleaf', name))
+
+
+def prompt_key(path):
+    """The key of the operator's last prompt in the transcript: its path and the prompt entry's
+    uuid (or timestamp), or None when the transcript cannot be read or holds no operator prompt.
+    Scheduled ticks and hook feedback are meta entries, never operator prompts."""
+    if not path:
+        return None
+    key = None
+    try:
+        with open(path, encoding='utf-8') as f:
+            for line in f:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(entry, dict) and input_kind(entry) == 'operator':
+                    mark = entry.get('uuid') or entry.get('timestamp')
+                    key = f'{path}#{mark}' if isinstance(mark, str) and mark else None
+    except OSError:
+        return None
+    return key
+
+
+def cached_waiting_runs(path, now):
+    """waiting_runs(now), run at most once per operator message (the operator's answer "A as
+    refined", 2026-12-30): a Stop with the same prompt key as the saved result reuses it, with
+    each wait measured again from the run's creation time."""
+    key = prompt_key(path)
+    cache = state_path(WAITING_CACHE)
+    if key is not None:
+        try:
+            with open(cache, encoding='utf-8') as f:
+                saved = json.load(f)
+            if isinstance(saved, dict) and saved.get('key') == key \
+                    and isinstance(saved.get('runs'), list) and isinstance(saved.get('warnings'), list):
+                runs = [dict(run, waited=None if not isinstance(run.get('created'), (int, float))
+                             else now - run['created'])
+                        for run in saved['runs'] if isinstance(run, dict) and 'id' in run]
+                return runs, [str(w) for w in saved['warnings']]
+        except (OSError, ValueError):
+            pass
+    runs, warnings = waiting_runs(now)
+    if key is not None:
+        try:
+            os.makedirs(os.path.dirname(cache), exist_ok=True)
+            temp = f'{cache}.{os.getpid()}.tmp'
+            with open(temp, 'w', encoding='utf-8') as f:
+                json.dump({'key': key, 'checked': now, 'runs': runs, 'warnings': warnings}, f)
+            os.replace(temp, cache)
+        except (OSError, ValueError, TypeError):
+            pass
+    return runs, warnings
+
+
+def open_items_decisions():
+    """The Decisions section of ~/.local/state/russetleaf/open-items.md, or None when the file
+    cannot be read or has no such section."""
+    path = os.path.join(str(usage.STATE_DIR), 'open-items.md') if usage is not None \
+        else os.path.expanduser('~/.local/state/russetleaf/open-items.md')
+    try:
+        with open(path, encoding='utf-8') as f:
+            lines = f.read().splitlines()
+    except (OSError, ValueError):
+        return None
+    found, inside = [], False
+    for line in lines:
+        if DECISIONS_SECTION.match(line):
+            inside = True
+        elif inside and NEXT_H2.match(line):
+            break
+        elif inside:
+            found.append(line)
+    return '\n'.join(found) if inside else None
+
+
+def waiting_problems(reply, runs, decisions):
+    """The reason waiting runs are missing from the reply's Open items section or from
+    open-items.md's Decisions section (decisions None skips the file), if any."""
+    section = open_items(reply) or ''
+    missing = [run for run in runs if str(run['id']) not in section
+               or (decisions is not None and str(run['id']) not in decisions)]
+    if not missing:
+        return []
+    where = []
+    if any(str(run['id']) not in section for run in missing):
+        where.append('the reply\'s Open items section (an action item, or a line starting "Waiting '
+                     'approvals:", which does not count as one of the three items)')
+    if decisions is not None and any(str(run['id']) not in decisions for run in missing):
+        where.append('the Decisions section of ~/.local/state/russetleaf/open-items.md (rewrite and '
+                     'push it)')
+    listed = '; '.join(f'{run["repo"]} {run["workflow"] or "workflow"} run {run["url"] or run["id"]} '
+                       f'({waited_text(run["waited"])})' for run in missing)
+    return [WAITING_REASON.format(runs=listed, where='Missing from ' + ' and '.join(where) + '.')]
+
+
 def decide(data, now=None):
     """The hook's output for its input: None to let the stop through, or a block."""
     if data.get('stop_hook_active'):
@@ -1279,13 +1525,20 @@ def decide(data, now=None):
     else:
         problems = count_problems(reply, running_agents(path) if path else None)
         problems += pace_problems(reply, path, now, presence)
+    warnings = []
+    if not quiet:
+        # Runs waiting for an approval, at most one lookup per operator message (decision log,
+        # 2026-12-30, "A as refined").
+        runs, warnings = cached_waiting_runs(path, now)
+        problems += waiting_problems(reply, runs, open_items_decisions() if runs else None)
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
     problems += answer_problems(reply)
     problems = stop + problems
-    if not problems:
-        return None
-    return {'decision': 'block', 'reason': ' '.join(problems)}
+    result = {'decision': 'block', 'reason': ' '.join(problems)} if problems else {}
+    if warnings:
+        result['systemMessage'] = WAITING_WARNING.format(causes='; '.join(warnings))
+    return result or None
 
 
 def main():

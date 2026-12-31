@@ -22,7 +22,11 @@
       "Edit(**/.env)",
       "Edit(~/.config/argocd/config)",
       "Edit(~/.git-credentials)",
-      "Edit(~/.config/git/credentials)"
+      "Edit(~/.config/git/credentials)",
+      "Edit(~/.local/bin/rl-agent-push)",
+      "Edit(~/.local/bin/rl-agent-gh)",
+      "Edit(~/.local/lib/rl-agent-gh/**)",
+      "Edit(//usr/bin/gh)"
     ]
   },
   "hooks": {
