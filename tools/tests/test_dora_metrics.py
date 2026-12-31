@@ -12,6 +12,7 @@ import re
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -263,6 +264,59 @@ class ComputeTest(unittest.TestCase):
         text = dm.render(self.periods, self.classified, opts(metric_prefix="dora"), self.now)
         self.assertIn("dora_deployments{", text)
         self.assertNotIn("rl_dora_", text)
+
+
+class ErrorsAndOrderTest(unittest.TestCase):
+    """A missing tag file, an API error, a list longer than the page limit, and deployments
+    whose record times are in another order than their merge times."""
+
+    TAG_FILE = "apps/wordpress/overlays/onprem/kustomization.yaml"
+
+    def contents_route(self, sha="g1"):
+        return f"/repos/{GITOPS}/contents/{self.TAG_FILE}?ref={sha}"
+
+    def http_error(self, code, reason):
+        return urllib.error.HTTPError("https://api.github.com/x", code, reason, None, None)
+
+    def test_missing_tag_file_is_no_tag(self):
+        get = fake_get({self.contents_route(): self.http_error(404, "Not Found")})
+        self.assertIsNone(dm.release_tag_at(get, GITOPS, "g1", self.TAG_FILE,
+                                            dm.DEFAULTS["tag_pattern"]))
+
+    def test_rate_limit_raises_rather_than_no_tag(self):
+        get = fake_get({self.contents_route(): self.http_error(403, "rate limit exceeded")})
+        with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
+            dm.release_tag_at(get, GITOPS, "g1", self.TAG_FILE, dm.DEFAULTS["tag_pattern"])
+
+    def test_other_errors_are_not_swallowed(self):
+        get = fake_get({})  # an unexpected path raises KeyError in the fake
+        with self.assertRaises(KeyError):
+            dm.release_tag_at(get, GITOPS, "g1", self.TAG_FILE, dm.DEFAULTS["tag_pattern"])
+
+    def test_paged_stops_on_a_short_page(self):
+        pages = {1: [1, 2], 2: [3]}
+        get = lambda path: pages[int(path.rsplit("=", 1)[1])]  # noqa: E731
+        self.assertEqual(dm.paged(get, "/x", per_page=2, limit=5), [1, 2, 3])
+
+    def test_paged_raises_past_the_page_limit(self):
+        get = lambda path: [0, 0]  # noqa: E731 - every page is full
+        with self.assertRaisesRegex(RuntimeError, "more than 3 pages"):
+            dm.paged(get, "/x", per_page=2, limit=3)
+
+    def test_previous_deployment_is_the_latest_by_time(self):
+        # Merged 80 then 81, but 81's record comes first: by time, 80 is the last in March.
+        records = [
+            deployment(80, "2027-03-10T12:00:00Z", record_at="2027-03-20T12:00:00Z"),
+            deployment(81, "2027-03-11T12:00:00Z", record_at="2027-03-15T12:00:00Z"),
+            deployment(82, "2027-04-05T12:00:00Z"),
+        ]
+        classified = dm.classify(records, opts())
+        periods = dm.compute(classified, dt.datetime(2027, 3, 1, tzinfo=NY),
+                             dt.datetime(2027, 4, 30, tzinfo=dt.timezone.utc))
+        self.assertEqual(periods[("month", "2027-03")]["between_median"], 5 * 86400)
+        self.assertEqual(periods[("month", "2027-04")]["between_median"],
+                         (dm.parse_time("2027-04-05T12:00:00Z")
+                          - dm.parse_time("2027-03-20T12:00:00Z")).total_seconds())
 
 
 class MainTest(unittest.TestCase):

@@ -53,6 +53,7 @@ import os
 import re
 import statistics
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
@@ -102,15 +103,17 @@ def github_getter(token=None):
 
 
 def paged(get, path, per_page=100, limit=50):
-    """Every item of a list endpoint, page by page."""
+    """Every item of a list endpoint, page by page; raises rather than return a list cut short
+    when the endpoint still has items after `limit` pages."""
     items = []
     joiner = "&" if "?" in path else "?"
     for page in range(1, limit + 1):
         batch = get(f"{path}{joiner}per_page={per_page}&page={page}")
         items.extend(batch)
         if len(batch) < per_page:
-            break
-    return items
+            return items
+    raise RuntimeError(f"{path}: more than {limit} pages of {per_page} items; the list would be "
+                       f"incomplete, so no metrics are computed from it")
 
 
 def pull_for_commit(get, repo, sha):
@@ -132,8 +135,12 @@ def release_tag_at(get, repo, sha, tag_file, tag_pattern):
     path = urllib.parse.quote(tag_file)
     try:
         content = get(f"/repos/{repo}/contents/{path}?ref={sha}")
-    except Exception:  # noqa: BLE001 - a missing file means no tag at that commit
-        return None
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None  # the file does not exist at that commit: no tag
+        raise RuntimeError(f"{repo}: reading {tag_file} at {sha} failed with HTTP {error.code} "
+                           f"({error.reason}); a rate limit or a token without access gives "
+                           f"403") from error
     text = base64.b64decode(content.get("content", "")).decode("utf-8", "replace")
     match = re.search(tag_pattern, text)
     return match.group(1) if match else None
@@ -329,14 +336,17 @@ def month_of(moment):
 
 def compute(classified, go_live, now):
     """Every month since go-live, and the last 30 days, as {period label: summary}."""
+    # Sorted by the time compared below: a deployment record can put deployments in another
+    # order than their merge times, which `classify` sorts by.
+    ordered = sorted(classified, key=lambda d: d["time"])
     periods = {}
     for month in months_between(go_live, now):
-        selected = [d for d in classified if month_of(d["time"]) == month]
-        earlier = [d for d in classified if month_of(d["time"]) < month]
+        selected = [d for d in ordered if month_of(d["time"]) == month]
+        earlier = [d for d in ordered if month_of(d["time"]) < month]
         periods[("month", month)] = summarize(selected, earlier[-1] if earlier else None)
     start = now - dt.timedelta(days=WINDOW_DAYS)
-    selected = [d for d in classified if start <= d["time"] <= now]
-    earlier = [d for d in classified if d["time"] < start]
+    selected = [d for d in ordered if start <= d["time"] <= now]
+    earlier = [d for d in ordered if d["time"] < start]
     periods[("window", "last_30_days")] = summarize(selected, earlier[-1] if earlier else None)
     return periods
 
