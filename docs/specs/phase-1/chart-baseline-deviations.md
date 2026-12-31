@@ -51,6 +51,8 @@ Quotes verified 2026-12-30.
 
 **Recommendation: A.** SP 800-190 asks for app-aware filtering, which step 6.3's Cilium policies give (they filter by identity and DNS name, which Kubernetes policies cannot), and Kubernetes leaves enforcement to the network plugin, here Cilium; a second set of policies now would be rewritten within the same phase.
 
+**What changed (2026-12-31).** The problem now adds Loki's gateway (step 6.3, decision 7B, [`russetleaf-gitops` pull request #140](https://github.com/russetleaf/russetleaf-gitops/pull/140)), outside the counts in this decision's title, whose `CKV2_K8S_6` finding is held out of the baseline until this decision is answered. The recommendation was checked again and is unchanged: the gateway's pod is already limited by the `CiliumNetworkPolicy` `logging-loki-gateway`, which is option A's control as it stands (the row's reason names that policy and that Checkov reads only `NetworkPolicy`), so A gains one row and no new work; under B the gateway would need one more Kubernetes `NetworkPolicy` beside its Cilium policy, which adds to B's cost and to the two engines kept in step, the risk that already weighs against B. The decision stays pending.
+
 ### Decision 2 of 6: probes missing from the charts (4 rows, 9 findings)
 
 Quotes verified 2026-12-30.
