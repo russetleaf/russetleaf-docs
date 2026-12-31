@@ -42,7 +42,13 @@ set -Eeuo pipefail
 ########################################
 function init_script() {
   # Constants
-  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  # Run through the link ~/.local/bin/rl-console, the script's own folder is the clone's
+  # (readlink -f follows the link), so ../lib/common.sh is found
+  local source="${BASH_SOURCE[0]}"
+  if [[ -L "${source}" ]] && command -v readlink >/dev/null 2>&1; then
+    source="$(readlink -f "${source}")"
+  fi
+  SCRIPT_DIR="$(cd "$(dirname "${source}")" && pwd)"
   readonly SCRIPT_DIR
   readonly SCRIPT_NAME="${0##*/}"
   readonly SESSION="rl-console"

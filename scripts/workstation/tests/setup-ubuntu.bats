@@ -55,7 +55,7 @@ function stub_full_run() {
 
   make_isolated_bin
   fake_os_release ubuntu 24.04
-  for util in awk touch mkdir install chmod cut sort; do
+  for util in awk touch mkdir install chmod cut sort ln; do
     ln -s "$(command -v "${util}")" "${BIN}/${util}"
   done
   # getent: the user's passwd entry, with the test folder as the home folder, or
@@ -329,6 +329,34 @@ exit 255"
   done
   [ -n "${timers}" ]
   grep -qx -- "--user enable --now${timers}" "${BATS_TEST_TMPDIR}/systemctl.log"
+}
+
+@test "rl-console is a link in ~/.local/bin to the clone's rl-console.sh, pointed there again by a second run" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  local link="${BATS_TEST_TMPDIR}/.local/bin/rl-console"
+  mkdir -p "${BATS_TEST_TMPDIR}/.local/bin"
+  ln -s /nowhere/rl-console.sh "${link}"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [ -L "${link}" ]
+  [ "$(readlink "${link}")" = "${SCRIPTS_DIR}/rl-console.sh" ]
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [ "$(readlink "${link}")" = "${SCRIPTS_DIR}/rl-console.sh" ]
+}
+
+@test "a file at ~/.local/bin/rl-console that is not a link is left alone, with a warning" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  local link="${BATS_TEST_TMPDIR}/.local/bin/rl-console"
+  mkdir -p "${BATS_TEST_TMPDIR}/.local/bin"
+  printf 'mine\n' >"${link}"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"exists and is not a link; left as it is"* ]]
+  [ ! -L "${link}" ]
+  [ "$(cat "${link}")" = "mine" ]
 }
 
 @test "rl-agent-push is installed read-only in ~/.local/bin, with its token module beside it" {

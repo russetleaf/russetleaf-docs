@@ -16,7 +16,8 @@ set -Eeuo pipefail
 # sign-in, Opengrep, the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
-# reminders kept in reminders/, and rl-agent-push, the background agents' push
+# reminders kept in reminders/, the short command rl-console (a link in ~/.local/bin to
+# this clone's rl-console.sh), and rl-agent-push, the background agents' push
 # command, in ~/.local/bin with its token module beside it, and rl-agent-gh, their
 # gh wrapper, with its modules in ~/.local/lib/rl-agent-gh. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
@@ -808,6 +809,28 @@ function install_reminders() {
 }
 
 ########################################
+# Install the short command rl-console: a symbolic link ~/.local/bin/rl-console to this
+# clone's rl-console.sh, so the operator's console opens with one word and always runs the
+# clone's current script (operator console guide, Daily use). A rerun points the link at
+# this clone again; a file there that is not a link is left alone, with a warning.
+# Globals:
+#   LOCAL_BIN_DIR, SCRIPT_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_console_command() {
+  local link="${LOCAL_BIN_DIR}/rl-console"
+
+  log_step "rl-console (${link} -> ${SCRIPT_DIR}/rl-console.sh)"
+  mkdir -p "${LOCAL_BIN_DIR}"
+  if [[ -e "${link}" && ! -L "${link}" ]]; then
+    log_warn "${link} exists and is not a link; left as it is"
+    return 0
+  fi
+  ln -sfn "${SCRIPT_DIR}/rl-console.sh" "${link}"
+}
+
+########################################
 # Install rl-agent-push, the background agents' one push route (agent push
 # credential spec, decision 5 A and item 4): tools/agent_push.py as
 # ~/.local/bin/rl-agent-push (mode 0555), outside every clone, so an agent runs
@@ -1098,6 +1121,7 @@ function main() {
   install_python_tools
   install_update_timers
   install_reminders
+  install_console_command
   install_agent_push
   install_agent_gh
   print_next_steps

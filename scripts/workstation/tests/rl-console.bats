@@ -407,3 +407,13 @@ exit 0"
   [[ "${output}" == *"claude --resume ${SAVED_ID} "* ]]
   [[ "${output}" == *"(Claude Code session ${SAVED_ID}, resumed)"* ]]
 }
+
+@test "run through a link, as setup-ubuntu.sh installs rl-console, it finds its library and builds the session" {
+  setup_console
+  ln -s "$(command -v readlink)" "${BIN}/readlink"
+  mkdir -p "${BATS_TEST_TMPDIR}/link-dir"
+  ln -s "${SCRIPT}" "${BATS_TEST_TMPDIR}/link-dir/rl-console"
+  run_isolated "${BATS_TEST_TMPDIR}/link-dir/rl-console" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  grep -q '^new-session ' "${TMUX_LOG}"
+}

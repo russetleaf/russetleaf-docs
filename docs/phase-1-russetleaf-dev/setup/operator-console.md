@@ -90,7 +90,7 @@ Part 1 checks each of these:
 
 ## Part 2: Open the console
 
-1. Open the console with a new Claude Code session (`--new` skips the question about resuming an earlier console's session, which Part 3, step 10, shows):
+1. Open the console with a new Claude Code session (`--new` skips the question about resuming an earlier console's session, which Part 3, step 14, shows):
 
     ```bash
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh --new
@@ -100,7 +100,7 @@ Part 1 checks each of these:
 
 2. In pane 1, check the renderer: type `/tui` and press `Enter`.
 
-    **Expected:** Claude Code prints the active renderer, with a `Current renderer` line that names the fullscreen renderer. If it names the classic renderer, see [If something goes wrong](#if-something-goes-wrong).
+    **Expected:** Claude Code prints `Current renderer: fullscreen. Usage: /tui <classic|fullscreen>` (the text seen on the console's first run, on December 31, 2026). If it names the classic renderer, see [If something goes wrong](#if-something-goes-wrong).
 
 3. In pane 1, send a first message that makes one tool call, such as *How many files does the tools folder hold?*
 
@@ -120,7 +120,7 @@ Part 1 checks each of these:
 
 3. Scroll pane 2: turn the mouse wheel over it, or select it and press `Ctrl+b`, then `[` (copy mode), and press `Page Up` (the arrow keys move the cursor first and scroll only at the pane's edge).
 
-    **Expected:** the earlier messages scroll into view. Leave copy mode with `q`, which `tmux` 3.4 binds to leave copy mode in both key tables, `vi` and `emacs`; `Escape` leaves it only with `emacs` keys (with `vi` keys it clears the selection). The option `mode-keys` is `emacs` by default, "unless VISUAL or EDITOR contains vi" (`tmux(1)`).
+    **Expected:** the earlier messages scroll into view, and a marker such as `[16/35]` shows at the pane's top right: `tmux`'s copy-mode position indicator, where the first number is how many lines the view is above the newest line and the second is how many lines of history the pane holds (`[%u/%u]` built from the scroll offset and the history size in `window-copy.c` of `tmux` 3.4); `[0/35]` is the bottom. Leave copy mode with `q`, which `tmux` 3.4 binds to leave copy mode in both key tables, `vi` and `emacs`; `Escape` leaves it only with `emacs` keys (with `vi` keys it clears the selection). The option `mode-keys` is `emacs` by default, "unless VISUAL or EDITOR contains vi" (`tmux(1)`).
 
     **Expected:** the pane shows the newest lines again, and new messages as they arrive.
 
@@ -128,7 +128,29 @@ Part 1 checks each of these:
 
     **Expected:** Claude Code moves the running command to the background, as outside `tmux`.
 
-5. Check that a notification reaches the desktop from inside `tmux`: press `Ctrl+b`, then `n`, to go to the window `shell`, and run:
+5. Copy text out of pane 1 to the desktop's clipboard: in pane 1, click and drag over a few words of a reply, and release the mouse button.
+
+    **Expected:** the words are highlighted and Claude Code shows a short notice naming how it copied them. In fullscreen rendering, Claude Code handles the selection itself, and "Selected text copies to your clipboard automatically on mouse release": on Linux it runs "`wl-copy` on Wayland" (installed by `setup-ubuntu.sh` with `wl-clipboard`), and "Inside tmux it also writes to the tmux paste buffer" (Claude Code's fullscreen page). Open a text editor or the browser's address bar and press `Ctrl+V`.
+
+    **Expected:** the words appear there.
+
+6. Copy text out of another pane, such as pane 2: select pane 2, zoom it with `Ctrl+b`, then `z`, then hold `Shift` and drag over the text, and press `Ctrl+Shift+C`.
+
+    **Expected:** the text is highlighted by the terminal itself, and `Ctrl+V` in a text editor pastes it. With `tmux`'s mouse mode on, a plain drag goes to `tmux`, so `Shift` hands the drag to GNOME Terminal ("If you are running an application in Terminal which accepts mouse input, you need to use the Shift modifier for the Terminal to catch the mouse input", GNOME Terminal's help, Text selection), and `Ctrl+Shift+C` copies ("The standard keyboard shortcuts, such as Ctrl+C, cannot be used to copy and paste text", GNOME Terminal's help, Copy and paste). Zoom first: the terminal does not know the pane borders, so a `Shift` selection in the five-pane layout takes the neighboring pane's text on the same rows. Press `Ctrl+b`, then `z`, to bring back the layout.
+
+7. Copy with `tmux`'s copy mode instead, when the text is longer than the pane: select the pane, press `Ctrl+b`, then `[`, move to the start of the text with the arrow keys, press `Ctrl+Space` (or `Space` with `vi` keys) to begin the selection (`begin-selection`), move to its end, and press `Alt+w` (or `Enter` with `vi` keys) to copy it and leave copy mode (`copy-selection-and-cancel`, `tmux(1)`). The text is now in `tmux`'s paste buffer only: GNOME Terminal does not take the escape sequence (OSC 52) that `tmux`'s `set-clipboard` option uses to set the desktop's clipboard, so pass it to `wl-copy` from the window `shell` (`Ctrl+b`, then `n`):
+
+    ```bash
+    tmux show-buffer | wl-copy
+    ```
+
+    **Expected:** no output; `Ctrl+V` in a text editor pastes the text (`show-buffer` displays "the contents of the specified buffer", the newest by default, `tmux(1)`). Press `Ctrl+b`, then `n`, to go back to the window `work`. Inside `tmux`, `Ctrl+b`, then `]`, pastes the same buffer into the active pane.
+
+8. Paste into pane 1: copy a line of text from a browser or editor, click in pane 1's prompt, and press `Ctrl+Shift+V`.
+
+    **Expected:** the text appears in Claude Code's prompt, not yet sent.
+
+9. Check that a notification reaches the desktop from inside `tmux`: press `Ctrl+b`, then `n`, to go to the window `shell`, and run:
 
     ```bash
     python3 tools/claude_console.py notify --test
@@ -138,7 +160,7 @@ Part 1 checks each of these:
 
     **Expected:** the window `work` is back, with its five panes.
 
-6. Detach, leaving the console running: press `Ctrl+b`, then `d`.
+10. Detach, leaving the console running: press `Ctrl+b`, then `d`.
 
     **Expected:** the shell the console was opened from comes back, with the line `[detached (from session rl-console)]`. Run the script again to attach:
 
@@ -148,15 +170,15 @@ Part 1 checks each of these:
 
     **Expected:** the line `Session rl-console exists; attaching.`, then the five panes as they were, with Claude Code still running in pane 1.
 
-7. Start pane 5 again after quitting it with `q` (or `Ctrl+C`): select pane 5, press `Ctrl+b`, then `:`, type `respawn-pane` and press `Enter`.
+11. Start pane 5 again after quitting it with `q` (or `Ctrl+C`): select pane 5, press `Ctrl+b`, then `:`, type `respawn-pane` and press `Enter`.
 
     **Expected:** before the step, pane 5 shows `Pane is dead` with status 0; after it, the open-items list is back at its top.
 
-8. After `/clear` or a restart of Claude Code in pane 1, point pane 2 at the newest transcript: select pane 2, press `Ctrl+b`, then `:`, type `respawn-pane -k python3 tools/claude_console.py conversation --follow` and press `Enter`.
+12. After `/clear` or a restart of Claude Code in pane 1, point pane 2 at the newest transcript: select pane 2, press `Ctrl+b`, then `:`, type `respawn-pane -k python3 tools/claude_console.py conversation --follow` and press `Enter`.
 
     **Expected:** pane 2 starts again and shows `== session <id> ==` for the newest transcript of the clone; it then looks for a newer transcript every 10 seconds.
 
-9. End the console: in pane 1, type `/exit` and press `Enter`.
+13. End the console: in pane 1, type `/exit` and press `Enter`.
 
     **Expected:** Claude Code exits and pane 1 closes; the other four panes keep the session open, so the terminal stays in `tmux`. Press `Ctrl+b`, then `d`, to detach.
 
@@ -169,7 +191,7 @@ Part 1 checks each of these:
 
     **Expected:** no output from the first command, and `no rl-console session` from the second.
 
-10. Bring the console back with its conversation, as after a reboot:
+14. Bring the console back with its conversation, as after a reboot:
 
     ```bash
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh
@@ -177,7 +199,21 @@ Part 1 checks each of these:
 
     **Expected:** the line `==> Building the tmux session rl-console`, then the question `Resume the last console's Claude Code session <id>? [Y/n]`, with the ID of the session from Part 2. Press `Enter`.
 
-    **Expected:** the five panes in their layout; pane 1 shows the conversation from Part 2 (Claude Code may first show a "Resume this conversation?" dialog for a long conversation after a break: choose **Resume**), and pane 2 shows `== session <id> ==` with the same ID and the messages from Part 2. End the console again as in step 9.
+    **Expected:** the five panes in their layout; pane 1 shows the conversation from Part 2 (Claude Code may first show a "Resume this conversation?" dialog for a long conversation after a break: choose **Resume**), and pane 2 shows `== session <id> ==` with the same ID and the messages from Part 2. End the console again as in step 13.
+
+## Daily use
+
+Once Parts 1 to 3 are done, the console is used this way. `setup-ubuntu.sh` installs the short command `rl-console`, a link in `~/.local/bin` to the clone's `scripts/workstation/rl-console.sh`, which takes the same options.
+
+- **Start:** run `rl-console`. It attaches to the console when it runs; when it does not (after a reboot or `tmux kill-session`), it asks whether to resume the last console's Claude Code session: press `Enter` to resume it with its layout, or `n` for a new session.
+- **Zoom first:** select a pane by clicking it, then press `Ctrl+b`, then `z`, to give it the whole window; the same keys bring back the five panes. Most reading and typing is done zoomed: pane 1 zoomed to talk to Claude Code, pane 5 zoomed to read the open items, pane 2 zoomed to read the conversation.
+- **Read:** scroll pane 1 with the mouse wheel or `Page Up` and `Page Down`; pane 2 with the wheel or copy mode (`Ctrl+b`, then `[`; the `[n/m]` marker at the top right is the position, `q` leaves); pane 5 with the wheel, the arrows, `g` and `G`. Pane 4 lists the agents, those marked `NEEDS YOU` and `ERROR` first.
+- **Notifications:** while pane 1 is not on screen (another pane active, the window `shell` current, or the terminal detached), a desktop notification announces a usage stop, a closed SSH connection, a new first decision or an agent that needs the operator.
+- **Copy:** in pane 1, drag to select, and the text is on the desktop's clipboard when the button is released; in any other pane, zoom it, hold `Shift`, drag, and press `Ctrl+Shift+C`. For text longer than the pane, use copy mode and `tmux show-buffer | wl-copy` (Part 3, step 7).
+- **Paste:** `Ctrl+Shift+V` in pane 1's prompt.
+- **Larger text:** `Ctrl++` and `Ctrl+-` change the text size of one GNOME Terminal window, and `Ctrl+0` restores it. For every new window, set the size in the profile: open the menu button at the top right of GNOME Terminal, select **Preferences**, select the profile under **Profiles**, select **Text**, select **Custom font**, click the button next to it and set the size (GNOME Terminal's help, Change font and style). `tmux` cannot change the terminal's font, so a zoomed pane keeps the window's size of text (improvement I1-241, pending the operator).
+- **Detach:** `Ctrl+b`, then `d`; the console keeps running, and `rl-console` attaches again.
+- **End:** `/exit` in pane 1, `Ctrl+b`, then `d`, then `tmux kill-session -t =rl-console` (Part 3, step 13).
 
 ## If something goes wrong
 
