@@ -207,27 +207,69 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
 
     **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-coredns-<short-sha>`, and the remote branch deleted. Then go back to the list above, enter the right number, and create the revert again.
 
-    Then open the pull request from the repository's template; the block reads the short hash back from the branch's name:
+    Then open the pull request and merge it in the browser: the operator keeps no `gh` sign-in, and production merges are made on `https://github.com` in the browser, behind the operator's security-key sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D). The workstation resolves names through its own resolver, so GitHub stays reachable while the cluster's DNS is down. First, read-only, the address of the pull request form, built from the branch's name:
 
     ```bash
-    cd ~/GitHub/russetleaf-gitops
-    short="$(git branch --show-current | sed -n 's/^pm-revert-coredns-//p')"
-    [ -n "${short}" ] && gh pr create --title "Revert the CoreDNS change ${short} (emergency change)" --body-file .github/pull_request_template.md || echo "not on a pm-revert-coredns branch: stop"
+    br="$(git -C ~/GitHub/russetleaf-gitops branch --show-current)"
+    case "${br}" in
+      pm-revert-coredns-*) echo "https://github.com/russetleaf/russetleaf-gitops/compare/main...${br}?quick_pull=1" ;;
+      *) echo "not on a pm-revert-coredns branch (${br}): stop" ;;
+    esac
     ```
 
-    **Expected:** the pull request's address. Fill in the pull request's body on GitHub now (the Change section for an emergency change). Then wait for its checks and merge it; the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+    **Expected:** one address, `https://github.com/russetleaf/russetleaf-gitops/compare/main...pm-revert-coredns-<short-sha>?quick_pull=1` (`quick_pull=1` opens the form directly, as GitHub's [using query parameters to create a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) shows). If it prints `not on a pm-revert-coredns branch`, stop: the revert was not created. Then, in the browser ([creating a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request), [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)):
+
+    1. **Open the form:** open the address the block printed, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). The link the revert block's `git push` printed after `Create a pull request for 'pm-revert-coredns-<short-sha>' on GitHub by visiting:` opens the same form and may be used instead. **Expected:** the form to open a pull request, with the **base** branch `main` and the **compare** branch `pm-revert-coredns-<short-sha>` (the two branch menus GitHub's page names), a title field, and the description box holding the repository's template (GitHub: "project contributors will automatically see the template's contents in the pull request body").
+    2. **Type the title and the body:** in the title field, type `Revert the CoreDNS change <short-sha> (emergency change)`, with the short hash from the branch's name. In the description box, select all of the template's text and replace it with the body below, typed or copied from this page, with the short hash in place of `<short-sha>` and the incident thread's link in place of `<incident-thread-link>` (an emergency change links the incident thread, [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md); copy it with Slack's **Copy link** on the thread's first message in `#rl-critical`). The body holds no secret, and nothing else is added to it:
+
+        ```text
+        ## Summary
+
+        Reverts the CoreDNS change <short-sha>, which broke name resolution in the cluster (runbook rollback-coredns, Fix 1).
+
+        ## Links
+
+        - **Issue:** none (the incident thread is linked under Type)
+        - **Spec:** https://docs.russetleaf.dev/specs/phase-1/4.5-database-and-cache/
+
+        ## Change
+
+        For a production change ([ADR 1063](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1063-change-management/)).
+
+        - **Type:** emergency (incident thread: <incident-thread-link>)
+        - **Risk:** high: a broken CoreDNS can take the site down
+        - **Impact:** restores CoreDNS's manifests and Corefile as they were before the reverted commit, once the `coredns` Application is synced by hand
+        - **Tested:** the required checks; no rehearsal, as an emergency change
+        - **Rollback:** revert this pull request; minutes
+        - **Window:** when merged (emergency change)
+        - **Verified:** added as a comment after the merge
+
+        ## Checklist
+
+        Tick each item, or leave it empty and say why under it.
+
+        - [x] **Docs updated, or not needed:** not needed for a revert
+        - [x] **Decisions recorded,** or none made: none
+        - [x] **Deferred work recorded,** or none: none
+        - [ ] **Checks pass locally:** `pre-commit run --all-files` and markdownlint
+
+          Not run for an emergency revert; CI runs the same checks.
+        ```
+
+        **Expected:** the title field holds the title, and the description box holds the body, with no `<short-sha>` or `<incident-thread-link>` left in it.
+    3. **Create it:** click **Create pull request** (not **Create draft pull request**, in the button's drop-down). **Expected:** the pull request's page opens, at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with the pull request open and its checks starting at the bottom of the page.
+    4. **Wait for the checks:** on that page, scroll down to the bottom of the pull request and watch the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check. The `merge-gate` row (`merge-gate / merge-gate`) passes by itself, as the operator's own change ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 8, answered A); no approval is needed, and GitHub does not let an author approve their own pull request. If it fails, check that the branch does not start with `agent/`, and see the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#if-something-goes-wrong)'s troubleshooting. If another check fails, nothing is merged: fix the cause on the same branch, push it, and wait for the checks again.
+    5. **Merge it,** once every check is green, on the same page: scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**; type a commit message or accept the default message if prompted; if the account has more than one verified email address, click the email address drop-down menu and select the address to use as the Git author email address; then click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**. The branch is deleted on GitHub by the repository itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8), so GitHub's optional step to delete it is not needed.
+
+    Then bring the clone's `main` up to date; `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
-    for _ in $(seq 1 30); do
-      [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
-      sleep 10
-    done
-    gh pr checks --watch && gh pr merge --squash
     git switch main && git pull --ff-only
+    git log -1 --format='%h %s'
     ```
 
-    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`; the merge; `Switched to branch 'main'`, then `main` fast-forwarded to the squashed revert. The merge is run without `--delete-branch`, since the repository deletes a merged branch on GitHub itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8) and `gh pr merge --delete-branch` would also switch to `main` and pull on its own ([merge.go](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/pr/merge/merge.go)); the local branch `pm-revert-coredns-…` stays and does no harm. If a check fails, nothing is merged: fix the cause before running the block again.
+    **Expected:** `Switched to branch 'main'`; `main` fast-forwarded; the newest commit is the squashed revert, its subject ending with the pull request's number, `(#<n>)`. The local branch `pm-revert-coredns-…` stays and does no harm.
 
 2. **Sync CoreDNS by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 
@@ -286,7 +328,7 @@ Fix 2 changes the cluster outside GitOps, which is allowed only in a SEV1 ([ADR 
 
     **Expected:** each object `serverside-applied`; `deployment.apps/coredns restarted`; `deployment "coredns" successfully rolled out`; no output from the worktree removal.
 
-3. **Revert in Git,** so that Argo CD does not apply the broken change again: run every block of Fix 1, step 1, in order (the read-only check of the clone, the signing key, the list of commits, the number, the summary, the revert, the pull request and the merge, with the undo block only if the summary is wrong), with the same **Expected**. Until the merge, the `coredns` Application shows `OutOfSync`, which is expected.
+3. **Revert in Git,** so that Argo CD does not apply the broken change again: run every block of Fix 1, step 1, in order (the read-only check of the clone, the signing key, the list of commits, the number, the summary, the revert, the pull request's address, the pull request opened and merged in the browser, and the update of `main`, with the undo block only if the summary is wrong), with the same **Expected**. Until the merge, the `coredns` Application shows `OutOfSync`, which is expected.
 4. **Sync once Argo CD works again,** so the cluster matches `main`:
 
     ```bash
@@ -518,6 +560,10 @@ Rehearsed quarterly, in a local Talos-in-Docker cluster, with the rollback drill
 - Argo CD: ["argocd app rollback Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_rollback/), checked 2026-12-27
 - Argo CD: ["Sync Options"](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/) (server-side apply with `--force-conflicts`), checked 2026-12-27
 - CoreDNS: ["reload"](https://coredns.io/plugins/reload/) (a 30-second check with 15 seconds of jitter; an invalid Corefile leaves the old configuration running; a failed listener breaks the health endpoint), checked 2026-12-27
+- GitHub: ["About issue and pull request templates"](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/about-issue-and-pull-request-templates) (the template in the pull request's body), checked 2026-12-31
+- GitHub: ["Creating a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request) (**base**, **compare**, **Create pull request**), checked 2026-12-31
+- GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**), checked 2026-12-31
+- GitHub: ["Using query parameters to create a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) (the compare address with `quick_pull=1`), checked 2026-12-31
 - Kubernetes: ["kubectl diff"](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/) (`--force-conflicts`; exit status 1 when differences are found), checked 2026-12-27
 - Kubernetes: ["Server-Side Apply"](https://kubernetes.io/docs/reference/using-api/server-side-apply/) (shared ownership of fields set to the same value), checked 2026-12-27
 - Kubernetes: ["ConfigMaps"](https://kubernetes.io/docs/concepts/configuration/configmap/) (mounted ConfigMaps are updated automatically, after the kubelet's sync period and cache delay), checked 2026-12-27

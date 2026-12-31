@@ -230,18 +230,42 @@ kubectl get nodes
     EOF
     case "${link}" in https://*[[:space:]]* | "") link="" ;; https://*) ;; *) link="" ;; esac
     [ -n "${link}" ] && L="${link}" python3 -I -c 'import os, sys; p = sys.argv[1]; s = open(p).read().replace("INCIDENT_LINK", os.environ["L"]); open(p, "w").write(s)' "${b}"
-    [ -n "${bad}" ] && [ -n "${link}" ] && gh pr create --title "Revert ${bad}: Kyverno refusing requests (emergency change)" --body-file "${b}" && rm -f "${b}" /dev/shm/rl-incident-link
+    if [ -n "${bad}" ] && [ -n "${link}" ]; then
+      echo "body written: ${b}"
+      echo "title: Revert ${bad}: Kyverno refusing requests (emergency change)"
+      echo "form: https://github.com/russetleaf/russetleaf-gitops/compare/main...pm-revert-kyverno-${bad}?quick_pull=1"
+    else
+      rm -f "${b}"
+      echo "not on a pm-revert-kyverno- branch, or no single https:// incident link saved: stop"
+    fi
     ```
 
-    **Expected:** the pull request's address; nothing if the branch is not a `pm-revert-kyverno-` branch, or the link was not saved or is not a single `https://` address with no spaces (then stop, check `git branch --show-current`, and run the `read` block again). The link goes into the body as plain text (Python's `str.replace`, not `sed`, so a `&` or `|` in a Slack link cannot change it); `read -r` takes one line, so the link cannot hold a newline. Then wait for its checks to register and pass, and merge it:
+    **Expected:** three lines: `body written: /dev/shm/rl-pr-body.md`; the title, `title: Revert <short-sha>: Kyverno refusing requests (emergency change)`; and the address of the pull request form, `form: https://github.com/russetleaf/russetleaf-gitops/compare/main...pm-revert-kyverno-<short-sha>?quick_pull=1` (`quick_pull=1` opens the form directly, as GitHub's [using query parameters to create a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) shows). If it prints `stop` instead, the branch is not a `pm-revert-kyverno-` branch, or the link was not saved or is not a single `https://` address with no spaces: check `git branch --show-current`, and run the `read` block again. The link goes into the body as plain text (Python's `str.replace`, not `sed`, so a `&` or `|` in a Slack link cannot change it); `read -r` takes one line, so the link cannot hold a newline. Then show the body, to copy into the browser:
 
     ```bash
-    cd ~/GitHub/russetleaf-gitops
-    for i in $(seq 1 30); do [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break; sleep 10; done
-    gh pr checks --watch && gh pr merge --squash && git switch main && git pull --ff-only
+    cat /dev/shm/rl-pr-body.md
     ```
 
-    **Expected:** every check `pass`; the merge; `main` fast-forwarded to the squashed revert (`git pull` asks for a touch). Argo CD syncs `kyverno-policies` (or `kyverno`) automatically.
+    **Expected:** the body, from `## Summary` to `Not run for an emergency revert; CI runs the same checks.`, with the incident thread's link after `incident thread:` and no `INCIDENT_LINK` left. It holds no secret, only the incident thread's link; if anything else has been added to it, such as a token or a password, stop and delete the file with `rm -f /dev/shm/rl-pr-body.md`. To read it in an editor instead, open it with `vim /dev/shm/rl-pr-body.md` and leave with `:q` without changing it.
+
+    Then open the pull request and merge it in the browser: the operator keeps no `gh` sign-in, and production merges are made on `https://github.com` in the browser, behind the operator's security-key sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D; [creating a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request), [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)):
+
+    1. **Open the form:** open the address after `form:`, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). The link the revert's `git push` printed after `Create a pull request for 'pm-revert-kyverno-<short-sha>' on GitHub by visiting:` opens the same form and may be used instead. **Expected:** the form to open a pull request, with the **base** branch `main` and the **compare** branch `pm-revert-kyverno-<short-sha>` (the two branch menus GitHub's page names), a title field, and the description box holding the repository's template (GitHub: "project contributors will automatically see the template's contents in the pull request body").
+    2. **Type the title and the body:** in the title field, type the title after `title:`, `Revert <short-sha>: Kyverno refusing requests (emergency change)`. In the description box, select all of the template's text and replace it with the body the `cat` block showed, copied from the terminal whole, with nothing added. **Expected:** the title field holds the title, and the description box holds the body, starting `## Summary` and with the incident thread's link under **Change**.
+    3. **Create it:** click **Create pull request** (not **Create draft pull request**, in the button's drop-down). **Expected:** the pull request's page opens, at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with the pull request open and its checks starting at the bottom of the page.
+    4. **Wait for the checks:** on that page, scroll down to the bottom of the pull request and watch the list of checks. **Expected:** within about five minutes every check is listed, `kyverno-test` among them, then each shows a green check. The `merge-gate` row (`merge-gate / merge-gate`) passes by itself, as the operator's own change ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 8, answered A); no approval is needed, and GitHub does not let an author approve their own pull request. If it fails, check that the branch does not start with `agent/`, and see the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#if-something-goes-wrong)'s troubleshooting. If another check fails, nothing is merged: fix the cause on the same branch, push it, and wait for the checks again.
+    5. **Merge it,** once every check is green, on the same page: scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**; type a commit message or accept the default message if prompted; if the account has more than one verified email address, click the email address drop-down menu and select the address to use as the Git author email address; then click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**. The branch is deleted on GitHub by the repository itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8), so GitHub's optional step to delete it is not needed.
+
+    Then delete the body and the saved link, and bring the clone's `main` up to date; `git pull` asks for a touch of the security key that holds the SSH key:
+
+    ```bash
+    rm -f /dev/shm/rl-pr-body.md /dev/shm/rl-incident-link
+    cd ~/GitHub/russetleaf-gitops
+    git switch main && git pull --ff-only
+    git log -1 --format='%h %s'
+    ```
+
+    **Expected:** `Switched to branch 'main'`; `main` fast-forwarded; the newest commit is the squashed revert, its subject ending with the pull request's number, `(#<n>)`. Argo CD syncs `kyverno-policies` (or `kyverno`) automatically.
 
 4. **Check** the sync, within a few minutes of the merge:
 
@@ -397,6 +421,10 @@ Rehearsed quarterly, in a local cluster, with the rollback drills of the [exerci
 
 - Argo CD: ["argocd app set Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_set/) (`--sync-policy` "one of: manual (aliases of manual: none), automated", `--auto-prune`, `--self-heal`, `--core`), checked 2026-12-28
 - Argo CD: ["argocd app wait Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_wait/) (`--sync` "Wait for sync", `--health` "Wait for health", `--timeout`) and ["Getting Started"](https://argo-cd.readthedocs.io/en/stable/getting_started/) (the sample `argocd app get` output: `Sync Policy:        <none>`, `Sync Status:        OutOfSync from  (1ff8a67)`), checked 2026-12-28
+- GitHub: ["About issue and pull request templates"](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/about-issue-and-pull-request-templates) (the template in the pull request's body), checked 2026-12-31
+- GitHub: ["Creating a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request) (**base**, **compare**, **Create pull request**), checked 2026-12-31
+- GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**), checked 2026-12-31
+- GitHub: ["Using query parameters to create a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) (the compare address with `quick_pull=1`), checked 2026-12-31
 - Google: ["Remove or ban users from a group"](https://knowledge.workspace.google.com/admin/groups/remove-or-ban-users-from-a-group) ("Point to the member and click **Remove**", "Click **Remove Members** to confirm"), checked 2026-12-28
 - kubelogin: ["Usage"](https://github.com/int128/kubelogin/blob/master/docs/usage.md) ("You can delete the token cache by the clean command"), checked 2026-12-28
 - Kubernetes: ["Dynamic Admission Control"](https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/#matching-requests-namespaceselector) ("If the object is a cluster scoped resource other than a Namespace, `namespaceSelector` has no effect."), checked 2026-12-28
