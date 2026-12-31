@@ -41,7 +41,7 @@ Each rule lives in one layer, chosen by who needs it and when (`AGENTS.md`, "Sen
 
 ## Size budget
 
-`AGENTS.md` is kept under **24 KiB**, which leaves room under Codex's default `project_doc_max_bytes` of 32 KiB for nested files and a user's own instructions ([ADR 1068](../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)). `tools/check_agents_size.py` runs in pre-commit and prints the size; since the file came under the budget it runs with `--fail`, so a commit that takes the file over the budget fails (decision log, 2026-12-30). A rule that does not fit moves to another layer; it is never dropped.
+`AGENTS.md` is kept under **24 KiB**, which leaves room under Codex's default `project_doc_max_bytes` of 32 KiB for nested files and a user's own instructions ([ADR 1068](../phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md)). `tools/check_agents_size.py` runs in pre-commit and prints the size; since the file came under the budget it runs with `--fail`, so a commit that takes the file over the budget fails (decision log, 2026-12-30). The shared `doc-checks` workflow runs the same check with `--fail`, so a pull request that takes a repository's `AGENTS.md` over the budget fails ([pull request #1112](https://github.com/russetleaf/russetleaf-docs/pull/1112)). A rule that does not fit moves to another layer; it is never dropped.
 
 ## Agents
 
