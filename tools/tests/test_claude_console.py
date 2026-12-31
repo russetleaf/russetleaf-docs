@@ -566,15 +566,38 @@ class NotifyTest(ConsoleTest):
         self.assertEqual([c[3] for c in self.sent()], ['RussetLeaf: new first decision'])
         self.assertEqual(self.sent()[0][4], '0a1n. I1-213 built: the plan lock, waited 1 h')
 
+    def test_a_new_item_under_a_reused_marker_is_a_new_first_decision(self):
+        # open-items.md reuses markers ("0a1b." twice) and headlines start with the same word
+        self.write_state('open-items.md', '## Decisions\n\n0a1b. SECURITY: brief 300, the agent push App, '
+                                          'estimate 5 min\n')
+        self.mod.notify_check(NOW)
+        self.write_state('open-items.md', '## Decisions\n\n0a1b. SECURITY: brief 301, the console launcher '
+                                          'install, estimate 5 min\n')
+        self.mod.notify_check(NOW)
+        self.assertEqual([c[3] for c in self.sent()], ['RussetLeaf: new first decision'])
+        self.assertIn('brief 301', self.sent()[0][4])
+
+    def test_a_reworded_estimate_is_not_a_new_first_decision(self):
+        self.write_state('open-items.md', '## Decisions\n\n0a1b. SECURITY: brief 300 (operator 5 min, '
+                                          'unblocks 1.5 agent hours), waited 40 minutes\n')
+        self.mod.notify_check(NOW)
+        self.write_state('open-items.md', '## Decisions\n\n0a1b. SECURITY: brief 300 (operator 10 min, '
+                                          'unblocks 2 agent hours), waited 3 h\n')
+        self.mod.notify_check(NOW)
+        self.assertEqual(self.sent(), [])
+
     def test_the_decision_key(self):
         key = self.mod.decision_key
-        self.assertEqual(key('0a1n. **Brief 300.** Estimate 5 min'), '0a1n. Brief 300.')
+        self.assertEqual(key('0a1n. **Brief 300.** Estimate 5 min'), '0a1n. Brief 300. Estimate')
         self.assertEqual(key('1. Brief 300'), '1. Brief 300')
-        self.assertEqual(key('2. one two three four five six seven eight nine ten'),
-                         '2. one two three four five six seven eight')
-        self.assertEqual(key('0a1d. I1-213 built: infra branch, waited 2 h'), '0a1d. I1-213 built')
-        self.assertEqual(key('3. Merge #1128 (waited 2 h)'), '3. Merge #1128')
+        self.assertEqual(key('0a1d. I1-213 built: infra branch, waited 2 h'),
+                         key('0a1d. I1-213 built: infra branch, waited 25 hours'))
+        self.assertEqual(key('3. Merge #1128 (~1.5 h, waited 2h)'), key('3. Merge #1128 (~2 h, waited 90 min)'))
+        self.assertEqual(key('4. Brief 300, 2-3 agent hours'), key('4. Brief 300, 1 agent hour'))
+        self.assertEqual(len(key('2. ' + 'x' * 200)), len('2. ') + 80)
+        self.assertNotEqual(key('0a1b. SECURITY: brief 300'), key('0a1b. SECURITY: brief 301'))
         self.assertNotEqual(key('1. Brief 300'), key('2. Brief 300'))
+        self.assertEqual(key('5. Brief 300 on 4 hosts'), '5. Brief 300 on 4 hosts')
         self.assertIsNone(key(None))
 
     def test_a_state_saved_without_the_key_is_keyed_from_its_text(self):

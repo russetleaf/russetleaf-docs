@@ -76,9 +76,10 @@ Subcommands:
                 ssh_config keeps with ControlMaster, was running at the last check and is not now,
                 by `ssh -O check`, which "check[s] that the master process is running" (ssh(1))
                 and opens no connection); a new first item in open-items.md's Decisions section
-                (compared by decision_key(): the item's marker and its headline, its bold title
-                or the text before its first ": ", ", " or " (", so an edit to its estimate or
-                waited time is not new); and a task in
+                (compared by decision_key(): the item's marker and the first 80 characters of
+                its text with every duration, such as "5 min" or "2 h", removed, so an edit to
+                its estimate or waited time is not new, and a new item under a reused marker
+                is); and a task in
                 background-tasks.json (version 2) newly marked needs_you, in flight or in
                 "recent". Each new event sends one notify-send notification (critical for a usage
                 stop, normal otherwise: the SSH master also ends 10 minutes after every burst of
@@ -812,28 +813,28 @@ def first_decision():
     return items[0]
 
 
-DECISION_KEY_WORDS = 8
-BOLD_TITLE = re.compile(r'^\*\*(.+?)\*\*')
-HEADLINE_END = re.compile(r'[:.,;]\s| \(| - | \u2014 ')
+DECISION_KEY_CHARS = 80
+# An estimate or a waited time: a number (with "~", a decimal or a range such as "1-2") followed
+# by min, minutes, m, h, hr, hrs, hour or hours, "agent" allowed between them ("1.5 agent hours")
+DURATION = re.compile(r'~?\d+(?:[.,]\d+)?(?:\s*[-\u2013]\s*\d+(?:[.,]\d+)?)?\s*'
+                      r'(?:agent\s+)?(?:minutes?|mins?|m|hours?|hrs?|h)\b', re.IGNORECASE)
 
 
 def decision_key(item):
-    """A key for a ranked item that stays the same while only its details change (an estimate, a
-    waited time, a run's state): the item's marker (its ID, such as "0a1n.", or its rank) and its
-    headline: its bold title when it starts with one, else its text up to the first ": ", ". ",
-    ", ", "; ", " (", " - " or em dash, at most DECISION_KEY_WORDS words. None for None."""
+    """A key for a ranked item that stays the same while only its estimate or waited time changes:
+    the item's marker (its ID, such as "0a1n.", or its rank) and the first DECISION_KEY_CHARS
+    characters of its text, after every duration (a number followed by min, minutes, m, h, hr,
+    hour or hours, as in "Estimate 5 min" or "waited 2 h") is removed, along with bold marks and
+    extra spaces. The text is kept as well as the marker because open-items.md reuses markers
+    (two items "0a1b.") and many headlines start with the same word ("SECURITY", "ANSWERED"), so
+    a new first item under an old marker is still new. None for None."""
     if item is None:
         return None
     found = ITEM.match(item)
     marker = found.group(1) if found else ''
-    rest = item[found.end():].strip() if found else item.strip()
-    bold = BOLD_TITLE.match(rest)
-    if bold:
-        title = bold.group(1).strip()
-    else:
-        end = HEADLINE_END.search(rest)
-        title = ' '.join((rest[:end.start()] if end else rest).split()[:DECISION_KEY_WORDS])
-    return f'{marker} {title}'.strip()
+    rest = item[found.end():] if found else item
+    text = ' '.join(DURATION.sub('', rest.replace('**', '')).split())
+    return f'{marker} {text[:DECISION_KEY_CHARS].rstrip()}'.strip()
 
 
 def needs_you_tasks(now):
@@ -858,7 +859,7 @@ def current_events(now):
     the agents that need the operator."""
     first = first_decision()
     return {'usage_stops': usage_stops(now), 'ssh': ssh_state(), 'first_decision': first,
-            'first_decision_key': decision_key(first), 'needs_you': needs_you_tasks(now)}
+            'first_decision_key2': decision_key(first), 'needs_you': needs_you_tasks(now)}
 
 
 def new_events(before, now_state):
@@ -879,10 +880,11 @@ def new_events(before, now_state):
         events.append(('normal', 'RussetLeaf: SSH connection closed',
                        'A push waiting on SSH needs the connection opened again with ssh -T git@github.com.'))
     # The first item is new only when its key changes, so an edit to its estimate or waited time
-    # is not; a file saved before the key was kept is keyed from its saved text
+    # is not; a file saved before this form of the key ("first_decision_key2"; the earlier
+    # "first_decision_key" was the headline alone) is keyed from its saved text
     if 'first_decision' in before and now_state['first_decision']:
-        old_key = before.get('first_decision_key', decision_key(before['first_decision']))
-        if now_state['first_decision_key'] != old_key:
+        old_key = before.get('first_decision_key2', decision_key(before['first_decision']))
+        if now_state['first_decision_key2'] != old_key:
             events.append(('normal', 'RussetLeaf: new first decision', now_state['first_decision']))
     if 'needs_you' in before:
         for key, what in now_state['needs_you'].items():

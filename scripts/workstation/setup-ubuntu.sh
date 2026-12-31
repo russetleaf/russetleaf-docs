@@ -813,7 +813,7 @@ function install_reminders() {
 # clone's rl-console.sh, so the operator's console opens with one word and always runs the
 # clone's current script (operator console guide, Daily use). A rerun points the link at
 # this clone again; a file there that is not a link is left alone, with a warning.
-# Pending the operator (quiet-interface decision 7 of 7, the console launcher's install): the
+# Pending the operator (quiet-interface Decision 7 of 7: the console launcher's install): the
 # link runs whatever the shared clone has checked out, unlike rl-agent-push and rl-agent-gh,
 # which are installed copies outside every clone; option B would install a copy here the
 # same way.

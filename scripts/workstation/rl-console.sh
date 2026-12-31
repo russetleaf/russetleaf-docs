@@ -33,7 +33,7 @@ set -Eeuo pipefail
 # --test starts pane 1 for a trial session that must not take over the coordinator's work:
 # --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor and
 # CLAUDE_CODE_DISABLE_CRON=1 (the scheduler off), and RL_CONSOLE_TEST=1, which marks the session
-# for the hooks (how they treat it is pending the operator: quiet-interface decision 6 of 6,
+# for the hooks (how they treat it is pending the operator: quiet-interface Decision 6 of 7:
 # the console test session's exemption). Every project hook still runs. Each build writes
 # console-session, the session ID and "test=1" or "test=0", for the hooks.
 #
@@ -171,7 +171,7 @@ Available options:
                   (--disallowedTools) and the scheduler is off
                   (CLAUDE_CODE_DISABLE_CRON=1); RL_CONSOLE_TEST=1 marks the
                   session for the hooks (how they treat it is pending the
-                  operator: quiet-interface decision 6 of 6); every project
+                  operator: quiet-interface Decision 6 of 7); every project
                   hook still runs
   --new           Start a new Claude Code session without asking
   --resume        Resume the last build's Claude Code session without asking;
