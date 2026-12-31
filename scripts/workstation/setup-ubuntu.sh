@@ -43,7 +43,7 @@ function init_script() {
   readonly APT_PACKAGES=(
     git curl wget unzip jq ca-certificates gnupg scdaemon pcscd paperkey exfatprogs yubikey-manager
     libpam-u2f pamu2fcfg
-    python3 python3-venv shellcheck shfmt bats direnv wireguard-tools procps vim timewarrior
+    python3 python3-venv shellcheck shfmt bats direnv wireguard-tools procps vim timewarrior tmux
     ufw dconf-cli
     clamav clamav-daemon clamdscan libnotify-bin wl-clipboard
     libsecret-tools python3-cryptography

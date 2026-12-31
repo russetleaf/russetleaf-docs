@@ -1,0 +1,170 @@
+#!/usr/bin/env bats
+# shellcheck source-path=SCRIPTDIR
+#
+# rl-console.bats
+#
+# Tests for rl-console.sh, with a stub tmux on an isolated PATH that records its arguments, so
+# no tmux session is created and Claude Code is never started.
+#
+# This program is licensed under the terms of the GNU General Public License v3.0.
+
+# shellcheck source=../../lib/bats-helpers.bash
+source "${BATS_TEST_DIRNAME}/../../lib/bats-helpers.bash"
+
+SCRIPT="${BATS_TEST_DIRNAME}/../rl-console.sh"
+
+########################################
+# An isolated PATH with a stub tmux, a fake repo holding the console tool, and the stub's log
+# Globals:
+#   BATS_TEST_TMPDIR (read)
+#   BIN (set by make_isolated_bin)
+#   REPO, TMUX_LOG, TMUX_COUNT (set and exported)
+# Arguments:
+#   $1 (optional): Exit code of the stub's has-session (default: 1, no session)
+########################################
+function setup_console() {
+  local has="${1:-1}"
+
+  make_isolated_bin
+  REPO="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${REPO}/tools"
+  touch "${REPO}/tools/claude_console.py"
+  TMUX_LOG="${BATS_TEST_TMPDIR}/tmux.log"
+  TMUX_COUNT="${BATS_TEST_TMPDIR}/tmux.count"
+  export REPO TMUX_LOG TMUX_COUNT
+  # Each command that creates a pane prints a new pane ID, %1, %2 and so on
+  stub_script tmux "printf '%s\\n' \"\$*\" >>\"\${TMUX_LOG}\"
+case \"\$1\" in
+  has-session) exit ${has} ;;
+  new-session | split-window)
+    n=\$((\$(cat \"\${TMUX_COUNT}\" 2>/dev/null || echo 0) + 1))
+    echo \"\${n}\" >\"\${TMUX_COUNT}\"
+    echo \"%\${n}\"
+    ;;
+esac
+exit 0"
+}
+
+@test "--help shows the options and exit codes, and exits 0" {
+  run "${SCRIPT}" --help
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Usage: rl-console.sh"* ]]
+  [[ "${output}" == *"--no-attach"* ]]
+  [[ "${output}" == *"--dry-run"* ]]
+  [[ "${output}" == *"-C|--repo PATH"* ]]
+  [[ "${output}" == *"Exit codes:"* ]]
+}
+
+@test "an unknown option exits 64" {
+  run "${SCRIPT}" --bogus
+  [ "${status}" -eq 64 ]
+  [[ "${output}" == *"invalid option: --bogus"* ]]
+}
+
+@test "--repo without a path exits 64" {
+  run "${SCRIPT}" --repo
+  [ "${status}" -eq 64 ]
+  [[ "${output}" == *"--repo needs a path"* ]]
+}
+
+@test "it exits 69 when tmux is not installed" {
+  make_isolated_bin
+  run_isolated "${SCRIPT}" --no-attach
+  [ "${status}" -eq 69 ]
+  [[ "${output}" == *"tmux is not installed"* ]]
+}
+
+@test "it exits 78 when the repo has no console tool" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${BATS_TEST_TMPDIR}"
+  [ "${status}" -eq 78 ]
+  [[ "${output}" == *"has no tools/claude_console.py"* ]]
+  [ ! -s "${TMUX_LOG}" ]
+}
+
+@test "an existing session is attached to, and nothing is built" {
+  setup_console 0
+  run_isolated "${SCRIPT}" -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"exists; attaching"* ]]
+  run cat "${TMUX_LOG}"
+  [ "${lines[0]}" = "has-session -t =rl-console" ]
+  [ "${lines[1]}" = "attach-session -t =rl-console" ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+@test "inside tmux, an existing session is switched to" {
+  setup_console 0
+  TMUX="/tmp/tmux-1000/default,1,0" run_isolated "${SCRIPT}" -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run cat "${TMUX_LOG}"
+  [ "${lines[1]}" = "switch-client -t =rl-console" ]
+}
+
+@test "--no-attach with an existing session does nothing but check it" {
+  setup_console 0
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run cat "${TMUX_LOG}"
+  [ "${#lines[@]}" -eq 1 ]
+}
+
+@test "a new session is built in order: five panes, options on its own session, titles, shell window" {
+  setup_console
+  run_isolated "${SCRIPT}" -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run cat "${TMUX_LOG}"
+  [ "${lines[0]}" = "has-session -t =rl-console" ]
+  [[ "${lines[1]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"}" ]]
+  [ "${lines[2]}" = "set-option -w -t =rl-console:work remain-on-exit failed" ]
+  [ "${lines[3]}" = "set-option -w -t =rl-console:work pane-border-status top" ]
+  [ "${lines[4]}" = "set-option -w -t =rl-console:work pane-border-format  #{@rl_title} " ]
+  [ "${lines[5]}" = "set-option -t =rl-console: mouse on" ]
+  [ "${lines[6]}" = "split-window -v -d -P -F #{pane_id} -l 40% -t %1 -c ${REPO} watch -t -n 10 python3 tools/claude_console.py decisions" ]
+  [[ "${lines[7]}" == "split-window -h -d -P -F #{pane_id} -l 45% -t %1 -c ${REPO} python3 tools/claude_console.py conversation --follow --repo ${REPO} --session "* ]]
+  [ "${lines[8]}" = "split-window -h -d -P -F #{pane_id} -l 67% -t %2 -c ${REPO} watch -t -n 5 python3 tools/claude_console.py agents" ]
+  [ "${lines[9]}" = "split-window -h -d -P -F #{pane_id} -l 50% -t %4 -c ${REPO} python3 tools/claude_console.py openitems" ]
+  [ "${lines[10]}" = "select-pane -t %1 -T 1 claude" ]
+  [ "${lines[11]}" = "set-option -p -t %1 @rl_title 1 claude" ]
+  [ "${lines[12]}" = "select-pane -t %3 -T 2 conversation" ]
+  [ "${lines[14]}" = "select-pane -t %2 -T 3 decisions, approvals and pace" ]
+  [ "${lines[16]}" = "select-pane -t %4 -T 4 agents" ]
+  [ "${lines[18]}" = "select-pane -t %5 -T 5 open items" ]
+  [ "${lines[20]}" = "new-window -d -t =rl-console: -n shell -c ${REPO}" ]
+  [ "${lines[21]}" = "select-window -t =rl-console:work" ]
+  [ "${lines[22]}" = "select-pane -t %1" ]
+  [ "${lines[23]}" = "attach-session -t =rl-console" ]
+  [ "${#lines[@]}" -eq 24 ]
+  # No global option is set, so ~/.tmux.conf and the other sessions are left alone
+  run grep -e ' -g' -e 'set-option -s' "${TMUX_LOG}"
+  [ "${status}" -ne 0 ]
+}
+
+@test "the conversation pane follows the session Claude Code is started with" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  claude_id="$(sed -n 's/.* --session-id \([0-9a-f-]*\) .*/\1/p' "${TMUX_LOG}")"
+  follow_id="$(sed -n 's/.* conversation .* --session \([0-9a-f-]*\)$/\1/p' "${TMUX_LOG}")"
+  [[ "${claude_id}" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
+  [ "${claude_id}" = "${follow_id}" ]
+}
+
+@test "--no-attach builds the session and does not attach" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -c -e attach-session -e switch-client "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "--dry-run prints the commands and runs no tmux" {
+  make_isolated_bin
+  run_isolated "${SCRIPT}" --dry-run -C /nowhere
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"tmux new-session -d -P -F"* ]]
+  [[ "${output}" == *"tmux split-window -h -d -P -F"*"-t %agents"*"openitems"* ]]
+  [[ "${output}" == *"tmux set-option -w -t =rl-console:work remain-on-exit failed"* ]]
+  [[ "${output}" == *"tmux attach-session -t =rl-console"* ]]
+  [[ "${output}" != *"has-session"* ]]
+}
