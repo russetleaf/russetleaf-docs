@@ -1,0 +1,99 @@
+# Spec: The quiet interface for the operator's session
+
+> [!IMPORTANT]
+> Drafted on 2026-12-31 from the research agent's proposal of the same day, whose four decisions the operator answered on 2026-12-31: decision 1 B, decision 2 B, decision 3 B and decision 4 A. The build raised a fifth decision, on the floor's escape on agent-only turns, which is pending the operator ([decision 5](#decision-5-of-5-the-floors-escape-on-agent-only-turns)); until it is answered, the hook accepts both escapes, so that no earlier rule is narrowed.
+
+- **Issue:** none (work outside a plan step)
+- **Plan:** the [decision log](../../phase-1-russetleaf-dev/plan.md#decision-log), rows of 2026-12-31 "Quiet interface, decision 1: B" to "Quiet interface, decision 3: B"
+- **Tier / estimate:** not a plan step / about 11 to 13 agent hours (6 to 8 for the rule and hook changes, about 5 for the console), the agent's estimates in the proposal
+- **Status:** In progress: the rule and hook changes are built on the branch `agent/quiet-interface-hooks`, waiting for the reviewer and the operator's merge (a production change); the console is built on the branch `agent/rl-console`; decision 5 is pending the operator
+- **Dates:** started 2026-12-31; finished YYYY-MM-DD
+
+## Goal
+
+The operator's Claude Code window shows a plain exchange: the operator writes, the agent replies, and anything that needs the operator is in the reply or in `open-items.md`. Background activity (agent notices, tool rows, hook bounces) moves out of the replies and into a console of `tmux` panes the operator reads when they choose.
+
+## Context
+
+- **Decisions:** the decision-log rows of 2026-12-28 on the **Open items** section ("Open items kept in a file; replies end with the next three actions") and on agent-only turns ("No reply on a turn started only by agents"), which decisions 2 and 3 change; the row of 2026-12-29 "A standing work scanner" and [improvement I1-161](../../phase-1-russetleaf-dev/improvements.md#the-list), which set the floor's escape that decision 5 is about.
+- **Depends on:** Claude Code 2.1.145 or later, whose Stop and SubagentStop hooks receive `background_tasks` and `session_crons` ([hooks reference](https://code.claude.com/docs/en/hooks#stop-input)); the focus-view test T1, run with the operator before the console's first run.
+
+## Scope
+
+- **In:** `CLAUDE.md` ("State files", "Replies to the operator"), `tools/claude_open_items_hook.py`, a new `tools/claude_tasks_hook.py`, the second status line in `tools/claude_usage.py`, `.claude/settings.json`, the [agent setup README](../../agents/README.md), and the console: `scripts/workstation/rl-console.sh` with its bats test, `tools/claude_console.py` and the `tmux` line in `scripts/workstation/setup-ubuntu.sh`.
+- **Out:** a separate dispatcher session (decision 1, option C) and a Claude Code mod (option D); the `MessageDisplay` hook, built only if T1 shows the rules alone leave text on agent-only turns.
+
+## Approach
+
+Decision 1 (B) quiets the one session by rules and hooks, and adds the console. The hooks write the running work to state files with no tool call by the agent: `tools/claude_tasks_hook.py` writes `background-tasks.json` and the **Running** section of `agents-status.md` at each stop. The open-items hook sends each reason back as one line, with the full text in `hook-reason.md`. Decision 2 (B) cuts the **Open items** section to one line except on a sitting's first reply and when what it shows changed. Decision 3 (B) leaves agent-only turns with no text, except a usage stop or a closed SSH connection. Decision 4 (A) names the launcher `scripts/workstation/rl-console.sh` and the session `rl-console`; the operator added a fifth pane that shows the running `open-items.md`, so the console has two panes on top and three below.
+
+The agent's choices in the build, recorded in the decision log where the operator may overturn them: what starts a sitting (30 minutes of the operator's inactivity, or an "away" or "back" command), and the reverse waiting-run check (a run listed as waiting that the turn's lookup does not list is refused, failing open per repository). The hook trusts `background_tasks` for the agent count only when an entry's `type` is one of the documented agent types, since the values have not yet been seen in a real input; each stop writes a sample of the arrays' fields to `~/.local/state/russetleaf/stop-input-sample.json` so that they can be checked.
+
+## Decisions
+
+Decisions 1 to 4 were answered by the operator on 2026-12-31: 1 B, 2 B, 3 B, 4 A. Their briefs are in the research agent's proposal and their answers in the decision log. Decision 5, raised by the build, is pending the operator.
+
+### Decision 1 of 5: how the operator's window is quieted
+
+**Answered by the operator on 2026-12-31: B.** Settings and rule changes in the one session, plus the `tmux` console; the operator added a fifth pane for the running `open-items.md`.
+
+### Decision 2 of 5: the open items at the end of every reply
+
+**Answered by the operator on 2026-12-31: B.** One line on every reply, `Open items: <n> decisions, <n> approvals waiting - next: <first item>`, with the link; the full section on a sitting's first reply and whenever the first three items, the waiting runs or the agent floor changed.
+
+### Decision 3 of 5: text on agent-only turns
+
+**Answered by the operator on 2026-12-31: B.** No text on a turn started only by agents, except a usage stop or a closed SSH connection. This changes the wording of the 2026-12-28 rule ("no reply or one line"), as the operator accepted with the answer.
+
+### Decision 4 of 5: names for the console launcher and its terminal session
+
+**Answered by the operator on 2026-12-31: A.** `scripts/workstation/rl-console.sh` and the `tmux` session `rl-console`.
+
+### Decision 5 of 5: the floor's escape on agent-only turns
+
+**Pending the operator.** Interim build (option C) on the branch `agent/quiet-interface-hooks`, so that neither earlier rule is narrowed before the answer.
+
+**The problem:** the floor of running agents applies on every turn, agent-only turns included, so that finished agents are replaced (decision log, 2026-12-29). Its one escape is a line in the reply, `No background work available:`, that names a scanner run less than 30 minutes old that found nothing ([I1-161](../../phase-1-russetleaf-dev/improvements.md#the-list)). Decision 3 leaves agent-only turns with no text, so the escape there cannot be written without breaking decision 3, and dropping it would narrow I1-161. The evidence behind the line is the scanner's saved list, `~/.local/state/russetleaf/independent-work.md`: its `Scanner run:` line and its empty **Independent work** table, which the hook already reads to check the line. The choice is which form the escape takes on an agent-only turn.
+
+**The standard:**
+
+- Google SRE book, [Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/): "Every page should be actionable.", "Every page response should require intelligence. If a page merely merits a robotic response, it shouldn't be a page." and "Pages should be about a novel problem or an event that hasn't been seen before." (read 2026-12-31).
+- The project's own rule, improvement I1-161 ([improvements list](../../phase-1-russetleaf-dev/improvements.md#the-list)): "`tools/claude_open_items_hook.py` accepts a `No background work available:` line only when it names the **scanner** agent's latest run with its time and `~/.local/state/russetleaf/independent-work.md` from that run lists no independent work", done 2026-12-29: "the hook accepts the line only when its run, less than 30 minutes old, is the same date and minute as the `Scanner run:` line of `independent-work.md` and that file's **Independent work** table has no rows".
+- The decision log, 2026-12-29, "A standing work scanner": the coding agent "writes a `No background work available:` line only when the scanner's latest run, named with its time, found nothing", and "the Stop hook's check of the scanner's run is [improvement I1-161](../../phase-1-russetleaf-dev/improvements.md)".
+- No vendor guidance found on what a Stop hook should accept as proof that no work exists (searched: the Claude Code [hooks reference](https://code.claude.com/docs/en/hooks#stop-input), Stop input and decision control).
+
+**Options:**
+
+- **A: the scanner's list alone.** On an agent-only turn, the escape is the list's `Scanner run:` line less than 30 minutes old and no rows under **Independent work**; the `No background work available:` line is text, refused there like any other. Operator turns keep the line. What gets built: the line removed from the text an agent-only turn may hold, the docstring and tests. Cost: about 0.5 agent hours; $0. Risk: low; a missing list gives no escape, so the hook asks for a scanner run, which is the remedy anyway. Work later: none. Departure: from I1-161's form on agent-only turns (the escape is the list without the line); the evidence, a scanner run less than 30 minutes old that found nothing, is unchanged.
+- **B: the I1-161 line as permitted text.** On an agent-only turn, the line is the only escape, as on operator turns, and the third text such a turn may hold beside a usage stop and a closed SSH connection. What gets built: the list-alone escape removed, the docstring and tests. Cost: about 0.5 agent hours; $0. Risk: low; the line appears in the operator's window each time the floor goes unmet with no work, which is the robotic response the SRE passage says should not be a page. Work later: none. Departure: from decision 3's "no text" (a third exception).
+- **C: both (the interim build).** Either escape passes on an agent-only turn: the list alone, or the line as permitted text. What gets built: nothing more; this is built. Cost: none now; $0. Risk: low; two paths to check instead of one, and the line can still appear. Work later: none. Departure: from decision 3's "no text", in the same way as B, while the line is used.
+
+**Recommendation: A.** The evidence is the same list in every option, and the line adds nothing the hook does not already read; on an agent-only turn it is a robotic response, which the SRE passage says "shouldn't be a page", and decision 3 removed such text from those turns. A keeps I1-161's substance (a scanner run less than 30 minutes old that found nothing) and changes only its form where no text is written, while operator turns keep the line unchanged.
+
+## Tasks
+
+- [x] Rule and hook changes, decisions 1 to 3, on the branch `agent/quiet-interface-hooks` (prep agent).
+- [x] The reviewer's findings on that branch, including the interim escape (option C of decision 5).
+- [ ] The console, decisions 1 and 4, on the branch `agent/rl-console` (prep agent): the launcher with its bats test, `tools/claude_console.py` with its tests, five panes, and the setup-script line.
+- [ ] The reviewer's report on each branch.
+- [ ] T1, the focus-view test, with the operator (about 20 minutes, 5 of the operator's).
+- [ ] Decision 5's answer built, recorded here and in the decision log.
+
+## Acceptance criteria
+
+- [ ] `python3 -m unittest discover -s tools/tests </dev/null` passes on each branch.
+- [ ] On an agent-only turn, an empty reply passes once the floor is met or an escape stands; any other text, except a usage stop, a closed SSH connection or (until decision 5 is answered) the `No background work available:` line, is sent back.
+- [ ] `scripts/workstation/rl-console.sh` builds the session `rl-console` with five panes, two on top and three below, and a second run attaches without changing it.
+
+## Risks and rollback
+
+- The documented values of `background_tasks` may differ from a real input; the hook falls back to the transcript when no entry has an agent type, and `stop-input-sample.json` shows the real values.
+- Rollback: revert the pull requests; the earlier hook and rules return with them, and the state files they no longer write are left in place.
+
+## Outcome
+
+Filled in when the work is done.
+
+- **Actual hours:** <hours> (estimate about 11 to 13).
+- **What changed from this spec, and why.**
+- **Follow-ups:** decision-log entries for decision 5 once answered.

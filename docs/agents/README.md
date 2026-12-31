@@ -111,9 +111,10 @@ Kept in `~/.local/state/russetleaf/`, outside the repos, by the Claude Code sess
 | `hook-reason.md` | The full text of the open-items hook's latest reasons, each sent back as one line |
 | `independent-work.md` | The scanner's latest list, with the time of its run |
 | `open-items.md` | Every open item and the ranked **Decisions** section; copied to `russetleaf-agent-state` |
-| `open-items-last.json` | What the last reply to the operator's Open items showed, and when, for the one-line rule |
+| `open-items-last.json` | What the last reply to the operator's Open items showed, and when, for the one-line rule, and whether a sitting's full section is still due |
 | `presence.toml`, `presence-override` | The operator's working hours in New York time (written with defaults when missing, for the operator to set), and the latest "away", "away until HH:MM" or "back" command |
 | `resume.md` | The resume point after a usage stop; copied to `russetleaf-agent-state` |
+| `stop-input-sample.json` | The last Stop input's `background_tasks` and `session_crons` (identifier, type, status, agent type, schedule and recurrence only, never a prompt or command), written by the open-items hook so the real field values can be checked against the documented ones |
 | `usage.json`, `usage-history.json`, `usage-threshold` | The usage figures, the last 24 hours of samples (at most one a minute, for the exchange rate and the integral) and the operator's threshold override |
 | `waiting-runs.json` | The open-items hook's latest lookup of runs waiting for an approval, keyed to the operator's message |
 

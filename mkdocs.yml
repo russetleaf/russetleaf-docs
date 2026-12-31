@@ -303,6 +303,7 @@ nav:
       - "Phase 1 project work: Agent push credential": specs/phase-1/agent-push-credential.md
       - "Phase 1 project work: Agent merge gate": specs/phase-1/agent-merge-gate.md
       - "Phase 1 project work: The AGENTS.md restructure": specs/phase-1/agents-md-restructure.md
+      - "Phase 1 project work: The quiet interface": specs/phase-1/quiet-interface.md
       - "Phase 2 step 1.1: The russetleaf-llm-summarizer repo": specs/phase-2/1.1-summarizer-repo.md
       - "Phase 2 step 1.1b: Agent workspace and guardrails": specs/phase-2/1.1b-agent-workspace.md
       - "Phase 2 step 1.2: AWS resources for the AI pipeline": specs/phase-2/1.2-aws-ai-resources.md
