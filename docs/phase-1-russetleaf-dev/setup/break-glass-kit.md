@@ -467,15 +467,23 @@ This part adds a copy of the **whole vault** that can be read and imported **wit
 
 ## Using the key
 
-For a restore from Cloudflare R2 or the quarterly drill, decrypt with the encrypted identity on the USB stick: `age` decrypts the identity in memory, so no plain copy is written. On the workstation, run it in the clone (`cd ~/GitHub/russetleaf-docs`), where mise provides the pinned `age`; on another computer, use `age` 1.3.0 or later, from its pre-built binaries ("On Windows, Linux, macOS, and FreeBSD you can use the pre-built binaries", [age README](https://github.com/FiloSottile/age)), since older versions have no post-quantum keys. With `<copy>` standing for the downloaded file's name without `.age`, and no file of that name yet in the folder, since `-o` replaces one (`age(1)`: "If <OUTPUT> already exists it will be overwritten."):
+For a restore from Cloudflare R2 or the quarterly drill, decrypt with the encrypted identity on the USB stick: `age` decrypts the identity in memory, so no plain copy is written. On the workstation, run it in the clone (`cd ~/GitHub/russetleaf-docs`), where mise provides the pinned `age`; on another computer, use `age` 1.3.0 or later, from its pre-built binaries ("On Windows, Linux, macOS, and FreeBSD you can use the pre-built binaries", [age README](https://github.com/FiloSottile/age)), since older versions have no post-quantum keys. Work in a folder in memory that only the operator can read, since `age` creates its output with the shell's default permissions. First create the folder:
 
 ```bash
-age --decrypt -i "/media/${USER}/RL-KIT/age-identity.txt.age" -o <copy> <copy>.age
+mkdir -m 700 /dev/shm/rl-kit
+ls -ld /dev/shm/rl-kit
 ```
 
-`age` asks `Enter passphrase for identity file "/media/<user>/RL-KIT/age-identity.txt.age":`: paste the **Passphrase** field of `age russetleaf - backups key`, then clear the clipboard with `wl-copy --clear`. **Expected:** no output, and the decrypted `<copy>` next to the downloaded file; `age` "will exit 0 if and only if encryption or decryption are successful for the full length of the input" (its manual). If the USB stick is not at hand, take the encrypted identity from the encrypted kit (the block from `-----BEGIN AGE ENCRYPTED FILE-----` to `-----END AGE ENCRYPTED FILE-----` at its end), saved to a file in `/dev/shm`, and give that file to `-i`.
+**Expected:** a line beginning `drwx------`. Then download the encrypted copy into `/dev/shm/rl-kit` (step 2.5's copy job sets the object names, [improvement I1-235](../improvements.md)), and decrypt it there, in a block of its own, not logged, since `age` prompts. With `<copy>` standing for the downloaded file's name without `.age`, and no file of that name yet in the folder, since `-o` replaces one (`age(1)`: "If <OUTPUT> already exists it will be overwritten."):
 
-Put the USB stick back in the safe afterwards.
+```bash
+RL_KIT=/dev/shm/rl-kit
+age --decrypt -i "/media/${USER}/RL-KIT/age-identity.txt.age" -o "${RL_KIT}/<copy>" "${RL_KIT}/<copy>.age"
+```
+
+`age` asks `Enter passphrase for identity file "/media/<user>/RL-KIT/age-identity.txt.age":`: paste the **Passphrase** field of `age russetleaf - backups key`, then clear the clipboard with `wl-copy --clear`. **Expected:** no output, and `/dev/shm/rl-kit/<copy>` holds the decrypted copy; `age` "will exit 0 if and only if encryption or decryption are successful for the full length of the input" (its manual). If the USB stick is not at hand, take the encrypted identity from the encrypted kit (the block from `-----BEGIN AGE ENCRYPTED FILE-----` to `-----END AGE ENCRYPTED FILE-----` at its end), saved to a file in `/dev/shm/rl-kit`, and give that file to `-i`.
+
+Once the restore or the drill is done, delete the folder (`rm -rf /dev/shm/rl-kit`) and put the USB stick back in the safe.
 
 ## Keeping the kit current
 
