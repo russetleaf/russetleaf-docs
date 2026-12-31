@@ -1011,7 +1011,7 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
 
 ### Renovate app private key
 
-1. **Add a new key first** (GitHub refuses to delete an app's only key): in the organization's **Settings → Developer settings → GitHub Apps**, select **Edit** next to `russetleaf-renovate`, then **Credentials** in the left sidebar, then **Key pairs**, then **New key**; the browser downloads it.
+1. **Add a new key first** (GitHub refuses to delete an app's only key): in the organization's **Settings → Developer settings → Registered GitHub Apps**, select **Edit** next to `russetleaf-renovate`, then **Credentials** in the left sidebar, then **Key pairs**, then **New key**; the browser downloads it.
 2. **Revoke the old key:** under **Key pairs**, select **Delete** to the right of the old key, recognized by its fingerprint.
 3. **Replace:** note the old Bitwarden item's ID:
 

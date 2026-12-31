@@ -46,6 +46,7 @@ etcd
 Falco
 Falcosidekick
 Fastmail(?:'s)?
+fastText(?:'s)?
 Firefox
 Firehose
 Flexsave
@@ -92,7 +93,9 @@ Kubeflow
 kubelogin
 Kubescape
 Kyverno
+langdetect
 Lenovo
+Lingua(?:'s)?
 Linkerd
 LLMOps
 Luhn
@@ -177,6 +180,7 @@ vCPUs?
 vectorizing
 Veeam
 Velero
+verifier's
 VLANs?
 WAFs?
 waypoints?
