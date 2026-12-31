@@ -274,8 +274,16 @@ exit 0"
   run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
   [ "${status}" -eq 0 ]
   claude_id="$(sed -n 's/.* --session-id \([0-9a-f-]*\) .*/\1/p' "${TMUX_LOG}")"
-  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${claude_id}" ]
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${claude_id}"$'\n'"test=0" ]
   [[ "${output}" == *"(Claude Code session ${claude_id}, new)"* ]]
+}
+
+@test "a build with --test saves test=1 beside the session ID" {
+  setup_console
+  run_isolated "${SCRIPT}" --test --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  claude_id="$(sed -n 's/.* --session-id \([0-9a-f-]*\) .*/\1/p' "${TMUX_LOG}")"
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${claude_id}"$'\n'"test=1" ]
 }
 
 @test "a dry run saves no session ID" {
@@ -296,7 +304,16 @@ exit 0"
   [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"}" ]]
   [[ "${lines[0]}" != *"--session-id"* ]]
   grep -q -- " conversation --follow --repo ${REPO} --session ${SAVED_ID}$" "${TMUX_LOG}"
-  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${SAVED_ID}" ]
+  [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${SAVED_ID}"$'\n'"test=0" ]
+}
+
+@test "a saved file with its test line is read by its first line" {
+  setup_console
+  save_last_session with-transcript
+  printf '%s\ntest=1\n' "${SAVED_ID}" >"${XDG_STATE_HOME}/russetleaf/console-session"
+  run_isolated "${SCRIPT}" --resume --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  grep -q -- " claude --resume ${SAVED_ID} " "${TMUX_LOG}"
 }
 
 @test "--resume with --test passes --disallowedTools again" {

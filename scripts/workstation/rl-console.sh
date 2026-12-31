@@ -30,8 +30,8 @@ set -Eeuo pipefail
 #
 # --test starts pane 1 for a trial session that must not take over the coordinator's work:
 # --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor and
-# CLAUDE_CODE_DISABLE_CRON=1 (the scheduler off), and RL_CONSOLE_TEST=1, by which the hooks
-# skip the coordinator's duties for this session. Every project hook still runs.
+# CLAUDE_CODE_DISABLE_CRON=1 (the scheduler off), and RL_CONSOLE_TEST=1, which marks the session
+# for the hooks (their handling is pending the operator). Every project hook still runs.
 #
 # This program is licensed under the terms of the GNU General Public License v3.0.
 
@@ -156,8 +156,8 @@ Available options:
   --test          Start Claude Code for a trial run: the Agent, CronCreate,
                   ScheduleWakeup, RemoteTrigger and Monitor tools are removed
                   (--disallowedTools) and the scheduler is off
-                  (CLAUDE_CODE_DISABLE_CRON=1); RL_CONSOLE_TEST=1 makes the
-                  hooks skip the coordinator's duties; every project hook still runs
+                  (CLAUDE_CODE_DISABLE_CRON=1); RL_CONSOLE_TEST=1 marks the
+                  session for the hooks; every project hook still runs
   --new           Start a new Claude Code session without asking
   --resume        Resume the last build's Claude Code session without asking
   -C|--repo PATH  The russetleaf-docs clone to work in (default: ~/GitHub/russetleaf-docs)
@@ -313,7 +313,7 @@ function title_pane() {
 }
 
 ########################################
-# The session ID the last build saved, when the file holds one UUID
+# The session ID the last build saved, when the file's first line is one UUID
 # Globals:
 #   SESSION_FILE, UUID_RE (read)
 # Arguments:
@@ -326,6 +326,7 @@ function saved_session_id() {
 
   if [[ -r "${SESSION_FILE}" ]]; then
     id="$(<"${SESSION_FILE}")"
+    id="${id%%$'\n'*}"
   fi
   if [[ "${id}" =~ ${UUID_RE} ]]; then
     printf '%s\n' "${id}"
@@ -394,19 +395,25 @@ function choose_session() {
 }
 
 ########################################
-# Save the session ID pane 1 is started with, for the next build's offer to resume (not in a
-# dry run)
+# Save the session ID pane 1 is started with, for the next build's offer to resume, and on a
+# second line whether the build used --test ("test=1" or "test=0"), so a hook can tell the
+# console's trial session from any other (not in a dry run)
 # Globals:
-#   dry_run, STATE_DIR, SESSION_FILE (read)
+#   dry_run, test_mode, STATE_DIR, SESSION_FILE (read)
 # Arguments:
 #   $1 (required): Session ID
 ########################################
 function save_session_id() {
+  local test_flag=0
+
   if [[ "${dry_run}" == "true" ]]; then
     return 0
   fi
+  if [[ "${test_mode}" == "true" ]]; then
+    test_flag=1
+  fi
   mkdir -p "${STATE_DIR}"
-  printf '%s\n' "$1" >"${SESSION_FILE}.tmp"
+  printf '%s\ntest=%s\n' "$1" "${test_flag}" >"${SESSION_FILE}.tmp"
   mv -f "${SESSION_FILE}.tmp" "${SESSION_FILE}"
 }
 
