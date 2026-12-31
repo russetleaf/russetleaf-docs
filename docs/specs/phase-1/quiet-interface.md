@@ -29,6 +29,15 @@ Decision 1 (B) quiets the one session by rules and hooks, and adds the console. 
 
 The agent's choices in the build, recorded in the decision log where the operator may overturn them: what starts a sitting (30 minutes of the operator's inactivity, or an "away" or "back" command), and the reverse waiting-run check (a run listed as waiting that the turn's lookup does not list is refused, failing open per repository). The hook trusts `background_tasks` for the agent count only when an entry's `type` is one of the documented agent types, since the values have not yet been seen in a real input; each stop writes a sample of the arrays' fields to `~/.local/state/russetleaf/stop-input-sample.json` so that they can be checked.
 
+### Contract with the console
+
+The console improvements of 2026-12-31 (improvements I1-237 to I1-239, the operator's order of that day) are built on two branches at once, so the hooks and the console agree on two names, fixed here:
+
+- **`background-tasks.json`, version 2,** written by `tools/claude_tasks_hook.py` and read by pane 4 of the console (`tools/claude_console.py`). Each task in a session's `tasks` has `attention` (null, `"needs_you"` or `"error"`) and `attention_reason` (null or short text built by the hook from fixed words, the tool's name or the error type, never a command line or an agent's text, at most 80 characters). Each session has `recent`: for 60 minutes after its `ended_at`, each task that ended `failed` or `killed`, or with a `StopFailure` in the agent (`attention` `"error"`), and each agent that stopped while marked `"needs_you"` (with that reason). The console renders `attention` on a `recent` entry as on a task, so both values can appear there.
+- **`RL_CONSOLE_TEST=1`,** set by `scripts/workstation/rl-console.sh --test` for the console's own Claude Code session, beside `CLAUDE_CODE_DISABLE_CRON=1`. In such a session `tools/claude_open_items_hook.py` keeps the copy and logging checks, the decision-brief form and the check of a reply line that answers a decision, and skips the coordinator's duties (Open items, the quiet agent-only turn, the idle-capacity count, the pace line and agent floor, the usage stop, the resume check and the waiting-approvals lookup), writing none of the coordinator's state; `tools/claude_usage.py` adds no usage line before its prompts. Only the value `1` counts.
+
+The source of "needs you", the agent's choice, recorded here where the operator may overturn it: two hook inputs that carry the agent's `agent_id`, `PermissionRequest` (a permission prompt from a background subagent, which Claude Code surfaces in the main session; cleared at the agent's next tool call) and `PermissionDenied` (auto mode refused one of the agent's calls; kept until the agent stops). The `Notification` hook was not used: its `agent_needs_input` type is for separate background sessions, fires only while agent view is open, and names no agent. No marker file is written by an agent, since an agent does not know its own `agent_id`. An agent that stops for a decision or for a push that needs the SSH connection says so in its report, which reaches `open-items.md` and pane 5. A refusal by the guard hook or by a deny rule fires no `PermissionDenied`, so it is not marked. The module's docstring quotes the passages of the hooks reference and the subagents page this rests on.
+
 ### T1: the focus-view test
 
 Run with the operator on 2026-12-31. With background agents running, Claude Code's focus view folded the agents' finish rows into one "Ran N agents" row and hid the "Message queued" rows inside a "Called 1 tool" row; no "Allowed by auto mode" row appeared, and each "Message from @…" row showed as one collapsed line. The window is therefore quiet enough with decision 1's option B, and the separate dispatcher session (decision 1, option C) is not needed.
@@ -89,6 +98,9 @@ Decisions 1 to 4 were answered by the operator on 2026-12-31: 1 B, 2 B, 3 B, 4 A
 - [ ] The reviewer's report on each branch.
 - [x] T1, the focus-view test, with the operator, run on 2026-12-31: option C of decision 1 is not needed ([T1's result](#t1-the-focus-view-test)).
 - [ ] Decision 5's answer built, recorded here and in the decision log.
+- [x] I1-237's data: `background-tasks.json` version 2 with each agent's "needs you" and error states (prep agent, 2026-12-31).
+- [x] The console's test session (`RL_CONSOLE_TEST=1`) gets the safety checks only (prep agent, 2026-12-31).
+- [ ] A copied block that only attaches to `tmux` or runs the console launcher passes without the logging wrapper, with rule 7 of the `handoff` skill naming it: built and tested in the prep agent's worktree on 2026-12-31, not yet committed (the commit was refused; see the agent's report).
 
 ## Acceptance criteria
 
