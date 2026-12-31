@@ -104,7 +104,9 @@ def github_getter(token=None):
 
 def paged(get, path, per_page=100, limit=50):
     """Every item of a list endpoint, page by page; raises rather than return a list cut short
-    when the endpoint still has items after `limit` pages."""
+    when the endpoint still has items after `limit` pages. When every one of the `limit` pages
+    is full, one more page is fetched: an empty one confirms the list ended at exactly
+    `limit` × `per_page` items."""
     items = []
     joiner = "&" if "?" in path else "?"
     for page in range(1, limit + 1):
@@ -112,6 +114,8 @@ def paged(get, path, per_page=100, limit=50):
         items.extend(batch)
         if len(batch) < per_page:
             return items
+    if not get(f"{path}{joiner}per_page={per_page}&page={limit + 1}"):
+        return items
     raise RuntimeError(f"{path}: more than {limit} pages of {per_page} items; the list would be "
                        f"incomplete, so no metrics are computed from it")
 

@@ -303,6 +303,18 @@ class ErrorsAndOrderTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "more than 3 pages"):
             dm.paged(get, "/x", per_page=2, limit=3)
 
+    def test_paged_accepts_a_list_of_exactly_the_limit(self):
+        # Three full pages of two, then an empty fourth: the list ended at 6, not cut short.
+        pages = {1: [1, 2], 2: [3, 4], 3: [5, 6], 4: []}
+        requested = []
+
+        def get(path):
+            requested.append(int(path.rsplit("=", 1)[1]))
+            return pages[requested[-1]]
+
+        self.assertEqual(dm.paged(get, "/x", per_page=2, limit=3), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(requested, [1, 2, 3, 4])
+
     def test_previous_deployment_is_the_latest_by_time(self):
         # Merged 80 then 81, but 81's record comes first: by time, 80 is the last in March.
         records = [
