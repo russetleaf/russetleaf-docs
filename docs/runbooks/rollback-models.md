@@ -228,7 +228,7 @@ or, for a model, `model: <bad-model>` in place of `promptVersion`. A prompt vers
 
 The Job runs the re-summarize command of step 2.4 (`src/russetleaf_llm_summarizer/requeue.py`, drafted in [`russetleaf-llm-summarizer` pull request #17](https://github.com/russetleaf/russetleaf-llm-summarizer/pull/17), not yet merged):
 
-```bash
+```text
 python -m russetleaf_llm_summarizer.requeue --prompt-version <bad-version>
 ```
 
