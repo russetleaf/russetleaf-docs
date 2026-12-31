@@ -111,6 +111,8 @@ Kept in `~/.local/state/russetleaf/`, outside the repos, by the Claude Code sess
 | `resume.md` | The resume point after a usage stop; copied to `russetleaf-agent-state` |
 | `usage.json`, `usage-history.json`, `usage-threshold` | The usage figures, the last 24 hours of samples (at most one a minute, for the exchange rate and the integral) and the operator's threshold override |
 
+The operator reads these files in the console, the `tmux` session `rl-console` that `scripts/workstation/rl-console.sh` opens: Claude Code in focus view beside the conversation alone, and below them the decisions with the waiting approvals and the pace, the background agents, and the whole of `open-items.md`, drawn by `tools/claude_console.py` (see its docstring). The [operator console setup guide](../phase-1-russetleaf-dev/setup/operator-console.md) gives the first run.
+
 ## Decision briefs
 
 The full form of a decision brief lives in `AGENTS.md` itself, under "Decision briefs" in "Ask the operator first" ([`AGENTS.md`](https://github.com/russetleaf/russetleaf-docs/blob/main/AGENTS.md#decision-briefs)), so every session of every tool loads it; this page keeps no copy. For Claude Code, `tools/claude_open_items_hook.py` sends back a reply with a "Decision" heading that lacks a quoted passage with a URL, Options A and B, or a Recommendation (see its docstring).
