@@ -1,69 +1,85 @@
 # Operator console
 
-This guide opens the operator's console: the `tmux` session `rl-console`, which keeps the conversation with Claude Code apart from the background work. Claude Code runs in one pane, where the operator types; four more panes show the conversation alone, the decisions and the pace, the background agents and the full open-items list, each from the session's transcript and the state files in `~/.local/state/russetleaf/`. Use it for every working session on the repos. The console was approved with the quiet-interface decisions 1, 2 and 4, answered on December 31, 2026.
+This guide opens the operator's console: the `tmux` session `rl-console`, which keeps the conversation with Claude Code apart from the background work. Claude Code runs in one pane, where the operator types; four more panes show the conversation alone, the decisions and the pace, the background agents and the full open-items list, each from the session's transcript and the state files in `~/.local/state/russetleaf/`. The console was approved with the quiet-interface decisions 1, 2 and 4, answered on December 31, 2026.
 
 ## The layout
 
-The window `work` has two panes on top and three on the bottom; a second window, `shell`, holds a spare shell.
+The window `work` has two panes on top, splitting the width about 55 to 45, and three on the bottom, each a third of the width; a second window, `shell`, holds a spare shell.
 
 ```text
-+-------------------------------------+-----------------------------+
-| 1 claude                            | 2 conversation              |
-|   Claude Code in focus view; the    |   the operator's messages   |
-|   operator types here               |   and the replies to them   |
-+-----------+-------------------------+--+--------------------------+
-| 3 decisions, approvals and pace      | 4 agents  | 5 open items   |
-+-----------+-------------------------+-----------+-----------------+
++------------------------------------+-------------------------------+
+| 1 claude                           | 2 conversation                |
+|   Claude Code in focus view;       |   the operator's messages     |
+|   the operator types here          |   and the replies to them     |
+|                                    |                               |
++----------------------+-------------+--------+----------------------+
+| 3 decisions,         | 4 agents             | 5 open items         |
+|   approvals and pace |   background work    |   open-items.md,     |
+|                      |                      |   scrollable         |
++----------------------+----------------------+----------------------+
 ```
 
 | Pane | What it shows | Command | Refresh |
 | :- | :- | :- | :- |
 | `1 claude` | Claude Code in the fullscreen renderer and focus view: the last prompt, a one-line summary of tool calls and the final reply | `env CLAUDE_CODE_NO_FLICKER=1 claude --session-id <id> --settings '{"viewMode":"focus"}'` | Live |
-| `2 conversation` | The operator's messages and the replies that end them, in New York time; tool calls, task notices and turns started only by agents are left out | `python3 tools/claude_console.py conversation --follow --session <id>` | Every second |
+| `2 conversation` | The operator's messages and the replies that end them, in New York time; tool calls, task notices and turns started only by agents are left out, and a notice that arrives in the middle of the operator's turn does not hide that turn's reply | `python3 tools/claude_console.py conversation --follow --repo <repo> --session <id>` | Every second |
 | `3 decisions, approvals and pace` | The first 15 items of the **Decisions** section of `open-items.md`, the runs waiting for a deployment approval, and the usage and pace line of the status bar | `watch -t -n 10 python3 tools/claude_console.py decisions` | Every 10 seconds |
-| `4 agents` | The background work Claude Code last reported to the hooks (`background-tasks.json`), with how old the list is | `watch -t -n 5 python3 tools/claude_console.py agents` | Every 5 seconds |
-| `5 open items` | The whole of `open-items.md`, scrollable | `python3 tools/claude_console.py openitems` | Reloads when the file changes, keeping the scroll position |
+| `4 agents` | The background work Claude Code last reported to the hooks (`background-tasks.json`), grouped by session when more than one is listed, with how old the list is | `watch -t -n 5 python3 tools/claude_console.py agents` | Every 5 seconds |
+| `5 open items` | The whole of `open-items.md`, scrollable; `q` quits it | `python3 tools/claude_console.py openitems` | Reloads when the file changes, keeping the scroll position |
 
-- **Fullscreen and focus view are set for this launch only:** the environment variable `CLAUDE_CODE_NO_FLICKER=1` starts Claude Code in the fullscreen renderer, and `--settings '{"viewMode":"focus"}'` starts it in focus view, which "needs the fullscreen renderer" in the terminal. Neither changes `~/.claude/settings.json`, and the console never runs `/tui`, which Claude Code refuses while background work runs ("Cannot switch renderers while work is running in the background").
-- **Pane 2 follows the session pane 1 starts:** the launcher gives Claude Code a new session ID with `--session-id` and passes the same ID to the conversation pane.
-- **The settings stay on this session:** mouse mode, the pane titles on the top borders, and `remain-on-exit failed` (a pane whose command fails stays open with its error) are set on `rl-console` only; `~/.tmux.conf` and the other `tmux` sessions are left alone.
-- **The script** is [`scripts/workstation/rl-console.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/rl-console.sh); `--help` lists its options (`--no-attach`, `--dry-run`, `-C` or `--repo`, `--no-color` and `--verbose`).
+- **Fullscreen and focus view are set for this launch only:** the environment variable `CLAUDE_CODE_NO_FLICKER=1` starts Claude Code in the fullscreen renderer, and `--settings '{"viewMode":"focus"}'` starts it in focus view, which "needs the fullscreen renderer" in the terminal. Neither changes `~/.claude/settings.json`. The console never switches renderers with `/tui fullscreen`, which Claude Code refuses while background work runs ("Cannot switch renderers while work is running in the background", on Claude Code's errors page); Part 2 uses only `/tui` with no argument, which, by the fullscreen page, prints "which renderer is active" and switches nothing.
+- **Pane 2 follows the session pane 1 starts:** the launcher gives Claude Code a new session ID with `--session-id` and passes the same ID, and the clone's path with `--repo`, to the conversation pane.
+- **Pane 4 needs the hooks branch:** `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, on the branch `agent/quiet-interface-hooks`; until that branch is merged (both branches wait for the operator's merge), pane 4 shows `no data yet`.
+- **The settings stay on this session:** mouse mode, the pane titles on the top borders, and `remain-on-exit failed` (a pane whose command fails stays open with its error) are set on `rl-console` only, and `remain-on-exit on` on pane 5 alone, so quitting it with `q` leaves the pane to be started again; `~/.tmux.conf` and the other `tmux` sessions are left alone.
+- **The script** is [`scripts/workstation/rl-console.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/rl-console.sh); `--help` lists its options (`--no-attach`, `--dry-run`, `-C` or `--repo`, `--no-color` and `--verbose`). It checks that `tmux` and `claude` are on the `PATH` before it builds anything, since pane 1 is the session's first pane and a pane whose command fails at once would end the session.
 
 ## What to have ready
 
+Part 1 checks each of these:
+
 - The workstation set up with `setup-ubuntu.sh`, which installs `tmux`, `procps` (for `watch`), `python3` and Claude Code ([workstation setup](../plan.md#1-run-the-setup-script)).
-- The clone of `russetleaf-docs` at `~/GitHub/russetleaf-docs`, on `main` and up to date.
-- Claude Code signed in, from its first run in the clone.
+- The clone of `russetleaf-docs` at `~/GitHub/russetleaf-docs`, on `main` and up to date with `origin/main`.
+- Claude Code signed in.
 - A terminal window at least 160 columns wide, maximized, so the five panes have room.
 
 ## Part 1: Check the state
 
-1. Check the tools and the clone:
+1. Check the tools:
 
     ```bash
     tmux -V
-    claude --version
-    git -C ~/GitHub/russetleaf-docs branch --show-current
+    command -v claude watch python3
+    claude auth status --text
+    ```
+
+    **Expected:** `tmux 3.4` (or later); three paths, one for each of `claude`, `watch` and `python3`; and the sign-in status naming the account, with no error. `claude auth status` exits with code 1 when Claude Code is not signed in: sign in with `claude auth login` first.
+
+2. Check the clone:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-docs fetch origin
+    git -C ~/GitHub/russetleaf-docs status --short --branch
     test -f ~/GitHub/russetleaf-docs/tools/claude_console.py && echo "console tool found"
     ```
 
-    **Expected:** `tmux 3.4` (or later), a Claude Code version, `main`, and `console tool found`.
+    **Expected:** the first line of the status reads `## main...origin/main`, with no `[behind <n>]`, and `console tool found`. If the status says `behind`, run `git -C ~/GitHub/russetleaf-docs pull --ff-only` first.
 
-2. Check that the session does not exist yet:
+3. Check the terminal's width and that the session does not exist yet:
 
     ```bash
+    tput cols
     tmux has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
     ```
 
-    **Expected:** `no rl-console session`. If it says `rl-console exists`, Part 2 attaches to it instead of building it, and the steps of Part 3 still apply.
+    **Expected:** a number of at least `160`, and `no rl-console session`. If the number is smaller, maximize the terminal window and run the step again. If it says `rl-console exists`, Part 2 attaches to it instead of building it, and Part 3 still applies.
 
-3. Preview the `tmux` commands without running them:
+4. Preview the `tmux` commands without running them:
 
     ```bash
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh --dry-run --no-attach
     ```
 
-    **Expected:** a line `==> Building the tmux session rl-console`, then lines that each start with `tmux`: one `new-session` whose command ends with `claude --session-id <id> --settings \{\"viewMode\":\"focus\"\}`, four `split-window`, the option and title lines, one `new-window` named `shell`, and the line `Session rl-console built (Claude Code session <id>).` Nothing is created.
+    **Expected:** a line `==> Building the tmux session rl-console`, then lines that each start with `tmux`: one `new-session` whose command ends with `claude --session-id <id> --settings \{\"viewMode\":\"focus\"\}`, the `set-option` lines for the window, four `split-window`, one `set-option -p -t %items remain-on-exit on`, the title lines (`select-pane -T` and `set-option -p ... @rl_title`), one `new-window` named `shell`, one `select-window -t =rl-console:work` and one `select-pane -t %claude`; then the line `Session rl-console built (Claude Code session <id>).` Nothing is created.
 
 ## Part 2: Open the console
 
@@ -73,41 +89,84 @@ The window `work` has two panes on top and three on the bottom; a second window,
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh
     ```
 
-    **Expected:** the terminal shows the `tmux` session with five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until the first message is sent. Pane 3 shows `Decisions:`, `Waiting approvals:` and `Pace:` lines. Pane 4 shows `Background work:`, or `no data yet` until the session or an agent first stops. Pane 5 shows the top of `open-items.md` with a status line at its bottom.
+    **Expected:** the terminal shows the `tmux` session with five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until the first message is sent. Pane 3 shows `Decisions:`, `Waiting approvals:` and `Pace:` lines. Pane 4 shows `Background work: no data yet` until the hooks branch is merged, and `Background work:` with the tasks after that. Pane 5 shows the top of `open-items.md` with a status line at its bottom that ends `q quits · prefix+z zooms`.
 
 2. In pane 1, check the renderer: type `/tui` and press `Enter`.
 
-    **Expected:** Claude Code prints the active renderer, fullscreen. If it names the classic renderer, see [If something goes wrong](#if-something-goes-wrong).
+    **Expected:** Claude Code prints the active renderer, with a `Current renderer` line that names the fullscreen renderer. If it names the classic renderer, see [If something goes wrong](#if-something-goes-wrong).
 
-3. In pane 1, send a first message that makes one tool call, such as `List the files in tools/ whose names start with claude_.`
+3. In pane 1, send a first message that makes one tool call, such as *How many files does the tools folder hold?*
 
     **Expected:** pane 1 shows the prompt, one summary line for the tool call and the reply (focus view); pane 2 shows `== session <id> ==`, then the message under a heading `── <time> operator` and the reply under `── <time> reply`, without the tool call.
 
 ## Part 3: Use the console
 
-- **Zoom a pane to the full window, and back:** select the pane (click it, or press `Ctrl+b`, then an arrow key), then press `Ctrl+b`, then `z`. Press `Ctrl+b`, then `z`, again to return to the layout. This is the way to read the open-items list in full: select pane 5 and zoom it.
-- **Scroll pane 5:** the arrow keys or `j` and `k` (one line), `Page Up` and `Page Down`, or space and `b` (one page), `g` and `G` (top and end), or the mouse wheel. The status line at the bottom shows the lines in view and the time of the last reload; a change to `open-items.md` reloads it within a second without moving the view.
-- **Scroll pane 2:** with the mouse wheel over it, or `Ctrl+b`, then `[` (copy mode), and `q` to leave copy mode.
-- **Claude Code's own `Ctrl+B`** (run a command in the background) is also the prefix key of `tmux`: press `Ctrl+b` twice in pane 1, since the default binding `Ctrl+b Ctrl+b` of `tmux` sends the prefix key through to the program.
-- **Leave the console running:** press `Ctrl+b`, then `d`, to detach; Claude Code and the panes keep running. Run `~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh` again to attach; a second run changes nothing.
-- **After `/clear` or a restart of Claude Code in pane 1,** the conversation pane still follows the earlier session. Select pane 2, press `Ctrl+b`, then `:`, type `respawn-pane -k python3 tools/claude_console.py conversation --follow` and press `Enter`; pane 2 then follows the newest transcript of the clone.
-- **End the console:** `exit` Claude Code in pane 1 first, then run `tmux kill-session -t =rl-console`.
+1. Zoom pane 5 to the full window: click pane 5 (or press `Ctrl+b`, then an arrow key, until it is active), then press `Ctrl+b`, then `z`.
+
+    **Expected:** pane 5 fills the window, and the window's name in the status bar at the bottom ends with `Z`. Press `Ctrl+b`, then `z`, again.
+
+    **Expected:** the five panes are back in their layout.
+
+2. Scroll pane 5: with pane 5 active, press `G`, then `g`, then `Page Down`, or turn the mouse wheel over it.
+
+    **Expected:** the view moves to the end, back to the top, and down one page; the status line at the bottom shows the lines in view. A change to `open-items.md` reloads the pane within a second without moving the view.
+
+3. Scroll pane 2: turn the mouse wheel over it, or select it and press `Ctrl+b`, then `[` (copy mode), and use the arrow keys.
+
+    **Expected:** the earlier messages scroll into view, and a position indicator shows in the pane's top right corner. Leave copy mode with `q` when the `tmux` option `mode-keys` is `vi` (its default when `VISUAL` or `EDITOR` names vi or vim) or `Escape` when it is `emacs` (`tmux(1)`: "cancel (vi: q) (emacs: Escape)").
+
+    **Expected:** the position indicator goes, and the pane shows new messages as they arrive.
+
+4. Use Claude Code's own `Ctrl+B` (run a command in the background) in pane 1: press `Ctrl+b` twice, since `Ctrl+b` is also the prefix key of `tmux` (Claude Code's interactive-mode page: "Tmux users must press `Ctrl+B` twice due to tmux's prefix key.").
+
+    **Expected:** Claude Code moves the running command to the background, as outside `tmux`.
+
+5. Detach, leaving the console running: press `Ctrl+b`, then `d`.
+
+    **Expected:** the shell the console was opened from comes back, with the line `[detached (from session rl-console)]`. Run the script again to attach:
+
+    ```bash
+    ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh
+    ```
+
+    **Expected:** the line `Session rl-console exists; attaching.`, then the five panes as they were, with Claude Code still running in pane 1.
+
+6. Start pane 5 again after quitting it with `q` (or `Ctrl+C`): select pane 5, press `Ctrl+b`, then `:`, type `respawn-pane` and press `Enter`.
+
+    **Expected:** before the step, pane 5 shows `Pane is dead` with status 0; after it, the open-items list is back at its top.
+
+7. After `/clear` or a restart of Claude Code in pane 1, point pane 2 at the newest transcript: select pane 2, press `Ctrl+b`, then `:`, type `respawn-pane -k python3 tools/claude_console.py conversation --follow` and press `Enter`.
+
+    **Expected:** pane 2 starts again and shows `== session <id> ==` for the newest transcript of the clone; it then looks for a newer transcript every 10 seconds.
+
+8. End the console: in pane 1, type `/exit` and press `Enter`, then press `Ctrl+b`, then `d`.
+
+    **Expected:** Claude Code exits and pane 1 closes, then the shell the console was opened from comes back with the line `[detached (from session rl-console)]`. In that shell, run:
+
+    ```bash
+    tmux kill-session -t =rl-console
+    tmux has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
+    ```
+
+    **Expected:** no output from the first command, and `no rl-console session` from the second.
 
 ## If something goes wrong
 
 | Symptom | Cause and fix |
 | :- | :- |
-| `rl-console.sh` exits with code 69 | `tmux` is not installed: run `setup-ubuntu.sh` again |
+| `rl-console.sh` exits with code 69 | `tmux` is not installed, or `claude` is not on the `PATH` (the message says which): run `setup-ubuntu.sh` again, or open a new terminal if Claude Code was just installed |
 | `rl-console.sh` exits with code 78 | The clone has no `tools/claude_console.py`: update the clone to `main`, or give the clone's path with `--repo <path>` |
-| A pane shows `Pane is dead` with an exit status | Its command failed; the error stays above that line. Select the pane, press `Ctrl+b`, then `:`, and run `respawn-pane` to start it again once the cause is fixed |
-| `/tui` names the classic renderer | `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` set in the shell turns fullscreen off even with `CLAUDE_CODE_NO_FLICKER=1` ("when both are set, Claude Code turns it off"): unset it, end the console and open it again |
+| A pane shows `Pane is dead` with an exit status | Its command failed (any status but 0), or pane 5 was quit (status 0); the error stays above that line. Select the pane, press `Ctrl+b`, then `:`, and run `respawn-pane` to start it again once the cause is fixed |
+| `/tui` names the classic renderer | `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` or `CLAUDE_CODE_NO_FLICKER=0` set in the shell starts the classic renderer even with `CLAUDE_CODE_NO_FLICKER=1` (the first row of the fullscreen page's table): unset it, end the console and open it again. In screen reader mode, Claude Code always uses the classic renderer ("In screen reader mode, Claude Code always uses the classic renderer", the fullscreen page) |
 | More flicker in pane 1 than outside `tmux` | Releases of `tmux` through the 3.6 series do not implement synchronized output, as Claude Code's fullscreen page says; Ubuntu 24.04 ships `tmux` 3.4 |
-| Pane 4 stays at `no data yet` | `background-tasks.json` is written by `tools/claude_tasks_hook.py` at the next stop of the session or of an agent; it appears after Claude Code's first reply |
+| Pane 4 stays at `no data yet` | `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, on the branch `agent/quiet-interface-hooks`, which waits for the operator's merge; once merged, the file appears at the next stop of the session or of an agent, after Claude Code's first reply |
 
 ## References
 
 - Anthropic: ["CLI reference"](https://code.claude.com/docs/en/cli-reference), checked 2026-12-31
+- Anthropic: ["Error reference"](https://code.claude.com/docs/en/errors), the command-line errors, checked 2026-12-31
 - Anthropic: ["Fullscreen rendering"](https://code.claude.com/docs/en/fullscreen), checked 2026-12-31
 - Anthropic: ["Hooks reference"](https://code.claude.com/docs/en/hooks), checked 2026-12-31
+- Anthropic: ["Interactive mode"](https://code.claude.com/docs/en/interactive-mode), checked 2026-12-31
 - Anthropic: ["Settings reference"](https://code.claude.com/docs/en/settings-reference), checked 2026-12-31
 - The `tmux` project: the manual page `tmux(1)` of `tmux` 3.4, as Ubuntu 24.04 installs it (`man tmux`), checked 2026-12-31
