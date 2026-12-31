@@ -69,33 +69,82 @@ git -C ~/GitHub/russetleaf-gitops log --oneline --since="14 days ago" origin/mai
 
 ## Fixes
 
-**Fix 1. Revert the routing change.** **Risk:** low. **Reversible:** yes. **Git change.** From the clone of `russetleaf-gitops`, with `<commit>` the commit found in Check 2:
+Every fix is a production change in `russetleaf-gitops`: it changes files outside `docs/` that are not Markdown, so `russetleaf-gitops`' `.github/merge-gate-paths.txt` matches it, and the required check `merge-gate` (listed as `merge-gate / merge-gate` in this repository) passes only as the [agent merge gate spec](../specs/phase-1/agent-merge-gate.md#decisions) sets (decision 6, answered A). The operator keeps no `gh` sign-in, so each pull request is opened, approved and merged on `https://github.com` in the browser, signed in as the operator's personal GitHub account with its security key (decision 11, answered D). Each branch name follows the [naming standard](../standards/naming.md)'s `<step>-<short description>`. A pull request made as an emergency change carries the `emergency` label ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)); if the same cause has already led to an earlier incident or failed change, open an issue with the `problem` label in `russetleaf-gitops` linking them.
+
+> [!WARNING]
+> **The operator opens pull requests only from branches outside `agent/`.** A pull request from an `agent/` branch is treated as an agent's change even when the operator opens it, and `merge-gate` then waits for the operator's approval of its head commit, which the operator cannot give: GitHub does not let the author of a pull request approve it. A revert that an agent prepared on an `agent/` branch is opened by that agent, and the operator approves it (step 5 of each fix).
+
+**Fix 1. Revert the routing change.** **Risk:** low. **Reversible:** yes. **Git change.** `<commit>` is the commit found in Check 2.
+
+1. **Check the clone** (read-only):
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops branch --show-current
+    git -C ~/GitHub/russetleaf-gitops status --short
+    ```
+
+    **Expected:** the name of the branch checked out (often `main`), then no output from `status --short`. If `status --short` lists any file, stop: the clone holds uncommitted work, which the next block's `switch` would carry onto the revert branch or refuse over. Commit that work on its own branch, or bring it to whoever left it, and run this block again.
+
+2. **Make and push the revert branch.** The pull and the push each ask for a touch of the security key that holds the SSH key (no PIN):
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops switch main
+    git -C ~/GitHub/russetleaf-gitops pull --ff-only
+    git -C ~/GitHub/russetleaf-gitops switch -c p2-5.2-revert-llm-routing
+    git -C ~/GitHub/russetleaf-gitops revert --no-edit <commit>
+    git -C ~/GitHub/russetleaf-gitops push -u origin p2-5.2-revert-llm-routing
+    ```
+
+    **Expected:** `Switched to branch 'main'`; the pull's list of updated files, or `Already up to date.`; `Switched to a new branch 'p2-5.2-revert-llm-routing'`; a line `[p2-5.2-revert-llm-routing <hash>] Revert "<subject of commit>"`; then the push's output, for example:
+
+    ```text
+    remote: Create a pull request for 'p2-5.2-revert-llm-routing' on GitHub by visiting:
+    remote:      https://github.com/russetleaf/russetleaf-gitops/pull/new/p2-5.2-revert-llm-routing
+     * [new branch]      p2-5.2-revert-llm-routing -> p2-5.2-revert-llm-routing
+    branch 'p2-5.2-revert-llm-routing' set up to track 'origin/p2-5.2-revert-llm-routing'.
+    ```
+
+    If `revert` stops with a conflict, a later commit changed the same lines: run `git -C ~/GitHub/russetleaf-gitops revert --abort` and go to [Escalation](#escalation).
+
+3. **Open the pull request:** open `https://github.com/russetleaf/russetleaf-gitops/compare/main...p2-5.2-revert-llm-routing`, signed in as the operator's personal GitHub account. **Expected:** the compare page, with **base:** `main` and **compare:** `p2-5.2-revert-llm-routing`, and a diff that holds only the revert of `<commit>`: the lines `<commit>` added shown as removed and those it removed shown as added, in files under `platform/llm-gateway/` only. If the diff holds anything else, stop: the branch is more than the revert. Click **Create pull request**; type the title `Revert <commit>: <what the routing change did>`; in the description, which the template fills, fill in **Summary** and **Links**, and in **Change** all seven fields:
+    - **Type:** `emergency`, followed by the incident thread's link (`normal` only when no incident is open).
+    - **Risk:** `low`: it restores the routing that ran before `<commit>`, and changes no security control.
+    - **Impact:** summaries are answered by the earlier model again; if the revert is wrong, summaries stay poor or fall back to llama.cpp; posts, security and privacy are unaffected.
+    - **Tested:** the required checks.
+    - **Rollback:** revert this pull request's merge commit the same way, in about 15 minutes.
+    - **Window:** `when merged`.
+    - **Verified:** left for the comment added after the merge (step 6).
+
+    For an emergency change, in the right sidebar, click **Labels**, then click `emergency`, and click outside the list to close it. Click **Create pull request**. **Expected:** the pull request's page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with its checks starting at the bottom and, for an emergency change, the label `emergency` in the sidebar. Note `<n>`.
+
+4. **Wait for the checks:** on `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, scroll down to the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check, `merge-gate / merge-gate` among them: the check passes the operator's own pull request from a branch outside `agent/` by itself (decision 8, answered A), and GitHub does not let an author approve their own pull request, so no approval is given; skip step 5 and go on to step 6.
+    - **If the `merge-gate / merge-gate` row fails:** decision 8 applies only once `russetleaf-gitops`' `merge-gate` workflow runs the check with `--operator-prs pass`; until then the check fails the operator's own pull requests, as it does for any pull request from a branch starting with `agent/`. If the pull request does not show as blocked, the ruleset `merge-gate` is not yet applied in `russetleaf-gitops`, so the failed row does not hold the merge: go on to step 6. If it shows as blocked, follow the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#if-something-goes-wrong)'s "If something goes wrong", which in an emergency disables the ruleset: open `https://github.com/russetleaf/russetleaf-gitops`; under the repository name, click **Settings**; in the left sidebar, under **Code, planning, and automation**, click **Rules**, then **Rulesets** (follow the screen); on the **Rulesets** page, click `merge-gate`; set the ruleset's status to **Disabled**; at the bottom of the page, click **Save changes**. **Expected:** the **Rulesets** page lists `merge-gate` with its status icon no longer the green icon of an active ruleset (its hover text gives the status as disabled), and the pull request no longer shows as blocked; go on to step 6. After the merge, set the status back to **Active** the same way (the **Active** label is an on-screen check). **Expected:** the status of `merge-gate` is a green icon whose hover text gives it as active. Record both changes in the incident thread; the drift check reports the ruleset until it is active again.
+    - **If any other required check fails:** do not merge, and do not disable a ruleset to get past it. Click the pull request's **Checks** tab, click the failed check, and read its log. If the revert caused it, fix the branch with a new commit and push it with `git -C ~/GitHub/russetleaf-gitops push`, which runs the checks again; if the same check also fails on `main`, go to [Escalation](#escalation).
+
+5. **Approve the head commit, only when an agent opened the pull request:** if an agent prepared the revert on an `agent/` branch and opened its pull request in place of steps 1 to 3, the `merge-gate / merge-gate` row fails until the operator approves the head commit (decision 7, answered A). Open `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with `<n>` the number the agent reported; click the **Files changed** tab (the screen may label it **Files**) and read the diff, which holds only the revert of `<commit>`; click the green **Submit review** button; in the box that opens, leave the comment empty or type one (that the comment is optional for an approval is an on-screen check); select **Approve**; click **Submit review** in that box. GitHub's [reviewing proposed changes in a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/reviewing-proposed-changes-in-a-pull-request) still names a **Review changes** menu that the screen no longer shows (confirmed on the screen on 2026-12-30). **Expected:** within a few minutes the `merge-gate-rerun / merge-gate-rerun` row passes, the `merge-gate / merge-gate` row passes on its re-run, and the pull request no longer shows as blocked. A push to the branch after the approval needs a new approval of the new head commit.
+    - **If the pull request still shows as blocked with a failed `merge-gate / merge-gate` row,** re-run that run, as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#checks)'s step 3 sets out ([re-running workflows and jobs](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/re-running-workflows-and-jobs)): open `https://github.com/russetleaf/russetleaf-gitops/actions`; in the left sidebar, click the workflow `merge-gate`; from the list of workflow runs, click the name of the failed run for this pull request; in the upper-right corner of the workflow, select the **Re-run jobs** drop-down menu and click **Re-run failed jobs**; in the dialog that opens, leave **Enable debug logging** unselected; click **Re-run jobs**; wait for the run to finish. A shortcut that GitHub's page does not document: the failed row's **Details** link on the pull request's page opens the same run. **Expected:** the re-run passes, and the pull request no longer shows as blocked. A run can be re-run only up to 30 days after its first run, and checks the same commit, so after a new push the operator approves the new head commit again.
+    - **If GitHub refuses the re-run because the run has been re-run 50 times** (GitHub's limit), ask the agent that opened the pull request, giving its number, to push a new, empty, signed commit to its branch, made on that branch with `git commit --allow-empty -S -m "Merge gate: new head commit, the old one past its 50 re-runs"`, so the change under review stays the same. **Expected:** the agent reports the new commit, and a new `merge-gate / merge-gate` run is listed for it, failing. Approve the new head commit as above. **Expected:** the `merge-gate-rerun / merge-gate-rerun` row passes, the new commit's `merge-gate / merge-gate` row passes on its re-run, and the pull request no longer shows as blocked.
+
+    The operator still merges it in step 6: an agent never merges a production change (`AGENTS.md`).
+
+6. **Merge `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`,** once every check on it shows a green check and it no longer shows as blocked ([merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): scroll down to the bottom of the pull request; click the merge drop-down, select **Squash and merge**, and click **Squash and merge**; in the commit message box, accept the default message; if the operator is the pull request's author and the account has more than one verified email address, click the email address drop-down menu (for a squash merge GitHub shows it only to the pull request's author, so for an agent's pull request it does not appear) and select the address to use as the Git author email address; click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**, with the merge commit's short hash. Optionally, click **Delete branch** to delete `p2-5.2-revert-llm-routing` (an agent's `agent/` branch is the operator's to delete).
+
+**After the merge, check Argo CD and the gateway** (read-only):
 
 ```bash
-git -C ~/GitHub/russetleaf-gitops switch main
-git -C ~/GitHub/russetleaf-gitops pull --ff-only
-git -C ~/GitHub/russetleaf-gitops switch -c p2-5.2-revert-llm-routing
-git -C ~/GitHub/russetleaf-gitops revert --no-edit <commit>
-git -C ~/GitHub/russetleaf-gitops push -u origin p2-5.2-revert-llm-routing
-```
-
-**Expected:** the push ends with `branch 'p2-5.2-revert-llm-routing' set up to track 'origin/p2-5.2-revert-llm-routing'`, after a touch of the security key that holds the SSH key. The branch name follows the [naming standard](../standards/naming.md)'s `<step>-<short description>`. The pull request needs no label as a normal change; made as an emergency change, it carries the `emergency` label ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)); and if the same cause has already led to an earlier incident or failed change, open an issue with the `problem` label in `russetleaf-gitops` linking them.
-
-The revert changes files outside `docs/` that are not Markdown, so it is a production change: `russetleaf-gitops`' `.github/merge-gate-paths.txt` matches it, and the required check `merge-gate` (listed as `merge-gate / merge-gate` in this repository) passes only as the [agent merge gate spec](../specs/phase-1/agent-merge-gate.md#decisions) sets (decision 6, answered A). The operator keeps no `gh` sign-in, so the pull request is opened, approved and merged on `https://github.com` in the browser, behind the operator's security-key sign-in (decision 11, answered D):
-
-1. **Open the pull request:** open `https://github.com/russetleaf/russetleaf-gitops/compare/main...p2-5.2-revert-llm-routing`, signed in as the operator's personal GitHub account; type the title `Revert <commit>: <what the routing change did>`; fill in the template's **Change** section with the incident thread's link; add the `emergency` label if it is an emergency change; click **Create pull request**. **Expected:** the pull request's page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with its checks starting at the bottom. Note `<n>`.
-2. **Wait for the checks:** on that page, scroll down to the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check. The `merge-gate` row passes by itself, since the operator opened the pull request from a branch outside `agent/` (decision 8, answered A); GitHub does not let an author approve their own pull request, so no approval is given; skip step 3.
-3. **Approve the head commit, when an agent opened the pull request:** if an agent prepared the revert on an `agent/` branch and opened its pull request, the `merge-gate` row fails until the operator approves the head commit (decision 7, answered A). Open `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with `<n>` the number the agent reported; click the **Files changed** tab (the screen may label it **Files**) and read the diff, which holds only the revert of `<commit>`; click the green **Submit review** button; in the box that opens, select **Approve**; click **Submit review** in that box. GitHub's [reviewing proposed changes in a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/reviewing-proposed-changes-in-a-pull-request) still names a **Review changes** menu that the screen no longer shows ([agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#checks), confirmed on the screen on 2026-12-30). **Expected:** within a few minutes the `merge-gate-rerun / merge-gate-rerun` row passes, the `merge-gate` row passes on its re-run, and the pull request no longer shows as blocked. A push to the branch after the approval needs a new approval of the new head commit. If the pull request still shows as blocked with a failed `merge-gate` row, re-run that run as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#checks)'s step 3 sets out: on the failed row, click **Details**; in the upper-right corner of the run, select the **Re-run jobs** drop-down and click **Re-run failed jobs**, then **Re-run jobs**. **Expected:** the re-run passes. The operator still merges it in step 4: an agent never merges a production change (`AGENTS.md`).
-4. **Merge it,** once every check is green, on the same page: at the bottom of the pull request, select **Squash and merge** in the merge drop-down, click **Squash and merge**, then **Confirm squash and merge** ([merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)). **Expected:** the pull request shows **Merged**.
-
-**Expected:** Argo CD shows the Application `llm-gateway` `Synced` and `Healthy` at the merge commit within a few minutes, and the gateway's pod has restarted with the earlier configuration:
-
-```bash
+kubectl -n argocd get application llm-gateway -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision}{"\n"}'
 kubectl -n llm-gateway rollout status deployment/litellm --timeout=180s
 kubectl -n llm-gateway get pods -l app.kubernetes.io/name=litellm
 ```
 
-**Expected:** `deployment "litellm" successfully rolled out`, and every pod's **AGE** is younger than the merge. `rollout status` alone also succeeds when nothing restarted, so the pods' age is the check that the earlier configuration was loaded.
+**Expected:** within a few minutes of the merge, the Application line reads, for example, `Synced Healthy 9f3c2a1e…`, with the revision starting with the merge commit's short hash from step 6 (if it shows the commit before the merge, wait a minute and run the block again); `deployment "litellm" successfully rolled out`; and the pods, for example:
+
+```text
+NAME                       READY   STATUS    RESTARTS   AGE
+litellm-6d9f7c8b5d-x2k4p   1/1     Running   0          2m
+```
+
+with every pod's **AGE** younger than the merge. `rollout status` alone also succeeds when nothing restarted, so the pods' age is the check that the earlier configuration was loaded. Then add a comment on the pull request, as its **Verified** field asks, naming what showed the change worked (the Application at the merge commit, the pods' age, and the Check 3 query showing `<good-model>` on new summaries).
 
 A revert that changes only the gateway's configuration restarts the gateway only when the Deployment's pod template changes with it. In the step 2.2 build (`russetleaf-gitops` [#116](https://github.com/russetleaf/russetleaf-gitops/pull/116)), the ConfigMap `litellm-config` comes from the Kustomize `configMapGenerator`, whose content-hash suffix renames it on every change, so the revert rolls the Deployment. If the build moves to a Helm chart without a checksum annotation on the pod template, or turns the suffix off, a ConfigMap-only revert leaves the running pods on the bad configuration; when the pods are older than the merge, restart them:
 
@@ -106,15 +155,69 @@ kubectl -n llm-gateway rollout status deployment/litellm --timeout=180s
 
 **Expected:** `deployment.apps/litellm restarted`, then `deployment "litellm" successfully rolled out`, with every pod younger than the merge.
 
-**Fix 2. Set the prompt version back.** **Risk:** low. **Reversible:** yes. **Git change.** Revert the commit that changed the prompt version in the summarizer's values, as in Fix 1, on a branch named `p2-5.2-revert-prompt-version`, with that branch in the pull request's address and the same approval and merge steps. **Expected:** the Application `post-summarizer` `Synced` and `Healthy`, and:
+**Fix 2. Set the prompt version back.** **Risk:** low. **Reversible:** yes. **Git change.** `<prompt-commit>` is the commit found in Check 2 that changed the prompt version in the summarizer's values (under `apps/post-summarizer/`).
+
+1. **Check the clone** (read-only):
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops branch --show-current
+    git -C ~/GitHub/russetleaf-gitops status --short
+    ```
+
+    **Expected:** the name of the branch checked out, then no output from `status --short`. If `status --short` lists any file, stop: the clone holds uncommitted work, which the next block's `switch` would carry onto the revert branch or refuse over. Commit that work on its own branch, or bring it to whoever left it, and run this block again.
+
+2. **Make and push the revert branch.** The pull and the push each ask for a touch of the security key that holds the SSH key (no PIN):
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops switch main
+    git -C ~/GitHub/russetleaf-gitops pull --ff-only
+    git -C ~/GitHub/russetleaf-gitops switch -c p2-5.2-revert-prompt-version
+    git -C ~/GitHub/russetleaf-gitops revert --no-edit <prompt-commit>
+    git -C ~/GitHub/russetleaf-gitops push -u origin p2-5.2-revert-prompt-version
+    ```
+
+    **Expected:** `Switched to branch 'main'`; the pull's list of updated files, or `Already up to date.`; `Switched to a new branch 'p2-5.2-revert-prompt-version'`; a line `[p2-5.2-revert-prompt-version <hash>] Revert "<subject of prompt-commit>"`; then the push's output, for example:
+
+    ```text
+    remote: Create a pull request for 'p2-5.2-revert-prompt-version' on GitHub by visiting:
+    remote:      https://github.com/russetleaf/russetleaf-gitops/pull/new/p2-5.2-revert-prompt-version
+     * [new branch]      p2-5.2-revert-prompt-version -> p2-5.2-revert-prompt-version
+    branch 'p2-5.2-revert-prompt-version' set up to track 'origin/p2-5.2-revert-prompt-version'.
+    ```
+
+    If `revert` stops with a conflict, run `git -C ~/GitHub/russetleaf-gitops revert --abort` and go to [Escalation](#escalation).
+
+3. **Open the pull request:** open `https://github.com/russetleaf/russetleaf-gitops/compare/main...p2-5.2-revert-prompt-version`, signed in as the operator's personal GitHub account. **Expected:** the compare page, with **base:** `main` and **compare:** `p2-5.2-revert-prompt-version`, and a diff that holds only the revert of `<prompt-commit>`: the prompt version changed from `<bad-version>` back to `<good-version>` in the summarizer's values under `apps/post-summarizer/`, and nothing else. If the diff holds anything else, stop. Click **Create pull request**; type the title `Revert <prompt-commit>: prompt version back to <good-version>`; in the description, fill in **Summary** and **Links**, and in **Change** all seven fields:
+    - **Type:** `emergency`, followed by the incident thread's link (`normal` only when no incident is open).
+    - **Risk:** `low`: it restores the prompt version that ran before `<prompt-commit>`, and changes no security control.
+    - **Impact:** new summaries are written with `<good-version>` again; if the revert is wrong, summaries stay poor; posts, security and privacy are unaffected.
+    - **Tested:** the required checks.
+    - **Rollback:** revert this pull request's merge commit the same way, in about 15 minutes.
+    - **Window:** `when merged`.
+    - **Verified:** left for the comment added after the merge (step 6).
+
+    For an emergency change, in the right sidebar, click **Labels**, then click `emergency`, and click outside the list to close it. Click **Create pull request**. **Expected:** the pull request's page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with its checks starting at the bottom. Note `<n>`.
+
+4. **Wait for the checks:** on `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, scroll down to the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check, `merge-gate / merge-gate` among them, since the check passes the operator's own pull request from a branch outside `agent/` (decision 8, answered A); skip step 5 and go on to step 6.
+    - **If the `merge-gate / merge-gate` row fails:** decision 8 applies only once `russetleaf-gitops`' `merge-gate` workflow runs the check with `--operator-prs pass`. If the pull request does not show as blocked, the ruleset `merge-gate` is not yet applied in `russetleaf-gitops`: go on to step 6. If it shows as blocked, follow the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#if-something-goes-wrong)'s "If something goes wrong": open `https://github.com/russetleaf/russetleaf-gitops`; under the repository name, click **Settings**; in the left sidebar, under **Code, planning, and automation**, click **Rules**, then **Rulesets** (follow the screen); click `merge-gate`; set the ruleset's status to **Disabled**; at the bottom of the page, click **Save changes**. **Expected:** the **Rulesets** page shows `merge-gate`'s status icon no longer green (its hover text gives it as disabled), and the pull request no longer shows as blocked; go on to step 6. After the merge, set the status back to **Active** the same way (an on-screen label). **Expected:** the status icon of `merge-gate` is green, its hover text giving it as active. Record both changes in the incident thread.
+    - **If any other required check fails:** do not merge, and do not disable a ruleset to get past it. Click the pull request's **Checks** tab, click the failed check, and read its log. If the revert caused it, fix the branch with a new commit and push it with `git -C ~/GitHub/russetleaf-gitops push`; if the same check also fails on `main`, go to [Escalation](#escalation).
+
+5. **Approve the head commit, only when an agent opened the pull request** in place of steps 1 to 3, from an `agent/` branch (decision 7, answered A): open `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with `<n>` the number the agent reported; click the **Files changed** tab (the screen may label it **Files**) and read the diff, which holds only the revert of `<prompt-commit>`; click the green **Submit review** button; in the box that opens, leave the comment empty or type one (an on-screen check that it is optional); select **Approve**; click **Submit review** in that box. **Expected:** within a few minutes the `merge-gate-rerun / merge-gate-rerun` row passes, the `merge-gate / merge-gate` row passes on its re-run, and the pull request no longer shows as blocked. A push after the approval needs a new approval of the new head commit.
+    - **If it still shows as blocked with a failed `merge-gate / merge-gate` row,** re-run that run ([re-running workflows and jobs](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/re-running-workflows-and-jobs)): open `https://github.com/russetleaf/russetleaf-gitops/actions`; in the left sidebar, click the workflow `merge-gate`; click the name of the failed run for this pull request; in the upper-right corner, select the **Re-run jobs** drop-down menu and click **Re-run failed jobs**; in the dialog, leave **Enable debug logging** unselected; click **Re-run jobs**; wait for the run to finish. The failed row's **Details** link on the pull request's page is an undocumented shortcut to the same run. **Expected:** the re-run passes, and the pull request no longer shows as blocked. A run can be re-run only up to 30 days after its first run, on the same commit.
+    - **If GitHub refuses the re-run after 50 re-runs,** ask the agent that opened the pull request to push a new, empty, signed commit to its branch with `git commit --allow-empty -S -m "Merge gate: new head commit, the old one past its 50 re-runs"`. **Expected:** the agent reports the new commit, and a new, failing `merge-gate / merge-gate` run is listed. Approve the new head commit as above. **Expected:** both merge-gate rows pass, and the pull request no longer shows as blocked.
+
+6. **Merge `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`,** once every check on it shows a green check and it no longer shows as blocked ([merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): scroll down to the bottom of the pull request; click the merge drop-down, select **Squash and merge**, and click **Squash and merge**; in the commit message box, accept the default message; if the operator is the pull request's author and the account has more than one verified email address, click the email address drop-down menu (shown only to the pull request's author) and select the address to use as the Git author email address; click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**, with the merge commit's short hash. Optionally, click **Delete branch** to delete `p2-5.2-revert-prompt-version`.
+
+**After the merge, check Argo CD and the summarizer** (read-only):
 
 ```bash
+kubectl -n argocd get application post-summarizer -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision}{"\n"}'
 kubectl -n post-summarizer rollout status deployment/post-summarizer --timeout=180s
 ```
 
-**Expected:** `deployment "post-summarizer" successfully rolled out`. KEDA may scale the summarizer to zero when the queue is empty; the rollout then completes with no pods, and the next message starts one with the earlier version.
+**Expected:** within a few minutes of the merge, the Application line reads, for example, `Synced Healthy 4b7e19d0…`, with the revision starting with the merge commit's short hash from step 6; then `deployment "post-summarizer" successfully rolled out`. KEDA may scale the summarizer to zero when the queue is empty; the rollout then completes with no pods, and the next message starts one with the earlier version. Then add the **Verified** comment on the pull request, naming the Application at the merge commit and the Check 3 query showing `<good-version>` on new summaries.
 
-**Fix 3. Re-summarize the affected posts.** **Risk:** low: each post is summarized again with the restored version, and the earlier summary is replaced only when the new one passes the guardrails. **Reversible:** yes, by running it again. **Git change.** Set the re-summarize Job's value in the summarizer's values to the bad version, which renders the chart's Job template (step 2.4):
+**Fix 3. Re-summarize the affected posts.** **Risk:** low: each post is summarized again with the restored version, and the earlier summary is replaced only when the new one passes the guardrails. **Reversible:** yes, by running it again. **Git change.** The change sets the re-summarize Job's value in the summarizer's values to the bad version, which renders the chart's Job template (step 2.4):
 
 ```yaml
 resummarize:
@@ -136,14 +239,108 @@ or `--model <bad-model>` in its place. The command:
 - sends `{"post_id": <id>}` for each to the summary queue, ten to a call, with the key of the sender `rl-onprem-post-requeue` (step 1.2's decision 7, **PENDING**); the summarizer then rewrites each summary as for a new post;
 - logs `<n> published posts have a summary with prompt version '<bad-version>'` (or `model '<bad-model>'`), then `queued <n> posts for a new summary`, and exits 0; it exits 1, with an `ERROR` line naming the cause, when WordPress refuses the user, a credential file is missing or SQS refuses a message, and 2 on bad arguments.
 
-Its settings come from the Job's environment: `WORDPRESS_URL` (WordPress's in-cluster URL), `WORDPRESS_USER` (default `rl-summarizer`), `SUMMARY_QUEUE_URL`, `AWS_REGION` (default `us-east-1`), and the files mounted from the Job's Secrets, `WORDPRESS_APPLICATION_PASSWORD_FILE`, `REQUEUE_ACCESS_KEY_ID_FILE` and `REQUEUE_SECRET_ACCESS_KEY_FILE`; credentials are read only from those files. With `--dry-run` it lists the matching post IDs, one per line, and sends nothing. Open the pull request, have it approved when an agent opened it, and merge it, as in Fix 1. **Expected:** the Job completes:
+Its settings come from the Job's environment: `WORDPRESS_URL` (WordPress's in-cluster URL), `WORDPRESS_USER` (default `rl-summarizer`), `SUMMARY_QUEUE_URL`, `AWS_REGION` (default `us-east-1`), and the files mounted from the Job's Secrets, `WORDPRESS_APPLICATION_PASSWORD_FILE`, `REQUEUE_ACCESS_KEY_ID_FILE` and `REQUEUE_SECRET_ACCESS_KEY_FILE`; credentials are read only from those files. With `--dry-run` it lists the matching post IDs, one per line, and sends nothing.
 
-```bash
-kubectl -n post-summarizer wait --for=condition=complete job -l app.kubernetes.io/component=resummarize --timeout=600s
-kubectl -n post-summarizer logs -l app.kubernetes.io/component=resummarize --tail=5
-```
+`<values-file>` below is the summarizer's values file in `russetleaf-gitops`. It is not known yet: on 2026-12-31 no file on `main` in `russetleaf-gitops` named the summarizer, and step 2.4's build writes it ([Gaps closed at the first drill](#gaps-closed-at-the-first-drill)); until then this fix cannot be run as written.
 
-**Expected:** `condition met`, then the last line `INFO russetleaf_llm_summarizer.requeue: queued <n> posts for a new summary`, where `<n>` matches the number of summaries with the bad version in Check 3 (with no match, the last line is the count `0 published posts have a summary with ...`, and nothing is queued). After the queue drains (the LLM dashboard's queue depth back to 0), `wordpress_posts_without_summary` is 0, and the TraceQL query of Check 3 shows only `<good-version>` or `<good-model>` on the new summaries. Remove the `resummarize` value in a follow-up pull request, so the Job is not rendered again.
+1. **Check the clone** (read-only):
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops branch --show-current
+    git -C ~/GitHub/russetleaf-gitops status --short
+    ```
+
+    **Expected:** the name of the branch checked out, then no output from `status --short`. If `status --short` lists any file, stop: commit that work on its own branch, or bring it to whoever left it, and run this block again.
+
+2. **Make the branch.** The pull asks for a touch of the security key that holds the SSH key (no PIN):
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops switch main
+    git -C ~/GitHub/russetleaf-gitops pull --ff-only
+    git -C ~/GitHub/russetleaf-gitops switch -c p2-5.2-resummarize-posts
+    ```
+
+    **Expected:** `Switched to branch 'main'`; the pull's list of updated files, or `Already up to date.`; `Switched to a new branch 'p2-5.2-resummarize-posts'`.
+
+3. **Set the value:**
+
+    ```bash
+    vim ~/GitHub/russetleaf-gitops/<values-file>
+    ```
+
+    Add the `resummarize` block shown above at the top level of the file, with `<bad-version>` from Check 3 (or `model: <bad-model>` in place of `promptVersion`), and save with `:wq`. **Expected:** vim closes with no error.
+
+4. **Commit and push.** The commit asks for a touch of the security key that signs commits, and the push for a touch of the security key that holds the SSH key:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops diff
+    git -C ~/GitHub/russetleaf-gitops add <values-file>
+    git -C ~/GitHub/russetleaf-gitops commit -S -m "Re-summarize the posts written with <bad-version>"
+    git -C ~/GitHub/russetleaf-gitops push -u origin p2-5.2-resummarize-posts
+    ```
+
+    **Expected:** the diff adds only the `resummarize` block; a line `[p2-5.2-resummarize-posts <hash>] Re-summarize the posts written with <bad-version>` with `1 file changed`; then the push's output, for example:
+
+    ```text
+    remote: Create a pull request for 'p2-5.2-resummarize-posts' on GitHub by visiting:
+    remote:      https://github.com/russetleaf/russetleaf-gitops/pull/new/p2-5.2-resummarize-posts
+     * [new branch]      p2-5.2-resummarize-posts -> p2-5.2-resummarize-posts
+    branch 'p2-5.2-resummarize-posts' set up to track 'origin/p2-5.2-resummarize-posts'.
+    ```
+
+5. **Open the pull request:** open `https://github.com/russetleaf/russetleaf-gitops/compare/main...p2-5.2-resummarize-posts`, signed in as the operator's personal GitHub account. **Expected:** the compare page, with **base:** `main` and **compare:** `p2-5.2-resummarize-posts`, and a diff that adds only the `resummarize` block to `<values-file>`. If the diff holds anything else, stop. Click **Create pull request**; type the title `Re-summarize the posts written with <bad-version>`; in the description, fill in **Summary** and **Links**, and in **Change** all seven fields:
+    - **Type:** `emergency`, followed by the incident thread's link (`normal` only when no incident is open).
+    - **Risk:** `low`: each post is summarized again with the restored version, and a summary is replaced only when the new one passes the guardrails.
+    - **Impact:** a burst of summarizer work and Bedrock spend for the affected posts; posts, security and privacy are unaffected.
+    - **Tested:** the required checks.
+    - **Rollback:** run it again; the Job is removed by the follow-up pull request (step 9).
+    - **Window:** `when merged`.
+    - **Verified:** left for the comment added after the Job completes (step 8).
+
+    For an emergency change, in the right sidebar, click **Labels**, then click `emergency`, and click outside the list to close it. Click **Create pull request**. **Expected:** the pull request's page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with its checks starting at the bottom. Note `<n>`.
+
+6. **Wait for the checks:** on `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, scroll down to the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check, `merge-gate / merge-gate` among them, since the check passes the operator's own pull request from a branch outside `agent/` (decision 8, answered A).
+    - **If the `merge-gate / merge-gate` row fails:** decision 8 applies only once `russetleaf-gitops`' `merge-gate` workflow runs the check with `--operator-prs pass`. If the pull request does not show as blocked, the ruleset `merge-gate` is not yet applied: go on to step 7. If it shows as blocked, follow the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#if-something-goes-wrong)'s "If something goes wrong": open `https://github.com/russetleaf/russetleaf-gitops`; under the repository name, click **Settings**; in the left sidebar, under **Code, planning, and automation**, click **Rules**, then **Rulesets** (follow the screen); click `merge-gate`; set the ruleset's status to **Disabled**; at the bottom of the page, click **Save changes**. **Expected:** `merge-gate`'s status icon is no longer green (its hover text gives it as disabled), and the pull request no longer shows as blocked. After the merge, set the status back to **Active** the same way (an on-screen label). **Expected:** the status icon is green, its hover text giving it as active. Record both changes in the incident thread.
+    - **If any other required check fails:** do not merge, and do not disable a ruleset to get past it. Click the pull request's **Checks** tab, click the failed check, and read its log; fix the branch with a new commit and push it with `git -C ~/GitHub/russetleaf-gitops push`, or, if the same check fails on `main`, go to [Escalation](#escalation).
+    - **If an agent opened the pull request** from an `agent/` branch in place of steps 1 to 5, approve its head commit (decision 7, answered A): open `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with `<n>` the number the agent reported; click the **Files changed** tab (the screen may label it **Files**) and read the diff, which adds only the `resummarize` block; click the green **Submit review** button; in the box that opens, leave the comment empty or type one (an on-screen check that it is optional); select **Approve**; click **Submit review** in that box. **Expected:** within a few minutes the `merge-gate-rerun / merge-gate-rerun` row passes, the `merge-gate / merge-gate` row passes on its re-run, and the pull request no longer shows as blocked. If it still shows as blocked with a failed `merge-gate / merge-gate` row, re-run it ([re-running workflows and jobs](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/re-running-workflows-and-jobs)): open `https://github.com/russetleaf/russetleaf-gitops/actions`; in the left sidebar, click the workflow `merge-gate`; click the name of the failed run for this pull request; in the upper-right corner, select the **Re-run jobs** drop-down menu and click **Re-run failed jobs**; in the dialog, leave **Enable debug logging** unselected; click **Re-run jobs**; wait for the run to finish (the failed row's **Details** link is an undocumented shortcut to the same run). **Expected:** the re-run passes. A run can be re-run only up to 30 days after its first run, at most 50 times, on the same commit; past 50, ask the agent to push a new, empty, signed commit (`git commit --allow-empty -S -m "Merge gate: new head commit, the old one past its 50 re-runs"`) and approve the new head commit as above. **Expected:** both merge-gate rows pass.
+
+7. **Merge `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`,** once every check on it shows a green check and it no longer shows as blocked ([merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): scroll down to the bottom of the pull request; click the merge drop-down, select **Squash and merge**, and click **Squash and merge**; in the commit message box, accept the default message; if the operator is the pull request's author and the account has more than one verified email address, click the email address drop-down menu (shown only to the pull request's author) and select the address to use as the Git author email address; click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**. Optionally, click **Delete branch** to delete `p2-5.2-resummarize-posts`.
+
+8. **Check the Job** (read-only):
+
+    ```bash
+    kubectl -n argocd get application post-summarizer -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision}{"\n"}'
+    kubectl -n post-summarizer wait --for=condition=complete job -l app.kubernetes.io/component=resummarize --timeout=600s
+    kubectl -n post-summarizer logs -l app.kubernetes.io/component=resummarize --tail=5
+    ```
+
+    **Expected:** the Application line reads, for example, `Synced Healthy 7a1d0c5e…`, with the revision starting with the merge commit's short hash; `job.batch/<job name> condition met`; then the log, whose last line gives the number of posts queued, for example `INFO russetleaf_llm_summarizer.requeue: queued 12 posts for a new summary`, where the number matches the number of summaries with the bad version in Check 3 (with no match, the last line is the count, for example `0 published posts have a summary with prompt version '<bad-version>'`, and nothing is queued). After the queue drains (the LLM dashboard's queue depth back to 0), `wordpress_posts_without_summary` is 0, and the TraceQL query of Check 3 shows only `<good-version>` or `<good-model>` on the new summaries. Add the **Verified** comment on the pull request, naming those results.
+
+9. **Remove the value,** so the Job is not rendered again: check the clone, branch, edit, commit and push:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops status --short
+    git -C ~/GitHub/russetleaf-gitops switch main
+    git -C ~/GitHub/russetleaf-gitops pull --ff-only
+    git -C ~/GitHub/russetleaf-gitops switch -c p2-5.2-remove-resummarize
+    ```
+
+    **Expected:** no output from `status --short` (if it lists any file, stop, as in step 1); `Switched to branch 'main'`; the pull's list of updated files; `Switched to a new branch 'p2-5.2-remove-resummarize'`. Then:
+
+    ```bash
+    vim ~/GitHub/russetleaf-gitops/<values-file>
+    ```
+
+    Delete the `resummarize` block and save with `:wq`. **Expected:** vim closes with no error. Then, with a touch of the signing key and of the SSH key:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops diff
+    git -C ~/GitHub/russetleaf-gitops add <values-file>
+    git -C ~/GitHub/russetleaf-gitops commit -S -m "Remove the re-summarize Job's value"
+    git -C ~/GitHub/russetleaf-gitops push -u origin p2-5.2-remove-resummarize
+    ```
+
+    **Expected:** the diff removes only the `resummarize` block; `1 file changed`; the push ends, for example, with `branch 'p2-5.2-remove-resummarize' set up to track 'origin/p2-5.2-remove-resummarize'.` Open `https://github.com/russetleaf/russetleaf-gitops/compare/main...p2-5.2-remove-resummarize`. **Expected:** **base:** `main`, **compare:** `p2-5.2-remove-resummarize`, and a diff that removes only the `resummarize` block. Click **Create pull request**; type the title `Remove the re-summarize Job's value`; fill in **Summary**, **Links** and the seven **Change** fields (**Type:** `normal`; **Risk:** `low`, it removes a Job that has finished; **Impact:** none on posts, summaries, security or privacy; **Tested:** the required checks; **Rollback:** revert the merge commit, in about 15 minutes; **Window:** `when merged`; **Verified:** left for the comment after the merge); click **Create pull request**. **Expected:** the page opens at `https://github.com/russetleaf/russetleaf-gitops/pull/<m>`. Wait for its checks on that page, with the same handling of a failed row as step 6. **Expected:** every check shows a green check. Merge `https://github.com/russetleaf/russetleaf-gitops/pull/<m>`: at the bottom, click the merge drop-down, select **Squash and merge**, click **Squash and merge**, accept the default message in the commit message box, select the Git author email address in the email drop-down if it is shown (only to the author, with more than one verified address), and click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**; optionally click **Delete branch**. Then add the **Verified** comment once `kubectl -n argocd get application post-summarizer -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision}{"\n"}'` prints, for example, `Synced Healthy 2c8f4e7b…`, with the revision starting with this merge commit's short hash.
 
 ## Drill
 
@@ -169,7 +366,7 @@ In staging, with the [exercise program](../exercises.md)'s procedure, before thi
 
 ## Gaps closed at the first drill
 
-- The summarizer's values file (written here as under `apps/post-summarizer/`), the `resummarize` value's keys and the Job's labels come from step 2.4's build, not yet written.
+- The summarizer's values file (written here as under `apps/post-summarizer/`, and as `<values-file>` in Fix 3), the `resummarize` value's keys and the Job's labels come from step 2.4's build, not yet written: on 2026-12-31 no file on `main` in `russetleaf-gitops` (at `0fe40a0`) named the summarizer.
 - Whether a revert of the gateway's configuration alone restarts the gateway: true while `russetleaf-gitops` #116's `configMapGenerator` keeps its content-hash suffix; Fix 1's pod-age check and `rollout restart` cover a build that loses it (a Helm chart with no checksum annotation on the pod template, or the suffix turned off). The Deployment's name, `litellm`, is #116's.
 - The span name `save summary` and the attributes `prompt_version` and `model` come from step 5.2's tracing work.
 - The Application names `llm-gateway` and `post-summarizer`, and the Deployment names, are taken from the draft in `russetleaf-gitops` pull request #116 and the step 2.4 spec.
