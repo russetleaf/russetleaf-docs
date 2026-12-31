@@ -29,7 +29,7 @@ The window `work` has two panes on top, splitting the width about 55 to 45, and 
 
 - **Fullscreen and focus view are set for this launch only:** the environment variable `CLAUDE_CODE_NO_FLICKER=1` starts Claude Code in the fullscreen renderer, and `--settings '{"viewMode":"focus"}'` starts it in focus view, which "needs the fullscreen renderer" in the terminal. Neither changes `~/.claude/settings.json`. The console never switches renderers with `/tui fullscreen`, which Claude Code refuses while background work runs ("Cannot switch renderers while work is running in the background", on Claude Code's errors page); Part 2 uses only `/tui` with no argument, which, by the fullscreen page, prints "which renderer is active" and switches nothing.
 - **Pane 2 follows the session pane 1 starts:** the launcher gives Claude Code a new session ID with `--session-id` and passes the same ID, and the clone's path with `--repo`, to the conversation pane.
-- **Pane 4 needs the hooks branch:** `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, on the branch `agent/quiet-interface-hooks`; until that branch is merged (both branches wait for the operator's merge), pane 4 shows `no data yet`.
+- **Pane 4 needs the quiet-interface hooks:** `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, which the clone's `.claude/settings.json` runs on `Stop` and `SubagentStop`; without it, pane 4 shows `no data yet`.
 - **The settings stay on this session:** mouse mode, the pane titles on the top borders, and `remain-on-exit failed` (a pane whose command fails stays open with its error) are set on `rl-console` only, and `remain-on-exit on` on pane 5 alone, so quitting it with `q` leaves the pane to be started again; `~/.tmux.conf` and the other `tmux` sessions are left alone.
 - **The script** is [`scripts/workstation/rl-console.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/rl-console.sh); `--help` lists its options (`--no-attach`, `--dry-run`, `-C` or `--repo`, `--no-color` and `--verbose`). It checks that `tmux` and `claude` are on the `PATH` before it builds anything, since pane 1 is the session's first pane and a pane whose command fails at once would end the session.
 
@@ -39,6 +39,7 @@ Part 1 checks each of these:
 
 - The workstation set up with `setup-ubuntu.sh`, which installs `tmux`, `procps` (for `watch`), `python3` and Claude Code ([workstation setup](../plan.md#1-run-the-setup-script)).
 - The clone of `russetleaf-docs` at `~/GitHub/russetleaf-docs`, on `main` and up to date with `origin/main`.
+- The quiet-interface hooks installed in the clone: `tools/claude_tasks_hook.py`, run by the clone's `.claude/settings.json` on `Stop` and `SubagentStop`, which writes `background-tasks.json` for pane 4.
 - Claude Code signed in.
 - A terminal window at least 160 columns wide, maximized, so the five panes have room.
 
@@ -60,9 +61,10 @@ Part 1 checks each of these:
     git -C ~/GitHub/russetleaf-docs fetch origin
     git -C ~/GitHub/russetleaf-docs status --short --branch
     test -f ~/GitHub/russetleaf-docs/tools/claude_console.py && echo "console tool found"
+    grep -q claude_tasks_hook.py ~/GitHub/russetleaf-docs/.claude/settings.json && echo "tasks hook installed"
     ```
 
-    **Expected:** the first line of the status reads `## main...origin/main`, with no `[behind <n>]`, and `console tool found`. If the status says `behind`, run `git -C ~/GitHub/russetleaf-docs pull --ff-only` first.
+    **Expected:** the first line of the status reads `## main...origin/main`, with no `[behind <n>]`, then `console tool found` and `tasks hook installed`. If the status says `behind`, run `git -C ~/GitHub/russetleaf-docs pull --ff-only` first, then run the step again. If `tasks hook installed` is missing, the clone does not have the quiet-interface hooks: the console still opens, but pane 4 shows `no data yet`.
 
 3. Check the terminal's width and that the session does not exist yet:
 
@@ -89,7 +91,7 @@ Part 1 checks each of these:
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh
     ```
 
-    **Expected:** the terminal shows the `tmux` session with five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until Claude Code writes the session's transcript, then `== session <id> ==` (either may show at first). Pane 3 shows a `Pace:` line and a `Waiting approvals:` line at its top, then a `Decisions:` line and the ranked items. Pane 4 shows `Background work: no data yet` until the hooks branch is merged, and `Background work:` with the tasks after that. Pane 5 shows the top of `open-items.md` with a status line at its bottom that starts `q quits · prefix+z zooms`; the status line is cut to the pane's width, and the rest of it (the lines in view, the keys, the file's name and the time it was reloaded) shows when the pane is zoomed.
+    **Expected:** the terminal shows the `tmux` session with five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until Claude Code writes the session's transcript, then `== session <id> ==` (either may show at first). Pane 3 shows a `Pace:` line and a `Waiting approvals:` line at its top, then a `Decisions:` line and the ranked items. Pane 4 shows `Background work: no data yet` until Claude Code's first reply in this session or another, since `tools/claude_tasks_hook.py` writes `background-tasks.json` when a session or an agent stops; then `Background work:` with the tasks. Pane 5 shows the top of `open-items.md` with a status line at its bottom that starts `q quits · prefix+z zooms`; the status line is cut to the pane's width, and the rest of it (the lines in view, the keys, the file's name and the time it was reloaded) shows when the pane is zoomed.
 
 2. In pane 1, check the renderer: type `/tui` and press `Enter`.
 
@@ -161,7 +163,7 @@ Part 1 checks each of these:
 | A pane shows `Pane is dead` with an exit status | Its command failed (any status but 0), or pane 5 was quit (status 0); the error stays above that line. Select the pane, press `Ctrl+b`, then `:`, and run `respawn-pane` to start it again once the cause is fixed |
 | `/tui` names the classic renderer | `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` or `CLAUDE_CODE_NO_FLICKER=0` set in the shell starts the classic renderer even with `CLAUDE_CODE_NO_FLICKER=1` (the first row of the fullscreen page's table): unset it, end the console and open it again. In screen reader mode, Claude Code always uses the classic renderer ("In screen reader mode, Claude Code always uses the classic renderer", the fullscreen page) |
 | More flicker in pane 1 than outside `tmux` | Releases of `tmux` through the 3.6 series do not implement synchronized output, as Claude Code's fullscreen page says; Ubuntu 24.04 ships `tmux` 3.4 |
-| Pane 4 stays at `no data yet` | `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, on the branch `agent/quiet-interface-hooks`, which waits for the operator's merge; once merged, the file appears at the next stop of the session or of an agent, after Claude Code's first reply |
+| Pane 4 stays at `no data yet` | `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, at the next stop of a session or an agent, after Claude Code's first reply. If the file is still missing after a reply, check that the hook is installed (Part 1, step 2), and that `~/.local/state/russetleaf/background-tasks.json` exists with `ls -la ~/.local/state/russetleaf/` |
 
 ## References
 
