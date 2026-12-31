@@ -404,6 +404,15 @@ class AgentsAttentionTest(ConsoleTest):
         self.assertEqual(lines[0], 'Background work: 0 running, listed 1 min ago')
         self.assertEqual(lines[1], '- subagent reviewer [finished] Review')
 
+    def test_a_recent_needs_you_entry_shows_as_on_a_task(self):
+        stopped = dict(self.WAITING, id='f6', status='completed', ended_at=NOW - 120)
+        self.save_v2({'s': self.session([self.RUNNING], recent=[self.FAILED, stopped])})
+        lines = self.mod.agents_text(NOW, 80).splitlines()
+        self.assertEqual(lines[0], 'Background work: 1 running (1 prep), 1 needs you, 1 error, listed 1 min ago')
+        self.assertEqual(lines[1], '> subagent prep [NEEDS YOU] Push the branch')
+        self.assertEqual(lines[2], '    push waits for the SSH connection; ended 2 min ago')
+        self.assertEqual(lines[3], '> shell [ERROR] CI watch')
+
     def test_the_session_with_an_agent_waiting_comes_first(self):
         self.save_v2({'11111111-aaaa': self.session([self.RUNNING], saved_at=NOW - 30),
                       '22222222-bbbb': self.session([self.WAITING], saved_at=NOW - 600)})
@@ -541,6 +550,23 @@ class NotifyTest(ConsoleTest):
         self.write_state('open-items.md', '## Decisions\n\n1. None\n')
         self.mod.notify_check(NOW)
         self.assertEqual(self.sent(), [])
+
+    def test_needs_you_in_recent_notifies_once_and_a_move_from_tasks_is_not_new(self):
+        def write(tasks, recent):
+            self.write_state('background-tasks.json', {'version': 2, 'sessions': {
+                's1': {'saved_at': NOW, 'tasks': tasks, 'recent': recent}}})
+        entry = {'id': 'a1', 'type': 'subagent', 'description': 'Task a1', 'attention': 'needs_you',
+                 'attention_reason': 'a permission prompt'}
+        write([], [])
+        self.mod.notify_check(NOW)
+        write([entry], [])
+        self.mod.notify_check(NOW)
+        write([], [dict(entry, ended_at=NOW - 60)])
+        self.mod.notify_check(NOW)
+        write([], [dict(entry, ended_at=NOW - 60), dict(entry, id='b2', description='Task b2', ended_at=NOW - 30)])
+        self.mod.notify_check(NOW)
+        self.assertEqual([c[4] for c in self.sent()], ['Task a1 (a permission prompt)',
+                                                       'Task b2 (a permission prompt)'])
 
     def test_a_failed_notification_is_reported(self):
         self.decisions('Brief 300')

@@ -30,7 +30,8 @@ set -Eeuo pipefail
 #
 # --test starts pane 1 for a trial session that must not take over the coordinator's work:
 # --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor and
-# CLAUDE_CODE_DISABLE_CRON=1 (the scheduler off). Every project hook still runs.
+# CLAUDE_CODE_DISABLE_CRON=1 (the scheduler off), and RL_CONSOLE_TEST=1, by which the hooks
+# skip the coordinator's duties for this session. Every project hook still runs.
 #
 # This program is licensed under the terms of the GNU General Public License v3.0.
 
@@ -155,7 +156,8 @@ Available options:
   --test          Start Claude Code for a trial run: the Agent, CronCreate,
                   ScheduleWakeup, RemoteTrigger and Monitor tools are removed
                   (--disallowedTools) and the scheduler is off
-                  (CLAUDE_CODE_DISABLE_CRON=1); every project hook still runs
+                  (CLAUDE_CODE_DISABLE_CRON=1); RL_CONSOLE_TEST=1 makes the
+                  hooks skip the coordinator's duties; every project hook still runs
   --new           Start a new Claude Code session without asking
   --resume        Resume the last build's Claude Code session without asking
   -C|--repo PATH  The russetleaf-docs clone to work in (default: ~/GitHub/russetleaf-docs)
@@ -434,7 +436,7 @@ function build_session() {
 
   claude_cmd=(env CLAUDE_CODE_NO_FLICKER=1)
   if [[ "${test_mode}" == "true" ]]; then
-    claude_cmd+=(CLAUDE_CODE_DISABLE_CRON=1)
+    claude_cmd+=(CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1)
   fi
   # A resume keeps the session's ID (a new ID needs --fork-session); --settings and
   # --disallowedTools are passed again, since Claude Code does not restore them on resume

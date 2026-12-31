@@ -50,7 +50,8 @@ Subcommands:
                 Version 2 (the contract with the hook, I1-237) gives each task "attention": null,
                 "needs_you" or "error" and "attention_reason" (short text, never a command line),
                 and each session "recent": the tasks that ended failed or killed in the last 60
-                minutes, each with "attention": "error" (and "ended_at" when the hook gives it;
+                minutes, each with "attention": "error", and the agents that stopped while
+                marked "needs_you", shown as on a task (and "ended_at" when the hook gives it;
                 a recent task older than RECENT_SECONDS by it is left out, and one with no
                 attention shows as finished). The lines are sorted needs you first, then error,
                 then running; a needs-you or error line starts with ">" and its label in capitals,
@@ -75,7 +76,8 @@ Subcommands:
                 ssh_config keeps with ControlMaster, was running at the last check and is not now,
                 by `ssh -O check`, which "check[s] that the master process is running" (ssh(1))
                 and opens no connection); a new first item in open-items.md's Decisions section;
-                and a task in background-tasks.json (version 2) newly marked needs_you. Each new
+                and a task in background-tasks.json (version 2) newly marked needs_you, in flight or
+                in "recent". Each new
                 event sends one notify-send notification (critical for a usage stop and the SSH
                 connection, normal otherwise), only when pane 1 ("1 claude") is not the active
                 pane of the work window, that window is not the current one, or no client is
@@ -806,8 +808,11 @@ def first_decision():
     return items[0]
 
 
-def needs_you_tasks():
-    """{'<session>:<task id>': description} for each task that needs the operator (version 2)."""
+def needs_you_tasks(now):
+    """{'<session>:<task id>': description} for each task that needs the operator (version 2):
+    in flight, or in "recent" (an agent that stopped while marked needs_you, for RECENT_SECONDS
+    after it ended). The key is the same in both lists, so a task that moves from one to the
+    other is not new."""
     found = tasks_data(read_json(STATE_DIR / 'background-tasks.json'))
     if found is None:
         return {}
@@ -815,15 +820,16 @@ def needs_you_tasks():
     return {f'{session}:{task.get("id") or task.get("description")}':
             shorten(task.get('description') or task.get('id') or '', 120)
             + (f' ({shorten(task["attention_reason"], 120)})' if task.get('attention_reason') else '')
-            for session, _, tasks, _ in sessions for task in tasks
-            if attention_of(task, version) == 'needs_you'}
+            for session, _, tasks, recent in sessions
+            for _, state, task, _ in session_rows(tasks, recent, version, now)
+            if state == 'needs_you'}
 
 
 def current_events(now):
     """What the notifications are about, now: usage stops, the SSH state, the first decision and
     the agents that need the operator."""
     return {'usage_stops': usage_stops(now), 'ssh': ssh_state(), 'first_decision': first_decision(),
-            'needs_you': needs_you_tasks()}
+            'needs_you': needs_you_tasks(now)}
 
 
 def new_events(before, now_state):
