@@ -1,10 +1,10 @@
 # Phase 3 design: aws.russetleaf.dev on EKS
 
-**Phase 3** builds **aws.russetleaf.dev**: the same WordPress site on the full AWS production design (EKS with Karpenter, RDS for MariaDB behind RDS Proxy with IAM authentication, ElastiCache, CloudFront, ALB and AWS WAF), brought up only for demos, with an always-on CloudFront edge that shows an offline page the rest of the time. It needs Phase 1 and is optional. It is **independent of Phase 2**: aws.russetleaf.dev runs WordPress only. Posts seeded from russetleaf.dev keep the AI summaries Phase 2 generated there, but aws.russetleaf.dev generates none of its own, and the WordPress image's summary-queue plugin does nothing when no queue is configured.
+**Phase 3** builds **aws.russetleaf.dev**: the same WordPress site on the full AWS production design (EKS with Karpenter, RDS for MariaDB behind RDS Proxy with IAM authentication, ElastiCache, CloudFront, ALB and AWS WAF), brought up only for demos, with an always-on CloudFront edge that shows an offline page the rest of the time. It is optional, and it **starts after the whole of Phase 1 and after Phase 2** (the operator's decision, the [plan's decision log](plan.md#decision-log), 2026-12-29). It does not run Phase 2's pipeline: aws.russetleaf.dev runs WordPress only. Posts seeded from russetleaf.dev keep the AI summaries Phase 2 generated there, but aws.russetleaf.dev generates none of its own, and the WordPress image's summary-queue plugin does nothing when no queue is configured.
 
 - **Build plan:** [`plan.md`](plan.md)
 - **Decisions:** this phase's ADRs, in the `adr/` folder and listed in the [overview's index](../overview.md#architecture-decision-records)
-- **Builds on:** [Phase 1 design](../phase-1-russetleaf-dev/design.md) (and, optionally, [Phase 2](../phase-2-ai-mlops/design.md)); how the two sites compare is in the [overview](../overview.md#the-two-sites)
+- **Builds on:** [Phase 1 design](../phase-1-russetleaf-dev/design.md), and Phase 2's agent workspace ([Phase 2 step 1.1b](../phase-2-ai-mlops/plan.md#step-11b-agent-workspace-and-guardrails)), on which this phase's agents' workspace (step 0.3) builds; how the two sites compare is in the [overview](../overview.md#the-two-sites)
 
 ## Architecture
 
@@ -65,7 +65,7 @@ flowchart TB
 - **CloudFront** in front of both the site and the S3 media. In this project CloudFront is **always on** (it costs almost nothing idle), so it can show an offline page when the demo stack is down; see [aws.russetleaf.dev between demos](#awsrussetleafdev-between-demos).
 - **The ALB accepts only CloudFront traffic:** its security group allows only AWS's CloudFront origin-facing IP list, and a listener rule requires a secret header that CloudFront adds to every request.
 - **DNS and DNSSEC:** the site is a subdomain, `aws.russetleaf.dev`, whose Route 53 hosted zone is **delegated** from the russetleaf.dev zone at Cloudflare (NS records for `aws`); Route 53 DNSSEC signing (with a KMS key, about $1/month) signs the subdomain, and its DS record sits in the russetleaf.dev zone, which Cloudflare already signs ([ADR 3010](adr/3010-aws-site-on-a-subdomain.md)).
-- **AWS WAF in two places** ([ADR 3009](adr/3009-edge-waf-on-cloudfront-free-plan.md)): on **CloudFront**, through its flat-rate **Free plan** ($0), a web ACL with five rules (core rule set, known bad inputs, IP reputation, a `/wp-login.php` rate limit, `/xmlrpc.php` blocked) protects the edge around the clock; on the **ALB**, during demos only, the full web ACL adds the WordPress, PHP and SQL database rule groups, which the Free plan does not include.
+- **AWS WAF in two places** ([ADR 3009](adr/3009-edge-waf-on-cloudfront-free-plan.md)): on **CloudFront**, through its flat-rate **Free plan** ($0), a web ACL with five rules (core rule set, known bad inputs, IP reputation, a `/wp-login.php` rate limit, `/xmlrpc.php` blocked) protects the edge around the clock; on the **ALB**, during demos only, the full web ACL adds the WordPress, PHP and SQL database rule groups, which the Free plan does not include. In the edge web ACL, the core rule set's `SizeRestrictions_BODY` rule counts instead of blocking, so WordPress's admin can send request bodies over 8 KB through the edge (Phase 3 [step 1.2](../specs/phase-3/1.2-always-on-edge.md#decisions)'s decision 3, the [plan's decision log](plan.md#decision-log), 2026-12-29).
 
 ## Database access on AWS
 
@@ -73,15 +73,16 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  wp["WordPress pods"] -->|"IAM auth token over TLS"| proxy["RDS Proxy"] -->|"pooled connections,<br/>password from Secrets Manager"| rds[("RDS for MariaDB")]
+  wp["WordPress pods"] -->|"IAM auth token over TLS"| proxy["RDS Proxy"] -->|"pooled connections, IAM<br/>(if the step 1.6 spike passes; else<br/>a password from Secrets Manager)"| rds[("RDS for MariaDB")]
 ```
 
 - **WordPress has no database password.** On each new connection, a small **`db.php` drop-in** in the WordPress image creates a short-lived **IAM auth token** (valid 15 minutes) with the AWS SDK for PHP, using WordPress's **Pod Identity** role, and sends it in place of a password over **TLS**. Creating the token is a local signing step, not an AWS API call, and the drop-in reuses a token for several minutes.
 - **The IAM check happens at RDS Proxy.** The proxy is set to `iam_auth = REQUIRED` and `require_tls = true`. WordPress's role is allowed `rds-db:connect` on the proxy's `wordpress` user only.
-- **Behind the proxy, an ordinary database user.** The proxy logs in to RDS as `wordpress` with a password stored in **Secrets Manager**. OpenTofu sets it with an ephemeral random value through a write-only argument, so it never appears in OpenTofu state. Only the proxy's own IAM role (and the `db-setup` Job) can read it; no WordPress pod, person or Git repo ever holds it. It is **rotated automatically** by Secrets Manager's rotation for MariaDB (the proxy picks up the new value). See [ADR 3007](adr/3007-rds-mariadb-with-rds-proxy.md).
+- **Behind the proxy, end-to-end IAM if step 1.6's spike passes** (Phase 3 [step 1.6](../specs/phase-3/1.6-database-and-cache.md#decisions)'s decision 2: A, the [plan's decision log](plan.md#decision-log), 2026-12-29). The spike sets the proxy's default authentication scheme to IAM (`default_auth_scheme = "IAM_AUTH"`) and turns on IAM database authentication on the instance. If the proxy's own IAM login to the database works, the proxy logs in to RDS as `wordpress` with IAM, its role gets `rds-db:connect` on the instance's `wordpress` user instead of reading a secret, and there is no `wordpress` secret and no rotation; [ADR 3007](adr/3007-rds-mariadb-with-rds-proxy.md) gets an Update note once the test has passed.
+- **If that test fails, an ordinary database user behind the proxy.** The proxy logs in to RDS as `wordpress` with a password stored in **Secrets Manager**. OpenTofu sets it with an ephemeral random value through a write-only argument, so it never appears in OpenTofu state. Only the proxy's own IAM role (and the `db-setup` Job) can read it; no WordPress pod, person or Git repo ever holds it. It is **rotated automatically** by Secrets Manager's rotation for MariaDB (the proxy picks up the new value), through the rotation function that [improvement I1-176](../phase-1-russetleaf-dev/improvements.md) builds only in this case. See [ADR 3007](adr/3007-rds-mariadb-with-rds-proxy.md).
 - **Why a proxy, not IAM straight to RDS:** WordPress opens a new database connection on almost every page request. AWS recommends direct IAM database authentication only for apps making fewer than about 200 new connections per second, and each IAM-checked connection costs a little extra time. RDS Proxy keeps a pool of connections open to the database, so WordPress's connection churn hits the proxy, not the database. It also hides Multi-AZ failovers from WordPress: a failover takes seconds instead of waiting for DNS to change.
 - **The master (admin) user:** `manage_master_user_password = true`, so **RDS generates the master password, stores it in Secrets Manager and rotates it**. Nobody chooses or sees it. It is used only by the one-off database setup Job (below) and for break-glass admin work.
-- **Creating the `wordpress` user:** the RDS instance is in private subnets, so OpenTofu (running in GitHub Actions) cannot reach it. A small, idempotent **`db-setup` Job** in `overlays/aws` (an Argo CD PreSync hook) reads the master secret and the `wordpress` secret, then runs `CREATE USER IF NOT EXISTS` and `GRANT ... ON wordpress.*`. Its own Pod Identity role reads only those two secrets, a network policy limits it to the RDS endpoint, and Argo CD deletes it once it succeeds. Because the user lives in the database, it survives demo teardowns in the final snapshot; the Job only does real work on the very first demo.
+- **Creating the `wordpress` user:** the RDS instance is in private subnets, so OpenTofu (running in GitHub Actions) cannot reach it. A small, idempotent **`db-setup` Job** in `overlays/aws` (an Argo CD PreSync hook) reads the master secret (and the `wordpress` secret, if step 1.6's spike fails), connects **straight to the RDS instance over TLS, not through RDS Proxy**, so the master credential never sits on the proxy that every WordPress request passes (Phase 3 [step 1.6](../specs/phase-3/1.6-database-and-cache.md#decisions)'s decision 8: B, 2026-12-29), then runs `CREATE USER IF NOT EXISTS` (with the AWS authentication plugin if the spike passes) and `GRANT ... ON wordpress.*`. Its own Pod Identity role (`rl-aws-db-setup-secrets`) reads only those secrets; one security group rule admits the cluster's pods to the instance on TCP 3306 (boundary B16 in the [threat model](../security/threat-model.md)), a network policy limits the Job to the RDS endpoint, and Argo CD deletes it once it succeeds. Because the user lives in the database, it survives demo teardowns in the final snapshot; the Job only does real work on the very first demo.
 - **The seed Job** (seeding aws.russetleaf.dev from russetleaf.dev) connects the same way as WordPress: IAM token through the proxy, with `rds-db:connect` on its own Pod Identity role.
 
 ### Risk: confirm IAM tokens work from PHP first (with a fallback)
@@ -109,7 +110,7 @@ Switching between the two is an **overlay change** in `russetleaf-gitops` (`data
 | Repo | What changes |
 |---|---|
 | `russetleaf-wordpress` | The `db.php` drop-in (IAM token mode) and a chart setting **`database.auth`**, `password` (the default) or `iam`, plus the RDS CA certificate bundle for TLS |
-| `russetleaf-infra` | aws.russetleaf.dev: RDS Proxy (IAM required, TLS required), the `wordpress` secret and the proxy's role to read it, `manage_master_user_password`, `rds-db:connect` on the WordPress and seed-Job roles |
+| `russetleaf-infra` | aws.russetleaf.dev: RDS Proxy (IAM required, TLS required) and its login to the database (IAM, with `rds-db:connect` for the proxy's role, if step 1.6's spike passes; otherwise the `wordpress` secret and the proxy's role to read it), `manage_master_user_password`, `rds-db:connect` on the WordPress and seed-Job roles, the `db-setup` Job's role and its security group rule to the instance |
 | `russetleaf-gitops` `overlays/aws` | `database.auth: iam`, the proxy endpoint, the `db-setup` PreSync Job, CiliumNetworkPolicy allowing WordPress → the proxy endpoint (by DNS name) |
 | `russetleaf-gitops` `overlays/onprem`, `overlays/onprem-staging` | `database.auth: password`, pointing at the MariaDB Operator-generated Secret |
 | `russetleaf-gitops` `base/` | Unchanged, except that **no database credential source lives in the base**: each overlay supplies its own |
@@ -228,7 +229,7 @@ These are approximate prices for **`us-east-1`**, on demand unless noted, for a 
 | ACM certificates | public certificates | $0 |
 | SES | low email volume ($0.10 per 1,000) | <$1 |
 | Amazon SQS + EventBridge | Karpenter's interruption queue (within free tiers) | <$1 |
-| Route 53 Resolver DNS Firewall | One allow-list rule group on the VPC; queries at demo volume | <$1 |
+| Route 53 Resolver DNS Firewall | One rule group on the VPC: rules for AWS's managed malware and botnet domain lists in front of the named allow-list (Phase 3 [step 1.3](../specs/phase-3/1.3-network.md#decisions)'s decision 5: C; whether they block or only alert in the first demo is pending the operator), $0.60 per million inspected queries at demo volume | <$1 |
 | Argo Rollouts, Kyverno, Falco, Trivy Operator, OpenCost, Karpenter, Prometheus/Grafana | run on the existing worker nodes | $0 |
 | kube-bench | One Job per node pool, every demo (in `demo-up`) | $0 |
 | Loki log storage (S3) | 14-day retention, demo-hours volume | <$1 |
@@ -335,6 +336,7 @@ These parts of Phase 1's shared platform sections apply only to the EKS site.
     - WordPress may write to its S3 bucket and `rds-db:connect` as the `wordpress` user through RDS Proxy.
 - **No application database password on aws.russetleaf.dev:** WordPress logs in to RDS Proxy with IAM auth tokens; the master password is generated and rotated by RDS. On premises, MariaDB Operator generates and rotates the passwords. See [Database access and credentials](../phase-1-russetleaf-dev/design.md#database-access-and-credentials).
 - RDS in **private subnets**, with **TLS required by the server** (`require_secure_transport = ON`) on every connection, including RDS Proxy's and the `db-setup` Job's, and **encrypted with a customer-managed KMS key** ([ADR 1043](../phase-1-russetleaf-dev/adr/1043-database-encryption.md)).
+- ElastiCache for Valkey **encrypted at rest with the same key as RDS**, `alias/rl-aws-rds`, since the cache holds copies of the database's rows, and every secret of the demo stack with the customer managed key `alias/rl-aws-secrets` (Phase 3 [step 1.6](../specs/phase-3/1.6-database-and-cache.md#decisions)'s decisions 6: B and 7: B, 2026-12-29).
 
 ### Intrusion detection and prevention
 
@@ -346,7 +348,8 @@ These parts of Phase 1's shared platform sections apply only to the EKS site.
 The shared runbook ([ADR 1045](../phase-1-russetleaf-dev/adr/1045-container-forensics.md); the Phase 1 design's [Compromised containers](../phase-1-russetleaf-dev/design.md#compromised-containers)) gains an EKS section:
 
 - **Hold the stack:** annotate the node `karpenter.sh/do-not-disrupt: "true"` so consolidation leaves it alone, and set the **forensic hold** (a `ForensicHold=true` tag set by the `forensic-hold` workflow). While it is set, `demo-down` refuses to run and the safety net alerts without tearing down. A held stack still costs about $0.90 an hour, so the hold is released as soon as capture is done.
-- **More can be captured than on premises:** whole-node memory with **AVML** through **SSM Session Manager** (its policy attached to the node role only during an incident; on the Bottlerocket nodes decided in Phase 3 step 0.2, the session reaches Bottlerocket's control container, and AVML runs from its admin container, enabled for the incident), uploaded straight to the evidence bucket, and an **EBS snapshot** of the node's volume, tagged `ForensicHold=true`.
+- **More can be captured than on premises:** whole-node memory with **AVML** through **SSM Session Manager** (on the Bottlerocket nodes decided in Phase 3 step 0.2, the session reaches Bottlerocket's control container, which runs the SSM agent, and AVML runs from its admin container, enabled for the incident), uploaded straight to the evidence bucket, and an **EBS snapshot** of the node's volume, tagged `ForensicHold=true`.
+- **No Session Manager access day to day:** neither node role carries a Systems Manager policy, Karpenter's `rl-aws-karpenter-node` ([step 1.5](../specs/phase-3/1.5-karpenter-infrastructure.md#decisions)'s decision 3: A) nor the managed node group's `rl-aws-eks-node` ([step 1.4](../specs/phase-3/1.4-eks-cluster.md#decisions)'s decision 11: B), both answered on 2026-12-31. The managed node group keeps the control container on, so its SSM agent runs unregistered until it is permitted. Session Manager is opened only during an incident, through the break-glass permission set; whether by attaching the policy to the node's role or by swapping the suspect instance to a forensics-only instance profile is pending the operator ([step 5.1c](../specs/phase-3/5.1c-forensic-hold-and-forensics-drill-on-eks.md#decisions)'s decision 6).
 - **Isolate the node:** swap its security groups for an **isolation security group** with no rules, and turn on termination protection.
 - **Spot nodes** can be reclaimed with two minutes' warning, so memory is captured first.
 - **Logs already kept:** VPC flow logs and Resolver query logs in Log Archive, and EKS audit logs (1 year); the runbook records the time ranges.
@@ -372,7 +375,7 @@ Built and rehearsed in Phase 3 step 5.1c.
 - **Node autoscaling** with **Karpenter** instead of fixed managed node groups. A small managed node group runs Karpenter itself; Karpenter then creates EC2 nodes directly from a **NodePool**:
     - a **general pool** (spot and on-demand, several instance types) for the platform services, with **consolidation** to remove idle or underused nodes
     - a **dedicated pool `web` for WordPress**, tainted so only WordPress and the node agents run there (host pinning by sensitivity, NIST SP 800-190 §4.3.4; Phase 3 step 1.4 spec, decision 2: C, in place of EKS isolated pods, [ADR 1009](../phase-1-russetleaf-dev/adr/1009-gvisor-sandboxing.md))
-    - **spot interruption handling** through an SQS queue fed by EventBridge, so pods move before AWS reclaims a spot node
+    - **interruption handling** through an SQS queue fed by three EventBridge rules (spot interruption warnings, AWS Health scheduled changes, and instance state changes to terminating or stopping), so pods move before AWS reclaims a spot node or retires one for maintenance; instance status check failures need no rule, and no rebalance rule is built, since Karpenter does not act on rebalance recommendations (Phase 3 [step 1.5](../specs/phase-3/1.5-karpenter-infrastructure.md#decisions)'s decision 2: A, 2026-12-29)
 
 ### Encryption in transit
 
@@ -386,7 +389,7 @@ Built and rehearsed in Phase 3 step 5.1c.
 
 | Piece | What it does | Configuration |
 |---|---|---|
-| **EKS control plane** (AWS) | API server audit logs | **CloudWatch Logs** (short retention), plus a **subscription delivering them through Firehose** to the Log Archive account's Object Lock bucket for **1 year**; not duplicated into Loki |
+| **EKS control plane** (AWS) | API server audit logs | **CloudWatch Logs** (1-day retention), plus a **subscription delivering them through Firehose** to the Log Archive account's Object Lock bucket for **1 year**; the log group and the stream keep AWS-managed encryption, since the year-long record is the Log Archive copy (Phase 3 [step 1.4](../specs/phase-3/1.4-eks-cluster.md#decisions)'s decision 8: A, 2026-12-29); not duplicated into Loki |
 
 ### Slack channels
 
@@ -422,7 +425,7 @@ AWS has no separate staging: aws.russetleaf.dev is already temporary, its OpenTo
 
 | Layer | How updates arrive | How they are tested and rolled out | Cadence |
 |---|---|---|---|
-| **EKS** | Versions bumped in `russetleaf-infra/envs/aws`: cluster version, **pinned EKS add-on versions** (VPC CNI, CoreDNS, kube-proxy, EBS CSI, Pod Identity agent; Renovate cannot track these, so the monthly version-age workflow checks `aws eks describe-addon-versions` for the cluster version and opens a pull request when newer compatible versions exist), **pinned AMI version** in Karpenter's node class (Renovate-tracked), RDS and ElastiCache engine versions | The stack is rebuilt every demo, so there are no in-place upgrades; `demo-up` uses the new versions. RDS's MariaDB version is kept **matched to the on-premises MariaDB**, so backups restore cleanly | Before each demo; always in EKS **standard support** |
+| **EKS** | Versions bumped in `russetleaf-infra/envs/aws`: cluster version, **pinned EKS add-on versions** (VPC CNI, CoreDNS, kube-proxy, EBS CSI, Pod Identity agent; Renovate cannot track these, so the monthly version-age workflow checks `aws eks describe-addon-versions` for the cluster version and opens a pull request when newer compatible versions exist), **pinned Bottlerocket AMI version** in Karpenter's node class (Renovate-tracked) and the managed node group (Phase 3 [step 0.2](../specs/phase-3/0.2-decisions.md#decisions)'s decision 5: B), RDS and ElastiCache engine versions | The stack is rebuilt every demo, so there are no in-place upgrades; `demo-up` uses the new versions. RDS's MariaDB version is kept **matched to the on-premises MariaDB**, so backups restore cleanly | Before each demo; always in EKS **standard support** |
 
 ### Rollback
 
