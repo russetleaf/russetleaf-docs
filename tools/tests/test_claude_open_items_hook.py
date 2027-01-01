@@ -580,6 +580,19 @@ class StepTest(unittest.TestCase):
         self.assertIn(hook.SSH_REASON, reason)
 
 
+REC_PART = """
+### Recommendation: A, manual sync
+
+**Why:**
+
+- A bad commit never applies itself, and the quoted page shows automated sync stops after a failure.
+
+**Why not the others:**
+
+- **B, automatic sync with self-heal:** a bad commit applies itself within minutes.
+"""
+
+
 GOOD_BRIEF = """**Decision 1 of 2: CoreDNS sync mode**
 
 - **The problem:** DNS changes are risky.
@@ -587,7 +600,16 @@ GOOD_BRIEF = """**Decision 1 of 2: CoreDNS sync mode**
 - **Options:**
     - **A (recommended): manual sync.** Cost: none.
     - **B: automatic sync with self-heal.** Cost: none.
-- **Recommendation: A**, because a bad commit never applies itself.
+
+### Recommendation: A, manual sync
+
+**Why:**
+
+- A bad commit never applies itself, and the quoted page shows automated sync stops after a failure.
+
+**Why not the others:**
+
+- **B, automatic sync with self-heal:** a bad commit applies itself within minutes.
 
 ## Open items
 
@@ -627,8 +649,8 @@ class DecisionTest(unittest.TestCase):
         self.assertIn('options A and B', hook.decision_problems(text)[0])
 
     def test_missing_recommendation_refused(self):
-        text = GOOD_BRIEF.replace('- **Recommendation: A**, because a bad commit never applies itself.\n', '')
-        self.assertIn('"Recommendation"', hook.decision_problems(text)[0])
+        text = GOOD_BRIEF.replace(REC_PART, '')
+        self.assertIn('"Recommendation: <letter>', hook.decision_problems(text)[0])
 
     def test_quote_in_open_items_does_not_count(self):
         text = GOOD_BRIEF.replace(
@@ -638,10 +660,105 @@ class DecisionTest(unittest.TestCase):
         self.assertIn('quoted word for word', hook.decision_problems(text)[0])
 
     def test_decide_blocks_a_bad_brief(self):
-        text = GOOD_BRIEF.replace('- **Recommendation: A**, because a bad commit never applies itself.\n', '')
+        text = GOOD_BRIEF.replace(REC_PART, '')
         result = hook.decide({'last_assistant_message': text})
         self.assertEqual(result['decision'], 'block')
         self.assertIn('fixed form', result['reason'])
+
+
+THREE_OPTIONS = GOOD_BRIEF.replace(
+    '    - **B: automatic sync with self-heal.** Cost: none.\n',
+    '    - **B: automatic sync with self-heal.** Cost: none.\n'
+    '    - **C: automatic sync without self-heal.** Cost: none.\n').replace(
+    '- **B, automatic sync with self-heal:** a bad commit applies itself within minutes.\n',
+    '- **B, automatic sync with self-heal:** a bad commit applies itself within minutes.\n'
+    '- **C, automatic sync without self-heal:** the same risk, with drift left in place.\n')
+
+
+class RecommendationTest(unittest.TestCase):
+    """The Recommendation part of the decision-brief skill's skeleton (2027-01-01)."""
+
+    def test_full_brief_with_three_options_accepted(self):
+        self.assertEqual(hook.decision_problems(THREE_OPTIONS), [])
+        self.assertIsNone(hook.decide({'last_assistant_message': THREE_OPTIONS}))
+
+    def test_label_forms_accepted(self):
+        for line in ['**Recommendation:** A, manual sync', '- **Recommendation: Option A**',
+                     '## Recommendation: A', 'Recommendation: A (manual sync)']:
+            text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', line)
+            self.assertEqual(hook.decision_problems(text), [], line)
+
+    def test_recommendation_only_in_a_paragraph_refused(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync',
+                                  'Having weighed both, my recommendation is A, manual sync.')
+        problems = hook.decision_problems(text)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('"Recommendation: <letter>, <short name>" heading', problems[0])
+        self.assertIn('not a recommendation inside a paragraph', problems[0])
+        self.assertIn(hook.TEMPLATE, problems[0])
+
+    def test_recommendation_naming_no_listed_option_refused(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', '### Recommendation: D, other')
+        self.assertIn('naming one of the options (A, B)', hook.decision_problems(text)[0])
+
+    def test_lowercase_word_is_not_a_letter(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', '### Recommendation: a manual sync')
+        self.assertIn('"Recommendation: <letter>', hook.decision_problems(text)[0])
+
+    def test_missing_why_refused(self):
+        text = GOOD_BRIEF.replace('**Why:**\n\n- A bad commit never applies itself, and the quoted page '
+                                  'shows automated sync stops after a failure.\n\n', '')
+        problems = hook.decision_problems(text)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('"**Why:**" label with at least one bullet', problems[0])
+        self.assertNotIn('Why not the others:**" label', problems[0])
+
+    def test_why_without_a_bullet_refused(self):
+        text = GOOD_BRIEF.replace('- A bad commit never applies itself, and the quoted page',
+                                  'A bad commit never applies itself, and the quoted page')
+        self.assertIn('"**Why:**" label with at least one bullet', hook.decision_problems(text)[0])
+
+    def test_missing_why_not_for_one_option_refused(self):
+        text = THREE_OPTIONS.replace(
+            '- **C, automatic sync without self-heal:** the same risk, with drift left in place.\n', '')
+        problems = hook.decision_problems(text)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('for option C, starting with its letter', problems[0])
+        self.assertNotIn('option B', problems[0])
+
+    def test_missing_why_not_label_refused(self):
+        text = GOOD_BRIEF.replace('**Why not the others:**\n\n', '')
+        self.assertIn('"**Why not the others:**" label with one line per option not chosen (B)',
+                      hook.decision_problems(text)[0])
+
+    def test_why_not_naming_the_letter_in_its_label_accepted(self):
+        text = GOOD_BRIEF.replace(
+            '**Why not the others:**\n\n- **B, automatic sync with self-heal:** a bad commit applies itself '
+            'within minutes.\n', '**Why not B:** a bad commit applies itself within minutes.\n')
+        self.assertEqual(hook.decision_problems(text), [])
+
+    def test_recommendation_without_a_brief_is_not_checked(self):
+        reply = ('Done. The reviewer\'s recommendation is to merge #1120 first.\n\n'
+                 'Recommendation: merge in order.\n\n' + END)
+        self.assertEqual(hook.decision_problems(reply), [])
+        self.assertEqual(hook.answer_problems(reply), [])
+
+    def test_decide_blocks_a_paragraph_recommendation(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', 'I recommend A.')
+        result = hook.decide({'last_assistant_message': text})
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn(hook.TEMPLATE, result['reason'])
+
+    def test_the_skill_example_passes(self):
+        path = os.path.join(os.path.dirname(__file__), '..', '..', hook.TEMPLATE)
+        with open(path, encoding='utf-8') as handle:
+            skill = handle.read()
+        example = skill.split('## Example', 1)[1].split('```text\n', 1)[1].split('```', 1)[0]
+        self.assertEqual(hook.decision_problems(example), [])
+
+    def test_no_second_block_in_a_row(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', 'I recommend A.')
+        self.assertIsNone(hook.decide({'last_assistant_message': text, 'stop_hook_active': True}))
 
 
 ANSWER_BRIEF = GOOD_BRIEF.replace('**Decision 1 of 2: CoreDNS sync mode**',
@@ -676,9 +793,9 @@ class ReplyAnswerTest(unittest.TestCase):
             self.assertNotEqual(hook.answer_problems(text + '\nReply: 4.7: A\n'), [], other)
 
     def test_incomplete_brief_refused(self):
-        text = ANSWER_BRIEF.replace('- **Recommendation: A**, because a bad commit never applies itself.\n', '')
+        text = ANSWER_BRIEF.replace(REC_PART, '')
         problems = hook.answer_problems(text + '\nReply: 4.7: A\n')
-        self.assertIn('lacks: a "Recommendation"', problems[0])
+        self.assertIn('lacks: a "Recommendation: <letter>', problems[0])
 
     def test_plain_heading_naming_the_step_accepted(self):
         text = ANSWER_BRIEF.replace('**Decision 1 of 1: Step 4.7, decision 11: CoreDNS sync mode**',
@@ -965,8 +1082,8 @@ class AgentTurnTest(unittest.TestCase):
         lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         result = self.decide(lines, 'Run ssh -T git@github.com now.')
         self.assertEqual(result['reason'], hook.SSH_REASON)
-        result = self.decide(lines, GOOD_BRIEF.split('**Recommendation')[0])
-        self.assertIn('a "Recommendation"', result['reason'])
+        result = self.decide(lines, GOOD_BRIEF.split('### Recommendation')[0])
+        self.assertIn('a "Recommendation: <letter>', result['reason'])
 
 
 if __name__ == '__main__':
