@@ -74,8 +74,15 @@ function setup_console() {
   TMUX_COUNT="${BATS_TEST_TMPDIR}/tmux.count"
   export REPO TMUX_LOG TMUX_COUNT
   stub claude "claude stub"
-  # Each command that creates a pane prints a new pane ID, %1, %2 and so on
-  stub_script tmux "printf '%s\\n' \"\$*\" >>\"\${TMUX_LOG}\"
+  # The stub logs each call without its leading "-L rl-console", the console's own server; a
+  # call that does not start with it is logged with "NOSOCKET " in front. Each command that
+  # creates a pane prints a new pane ID, %1, %2 and so on
+  stub_script tmux "if [ \"\$1\" = -L ] && [ \"\$2\" = rl-console ]; then
+  shift 2
+  printf '%s\\n' \"\$*\" >>\"\${TMUX_LOG}\"
+else
+  printf 'NOSOCKET %s\\n' \"\$*\" >>\"\${TMUX_LOG}\"
+fi
 case \"\$1\" in
   has-session) exit ${has} ;;
   new-session | split-window)
@@ -145,12 +152,23 @@ exit 0"
   [ "${#lines[@]}" -eq 2 ]
 }
 
-@test "inside tmux, an existing session is switched to" {
+@test "inside the console's own tmux server, an existing session is switched to" {
   setup_console 0
-  TMUX="/tmp/tmux-1000/default,1,0" run_isolated "${SCRIPT}" -C "${REPO}"
+  TMUX="/tmp/tmux-1000/rl-console,1,0" run_isolated "${SCRIPT}" -C "${REPO}"
   [ "${status}" -eq 0 ]
   run cat "${TMUX_LOG}"
   [ "${lines[1]}" = "switch-client -t =rl-console" ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+@test "inside another tmux server, the console is attached nested on its own server, with a warning" {
+  setup_console 0
+  TMUX="/tmp/tmux-1000/default,1,0" run_isolated "${SCRIPT}" -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"attaching nested"* ]]
+  run cat "${TMUX_LOG}"
+  [ "${lines[1]}" = "attach-session -t =rl-console" ]
+  [ "${#lines[@]}" -eq 2 ]
 }
 
 @test "--no-attach with an existing session does nothing but check it" {
@@ -161,36 +179,69 @@ exit 0"
   [ "${#lines[@]}" -eq 1 ]
 }
 
-@test "a new session is built in order: five panes, options on its own session, titles, shell window" {
+@test "a new session is built in order: its own server, vi keys, five panes, titles, panes 2 to 4 disabled, shell window" {
   setup_console
   run_isolated "${SCRIPT}" -C "${REPO}"
   [ "${status}" -eq 0 ]
   run cat "${TMUX_LOG}"
   [ "${lines[0]}" = "has-session -t =rl-console" ]
   [[ "${lines[1]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"}" ]]
-  [ "${lines[2]}" = "set-option -w -t =rl-console:work remain-on-exit failed" ]
-  [ "${lines[3]}" = "set-option -w -t =rl-console:work pane-border-status top" ]
-  [ "${lines[4]}" = "set-option -w -t =rl-console:work pane-border-format  #{@rl_title} " ]
-  [ "${lines[5]}" = "set-option -t =rl-console: mouse on" ]
-  [ "${lines[6]}" = "split-window -v -d -P -F #{pane_id} -l 40% -t %1 -c ${REPO} watch -t -n 10 python3 tools/claude_console.py decisions" ]
-  [[ "${lines[7]}" == "split-window -h -d -P -F #{pane_id} -l 45% -t %1 -c ${REPO} python3 tools/claude_console.py conversation --follow --repo ${REPO} --session "* ]]
-  [ "${lines[8]}" = "split-window -h -d -P -F #{pane_id} -l 67% -t %2 -c ${REPO} watch -c -t -n 5 python3 tools/claude_console.py agents --ansi --notify" ]
-  [ "${lines[9]}" = "split-window -h -d -P -F #{pane_id} -l 50% -t %4 -c ${REPO} python3 tools/claude_console.py openitems" ]
-  [ "${lines[10]}" = "set-option -p -t %5 remain-on-exit on" ]
-  [ "${lines[11]}" = "select-pane -t %1 -T 1 claude" ]
-  [ "${lines[12]}" = "set-option -p -t %1 @rl_title 1 claude" ]
-  [ "${lines[13]}" = "select-pane -t %3 -T 2 conversation" ]
-  [ "${lines[15]}" = "select-pane -t %2 -T 3 decisions, approvals and pace" ]
-  [ "${lines[17]}" = "select-pane -t %4 -T 4 agents" ]
-  [ "${lines[19]}" = "select-pane -t %5 -T 5 open items" ]
-  [ "${lines[21]}" = "new-window -d -t =rl-console: -n shell -c ${REPO}" ]
-  [ "${lines[22]}" = "select-window -t =rl-console:work" ]
-  [ "${lines[23]}" = "select-pane -t %1" ]
-  [ "${lines[24]}" = "attach-session -t =rl-console" ]
-  [ "${#lines[@]}" -eq 25 ]
-  # No global option is set, so ~/.tmux.conf and the other sessions are left alone
-  run grep -e ' -g' -e 'set-option -s' "${TMUX_LOG}"
-  [ "${status}" -ne 0 ]
+  [ "${lines[2]}" = "set-option -g mode-keys vi" ]
+  [ "${lines[3]}" = "set-option -g status-keys vi" ]
+  [ "${lines[4]}" = "set-option -s set-clipboard off" ]
+  [ "${lines[5]}" = "bind-key -T copy-mode-vi v send-keys -X begin-selection" ]
+  [ "${lines[6]}" = "bind-key -T copy-mode-vi y send-keys -X copy-pipe-and-cancel wl-copy" ]
+  [ "${lines[7]}" = "bind-key -T copy-mode-vi C-v send-keys -X rectangle-toggle" ]
+  [ "${lines[8]}" = "bind-key -T copy-mode-vi MouseDragEnd1Pane send-keys -X copy-pipe-and-cancel wl-copy" ]
+  [ "${lines[9]}" = "set-option -w -t =rl-console:work remain-on-exit failed" ]
+  [ "${lines[10]}" = "set-option -w -t =rl-console:work pane-border-status top" ]
+  [ "${lines[11]}" = "set-option -w -t =rl-console:work pane-border-format  #{@rl_title} " ]
+  [ "${lines[12]}" = "set-option -t =rl-console: mouse on" ]
+  [ "${lines[13]}" = "split-window -v -d -P -F #{pane_id} -l 40% -t %1 -c ${REPO} watch -t -n 10 python3 tools/claude_console.py decisions" ]
+  [[ "${lines[14]}" == "split-window -h -d -P -F #{pane_id} -l 45% -t %1 -c ${REPO} python3 tools/claude_console.py conversation --follow --repo ${REPO} --session "* ]]
+  [ "${lines[15]}" = "split-window -h -d -P -F #{pane_id} -l 67% -t %2 -c ${REPO} watch -c -t -n 5 python3 tools/claude_console.py agents --ansi --notify" ]
+  [ "${lines[16]}" = "split-window -h -d -P -F #{pane_id} -l 50% -t %4 -c ${REPO} python3 tools/claude_console.py openitems" ]
+  [ "${lines[17]}" = "set-option -p -t %5 remain-on-exit on" ]
+  [ "${lines[18]}" = "select-pane -t %1 -T 1 claude" ]
+  [ "${lines[19]}" = "set-option -p -t %1 @rl_title 1 claude" ]
+  [ "${lines[20]}" = "select-pane -t %3 -T 2 conversation" ]
+  [ "${lines[22]}" = "select-pane -t %2 -T 3 decisions, approvals and pace" ]
+  [ "${lines[24]}" = "select-pane -t %4 -T 4 agents" ]
+  [ "${lines[26]}" = "select-pane -t %5 -T 5 open items" ]
+  [ "${lines[28]}" = "select-pane -d -t %3" ]
+  [ "${lines[29]}" = "select-pane -d -t %2" ]
+  [ "${lines[30]}" = "select-pane -d -t %4" ]
+  [ "${lines[31]}" = "new-window -d -t =rl-console: -n shell -c ${REPO}" ]
+  [ "${lines[32]}" = "select-window -t =rl-console:work" ]
+  [ "${lines[33]}" = "select-pane -t %1" ]
+  [ "${lines[34]}" = "attach-session -t =rl-console" ]
+  [ "${#lines[@]}" -eq 35 ]
+}
+
+@test "every tmux call goes to the console's own server (-L rl-console), so its global options reach no other session" {
+  setup_console
+  run_isolated "${SCRIPT}" -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -c '^NOSOCKET ' "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "the check for an existing session and the attach go to the console's own server too" {
+  setup_console 0
+  run_isolated "${SCRIPT}" -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -c '^NOSOCKET ' "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "panes 2 to 4 take no input; pane 1, Claude Code, and pane 5, the viewer, are never disabled" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep '^select-pane -d ' "${TMUX_LOG}"
+  [ "${#lines[@]}" -eq 3 ]
+  [[ "${output}" != *"-t %1"* ]]
+  [[ "${output}" != *"-t %5"* ]]
 }
 
 @test "without --test, Claude Code is started with every tool and the scheduler on" {
@@ -242,10 +293,13 @@ exit 0"
   make_isolated_bin
   run_isolated "${SCRIPT}" --dry-run -C /nowhere
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"tmux new-session -d -P -F"* ]]
-  [[ "${output}" == *"tmux split-window -h -d -P -F"*"-t %agents"*"openitems"* ]]
-  [[ "${output}" == *"tmux set-option -w -t =rl-console:work remain-on-exit failed"* ]]
-  [[ "${output}" == *"tmux attach-session -t =rl-console"* ]]
+  [[ "${output}" == *"tmux -L rl-console new-session -d -P -F"* ]]
+  [[ "${output}" == *"tmux -L rl-console split-window -h -d -P -F"*"-t %agents"*"openitems"* ]]
+  [[ "${output}" == *"tmux -L rl-console set-option -w -t =rl-console:work remain-on-exit failed"* ]]
+  [[ "${output}" == *"tmux -L rl-console bind-key -T copy-mode-vi y send-keys -X copy-pipe-and-cancel wl-copy"* ]]
+  [[ "${output}" == *"tmux -L rl-console select-pane -d -t %agents"* ]]
+  [[ "${output}" != *"select-pane -d -t %items"* ]]
+  [[ "${output}" == *"tmux -L rl-console attach-session -t =rl-console"* ]]
   [[ "${output}" != *"has-session"* ]]
 }
 

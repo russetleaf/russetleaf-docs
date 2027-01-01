@@ -513,6 +513,13 @@ class NotifyTest(ConsoleTest):
         self.mod.notify_check(NOW)
         self.assertEqual(self.sent(), [])
 
+    def test_pane_1_is_looked_for_on_the_consoles_own_tmux_server(self):
+        self.mod.claude_pane_on_screen()
+        tmux = [c for c, _ in self.calls if c[0] == 'tmux']
+        self.assertEqual(len(tmux), 1)
+        self.assertEqual(tmux[0][1:5], ['-L', 'rl-console', 'list-panes', '-t'])
+        self.assertEqual(tmux[0][5], '=rl-console:work')
+
     def test_no_session_or_no_tmux_counts_as_not_on_screen(self):
         self.mod.run_quiet = lambda command, env=None: (None, '') if command[0] == 'tmux' else (0, '')
         self.assertFalse(self.mod.claude_pane_on_screen())

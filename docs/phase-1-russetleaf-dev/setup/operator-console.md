@@ -33,7 +33,9 @@ The window `work` has two panes on top, splitting the width about 55 to 45, and 
 - **Desktop notifications, only when pane 1 is not on screen:** after each drawing, pane 4 checks for four events and sends a desktop notification with `notify-send`, as the project's reminders do, for each new one: a usage stop (a window whose reading calls for it, by the same rule as the stop itself), the SSH connection to GitHub closing, a new first item in the **Decisions** section of `open-items.md`, and an agent newly marked `NEEDS YOU`. The usage stop is sent as critical, which GNOME keeps on screen until dismissed; the others are sent as normal, which GNOME shows for a few seconds and keeps in the notification list. The first item counts as new only when its marker (its ID, such as `0a1n.`, or its rank) or its headline changes: its bold title when it starts with one, otherwise its text before the first colon, comma, period, semicolon, dash or opening parenthesis, at most eight words; an edit to its estimate or to how long it has waited is not new. A notification is sent only when pane 1 is not the active pane of the window `work`, the window `shell` is current, or no terminal is attached; an event that happens while pane 1 is on screen is not sent, then or later. Each event notifies once: what was seen is kept in `~/.local/state/russetleaf/console-notified.json`, and the first check after that file is created sends nothing. The check runs in pane 4, so it starts and ends with the console and needs no process of its own.
 - **How the SSH check works:** the workstation's `~/.ssh/config` keeps one shared connection to GitHub open for 10 minutes after its last use (`ControlMaster auto`, `ControlPersist 10m`; [workstation YubiKey setup](workstation-yubikey.md)). Pane 4 runs `ssh -O check git@github.com`, which, by `ssh(1)`, asks the master process to "check that the master process is running"; it opens no connection and needs no touch of the security key. The notification is sent when the master was running at the last check and is not now, once for each closing. Since the master also ends 10 minutes after every burst of pushes, most closings need nothing: the console cannot see whether a push is waiting, so the notification is normal, not critical, and the operator opens the connection with `ssh -T git@github.com` only when a push waits (the reply that reports it says so).
 - **How the notification reaches the desktop from inside `tmux`:** `notify-send` talks to the desktop over the user's D-Bus session bus, named by `DBUS_SESSION_BUS_ADDRESS`. `tmux` gives its panes the environment of the shell that started the `tmux` server ("When the server is started, tmux copies the environment into the global environment", `tmux(1)`), so a server started from the desktop's terminal passes it on; when it is missing, the console names the session bus at `/run/user/<uid>/bus` (`$XDG_RUNTIME_DIR/bus`).
-- **The settings stay on this session:** mouse mode, the pane titles on the top borders, and `remain-on-exit failed` (a pane whose command fails stays open with its error) are set on `rl-console` only, and `remain-on-exit on` on pane 5 alone, so quitting it with `q` leaves the pane to be started again; `~/.tmux.conf` and the other `tmux` sessions are left alone.
+- **The console has its own `tmux` server:** every `tmux` command the script runs goes to the socket `rl-console` (`tmux -L rl-console`), so none of its options reach the operator's other `tmux` sessions, and `~/.tmux.conf` is left alone. For the same reason `tmux ls` does not list the console, and `tmux -L rl-console ls` does; every command in this guide that addresses the session carries `-L rl-console`. On that server the script sets vi keys only, the operator's rule (decision log, 2027-01-01): `mode-keys vi` and `status-keys vi`, and in copy mode `v` to begin a selection, `y` to copy it to the desktop's clipboard through `wl-copy`, `Ctrl+v` for a rectangle, and a mouse drag that copies through `wl-copy` too. `tmux`'s own `set-clipboard` is off, since GNOME Terminal ignores the escape sequence (OSC 52) it uses, as the console's second test run showed on January 1, 2027.
+- **Panes 2 to 4 take no typing:** the script disables their input (`select-pane -d`), so keys typed while one of them is active go nowhere, rather than into its program; copy mode still works in them. Pane 1, Claude Code, and pane 5, which scrolls with its own keys and the mouse wheel, take input.
+- **The other settings stay on this session:** mouse mode, the pane titles on the top borders, and `remain-on-exit failed` (a pane whose command fails stays open with its error) are set on `rl-console` only, and `remain-on-exit on` on pane 5 alone, so quitting it with `q` leaves the pane to be started again.
 - **The script** is [`scripts/workstation/rl-console.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/rl-console.sh); `--help` lists its options (`--no-attach`, `--dry-run`, `--test`, `--new`, `--resume`, `-C` or `--repo`, `--no-color` and `--verbose`). It checks that `tmux` and `claude` are on the `PATH` before it builds anything, since pane 1 is the session's first pane and a pane whose command fails at once would end the session.
 - **The layout comes back after a reboot or a killed session:** each build saves pane 1's Claude Code session ID for the next build of the same kind: a normal build's in `~/.local/state/russetleaf/console-resume`, a `--test` build's in `~/.local/state/russetleaf/console-resume-test`. The two are kept apart, so a `--test` build never replaces the coordinator's saved session, a normal build never resumes a trial conversation, and a `--test` build never resumes the coordinator's conversation with `RL_CONSOLE_TEST=1`. When no `rl-console` session exists, an ID of the same kind is saved and its transcript is still in Claude Code's project folder (`~/.claude/projects/<clone path, each character other than a letter or digit written as "-">/<id>.jsonl`; Claude Code removes transcripts after 30 days by default), the script asks `Resume the last console's Claude Code session <id>? [Y/n]`. `Enter` or `y` rebuilds the five panes with `claude --resume <id>` in pane 1 and pane 2 following the same ID; `n` starts a new session. Without a terminal to ask on, the default, resume, is taken. `--new` starts a new session without asking, and `--resume` resumes without asking, exiting with code 66 when there is nothing to resume. By Claude Code's CLI reference, `--resume` resumes "a specific session by ID or name", and the ID stays the same, since only `--fork-session` would "create a new session ID instead of reusing the original"; `--settings` and `--disallowedTools` are passed again, since Claude Code's sessions page lists both among the flags to pass again "because Claude Code doesn't restore them". The resumed session restores the permission mode the session was in ("Claude Code restores the permission mode the session was in", for `claude --resume <session-id>` from a terminal, with the exceptions the sessions page lists, such as `bypassPermissions`) and its session-scoped scheduled tasks ("Session-scoped scheduled tasks: restored, with exceptions"), so a one-shot resume job scheduled with `CronCreate` before the console ended can fire in the resumed session (not in a `--test` build, whose scheduler is off). It does not restore its background shells and monitors ("Background Bash and monitor tasks aren't restored", the sessions page). The ID saved is the one the console was built with, so after `/clear` in pane 1 (a new session), the next resume returns to the conversation before the `/clear`. Claude Code writes a session's transcript only once the session has a message, so after a build whose session got no message (such as `--new` followed by ending the console at once), the saved ID has no transcript, and the next `rl-console` starts a new session without asking.
 - **`--test` starts a trial session that cannot take over background work:** pane 1's Claude Code gets `--disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor`, so it cannot start a subagent, a monitor or a scheduled task, since by Claude Code's CLI reference "A bare tool name removes the matching tools from Claude's context", and `CLAUDE_CODE_DISABLE_CRON=1`, which, by Claude Code's scheduled-tasks page, disables "the scheduler entirely", and `RL_CONSOLE_TEST=1`, which marks the trial session for the hooks (the quiet-interface spec, `docs/specs/phase-1/quiet-interface.md`, "Contract with the console"). How the hooks handle that variable is pending the operator's decision (the quiet-interface spec's "Decision 6 of 7: the console test session's exemption", on the hooks' branch, pull request #1129): as built on the hooks' branch, it turns off the coordinator's duties, the usage stop included, in any session that sets it, so a stricter option may check the session against the file the build writes. Every build, of either kind, saves pane 1's session ID and, on a second line, `test=1` for a `--test` build or `test=0` otherwise, in `~/.local/state/russetleaf/console-session`, for the hooks; every project hook, the guard hook included, still runs.
@@ -75,7 +77,7 @@ Part 1 checks each of these:
 
     ```bash
     stty size
-    tmux has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
+    tmux -L rl-console has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
     ```
 
     **Expected:** two numbers, the terminal's rows then its columns, the columns at least `160`, and `no rl-console session`. If the columns are fewer, maximize the terminal window and run the step again. If it says `rl-console exists`, Part 2 attaches to it instead of building it, and Part 3 still applies.
@@ -86,11 +88,11 @@ Part 1 checks each of these:
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh --dry-run --no-attach
     ```
 
-    **Expected:** a line `==> Building the tmux session rl-console`, then lines that each start with `tmux`: one `new-session` whose command ends with `claude --session-id <id> --settings \{\"viewMode\":\"focus\"\}`, the `set-option` lines for the window, four `split-window`, one `set-option -p -t %items remain-on-exit on`, the title lines (`select-pane -T` and `set-option -p ... @rl_title`), one `new-window` named `shell`, one `select-window -t =rl-console:work` and one `select-pane -t %claude`; then the line `Session rl-console built (Claude Code session <id>, new).` Nothing is created, and no session ID is saved; a dry run asks no question and previews a resume only with `--resume`. With `--test` added, the `new-session` command starts `env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude` and ends with `--disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor`.
+    **Expected:** a line `==> Building the tmux session rl-console`, then lines that each start with `tmux -L rl-console`: one `new-session` whose command ends with `claude --session-id <id> --settings \{\"viewMode\":\"focus\"\}`, `set-option -g mode-keys vi`, `set-option -g status-keys vi`, `set-option -s set-clipboard off`, four `bind-key -T copy-mode-vi` lines (`v`, `y`, `C-v` and `MouseDragEnd1Pane`, the `y` and drag lines ending `copy-pipe-and-cancel wl-copy`), the `set-option` lines for the window, four `split-window`, one `set-option -p -t %items remain-on-exit on`, the title lines (`select-pane -T` and `set-option -p ... @rl_title`), three `select-pane -d` (for `%conversation`, `%decisions` and `%agents`), one `new-window` named `shell`, one `select-window -t =rl-console:work` and one `select-pane -t %claude`; then the line `Session rl-console built (Claude Code session <id>, new).` Nothing is created, and no session ID is saved; a dry run asks no question and previews a resume only with `--resume`. With `--test` added, the `new-session` command starts `env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude` and ends with `--disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor`.
 
 ## Part 2: Open the console
 
-1. Open the console with a new Claude Code session (`--new` skips the question about resuming an earlier console's session, which Part 3, step 14, shows):
+1. Open the console with a new Claude Code session (`--new` skips the question about resuming an earlier console's session, which Part 3, step 13, shows):
 
     ```bash
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh --new
@@ -118,9 +120,9 @@ Part 1 checks each of these:
 
     **Expected:** the view moves to the end, back to the top, and down one page; the status line at the bottom shows the lines in view. A change to `open-items.md` reloads the pane within a second without moving the view.
 
-3. Scroll pane 2: turn the mouse wheel over it, or select it and press `Ctrl+b`, then `[` (copy mode), and press `Page Up` (the arrow keys move the cursor first and scroll only at the pane's edge).
+3. Scroll pane 2: turn the mouse wheel over it, or select it and press `Ctrl+b`, then `[` (copy mode), and press `Page Up`, `Ctrl+u` or `k` (the `vi` motions move the cursor first and scroll only at the pane's edge).
 
-    **Expected:** the earlier messages scroll into view, and a marker such as `[16/35]` shows at the pane's top right: `tmux`'s copy-mode position indicator, where the first number is how many lines the view is above the newest line and the second is how many lines of history the pane holds (`[%u/%u]` built from the scroll offset and the history size in `window-copy.c` of `tmux` 3.4); `[0/35]` is the bottom. Leave copy mode with `q`, which `tmux` 3.4 binds to leave copy mode in both key tables, `vi` and `emacs`; `Escape` leaves it only with `emacs` keys (with `vi` keys it clears the selection). The option `mode-keys` is `emacs` by default, "unless VISUAL or EDITOR contains vi" (`tmux(1)`).
+    **Expected:** the earlier messages scroll into view, and a marker such as `[16/35]` shows at the pane's top right: `tmux`'s copy-mode position indicator, where the first number is how many lines the view is above the newest line and the second is how many lines of history the pane holds (`[%u/%u]` built from the scroll offset and the history size in `window-copy.c` of `tmux` 3.4); `[0/35]` is the bottom. Leave copy mode with `q`; with `vi` keys, `Escape` clears the selection and stays in copy mode.
 
     **Expected:** the pane shows the newest lines again, and new messages as they arrive.
 
@@ -134,23 +136,24 @@ Part 1 checks each of these:
 
     **Expected:** the words appear there.
 
-6. Copy text out of another pane, such as pane 2: select pane 2, zoom it with `Ctrl+b`, then `z`, then hold `Shift` and drag over the text, and press `Ctrl+Shift+C`.
+6. Copy text out of another pane, such as pane 2, with `tmux`'s copy mode and `vi` keys, the only keys the
+    console sets: select pane 2, press `Ctrl+b`, then `[` (release `Ctrl` before `[`: `Ctrl+[` sends `Escape`
+    instead), move to the start of the text with the `vi` motions (`h`, `j`, `k`, `l`, `w`, `b`, `0`, `$`,
+    `Ctrl+u`, `Ctrl+d`), press `v` to begin the selection, move to its end (`$` for the end of the line, or any
+    motion), and press `y`.
 
-    **Expected:** the text is highlighted by the terminal itself, and `Ctrl+V` in a text editor pastes it. With `tmux`'s mouse mode on, a plain drag goes to `tmux`, so `Shift` hands the drag to GNOME Terminal ("If you are running an application in Terminal which accepts mouse input, you need to use the Shift modifier for the Terminal to catch the mouse input", GNOME Terminal's help, Text selection), and `Ctrl+Shift+C` copies ("The standard keyboard shortcuts, such as Ctrl+C, cannot be used to copy and paste text", GNOME Terminal's help, Copy and paste). Zoom first: the terminal does not know the pane borders, so a `Shift` selection in the five-pane layout takes the neighboring pane's text on the same rows. Press `Ctrl+b`, then `z`, to bring back the layout.
+    **Expected:** copy mode ends, and `Ctrl+V` in a text editor pastes the text: `y` runs `copy-pipe-and-cancel`
+    with `wl-copy`, which puts the selection on the desktop's clipboard. `Ctrl+v` in copy mode switches to a
+    rectangle selection, `Escape` clears the selection, and `q` leaves copy mode without copying. Dragging over
+    text with the mouse in panes 2 to 4 copies it the same way when the button is released.
 
-7. Copy with `tmux`'s copy mode instead, when the text is longer than the pane: select the pane, press `Ctrl+b`, then `[`, move to the start of the text with the arrow keys, press `Ctrl+Space` (or `Space` with `vi` keys) to begin the selection (`begin-selection`), move to its end, and press `Alt+w` (or `Enter` with `vi` keys) to copy it and leave copy mode (`copy-selection-and-cancel`, `tmux(1)`). The text is now in `tmux`'s paste buffer only: GNOME Terminal does not take the escape sequence (OSC 52) that `tmux`'s `set-clipboard` option uses to set the desktop's clipboard, so pass it to `wl-copy` from the window `shell` (`Ctrl+b`, then `n`):
+7. Paste into pane 1: copy a line of text from a browser or editor, click in pane 1's prompt, and press
+    `Ctrl+Shift+V`.
 
-    ```bash
-    tmux show-buffer | wl-copy
-    ```
+    **Expected:** the text appears in Claude Code's prompt, not yet sent. Panes 2 to 4 take no typing, so a paste
+    or keys typed there go nowhere.
 
-    **Expected:** no output; `Ctrl+V` in a text editor pastes the text (`show-buffer` displays "the contents of the specified buffer", the newest by default, `tmux(1)`). Press `Ctrl+b`, then `n`, to go back to the window `work`. Inside `tmux`, `Ctrl+b`, then `]`, pastes the same buffer into the active pane.
-
-8. Paste into pane 1: copy a line of text from a browser or editor, click in pane 1's prompt, and press `Ctrl+Shift+V`.
-
-    **Expected:** the text appears in Claude Code's prompt, not yet sent.
-
-9. Check that a notification reaches the desktop from inside `tmux`: press `Ctrl+b`, then `n`, to go to the window `shell`, and run:
+8. Check that a notification reaches the desktop from inside `tmux`: press `Ctrl+b`, then `n`, to go to the window `shell`, and run:
 
     ```bash
     python3 tools/claude_console.py notify --test
@@ -160,7 +163,7 @@ Part 1 checks each of these:
 
     **Expected:** the window `work` is back, with its five panes.
 
-10. Detach, leaving the console running: press `Ctrl+b`, then `d`.
+9. Detach, leaving the console running: press `Ctrl+b`, then `d`.
 
     **Expected:** the shell the console was opened from comes back, with the line `[detached (from session rl-console)]`. Run the script again to attach:
 
@@ -170,28 +173,28 @@ Part 1 checks each of these:
 
     **Expected:** the line `Session rl-console exists; attaching.`, then the five panes as they were, with Claude Code still running in pane 1.
 
-11. Start pane 5 again after quitting it with `q` (or `Ctrl+C`): select pane 5, press `Ctrl+b`, then `:`, type `respawn-pane` and press `Enter`.
+10. Start pane 5 again after quitting it with `q` (or `Ctrl+C`): select pane 5, press `Ctrl+b`, then `:`, type `respawn-pane` and press `Enter`.
 
     **Expected:** before the step, pane 5 shows `Pane is dead` with status 0; after it, the open-items list is back at its top.
 
-12. After `/clear` or a restart of Claude Code in pane 1, point pane 2 at the newest transcript: select pane 2, press `Ctrl+b`, then `:`, type `respawn-pane -k python3 tools/claude_console.py conversation --follow` and press `Enter`.
+11. After `/clear` or a restart of Claude Code in pane 1, point pane 2 at the newest transcript: select pane 2, press `Ctrl+b`, then `:`, type `respawn-pane -k python3 tools/claude_console.py conversation --follow` and press `Enter`.
 
     **Expected:** pane 2 starts again and shows `== session <id> ==` for the newest transcript of the clone; it then looks for a newer transcript every 10 seconds.
 
-13. End the console: in pane 1, type `/exit` and press `Enter`.
+12. End the console: in pane 1, type `/exit` and press `Enter`.
 
     **Expected:** Claude Code exits and pane 1 closes; the other four panes keep the session open, so the terminal stays in `tmux`. Press `Ctrl+b`, then `d`, to detach.
 
     **Expected:** the shell the console was opened from comes back with the line `[detached (from session rl-console)]`. In that shell, run:
 
     ```bash
-    tmux kill-session -t =rl-console
-    tmux has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
+    tmux -L rl-console kill-session -t =rl-console
+    tmux -L rl-console has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
     ```
 
     **Expected:** no output from the first command, and `no rl-console session` from the second.
 
-14. Bring the console back with its conversation, as after a reboot:
+13. Bring the console back with its conversation, as after a reboot:
 
     ```bash
     ~/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh
@@ -199,7 +202,7 @@ Part 1 checks each of these:
 
     **Expected:** the question `Resume the last console's Claude Code session <id>? [Y/n]`, with the ID of the session from Part 2. Press `Enter`.
 
-    **Expected:** the line `==> Building the tmux session rl-console`, then the five panes in their layout; pane 1 shows the conversation from Part 2 (Claude Code may first show a "Resume this conversation?" dialog for a long conversation after a break: choose **Resume**), and pane 2 shows `== session <id> ==` with the same ID and the messages from Part 2. End the console again as in step 13.
+    **Expected:** the line `==> Building the tmux session rl-console`, then the five panes in their layout; pane 1 shows the conversation from Part 2 (Claude Code may first show a "Resume this conversation?" dialog for a long conversation after a break: choose **Resume**), and pane 2 shows `== session <id> ==` with the same ID and the messages from Part 2. End the console again as in step 12.
 
 ## Daily use
 
@@ -219,15 +222,19 @@ Once Parts 1 to 3 are done, the console is used this way. `setup-ubuntu.sh` inst
 
 ### Every day
 
-- **Start:** run `rl-console`. It attaches to the console when it runs; when it does not (after a reboot or `tmux kill-session`), it asks whether to resume the last console's Claude Code session: press `Enter` to resume it with its layout, or `n` for a new session.
+- **Start:** run `rl-console`. It attaches to the console when it runs; when it does not (after a reboot or `tmux -L rl-console kill-session -t =rl-console`), it asks whether to resume the last console's Claude Code session: press `Enter` to resume it with its layout, or `n` for a new session.
 - **Zoom first:** select a pane by clicking it, then press `Ctrl+b`, then `z`, to give it the whole window; the same keys bring back the five panes. Most reading and typing is done zoomed: pane 1 zoomed to talk to Claude Code, pane 5 zoomed to read the open items, pane 2 zoomed to read the conversation.
-- **Read:** scroll pane 1 with the mouse wheel or `Page Up` and `Page Down`; pane 2 with the wheel or copy mode (`Ctrl+b`, then `[`; the `[n/m]` marker at the top right is the position, `q` leaves); pane 5 with the wheel, the arrows, `g` and `G`. Pane 4 lists the agents, those marked `NEEDS YOU` and `ERROR` first.
+- **Read:** scroll pane 1 with the mouse wheel or `Page Up` and `Page Down`; pane 2 with the wheel or copy mode (`Ctrl+b`, then `[`, then the `vi` motions; the `[n/m]` marker at the top right is the position, `q` leaves); pane 5 with the wheel, `j`, `k`, `g` and `G`. Pane 4 lists the agents, those marked `NEEDS YOU` and `ERROR` first. Panes 2 to 4 take no typing.
 - **Notifications:** while pane 1 is not on screen (another pane active, the window `shell` current, or the terminal detached), a desktop notification announces a usage stop, a closed SSH connection, a new first decision or an agent that needs the operator.
-- **Copy:** in pane 1, drag to select, and the text is on the desktop's clipboard when the button is released; in any other pane, zoom it, hold `Shift`, drag, and press `Ctrl+Shift+C`. For text longer than the pane, use copy mode and `tmux show-buffer | wl-copy` (Part 3, step 7).
+- **Copy:** in pane 1, drag to select, and the text is on the desktop's clipboard when the button is released.
+  In any other pane, use copy mode with `vi` keys (Part 3, step 6): `Ctrl+b`, then `[` (not `Ctrl+[`, which
+  sends `Escape`), move with the motions, `v` to begin, `$` or any motion to extend, `y` to copy to the
+  clipboard, `Ctrl+v` for a rectangle, `q` to leave; or drag over the text in panes 2 to 4.
 - **Paste:** `Ctrl+Shift+V` in pane 1's prompt.
 - **Larger text:** `Ctrl++` and `Ctrl+-` change the text size of one GNOME Terminal window, and `Ctrl+0` restores it. For every new window, set the size in the profile: open the menu button at the top right of GNOME Terminal, select **Preferences**, select the profile under **Profiles**, select **Text**, select **Custom font**, click the button next to it and set the size (GNOME Terminal's help, Change font and style). `tmux` cannot change the terminal's font, so a zoomed pane keeps the window's size of text (improvement I1-241, pending the operator).
 - **Detach:** `Ctrl+b`, then `d`; the console keeps running, and `rl-console` attaches again.
-- **End:** `/exit` in pane 1, `Ctrl+b`, then `d`, then `tmux kill-session -t =rl-console` (Part 3, step 13).
+- **End:** `/exit` in pane 1, `Ctrl+b`, then `d`, then `tmux -L rl-console kill-session -t =rl-console` (Part 3, step 12).
+- **List the console:** `tmux -L rl-console ls`; plain `tmux ls` lists only the default server's sessions.
 
 ## If something goes wrong
 
@@ -239,7 +246,10 @@ Once Parts 1 to 3 are done, the console is used this way. `setup-ubuntu.sh` inst
 | `/tui` names the classic renderer | `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` or `CLAUDE_CODE_NO_FLICKER=0` set in the shell starts the classic renderer even with `CLAUDE_CODE_NO_FLICKER=1` (the first row of the fullscreen page's table): unset it, end the console and open it again. In screen reader mode, Claude Code always uses the classic renderer ("In screen reader mode, Claude Code always uses the classic renderer", the fullscreen page) |
 | More flicker in pane 1 than outside `tmux` | Releases of `tmux` through the 3.6 series do not implement synchronized output, as Claude Code's fullscreen page says; Ubuntu 24.04 ships `tmux` 3.4 |
 | Pane 4 stays at `no data yet` | `background-tasks.json` is written only by `tools/claude_tasks_hook.py`, at the next stop of a session or an agent, after Claude Code's first reply. If the file is still missing after a reply, check that the hook is installed (Part 1, step 2), and that `~/.local/state/russetleaf/background-tasks.json` exists with `ls -la ~/.local/state/russetleaf/` |
-| `notify --test` says the notification could not be sent, or pane 4's last line starts `Notifications:` | `notify-send` is missing or cannot reach the desktop's session bus. Check `command -v notify-send` (the package `libnotify-bin`, which `setup-ubuntu.sh` installs) and, in the window `shell`, `echo "${DBUS_SESSION_BUS_ADDRESS}"`, which names `unix:path=/run/user/<uid>/bus` on Ubuntu's desktop; if it names another address, the `tmux` server was started outside the desktop session: end the console, run `tmux kill-server` only when no other `tmux` session is needed, and open the console again from the desktop's terminal |
+| `notify --test` says the notification could not be sent, or pane 4's last line starts `Notifications:` | `notify-send` is missing or cannot reach the desktop's session bus. Check `command -v notify-send` (the package `libnotify-bin`, which `setup-ubuntu.sh` installs) and, in the window `shell`, `echo "${DBUS_SESSION_BUS_ADDRESS}"`, which names `unix:path=/run/user/<uid>/bus` on Ubuntu's desktop; if it names another address, the console's `tmux` server was started outside the desktop session: end the console, run `tmux -L rl-console kill-server` (the console's own server, which holds no other session), and open the console again from the desktop's terminal |
+| Keys typed in pane 2, 3 or 4 do nothing | By design: the script disables those panes' input (`select-pane -d`). Select pane 1 to type; copy mode (`Ctrl+b`, then `[`) still works in them |
+| `y` in copy mode copies nothing to the clipboard | `wl-copy` is missing (the package `wl-clipboard`, which `setup-ubuntu.sh` installs), or the console's `tmux` server has no `WAYLAND_DISPLAY`, when it was started outside the desktop session: check `tmux -L rl-console show-environment -g WAYLAND_DISPLAY`, then end the console, run `tmux -L rl-console kill-server` and open it again from the desktop's terminal |
+| `tmux ls` does not list the console | By design: the console runs on its own server; `tmux -L rl-console ls` lists it |
 | `rl-console.sh --resume` exits with code 66 | No session ID of the same kind is saved (`~/.local/state/russetleaf/console-resume` for a normal build, `console-resume-test` beside it for a `--test` build, since neither kind resumes the other's session), or Claude Code no longer holds its transcript (removed after 30 days by default, or never written, when the session got no message): run the script without `--resume` for a new session |
 | Pane 1 shows `No conversation found with session ID` after a resume | The transcript was removed between the script's check and Claude Code's start: end the console and run the script with `--new` |
 | No notification arrives for an event | Pane 1 was on screen when it happened, so it was not sent (by design), or the event was seen before; `~/.local/state/russetleaf/console-notified.json` holds what was seen |

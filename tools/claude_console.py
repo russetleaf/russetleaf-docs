@@ -7,8 +7,8 @@ and this tool draws the other four from the session transcript and the state fil
 ~/.local/state/russetleaf/ (quiet-interface decisions 1, 2 and 4, answered 2026-12-31). It makes
 no Claude call and reads no credential. It writes to its terminal, and only the notifier (agents
 --notify and notify, below) writes a file, console-notified.json, and starts processes: tmux
-list-panes, ssh -O check and notify-send, each with a 3-second timeout. Otherwise it starts no
-process of its own; pane 3 calls claude_usage.status_line() and claude_usage.current_presence(),
+-L rl-console list-panes (the console's own tmux server), ssh -O check and notify-send, each
+with a 3-second timeout. Otherwise it starts no process of its own; pane 3 calls claude_usage.status_line() and claude_usage.current_presence(),
 which read the usage record, its history, presence.toml and presence-override. current_presence()
 is called with no transcript, so tools/claude_presence.py's idle check returns before its one
 command (`gdbus call --session ... org.gnome.Mutter.IdleMonitor.GetIdletime`, 3-second timeout,
@@ -742,6 +742,8 @@ def open_items(args):
 # I1-238: a desktop notification for what needs the operator, sent only when pane 1 is not on
 # screen, after kmux's alerts, which skip "the alert when the work is already on your screen".
 CONSOLE_SESSION = 'rl-console'
+# The console's own tmux server (tmux -L), as rl-console.sh builds it
+CONSOLE_SOCKET = 'rl-console'
 CONSOLE_WINDOW = 'work'
 CLAUDE_PANE_TITLE = '1 claude'
 NOTIFIED_FILE = 'console-notified.json'
@@ -765,8 +767,9 @@ def run_quiet(command, env=None):
 def claude_pane_on_screen():
     """True when pane 1 of rl-console is the active pane of the work window, that window is the
     session's current window, and a client is attached; False otherwise (no tmux, no session,
-    no client)."""
-    code, out = run_quiet(['tmux', 'list-panes', '-t', f'={CONSOLE_SESSION}:{CONSOLE_WINDOW}', '-F',
+    no client). Asked of the console's own tmux server (tmux -L rl-console)."""
+    code, out = run_quiet(['tmux', '-L', CONSOLE_SOCKET, 'list-panes', '-t',
+                           f'={CONSOLE_SESSION}:{CONSOLE_WINDOW}', '-F',
                            '#{session_attached} #{window_active} #{pane_active} #{@rl_title}'])
     if code != 0:
         return False

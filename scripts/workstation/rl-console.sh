@@ -4,6 +4,8 @@ set -Eeuo pipefail
 
 # rl-console.sh
 #
+# This program is licensed under the terms of the GNU General Public License v3.0.
+#
 # Opens the operator's console: the tmux session rl-console, whose window "work" keeps the
 # conversation with Claude Code apart from the background work (quiet-interface decisions 1,
 # 2 and 4, answered 2026-12-31). Two panes on top, three on the bottom:
@@ -17,10 +19,18 @@ set -Eeuo pipefail
 #                   sends the desktop notifications when pane 1 is not on screen (--notify)
 #   5 open items    the whole of open-items.md, scrollable, reloading when it changes
 #
-# A second window, "shell", holds a spare shell. Mouse mode, the pane titles and remain-on-exit
-# failed are set on this session only (remain-on-exit on for pane 5, so q leaves it for
-# respawn-pane); ~/.tmux.conf is left alone. Claude Code must be on PATH first, since a first
-# pane that exits at once would end the session. A second run attaches and changes nothing.
+# A second window, "shell", holds a spare shell. The console runs on its own tmux server (socket
+# rl-console: every tmux call here is tmux -L rl-console), so its options never reach the
+# operator's other tmux sessions, and `tmux ls` does not list it (`tmux -L rl-console ls` does).
+# On that server it sets vi keys only (the operator's rule, 2027-01-01): mode-keys and
+# status-keys vi, and in copy-mode-vi v to begin a selection, y to copy it to the Wayland
+# clipboard with wl-copy, C-v for a rectangle, and a mouse drag copying with wl-copy too (GNOME
+# Terminal ignores OSC 52, so set-clipboard cannot reach the clipboard). Panes 2 to 4 take no
+# typing (select-pane -d); pane 1, Claude Code, and pane 5, the scrolling viewer, do. Mouse mode, the pane titles and
+# remain-on-exit failed are set on this session only (remain-on-exit on for pane 5, so q leaves
+# it for respawn-pane); ~/.tmux.conf is left alone. Claude Code must be on PATH first, since a
+# first pane that exits at once would end the session. A second run attaches and changes
+# nothing.
 #
 # With no rl-console session, when the last build's Claude Code session ID of the same kind
 # (a normal build's in console-resume, a --test build's in console-resume-test, both in the
@@ -36,8 +46,6 @@ set -Eeuo pipefail
 # for the hooks (how they treat it is pending the operator: quiet-interface Decision 6 of 7:
 # the console test session's exemption). Every project hook still runs. Each build writes
 # console-session, the session ID and "test=1" or "test=0", for the hooks.
-#
-# This program is licensed under the terms of the GNU General Public License v3.0.
 
 ########################################
 # Initialize constants, exit codes and global variables
@@ -56,7 +64,11 @@ function init_script() {
   readonly SCRIPT_DIR
   readonly SCRIPT_NAME="${0##*/}"
   readonly SESSION="rl-console"
+  # The console's own tmux server (tmux -L), kept apart from the operator's other sessions
+  readonly SOCKET="rl-console"
   readonly WINDOW="work"
+  # What y and a mouse drag in copy mode pipe the selection to: the Wayland clipboard
+  readonly COPY_COMMAND="wl-copy"
   readonly CONSOLE_TOOL="tools/claude_console.py"
   # The size the session is built at when no terminal gives one; tmux resizes the window to
   # the client when it attaches
@@ -218,9 +230,9 @@ function check_requirements() {
 }
 
 ########################################
-# Run a tmux command, or print it in a dry run
+# Run a tmux command on the console's own server (tmux -L rl-console), or print it in a dry run
 # Globals:
-#   dry_run (read)
+#   dry_run, SOCKET (read)
 # Arguments:
 #   $@ (required): tmux's arguments
 # Outputs:
@@ -228,12 +240,12 @@ function check_requirements() {
 ########################################
 function tmux_cmd() {
   if [[ "${dry_run}" == "true" ]]; then
-    printf 'tmux'
+    printf 'tmux -L %q' "${SOCKET}"
     printf ' %q' "$@"
     printf '\n'
     return 0
   fi
-  tmux "$@"
+  tmux -L "${SOCKET}" "$@"
 }
 
 ########################################
@@ -257,22 +269,55 @@ function tmux_pane() {
     pane_id="${placeholder}"
     return 0
   fi
-  pane_id="$(tmux "$@")"
+  pane_id="$(tmux -L "${SOCKET}" "$@")"
 }
 
 ########################################
-# Attach to the session: switch the client when already inside tmux
+# Attach to the session: switch the client when already inside the console's own server; inside
+# another tmux server, attach nested (with TMUX unset, which tmux requires), where that outer
+# tmux takes the first Ctrl+b
 # Globals:
-#   SESSION, TMUX (read)
+#   SESSION, SOCKET, TMUX, dry_run (read)
 # Arguments:
 #   None
 ########################################
 function attach_session() {
-  if [[ -n "${TMUX:-}" ]]; then
+  local socket_path="${TMUX:-}"
+
+  socket_path="${socket_path%%,*}"
+  if [[ -n "${socket_path}" && "${socket_path##*/}" == "${SOCKET}" ]]; then
     tmux_cmd switch-client -t "=${SESSION}"
+  elif [[ -n "${socket_path}" ]]; then
+    log_warn "Inside another tmux server: attaching nested; press Ctrl+b twice to reach the console's tmux."
+    if [[ "${dry_run}" == "true" ]]; then
+      tmux_cmd attach-session -t "=${SESSION}"
+    else
+      TMUX="" tmux -L "${SOCKET}" attach-session -t "=${SESSION}"
+    fi
   else
     tmux_cmd attach-session -t "=${SESSION}"
   fi
+}
+
+########################################
+# Set the console server's keys and copying: vi keys only (the operator's rule), copy mode's y
+# and a mouse drag copying to the Wayland clipboard with wl-copy. Server and global options are
+# safe here, since the server (tmux -L rl-console) holds only the console
+# Globals:
+#   COPY_COMMAND (read)
+# Arguments:
+#   None
+########################################
+function set_keys() {
+  tmux_cmd set-option -g mode-keys vi
+  tmux_cmd set-option -g status-keys vi
+  # GNOME Terminal ignores OSC 52, so tmux's own clipboard setting would reach no clipboard;
+  # copying goes through wl-copy alone
+  tmux_cmd set-option -s set-clipboard off
+  tmux_cmd bind-key -T copy-mode-vi v send-keys -X begin-selection
+  tmux_cmd bind-key -T copy-mode-vi y send-keys -X copy-pipe-and-cancel "${COPY_COMMAND}"
+  tmux_cmd bind-key -T copy-mode-vi C-v send-keys -X rectangle-toggle
+  tmux_cmd bind-key -T copy-mode-vi MouseDragEnd1Pane send-keys -X copy-pipe-and-cancel "${COPY_COMMAND}"
 }
 
 ########################################
@@ -482,7 +527,7 @@ function save_session_id() {
 ########################################
 function build_session() {
   local resume_id="${1:-}"
-  local session_id cols lines target claude bottom conversation agents items how
+  local session_id cols lines target claude bottom conversation agents items how pane
   local -a claude_cmd
 
   log_step "Building the tmux session ${SESSION}"
@@ -516,6 +561,7 @@ function build_session() {
   tmux_pane "%claude" new-session -d -P -F '#{pane_id}' -s "${SESSION}" -n "${WINDOW}" \
     -c "${repo}" -x "${cols}" -y "${lines}" "${claude_cmd[@]}"
   claude="${pane_id}"
+  set_keys
   # Set before the other panes start, so a pane whose command fails at once stays open
   tmux_cmd set-option -w -t "${target}" remain-on-exit failed
   tmux_cmd set-option -w -t "${target}" pane-border-status top
@@ -545,6 +591,12 @@ function build_session() {
   title_pane "${bottom}" "3 decisions, approvals and pace"
   title_pane "${agents}" "4 agents"
   title_pane "${items}" "5 open items"
+  # Panes 2 to 4 only show; keys typed while one is active go nowhere, rather than into its
+  # program (copy mode, prefix + [, still works in them). Pane 5 is a viewer that scrolls with
+  # its own keys and the mouse wheel, and pane 1 is Claude Code, so both take input
+  for pane in "${conversation}" "${bottom}" "${agents}"; do
+    tmux_cmd select-pane -d -t "${pane}"
+  done
 
   tmux_cmd new-window -d -t "=${SESSION}:" -n shell -c "${repo}"
   tmux_cmd select-window -t "${target}"
@@ -570,7 +622,7 @@ function main() {
   fi
 
   check_requirements
-  if [[ "${dry_run}" != "true" ]] && tmux has-session -t "=${SESSION}" 2>/dev/null; then
+  if [[ "${dry_run}" != "true" ]] && tmux -L "${SOCKET}" has-session -t "=${SESSION}" 2>/dev/null; then
     log_ok "Session ${SESSION} exists; attaching."
   else
     choose_session
