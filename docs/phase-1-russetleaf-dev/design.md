@@ -370,7 +370,7 @@ Detection (Falco, the audit alerts, GuardDuty, Hubble) says a container is compr
 | `russetleaf-infra` | **OpenTofu** source, plus the **plan** (`tofu show -json` output), which catches problems that only appear once variables and modules are resolved |
 | `russetleaf-gitops` | The **rendered Kubernetes manifests** for every overlay (the output of Helm and Kustomize, that is, exactly what Argo CD would apply), and the Helm values |
 | `russetleaf-wordpress` | The **Dockerfile**, the WordPress **Helm chart** |
-| All four | **GitHub Actions workflows**: actions not pinned to a commit, over-broad `permissions`, untrusted input used in scripts (script injection) |
+| All four | **GitHub Actions workflows**: top-level `write-all` permissions, untrusted input used in scripts (script injection), insecure commands turned on, secrets sent with `curl` ([Checkov's GitHub Actions policies](https://www.checkov.io/5.Policy%20Index/github_actions.html)); Checkov has no check that actions are pinned to a commit, which zizmor's [`unpinned-uses` audit](https://docs.zizmor.sh/audits/) checks |
 
 How it is run:
 
