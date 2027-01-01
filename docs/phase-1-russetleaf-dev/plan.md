@@ -894,15 +894,15 @@ Spec: [step 5.11 spec](../specs/phase-1/5.11-front-end-quality-gates.md) (draft;
 - **Restrict Image Registries:** `ghcr.io/<owner>/*` plus an explicit list of the upstream registries the platform charts use (include init and ephemeral containers)
 - **Disallow Latest Tag**
 - **Require Labels** (`app.kubernetes.io/name`, `app.kubernetes.io/part-of`, `env`), plus a **mutate** rule that adds `env` from the namespace
-- **Require Requests and Limits** (`require-pod-requests-limits`): CPU and memory requests and a memory limit; **no CPU limit required**
-- **Pod Security `baseline`** as the library's per-control policies (`pod-security-vpol/baseline`, 13 controls, among them Disallow Privileged Containers, host paths and host namespaces)
+- **Require Requests and Limits** (object `require-requests-limits`, folder `require-pod-requests-limits`): CPU and memory requests and a memory limit; **no CPU limit required**
+- **Pod Security `baseline`** as the library's per-control policies (`pod-security-vpol/baseline`, 12 controls, among them Disallow Privileged Containers, host paths and host namespaces)
 - **Restrict Seccomp (Strict):** every container must use `seccompProfile: RuntimeDefault` (exceptions only for third-party components that genuinely need another profile)
 - **Require Run As Non-Root**
 - **Require Read-Only Root Filesystem**
 - **Require Pod Probes** (`require-probes`; readiness and liveness on long-running workloads)
-- **Restrict NodePort Services** (`restrict-node-port`), plus blocking `LoadBalancer` Services
+- **Restrict NodePort Services** (object `restrict-nodeport`, folder `restrict-node-port`), plus blocking `LoadBalancer` Services
 - **Unique Ingress Host and Path** (`unique-ingress-paths`), plus a matching rule for `HTTPRoute` hostnames on premises ([ADR 1044](adr/1044-cilium-gateway-api.md))
-- **Disallow Secrets from Env Vars** (`disallow-secrets-from-env-vars`) and (if supported) a **`hostUsers: false`** requirement for application namespaces.
+- **Disallow Secrets from Env Vars** (object `secrets-not-from-env-vars`, folder `disallow-secrets-from-env-vars`) and (if supported) a **`hostUsers: false`** requirement for application namespaces.
 - **Mirrored third-party images:** a scheduled `mirror-images` workflow in `russetleaf-gitops` copying the critical upstream images by digest into GHCR (verifying publishers' signatures where they exist, then re-signing); the registry allow-list and image references point at the mirror.
 - **Pod Security Admission labels** on every namespace (`restricted` for application namespaces; `baseline` for platform services; `privileged` only for Cilium, Falco, Alloy and the storage provisioner, and kube-bench's short-lived Jobs from step 7.2), set in each namespace's manifest with **`enforce-version` pinned** to the cluster's Kubernetes minor version (bumped deliberately during upgrades), and a Kyverno rule requiring the labels.
 - **Kyverno's Pod Security `restricted` per-control policies** (`pod-security-vpol/restricted`, 7 controls) for application namespaces (alongside PSA), and a **mutate rule turning off service-account token mounting** by default (`automountServiceAccountToken: false`), with an allow-list for workloads that call the Kubernetes API (operators, Argo CD, External Secrets; KEDA in Phase 2).
