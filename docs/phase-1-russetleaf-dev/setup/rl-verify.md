@@ -39,7 +39,7 @@ Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No s
 - **If `~/.codex` exists or `codex` is installed,** stop: an earlier sign-in may have left a `~/.codex/auth.json` ("If you use file-based storage, treat `~/.codex/auth.json` like a password: it contains access tokens.", [Authentication](https://learn.chatgpt.com/docs/auth)), and this sign-in must be kept apart from any other. Report it before going on.
 - **If the Secret Service is not running,** stop: the `keyring` store of Step 19 "fails if it is unavailable".
 - **If a variable name is printed,** stop: it would change which credentials or folder Codex uses.
-- **If it prints `bwrap: not installed`,** install `bubblewrap`, which Codex's sandbox needs on Linux ("On **Linux and WSL2**, install `bubblewrap` with your package manager first.", [Sandboxing](https://learn.chatgpt.com/docs/sandboxing)), in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`:
+- **If it prints `bwrap: not installed`,** install `bubblewrap`, which OpenAI's page recommends for Codex's sandbox on Linux ("On **Linux and WSL2**, install `bubblewrap` with your package manager first."; without it, "Codex falls back to a bundled helper", which "requires support for unprivileged user namespace creation", [Sandboxing](https://learn.chatgpt.com/docs/sandboxing)), in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`:
 
     ```bash
     sudo apt install bubblewrap
@@ -190,7 +190,7 @@ Expected: the credit balance is 0, and automatic reload is off (no minimum balan
 
 Sources: [Codex CLI](https://learn.chatgpt.com/docs/cli); the [openai/codex repository](https://github.com/openai/codex) (Apache-2.0): "Each GitHub Release contains many executables"; for Linux x86_64, `codex-x86_64-unknown-linux-musl.tar.gz`, "so you likely want to rename it to `codex` after extracting it"; GitHub's [Linking to releases](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases), for the address of the latest release's asset, ending in "/releases/latest/download/asset-name.zip"; [Authentication, Credential storage](https://learn.chatgpt.com/docs/auth): `cli_auth_credentials_store`, one of `file | keyring | auto | ephemeral`; `keyring` "stores credentials in your operating system credential store and fails if it is unavailable"; `auto` "uses the OS credential store when available, otherwise falls back to `auth.json`"; [Configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference): "Control where the CLI stores cached credentials.", in `~/.codex/config.toml`.
 
-The workstation has no Node.js, so the npm package is not used; the release binary is installed into `~/.local/bin`. OpenAI's install script (`curl -fsSL https://chatgpt.com/codex/install.sh | sh`) is not used, since it runs unreviewed code as the operator. The download is checked only by HTTPS from `github.com/openai/codex`; no documented signature check exists for the release archives. The download uses `curl`, not the GitHub CLI, since the operator's own account holds no GitHub CLI sign-in ([agent merge gate setup guide](agent-merge-gate.md)).
+The workstation has no Node.js, so the npm package is not used; the release binary is installed into `~/.local/bin`. OpenAI's install script (`curl -fsSL https://chatgpt.com/codex/install.sh | sh`) is not used, since it runs unreviewed code as the operator. A Sigstore bundle (`codex-x86_64-unknown-linux-musl.sigstore`) is published with the release, but OpenAI documents no way to check it (no signing identity to verify against), so the download is checked only by HTTPS from `github.com/openai/codex`; verifying the bundle once OpenAI documents its identity is [improvement I1-255](../improvements.md). The download uses `curl`, not the GitHub CLI, since the operator's own account holds no GitHub CLI sign-in ([agent merge gate setup guide](agent-merge-gate.md)).
 
 **Step 18. Install the release binary.**
 
@@ -244,28 +244,47 @@ Expected: `~/.codex` holds `config.toml` and may hold other files Codex creates 
 
 ## Part 10: One test run
 
-Source: [Non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode): with `--json`, "`stdout` becomes a JSON Lines (JSONL) stream"; "Event types include `thread.started`, `turn.started`, `turn.completed`, `turn.failed`, `item.*`, and `error`."; the page's example `turn.completed` event has a `usage` object with `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_output_tokens`; "By default, `codex exec` runs in a read-only sandbox."; the same page documents the flag that lets `codex exec` run outside a Git repository, which Step 22 uses in an empty scratch folder; "Use `--ephemeral` when you don't want to persist session rollout files to disk."
+Source: [Non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode): with `--json`, "`stdout` becomes a JSON Lines (JSONL) stream"; "Event types include `thread.started`, `turn.started`, `turn.completed`, `turn.failed`, `item.*`, and `error`."; the page's example `turn.completed` event has a `usage` object with four counts, `input_tokens`, `cached_input_tokens`, `output_tokens` and `reasoning_output_tokens`, while the current release's source has a fifth, `cache_write_input_tokens`, so the documentation and the source differ ([`exec_events.rs` at `rust-v0.180.0`](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/exec/src/exec_events.rs)); "By default, `codex exec` runs in a read-only sandbox."; the same page documents the flag that lets `codex exec` run outside a Git repository, which Step 22 uses in an empty scratch folder; "Use `--ephemeral` when you don't want to persist session rollout files to disk."
 
-OpenAI does not document whether a run under a ChatGPT sign-in reports its token counts, and `rl-verify`'s ledger reads them from the `turn.completed` event (the spec's decision 5). This one run shows it, before the pilot.
+OpenAI does not document whether a run under a ChatGPT sign-in reports its token counts, and `rl-verify`'s ledger reads them from the `turn.completed` event (the spec's decision 5). The `usage` object is always present: the client starts it at zeros and adds only the counts the service reports, so a run whose counts are not reported shows all zeros, not a missing `usage` ([`event_processor_with_jsonl_output.rs` at `rust-v0.180.0`](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/exec/src/event_processor_with_jsonl_output.rs)). This one run shows the counts, before the pilot.
 
-**Step 22. Run one harmless prompt in an empty scratch folder.** It shows only the event types and the names of the usage fields, never the answer's content:
+**Step 22. Run one harmless prompt in an empty scratch folder.** It shows only the event types and the token counts, never the answer's content:
 
 ```bash
 d="$(mktemp -d)"
 cd "${d}" && codex exec --json --ephemeral --skip-git-repo-check 'Reply with the single word ok.' > "${d}/events.jsonl"; echo "exit: $?"
 jq -r '.type' "${d}/events.jsonl" | sort | uniq -c
-jq -c 'select(.type=="turn.completed") | .usage | keys' "${d}/events.jsonl"
+jq -c 'select(.type=="turn.completed") | .usage' "${d}/events.jsonl"
 cd && rm -rf "${d}"
 ```
 
 Expected:
 
-- No warning that `bwrap` is missing or that a user namespace cannot be created; if one shows, stop and record it (Ubuntu 24.04 may need the `bwrap-userns-restrict` AppArmor profile).
+- No warning that `bwrap` is missing or that a user namespace cannot be created. If Ubuntu 24.04 warns that the user namespace cannot be created, load the AppArmor profile OpenAI's page gives for it ("On Ubuntu 24.04, Codex may still warn that it can't create the needed user namespace", [Sandboxing](https://learn.chatgpt.com/docs/sandboxing)), in a block of its own; `sudo` asks first for a touch of the YubiKey, then for the workstation's login password from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    sudo apt install apparmor-profiles apparmor-utils
+    sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict
+    sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+    ```
+
+    Expected: each command ends without an error, and `apparmor_parser -r` loads the profile without a restart. Then run Step 22 again.
+
 - `exit: 0`.
 - A count of event types that includes `thread.started`, `turn.started`, one or more `item.completed` (or other `item.*`) and `1 turn.completed`, with no `turn.failed` and no `error`.
-- Then `["cached_input_tokens","input_tokens","output_tokens","reasoning_output_tokens"]`.
+- Then one line of token counts with five keys, `input_tokens`, `cached_input_tokens`, `cache_write_input_tokens`, `output_tokens` and `reasoning_output_tokens`, in which `input_tokens` and `output_tokens` are above 0; `input_tokens` is in the thousands, since it includes Codex's own system prompt. All zeros means the counts are not reported under the ChatGPT sign-in: see "If something goes wrong".
 
-The run draws on the plan's allowance, not on credits (Step 17's balance is 0). Back in **Settings → Usage** in ChatGPT, the allowance shows some use, and the credit balance is still 0. The result (the event counts and the usage keys) is recorded in the `rl-verify` spec's test-run task, through a pull request.
+**Step 23. Read the model the run asks for.** No JSON event names the model, so run the same prompt once without `--json` and keep only the `model:` line of the header that Codex prints on standard error:
+
+```bash
+d="$(mktemp -d)"
+cd "${d}" && codex exec --ephemeral --skip-git-repo-check 'Reply with the single word ok.' 2>&1 >/dev/null | grep -m1 '^model:'
+cd && rm -rf "${d}"
+```
+
+Expected: one line such as `model: <model-name>`. It names the model Codex requested, not proof of which model answered; record it with the result.
+
+The two runs draw on the plan's allowance, not on credits (Step 17's balance is 0). Back in **Settings → Usage** in ChatGPT, the allowance shows some use, and the credit balance is still 0. The result (the event counts, the token counts and the requested model) is recorded in the `rl-verify` spec's test-run task, through a pull request.
 
 ## Checks
 
@@ -277,11 +296,11 @@ The run draws on the plan's allowance, not on credits (Step 17's balance is 0). 
 - [ ] **Settings → Billing** shows Plus at $20 a month.
 - [ ] **Settings → Usage** shows a credit balance of 0 and automatic reload off (or not offered).
 - [ ] `codex login status` prints `Logged in using ChatGPT`, and `~/.codex/auth.json` does not exist.
-- [ ] The test run ends with one `turn.completed` event whose `usage` has the four token counts.
+- [ ] The test run ends with one `turn.completed` event whose `usage` has `input_tokens` and `output_tokens` above 0, and the requested model is recorded.
 
 ## If something goes wrong
 
-- **The test run's `turn.completed` has no `usage`, or the run fails with a usage limit on its first try:** stop. The pilot then moves to the OpenAI API with a key and a $20 hard limit (the spec's decision 5, option A; [improvement I1-253](../improvements.md)), and that path's steps are added to this guide, checked against OpenAI's pages by the verifier, before they are carried out. Leave the Plus plan in place until that switch is decided.
+- **The test run's `usage` is all zeros, or the run fails with a usage limit on its first try:** stop; `usage` is always present, so zeros mean the ChatGPT sign-in does not report the counts. The pilot then moves to the OpenAI API with a key and a $20 hard limit (the spec's decision 5, option A; [improvement I1-253](../improvements.md)), and that path's steps are added to this guide, checked against OpenAI's pages by the verifier, before they are carried out. Leave the Plus plan in place until that switch is decided.
 - **A sign-in succeeds without a security key (Step 14):** remove the passkeys and MFA methods, register them again from Step 11, and repeat Step 14. If it still succeeds without a key, stop: the account does not meet the project's rule of a security key on every account, which is a departure for the operator.
 - **`auth.json` is present after the sign-in (Step 21):** run `codex logout`, check `~/.codex/config.toml`, and sign in again from Step 20.
 - **The sign-in may have leaked** (a copy of `~/.codex` elsewhere, the keyring read by something other than `rl-verify`, or use on **Settings → Usage** that `rl-verify`'s ledger does not show): follow the [`rl-verify` credential compromise runbook](../../runbooks/rl-verify-key-compromise.md).
@@ -312,7 +331,9 @@ The run draws on the plan's allowance, not on credits (Step 17's balance is 0). 
 - OpenAI: ["Codex CLI"](https://learn.chatgpt.com/docs/cli), checked 2027-01-01
 - OpenAI: ["Configuration reference"](https://learn.chatgpt.com/docs/config-file/config-reference) (`cli_auth_credentials_store`, `forced_login_method`), checked 2027-01-01
 - OpenAI: ["Non-interactive mode"](https://learn.chatgpt.com/docs/non-interactive-mode) (`codex exec --json`, the `turn.completed` event), checked 2027-01-01
-- OpenAI: ["Sandboxing"](https://learn.chatgpt.com/docs/sandboxing) (`bubblewrap` on Linux), checked 2027-01-01
+- OpenAI: ["Sandboxing"](https://learn.chatgpt.com/docs/sandboxing) (`bubblewrap` on Linux, the bundled helper, the Ubuntu 24.04 AppArmor profile), checked 2027-01-01
+- OpenAI: ["Codex exec events source"](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/exec/src/exec_events.rs) (the file `codex-rs/exec/src/exec_events.rs` at `rust-v0.180.0`; the five `usage` keys, no event naming the model), checked 2027-01-01
+- OpenAI: ["Codex exec JSON output source"](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/exec/src/event_processor_with_jsonl_output.rs) (the file `codex-rs/exec/src/event_processor_with_jsonl_output.rs` at `rust-v0.180.0`; `usage` starts at zeros), checked 2027-01-01
 - OpenAI: ["Codex"](https://github.com/openai/codex), the repository's README (installation, license), checked 2027-01-01
 - OpenAI: ["Codex CLI login source"](https://raw.githubusercontent.com/openai/codex/main/codex-rs/cli/src/login.rs) (the file `codex-rs/cli/src/login.rs`; the messages of `codex login` and `codex login status`), checked 2027-01-01
 - OpenAI: ["ChatGPT pricing"](https://chatgpt.com/pricing), checked 2027-01-01
