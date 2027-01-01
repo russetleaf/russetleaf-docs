@@ -149,6 +149,7 @@ class AgentGhTest(unittest.TestCase):
                  ("pr", "merge", "12", "--squash"): {"pull_requests": "write",
                                                      "contents": "write"},
                  ("pr", "view", "12", "--json", "body"): {"pull_requests": "read"},
+                 ("pr", "diff", "12", "--name-only"): {"pull_requests": "read"},
                  ("pr", "list", "--state", "open"): {"pull_requests": "read"},
                  ("run", "list", "--branch", "agent/x"): {"actions": "read"},
                  ("run", "view", "123", "--log-failed"): {"actions": "read"},
@@ -164,12 +165,41 @@ class AgentGhTest(unittest.TestCase):
     def test_only_approach_d_and_the_reads_of_decision_10_are_run(self):
         self.assertEqual(set(ag.PERMISSIONS), {
             "pr create", "pr edit", "pr comment", "pr checks", "pr merge",
-            "pr view", "pr list", "run list", "run view", "issue list"})
+            "pr view", "pr diff", "pr list", "run list", "run view", "issue list"})
 
     def test_the_reads_of_decision_10_are_read_only(self):
-        for command in ("pr view", "pr list", "pr checks", "run list", "run view", "issue list"):
+        for command in ("pr view", "pr diff", "pr list", "pr checks", "run list", "run view",
+                        "issue list"):
             with self.subTest(command=command):
                 self.assertEqual(set(ag.PERMISSIONS[command].values()), {"read"})
+
+    def test_pr_diff_runs_with_a_number_and_a_pull_requests_read_token_only(self):
+        # The reviewer's `gh pr diff` (decision 10 A): a GraphQL lookup, then REST
+        # GET /repos/{owner}/{repo}/pulls/{pull_number} with the diff media type.
+        for args in (["pr", "diff", "12"], ["pr", "diff", "12", "--patch"],
+                     ["pr", "diff", "12", "--name-only"], ["pr", "diff", "12", "-e", "*.lock"]):
+            with self.subTest(args=args):
+                code, _, _, run, api = self.main(args)
+                self.assertEqual(code, 0)
+                self.assertEqual(api.minted, [("russetleaf-docs", {"pull_requests": "read"})])
+                self.assertEqual(api.revoked, [api.token])
+                self.assertEqual(run.gh_calls()[0][0], [GH, *args])
+
+    def test_pr_diff_is_refused_without_a_number_with_a_url_another_repo_or_raw_escapes(self):
+        for args in (["pr", "diff"], ["pr", "diff", "agent/x"], ["pr", "diff", "--patch", "12"],
+                     ["pr", "diff", "https://github.com/other/repo/pull/1"],
+                     ["pr", "diff", "https://evil.ghe.com/o/r/pull/1"],
+                     ["pr", "diff", "12", "-R", "russetleaf/russetleaf-infra"],
+                     ["pr", "diff", "12", "--repo=russetleaf/russetleaf-infra"],
+                     ["pr", "diff", "12", "--web"], ["pr", "diff", "12", "-w"],
+                     ["pr", "diff", "12", "--allow-escape-sequences"],
+                     ["pr", "diff", "12", "--allow-escape-sequences=true"]):
+            with self.subTest(args=args):
+                code, _, err, run, api = self.main(args)
+                self.assertEqual(code, ag.EXIT_REFUSED)
+                self.assertIn("refused", err)
+                self.assertEqual(api.minted, [])
+                self.assertEqual(run.gh_calls(), [])
 
     def test_pr_create_reads_contents_and_never_writes_them(self):
         # Decided A, 2026-12-30: the base repository's default branch is read first, which

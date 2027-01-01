@@ -39,6 +39,7 @@ repositories:
   rl-agent-gh pr checks <number> [gh pr checks flags]
   rl-agent-gh pr merge <number> --squash [--auto] [--subject <s>] [--body-file <file>]
   rl-agent-gh pr view <number> [gh pr view flags]
+  rl-agent-gh pr diff <number> [gh pr diff flags]
   rl-agent-gh pr list [gh pr list flags]
   rl-agent-gh run list [gh run list flags]
   rl-agent-gh run view <run-id> [--log-failed] [gh run view flags]
@@ -51,11 +52,11 @@ command is refused. The organization-level read for tools/plan_to_issues.py's dr
 (organization_projects read) is not covered: that tool calls GitHub itself, not through gh pr,
 run or issue, and an organization token is outside this wrapper's per-repository tokens.
 
-It refuses, minting nothing, unless the command is one of those ten; the clone's `origin` is
+It refuses, minting nothing, unless the command is one of those eleven; the clone's `origin` is
 the SSH address of one of the six repositories and its own Git configuration holds only
 rl-agent-push's allowlisted settings (gh runs Git, and the token is in Git's environment, so no
-setting may run a program); for `pr view`, `pr edit`, `pr comment`, `pr checks`, `pr merge` and
-`run view`, the first word after the command is a bare number (NUMBER), never a URL or a branch,
+setting may run a program); for `pr view`, `pr diff`, `pr edit`, `pr comment`, `pr checks`,
+`pr merge` and `run view`, the first word after the command is a bare number (NUMBER), never a URL or a branch,
 since gh takes a pull request's or run's URL to another host (a subdomain of ghe.com) or another
 repository than GH_REPO and would send the token there; no word holds `://`, `.com/`, `@` or `#`
 (URL_MARKS: a URL, a host path, an `owner/repo#n` or a host after a user), except the value of
@@ -63,7 +64,9 @@ repository than GH_REPO and would send the token there; no word holds `://`, `.c
 (-R/--repo), opens a browser (-w/--web), groups short flags (`-sd`), or, by command: for
 `pr create`, fills the body from the
 commits (--fill, -f and the like: the pull-request template is the body) or has no --title and
---body-file; for `pr comment`, has no --body-file; for `pr merge`, bypasses the branch rules (--admin), deletes the branch (-d,
+--body-file; for `pr comment`, has no --body-file; for `pr diff`, prints the diff's terminal
+escape sequences as they are (--allow-escape-sequences: gh neutralizes them by default, "since
+they could manipulate your terminal"); for `pr merge`, bypasses the branch rules (--admin), deletes the branch (-d,
 --delete-branch: deleting agent branches is left to the operator) or uses another method than a
 squash (--merge, --rebase), or names no --squash. Then it:
 
@@ -74,7 +77,7 @@ squash (--merge, --rebase), or names no --squash. Then it:
      `pr edit` and `pr comment`; Pull requests read, Checks read and Commit statuses read for
      `pr checks`; Pull requests write and Contents write for `pr merge`, as decision 4's brief
      and the spec name them (Pull requests write is dropped only if a later test shows
-     `gh pr merge` does not need it); Pull requests read for `pr view` and `pr list`; Actions read for `run list` and `run view`;
+     `gh pr merge` does not need it); Pull requests read for `pr view`, `pr diff` and `pr list`; Actions read for `run list` and `run view`;
      Issues read for `issue list`;
   2. runs gh, only at the root-owned path GH_PATH (decision 2 A), never through PATH, with
      GH_TOKEN set only in that child's environment, never on a command line or in a file; the
@@ -209,6 +212,14 @@ PERMISSIONS = {
     "pr checks": {"pull_requests": "read", "checks": "read", "statuses": "read"},
     "pr merge": {"pull_requests": "write", "contents": "write"},
     "pr view": {"pull_requests": "read"},
+    # `gh pr diff <n>` makes two calls: a GraphQL lookup of the pull request's id and number
+    # (findByNumber() in pkg/cmd/pr/shared/finder.go), then REST
+    # GET /repos/{owner}/{repo}/pulls/{pull_number} with the diff media type
+    # (application/vnd.github.v3.diff, or .patch with --patch; fetchDiff() in
+    # pkg/cmd/pr/diff/diff.go). GitHub lists that endpoint under both Pull requests read and
+    # Contents read; that Pull requests read alone serves a private repository is tested on
+    # russetleaf-llm-summarizer after the install (the agent-merge-gate spec's decision 10).
+    "pr diff": {"pull_requests": "read"},
     "pr list": {"pull_requests": "read"},
     "run list": {"actions": "read"},
     "run view": {"actions": "read"},
@@ -223,6 +234,10 @@ REFUSED_ALWAYS = {"-R", "--repo", "-w", "--web"}
 REFUSED_PREFIXES = ("--repo=", "--web=")
 REFUSED_BY_COMMAND = {
     "pr create": {"-f", "--fill", "--fill-first", "--fill-verbose"},
+    # The GitHub CLI manual (https://cli.github.com/manual/gh_pr_diff), read 2026-12-31: "By
+    # default, terminal escape sequences in the diff are neutralized, since they could
+    # manipulate your terminal."
+    "pr diff": {"--allow-escape-sequences"},
     "pr merge": {"--admin", "-d", "--delete-branch", "-m", "--merge", "-r", "--rebase"},
 }
 REQUIRED_BY_COMMAND = {
@@ -233,7 +248,7 @@ REQUIRED_BY_COMMAND = {
 # The commands whose first word after the command is a pull request's or run's number, and the
 # form it takes: a bare number, never a URL or a branch, which gh would resolve against another
 # host or repository than GH_REPO and send the token there.
-NUMBERED = {"pr view", "pr edit", "pr comment", "pr checks", "pr merge", "run view"}
+NUMBERED = {"pr view", "pr diff", "pr edit", "pr comment", "pr checks", "pr merge", "run view"}
 NUMBER = re.compile(r"[1-9][0-9]*")
 # Marks of a URL, a host path, an `owner/repo#n` reference or a user before a host, refused in
 # every word but a title's or subject's value.
@@ -248,6 +263,7 @@ USAGE = ("Usage: rl-agent-gh pr create --title <title> --body-file <file> [flags
          "       rl-agent-gh pr checks <number> [flags]\n"
          "       rl-agent-gh pr merge <number> --squash [flags]\n"
          "       rl-agent-gh pr view <number> [flags]\n"
+         "       rl-agent-gh pr diff <number> [flags]\n"
          "       rl-agent-gh pr list [flags]\n"
          "       rl-agent-gh run list [flags]\n"
          "       rl-agent-gh run view <run-id> [--log-failed] [flags]\n"
