@@ -110,7 +110,7 @@ Claude, Anthropic's coding agent and models, has built the project since Phase 1
 
 ## Open items
 
-- The Anthropic plan: which plan Claude Code signs in with, its monthly price (owed to the design's cost table and the overview's monthly total), and its model-improvement (data-use) setting are not recorded in the repository; they decide which of Anthropic's terms apply and what Anthropic may keep, so they are for the operator to record ([improvement I1-232](../improvements.md#the-list)).
+- The Anthropic plan: which plan Claude Code signs in with, its monthly price (owed to the design's cost table and the overview's monthly total), and its model-improvement (data-use) setting are not recorded in the repository; they decide which of Anthropic's terms apply and what Anthropic may keep, so they are for the operator to record ([improvement I1-249](../improvements.md#the-list)).
 - Whether an open-source harness (Aider, OpenCode or OpenHands, under [The Claude exception](#the-claude-exception)) run against a hosted model is a practical replacement for Claude Code, which would meet the first trigger under [When to revisit](#when-to-revisit), is for the operator to decide; this ADR does not judge it.
 - Phase 1 step 0.2: confirm the S3 offload plugin works against Moto's S3 endpoint (it replaces the LocalStack-or-MinIO choice).
 - Phase 1 step 5.1: Opengrep in CI, with the project's rules and any outside rule set whose license allows it.
