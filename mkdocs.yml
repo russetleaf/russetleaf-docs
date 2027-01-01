@@ -93,6 +93,7 @@ nav:
       - Threat model: security/threat-model.md
       - Supplier register: security/suppliers.md
       - AI provider evaluation: security/ai-provider-evaluation.md
+      - "AI provider evaluation: Claude, the coding agent": security/ai-provider-evaluations/anthropic-claude-code.md
       - Cryptography inventory: security/cryptography.md
   - Standards:
       - Agent setup: agents/README.md
