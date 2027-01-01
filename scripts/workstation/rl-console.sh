@@ -26,11 +26,20 @@ set -Eeuo pipefail
 # status-keys vi, and in copy-mode-vi v to begin a selection, y to copy it to the Wayland
 # clipboard with wl-copy, C-v for a rectangle, and a mouse drag copying with wl-copy too (GNOME
 # Terminal ignores OSC 52, so set-clipboard cannot reach the clipboard). Panes 2 to 4 take no
-# typing (select-pane -d); pane 1, Claude Code, and pane 5, the scrolling viewer, do. Mouse mode, the pane titles and
-# remain-on-exit failed are set on this session only (remain-on-exit on for pane 5, so q leaves
-# it for respawn-pane); ~/.tmux.conf is left alone. Claude Code must be on PATH first, since a
-# first pane that exits at once would end the session. A second run attaches and changes
-# nothing.
+# typing (select-pane -d); pane 1, Claude Code, and pane 5, the scrolling viewer, do. Mouse
+# mode, the pane titles and remain-on-exit failed are set on this session only (remain-on-exit
+# on for pane 5, so q leaves it for respawn-pane); ~/.tmux.conf is left alone. Claude Code must
+# be on PATH first, since a first pane that exits at once would end the session. A second run
+# attaches and changes nothing.
+#
+# setup-ubuntu.sh installs this script as ~/.local/bin/rl-console, a copy outside every clone,
+# and scripts/lib/common.sh in ~/.local/lib/rl-console/, where the copy loads it from; run from
+# the clone, it loads the clone's scripts/lib/common.sh (quiet-interface decision 7, answered D
+# on 2027-01-01). Before it builds a new session, it checks that the clone is on main, with no
+# changes to tracked files and not behind its last-fetched origin/main, since panes 2 to 5 and
+# Claude Code's hooks run the clone's checkout; otherwise it names what it found and asks
+# whether to open the console anyway (default no; without a terminal it refuses). --any-branch
+# skips the check.
 #
 # With no rl-console session, when the last build's Claude Code session ID of the same kind
 # (a normal build's in console-resume, a --test build's in console-resume-test, both in the
@@ -87,6 +96,7 @@ function init_script() {
 
   # Exit codes (any other non-zero code is that of a failed command)
   readonly ERR_USAGE=64      # Invalid option or missing argument
+  readonly ERR_CLONE=65      # The clone is not on main, clean and up to date, and was not confirmed
   readonly ERR_NO_SESSION=66 # --resume found no saved session, or its transcript is gone
   readonly ERR_NO_TMUX=69    # tmux or Claude Code (claude) is not installed
   readonly ERR_CONFIG=78     # The repo is not a russetleaf-docs clone with the console tool
@@ -101,6 +111,7 @@ function init_script() {
   resume_choice="ask"
   resume_id=""
   pane_id=""
+  any_branch="false"
 }
 
 ########################################
@@ -129,6 +140,9 @@ function parse_params() {
         ;;
       --test)
         test_mode="true"
+        ;;
+      --any-branch)
+        any_branch="true"
         ;;
       --new | --resume)
         if [[ "${resume_choice}" != "ask" && "${resume_choice}" != "${param#--}" ]]; then
@@ -166,13 +180,16 @@ function parse_params() {
 function usage() {
   cat <<EOF
 Usage: ${SCRIPT_NAME} [-h|--help] [--no-attach] [--dry-run] [--test] [--new|--resume]
-                     [-C|--repo PATH] [-n|--no-color] [-v|--verbose]
+                     [--any-branch] [-C|--repo PATH] [-n|--no-color] [-v|--verbose]
 
 Opens the tmux session ${SESSION}: Claude Code in focus view on the left of the top row, the
 conversation beside it, and the decisions, the background agents and the open items on the
 bottom row. When the session exists, attaches to it and changes nothing. When it does not,
 and the last build's Claude Code session can still be resumed, asks whether to resume it
-(default yes) and rebuilds the five panes around it.
+(default yes) and rebuilds the five panes around it. Before it builds, it checks that the
+clone is on main, with no changes to tracked files and not behind its last-fetched
+origin/main; otherwise it asks whether to open the console anyway (default no), and
+without a terminal it refuses.
 
 Available options:
   -h|--help       Display help
@@ -189,6 +206,7 @@ Available options:
   --resume        Resume the last build's Claude Code session without asking;
                   a --test build resumes only the last --test build's session,
                   and a normal build only the last normal build's
+  --any-branch    Skip the check that the clone is on main, clean and up to date
   -C|--repo PATH  The russetleaf-docs clone to work in (default: ~/GitHub/russetleaf-docs)
   -n|--no-color   Turn off text colors (also off when NO_COLOR is set, or the
                   output is not a terminal)
@@ -197,6 +215,8 @@ Available options:
 Exit codes:
   0    Success
   64   Invalid option or missing argument
+  65   The clone is not on main, has changes to tracked files or is behind
+       origin/main, and the operator did not confirm (or there was no terminal)
   66   --resume found no saved session of the same kind (--test or not),
        or its transcript is gone
   69   tmux or Claude Code (claude) is not installed or not on PATH
@@ -227,6 +247,65 @@ function check_requirements() {
   if [[ ! -f "${repo}/${CONSOLE_TOOL}" ]]; then
     die "${ERR_CONFIG}" "${repo} has no ${CONSOLE_TOOL}; give the russetleaf-docs clone with --repo"
   fi
+}
+
+########################################
+# Check, before a new session is built, that the clone is on main, has no changes to tracked
+# files (git status --porcelain, untracked files left out) and is not behind its last-fetched
+# origin/main, since panes 2 to 5 and Claude Code's hooks run the clone's checkout
+# (quiet-interface decision 7, answered D). Otherwise name what was found and ask whether to
+# open the console anyway, default no; without a terminal to ask on, refuse. Nothing is
+# fetched: the check compares with the origin/main the clone last fetched
+# Globals:
+#   any_branch, repo, ERR_CLONE (read)
+# Arguments:
+#   None
+# Outputs:
+#   The findings and the question go to stderr
+########################################
+function check_clone() {
+  local branch changes behind answer=""
+  local -a found=()
+
+  if [[ "${any_branch}" == "true" ]]; then
+    return 0
+  fi
+  if ! branch="$(git -C "${repo}" rev-parse --abbrev-ref HEAD 2>/dev/null)"; then
+    die "${ERR_CLONE}" "${repo} is not a Git clone Git can read; give the russetleaf-docs clone with --repo, or skip the check with --any-branch"
+  fi
+  if [[ "${branch}" == "HEAD" ]]; then
+    branch="a detached HEAD"
+  fi
+  if [[ "${branch}" != "main" ]]; then
+    found+=("the clone is on ${branch}, not main")
+  fi
+  changes="$(git -C "${repo}" status --porcelain --untracked-files=no)"
+  if [[ -n "${changes}" ]]; then
+    found+=("the clone has changes to tracked files (git -C ${repo} status)")
+  fi
+  if git -C "${repo}" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+    behind="$(git -C "${repo}" rev-list --count HEAD..refs/remotes/origin/main)"
+    if [[ "${behind}" != "0" ]]; then
+      found+=("the clone is ${behind} commit(s) behind origin/main")
+    fi
+  else
+    found+=("the clone has no origin/main to compare with")
+  fi
+  if [[ ${#found[@]} -eq 0 ]]; then
+    return 0
+  fi
+  for answer in "${found[@]}"; do
+    log_warn "${answer}"
+  done
+  answer=""
+  if [[ ! -t 0 ]]; then
+    die "${ERR_CLONE}" "no terminal to ask on; the console opens only on a clone on main, clean and up to date (--any-branch skips the check)"
+  fi
+  read -r -p "Open the console on ${branch} anyway? [y/N] " answer || true
+  case "${answer}" in
+    [Yy] | [Yy][Ee][Ss]) ;;
+    *) die "${ERR_CLONE}" "not opened; bring the clone to main, clean and up to date, or run with --any-branch" ;;
+  esac
 }
 
 ########################################
@@ -612,8 +691,15 @@ function build_session() {
 ########################################
 function main() {
   init_script
-  # shellcheck source=../lib/common.sh
-  source "${SCRIPT_DIR}/../lib/common.sh"
+  # The library: the installed copy's (~/.local/bin/../lib/rl-console/common.sh) when it is
+  # there, otherwise the clone's (scripts/workstation/../lib/common.sh)
+  if [[ -f "${SCRIPT_DIR}/../lib/rl-console/common.sh" ]]; then
+    # shellcheck source=../lib/common.sh
+    source "${SCRIPT_DIR}/../lib/rl-console/common.sh"
+  else
+    # shellcheck source=../lib/common.sh
+    source "${SCRIPT_DIR}/../lib/common.sh"
+  fi
   install_traps
   parse_params "$@"
   init_colors "${no_color}"
@@ -625,6 +711,9 @@ function main() {
   if [[ "${dry_run}" != "true" ]] && tmux -L "${SOCKET}" has-session -t "=${SESSION}" 2>/dev/null; then
     log_ok "Session ${SESSION} exists; attaching."
   else
+    if [[ "${dry_run}" != "true" ]]; then
+      check_clone
+    fi
     choose_session
     build_session "${resume_id}"
   fi

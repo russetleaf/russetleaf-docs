@@ -74,6 +74,22 @@ function setup_console() {
   TMUX_COUNT="${BATS_TEST_TMPDIR}/tmux.count"
   export REPO TMUX_LOG TMUX_COUNT
   stub claude "claude stub"
+  # A stub git for the clone check: on main, clean and up to date unless the test sets
+  # STUB_GIT_BRANCH, STUB_GIT_CHANGES, STUB_GIT_BEHIND, STUB_GIT_NO_ORIGIN or STUB_GIT_NOT_REPO
+  stub_script git "[ -z \"\${STUB_GIT_NOT_REPO:-}\" ] || exit 128
+case \"\$3\" in
+  rev-parse)
+    if [ \"\$4\" = --abbrev-ref ]; then
+      echo \"\${STUB_GIT_BRANCH:-main}\"
+    else
+      [ -z \"\${STUB_GIT_NO_ORIGIN:-}\" ] || exit 1
+      echo 0123456789abcdef0123456789abcdef01234567
+    fi
+    ;;
+  status) [ -z \"\${STUB_GIT_CHANGES:-}\" ] || echo ' M tools/claude_console.py' ;;
+  rev-list) echo \"\${STUB_GIT_BEHIND:-0}\" ;;
+esac
+exit 0"
   # The stub logs each call without its leading "-L rl-console", the console's own server; a
   # call that does not start with it is logged with "NOSOCKET " in front. Each command that
   # creates a pane prints a new pane ID, %1, %2 and so on
@@ -513,12 +529,112 @@ exit 0"
   [[ "${output}" == *"(Claude Code session ${SAVED_ID}, resumed)"* ]]
 }
 
-@test "run through a link, as setup-ubuntu.sh installs rl-console, it finds its library and builds the session" {
+@test "run through a link left from an earlier install, it finds the clone's library and builds the session" {
   setup_console
   ln -s "$(command -v readlink)" "${BIN}/readlink"
   mkdir -p "${BATS_TEST_TMPDIR}/link-dir"
   ln -s "${SCRIPT}" "${BATS_TEST_TMPDIR}/link-dir/rl-console"
   run_isolated "${BATS_TEST_TMPDIR}/link-dir/rl-console" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  grep -q '^new-session ' "${TMUX_LOG}"
+}
+
+@test "a clone on another branch, without a terminal, is refused with exit 65 before any pane is built" {
+  setup_console
+  STUB_GIT_BRANCH="agent/some-task" run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone is on agent/some-task, not main"* ]]
+  [[ "${output}" == *"no terminal to ask on"* ]]
+  run grep -c '^new-session ' "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "a detached HEAD is named as such and refused without a terminal" {
+  setup_console
+  STUB_GIT_BRANCH="HEAD" run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone is on a detached HEAD, not main"* ]]
+}
+
+@test "changes to tracked files are refused without a terminal" {
+  setup_console
+  STUB_GIT_CHANGES=1 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone has changes to tracked files"* ]]
+}
+
+@test "a clone behind origin/main is refused without a terminal" {
+  setup_console
+  STUB_GIT_BEHIND=3 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone is 3 commit(s) behind origin/main"* ]]
+}
+
+@test "a clone with no origin/main is refused without a terminal" {
+  setup_console
+  STUB_GIT_NO_ORIGIN=1 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone has no origin/main to compare with"* ]]
+}
+
+@test "a folder Git cannot read is refused with exit 65" {
+  setup_console
+  STUB_GIT_NOT_REPO=1 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"is not a Git clone Git can read"* ]]
+}
+
+@test "every finding is named together" {
+  setup_console
+  STUB_GIT_BRANCH="agent/x" STUB_GIT_CHANGES=1 STUB_GIT_BEHIND=2 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"not main"* ]]
+  [[ "${output}" == *"changes to tracked files"* ]]
+  [[ "${output}" == *"2 commit(s) behind"* ]]
+}
+
+@test "--any-branch skips the check and builds the session" {
+  setup_console
+  STUB_GIT_BRANCH="agent/x" STUB_GIT_CHANGES=1 run_isolated "${SCRIPT}" --any-branch --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"not main"* ]]
+  grep -q '^new-session ' "${TMUX_LOG}"
+}
+
+@test "an existing session is attached to without checking the clone" {
+  setup_console 0
+  STUB_GIT_BRANCH="agent/x" run_isolated "${SCRIPT}" -C "${REPO}" </dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"exists; attaching"* ]]
+}
+
+@test "a dry run does not check the clone" {
+  setup_console
+  STUB_GIT_BRANCH="agent/x" run_isolated "${SCRIPT}" --dry-run -C "${REPO}" </dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"not main"* ]]
+}
+
+@test "on a terminal, the clone question defaults to no: Enter refuses with exit 65" {
+  if ! command -v script >/dev/null 2>&1; then
+    skip "script (util-linux) is not installed"
+  fi
+  setup_console
+  stub stty "40 180"
+  run script -q -e -c "env PATH='${BIN}' STUB_GIT_BRANCH=agent/x '${BIN}/bash' '${SCRIPT}' --new --no-attach -C '${REPO}'" /dev/null <<<""
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"Open the console on agent/x anyway? [y/N]"* ]]
+  run grep -c '^new-session ' "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "on a terminal, y to the clone question builds the session" {
+  if ! command -v script >/dev/null 2>&1; then
+    skip "script (util-linux) is not installed"
+  fi
+  setup_console
+  stub stty "40 180"
+  run script -q -e -c "env PATH='${BIN}' STUB_GIT_BRANCH=agent/x '${BIN}/bash' '${SCRIPT}' --new --no-attach -C '${REPO}'" /dev/null <<<"y"
   [ "${status}" -eq 0 ]
   grep -q '^new-session ' "${TMUX_LOG}"
 }

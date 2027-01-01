@@ -16,8 +16,8 @@ set -Eeuo pipefail
 # sign-in, Opengrep, the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
-# reminders kept in reminders/, the short command rl-console (a link in ~/.local/bin to
-# this clone's rl-console.sh), and rl-agent-push, the background agents' push
+# reminders kept in reminders/, the short command rl-console (a copy of rl-console.sh in
+# ~/.local/bin, its library in ~/.local/lib/rl-console), and rl-agent-push, the background agents' push
 # command, in ~/.local/bin with its token module beside it, and rl-agent-gh, their
 # gh wrapper, with its modules in ~/.local/lib/rl-agent-gh. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
@@ -111,6 +111,8 @@ function init_script() {
   # decision 4): under the home folder in the password database, never HOME, the
   # same source as the wrapper's module_dir(); install_agent_gh builds the path
   readonly AGENT_GH_LIB_SUBDIR=".local/lib/rl-agent-gh"
+  # rl-console's library, the folder the installed launcher loads it from
+  readonly CONSOLE_LIB_DIR="${HOME}/.local/lib/rl-console"
   # The tests point this at a test file, to check the print-spool setting
   readonly CUPSD_CONF="${RL_CUPSD_CONF:-/etc/cups/cupsd.conf}"
   # The tests point this at a test folder of netplan files
@@ -809,29 +811,40 @@ function install_reminders() {
 }
 
 ########################################
-# Install the short command rl-console: a symbolic link ~/.local/bin/rl-console to this
-# clone's rl-console.sh, so the operator's console opens with one word and always runs the
-# clone's current script (operator console guide, Daily use). A rerun points the link at
-# this clone again; a file there that is not a link is left alone, with a warning.
-# Pending the operator (quiet-interface Decision 7 of 7: the console launcher's install): the
-# link runs whatever the shared clone has checked out, unlike rl-agent-push and rl-agent-gh,
-# which are installed copies outside every clone; option B would install a copy here the
-# same way.
+# Install the short command rl-console (quiet-interface decision 7, answered D on 2027-01-01):
+# this clone's rl-console.sh copied to ~/.local/bin/rl-console (mode 0555) and
+# scripts/lib/common.sh to ~/.local/lib/rl-console/ (mode 0444), outside every clone, as
+# install_agent_push does, so the console opens with the reviewed launcher and its check that
+# the clone is on main, not one that a branch or an edit in the shared clone changed. A rerun
+# replaces both, so a change merged in the repo reaches the workstation. A link left from an
+# earlier install is replaced; a file there that is neither a link nor an earlier copy (no
+# "# rl-console.sh" header line) is left alone, with a warning.
 # Globals:
-#   LOCAL_BIN_DIR, SCRIPT_DIR (read)
+#   LOCAL_BIN_DIR, CONSOLE_LIB_DIR, SCRIPT_DIR (read)
 # Arguments:
 #   None
 ########################################
 function install_console_command() {
-  local link="${LOCAL_BIN_DIR}/rl-console"
+  local target="${LOCAL_BIN_DIR}/rl-console" line ours="false"
 
-  log_step "rl-console (${link} -> ${SCRIPT_DIR}/rl-console.sh)"
+  log_step "rl-console (${target}, ${CONSOLE_LIB_DIR})"
   mkdir -p "${LOCAL_BIN_DIR}"
-  if [[ -e "${link}" && ! -L "${link}" ]]; then
-    log_warn "${link} exists and is not a link; left as it is"
-    return 0
+  # install unlinks the target before it writes, so a link is replaced, never followed
+  if [[ -e "${target}" && ! -L "${target}" ]]; then
+    while IFS= read -r line; do
+      if [[ "${line}" == "# rl-console.sh" ]]; then
+        ours="true"
+        break
+      fi
+    done <"${target}"
+    if [[ "${ours}" != "true" ]]; then
+      log_warn "${target} exists and is neither a link nor an installed rl-console; left as it is"
+      return 0
+    fi
   fi
-  ln -sfn "${SCRIPT_DIR}/rl-console.sh" "${link}"
+  install -d -m 0755 "${CONSOLE_LIB_DIR}"
+  install -m 0444 "${SCRIPT_DIR}/../lib/common.sh" "${CONSOLE_LIB_DIR}/common.sh"
+  install -m 0555 "${SCRIPT_DIR}/rl-console.sh" "${target}"
 }
 
 ########################################

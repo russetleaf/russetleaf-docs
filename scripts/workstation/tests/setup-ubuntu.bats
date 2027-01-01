@@ -331,32 +331,49 @@ exit 255"
   grep -qx -- "--user enable --now${timers}" "${BATS_TEST_TMPDIR}/systemctl.log"
 }
 
-@test "rl-console is a link in ~/.local/bin to the clone's rl-console.sh, pointed there again by a second run" {
+@test "rl-console is installed as a read-only copy in ~/.local/bin, with its library in ~/.local/lib/rl-console" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run
-  local link="${BATS_TEST_TMPDIR}/.local/bin/rl-console"
-  mkdir -p "${BATS_TEST_TMPDIR}/.local/bin"
-  ln -s /nowhere/rl-console.sh "${link}"
   run_isolated "${SETUP}"
   [ "${status}" -eq 0 ]
-  [ -L "${link}" ]
-  [ "$(readlink "${link}")" = "${SCRIPTS_DIR}/rl-console.sh" ]
-  run_isolated "${SETUP}"
-  [ "${status}" -eq 0 ]
-  [ "$(readlink "${link}")" = "${SCRIPTS_DIR}/rl-console.sh" ]
+  local bin="${BATS_TEST_TMPDIR}/.local/bin" lib="${BATS_TEST_TMPDIR}/.local/lib/rl-console"
+  [ ! -L "${bin}/rl-console" ]
+  cmp -s "${SCRIPTS_DIR}/rl-console.sh" "${bin}/rl-console"
+  cmp -s "${SCRIPTS_DIR}/../lib/common.sh" "${lib}/common.sh"
+  [ "$(stat -c %a "${bin}/rl-console")" = 555 ]
+  [ "$(stat -c %a "${lib}/common.sh")" = 444 ]
 }
 
-@test "a file at ~/.local/bin/rl-console that is not a link is left alone, with a warning" {
+@test "a link to the clone left from an earlier install is replaced by the copy, and a second run replaces the copy" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run
-  local link="${BATS_TEST_TMPDIR}/.local/bin/rl-console"
-  mkdir -p "${BATS_TEST_TMPDIR}/.local/bin"
-  printf 'mine\n' >"${link}"
+  local target="${BATS_TEST_TMPDIR}/.local/bin/rl-console"
+  mkdir -p "${BATS_TEST_TMPDIR}/.local/bin" "${BATS_TEST_TMPDIR}/old-clone"
+  printf 'old\n' >"${BATS_TEST_TMPDIR}/old-clone/rl-console.sh"
+  ln -s "${BATS_TEST_TMPDIR}/old-clone/rl-console.sh" "${target}"
   run_isolated "${SETUP}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"exists and is not a link; left as it is"* ]]
-  [ ! -L "${link}" ]
-  [ "$(cat "${link}")" = "mine" ]
+  [ ! -L "${target}" ]
+  cmp -s "${SCRIPTS_DIR}/rl-console.sh" "${target}"
+  # The link's target, in the clone, is left as it was
+  [ "$(cat "${BATS_TEST_TMPDIR}/old-clone/rl-console.sh")" = "old" ]
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  cmp -s "${SCRIPTS_DIR}/rl-console.sh" "${target}"
+  [ "$(stat -c %a "${target}")" = 555 ]
+}
+
+@test "a file at ~/.local/bin/rl-console that is neither a link nor an installed copy is left alone, with a warning" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  local target="${BATS_TEST_TMPDIR}/.local/bin/rl-console"
+  mkdir -p "${BATS_TEST_TMPDIR}/.local/bin"
+  printf 'mine\n' >"${target}"
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"exists and is neither a link nor an installed rl-console; left as it is"* ]]
+  [ ! -L "${target}" ]
+  [ "$(cat "${target}")" = "mine" ]
 }
 
 @test "rl-agent-push is installed read-only in ~/.local/bin, with its token module beside it" {
