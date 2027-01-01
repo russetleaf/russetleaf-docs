@@ -81,6 +81,7 @@ nav:
       - Roll back Kyverno when it blocks deployments: runbooks/rollback-kyverno.md
       - Rollback drill on EKS: runbooks/rollback-drill-eks.md
       - Sign-in to the cluster is lost: runbooks/lost-access.md
+      - The rl-verify sign-in may have leaked: runbooks/rl-verify-key-compromise.md
   - Exercise program: exercises.md
   - Chaos experiments:
       - "Node disk fill": chaos/node-disk-fill.md
@@ -119,6 +120,7 @@ nav:
           - GitHub organization: phase-1-russetleaf-dev/setup/github-organization.md
           - Agent push app and its key: phase-1-russetleaf-dev/setup/agent-push-app.md
           - Agent merge gate: phase-1-russetleaf-dev/setup/agent-merge-gate.md
+          - ChatGPT account for rl-verify: phase-1-russetleaf-dev/setup/rl-verify.md
           - GitLab group and repo mirrors: phase-1-russetleaf-dev/setup/gitlab-group.md
           - Renovate in every repo: phase-1-russetleaf-dev/setup/renovate.md
           - Workstation install with full-disk encryption: phase-1-russetleaf-dev/setup/workstation-install.md
