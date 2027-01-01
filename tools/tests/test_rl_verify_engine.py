@@ -12,6 +12,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
+import rl_verify_helpers
 from rl_verify_helpers import (FIXTURES, SOURCE_PROMPTS, TOOLS, Recorder, make_repo,
                                no_scan, write_policy)
 from rl_verify import cli, engine
@@ -77,7 +78,9 @@ class Runs(RunCase):
         self.assertEqual(document['outcome'], 'unconfirmed-model')
         self.assertFalse(document['model_confirmed'])
         self.assertTrue(document['class']['production'])
-        self.assertEqual([f['grounded'] for f in document['findings']], [False, False])
+        # grounded stays computed; the outcome alone marks the findings as unconfirmed
+        self.assertEqual([f['grounded'] for f in document['findings']], [True, False])
+        self.assertIn(engine.UNCONFIRMED, document['notices'])
         self.assertEqual(document['tokens']['input'], 24763)
         self.assertNotIn('GH_TOKEN', run.calls[0][1]['env'])
 
@@ -231,10 +234,43 @@ class Runs(RunCase):
         repo, base, head = self.clone({'tools/x.py': 'y\n'})
         diff = self.folder / 'change.diff'
         diff.write_text('--- a/tools/x.py\n+++ b/tools/x.py\n@@ -1 +1 @@\n-x\n+y\n')
-        code, document, _ = self.main(['--diff', str(diff), '--base', base, '--clone',
-                                       str(repo)])
+        code, document, _ = self.main(['--diff', str(diff), '--clone', str(repo)])
         self.assertTrue(document['head'].startswith('sha256:'))
+        self.assertEqual(document['base'], base)  # origin/main
         self.assertTrue(document['class']['production'])
+
+    def test_the_paths_list_comes_from_origin_main_not_the_callers_base(self):
+        """A caller's --base whose list names nothing cannot make a tools/ change ordinary."""
+        repo, base, head = self.clone({'tools/x.py': 'y\n'})
+        (repo / '.github' / 'merge-gate-paths.txt').write_text('/nothing/\n')
+        rl_verify_helpers.git(repo, 'commit', '-q', '--no-gpg-sign', '-am', 'empty list')
+        old_list = rl_verify_helpers.git(repo, 'rev-parse', 'HEAD')
+        (repo / 'tools' / 'x.py').write_text('z\n')
+        rl_verify_helpers.git(repo, 'commit', '-q', '--no-gpg-sign', '-am', 'tools change')
+        later = rl_verify_helpers.git(repo, 'rev-parse', 'HEAD')
+        code, document, _ = self.main(['--base', old_list, '--head', later, '--clone',
+                                       str(repo)])
+        self.assertTrue(document['class']['production'])
+        self.assertIn('/tools/', document['class']['reasons'][0])
+
+    def test_no_origin_main_is_production(self):
+        repo, base, head = make_repo(self.folder, {'docs/a.md': 'a\n'}, {'docs/a.md': 'b\n'},
+                                     main=False)
+        code, document, _ = self.main(['--base', base, '--head', head, '--clone', str(repo)])
+        self.assertTrue(document['class']['production'])
+        self.assertIn('fail closed', document['class']['reasons'][0])
+
+    def test_the_pr_body_is_scanned_too(self):
+        scanned = []
+        repo, base, head = self.clone({'tools/x.py': 'y\n'})
+        policy_path = write_policy(self.folder)
+        with redirect_stdout(io.StringIO()):
+            cli.main(['--base', base, '--head', head, '--clone', str(repo), '--pr', '3'],
+                     policy_path=policy_path, prompts_dir=SOURCE_PROMPTS, output_dir=self.out,
+                     ledger=None, scan=scanned.append, pr_body=lambda c, n: 'the body',
+                     run_command=Recorder(fixture='codex-reviewed.jsonl'), environ=ENVIRON)
+        self.assertEqual(len(scanned), 2)
+        self.assertEqual(scanned[1], 'the body')
 
 
 class Refusals(RunCase):

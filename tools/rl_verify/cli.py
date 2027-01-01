@@ -3,13 +3,14 @@
 
 Usage:
   rl-verify --base <ref> --head <ref> [--pr <number>] [--class <class>] [--clone <dir>]
-  rl-verify --diff <file> [--base <ref>] [--pr <number>] [--class <class>] [--clone <dir>]
+  rl-verify --diff <file> [--pr <number>] [--class <class>] [--clone <dir>]
   rl-verify --check-policy --docs-clone <dir>
 
   --base, --head  the change is `git diff <base>...<head>` in the clone, whose working tree must
-                  be clean. With --diff, --base is the commit the merge gate's paths list is read
-                  from (default origin/main).
-  --diff FILE     a unified diff instead; the document's `head` is the file's SHA-256.
+                  be clean. The merge gate's paths list is read from the merge base of the head
+                  with origin/main, never from --base.
+  --diff FILE     a unified diff instead; the document's `head` is the file's SHA-256, its
+                  `base` the commit of origin/main, where the paths list is read from.
   --pr NUMBER     adds the pull request's body to the prompt as untrusted text, read with
                   `rl-agent-gh pr view`, and lets a filled Change section class it production.
   --class CLASS   raises the class (`production`, `code`, `spec`, `procedure` or `docs`); a
@@ -90,8 +91,8 @@ def main(argv=None, policy_path=policy.INSTALLED_POLICY, prompts_dir=prompt.INST
         print(segment or 'verify policy matches main')
         return 0 if matches else 1
     try:
-        if args.diff and args.head:
-            raise engine.RunError('give --diff or --head, not both')
+        if args.diff and (args.head or args.base):
+            raise engine.RunError('give --diff, or --base and --head, not both')
         if not args.diff and not (args.base and args.head):
             raise engine.RunError('give --base and --head, or --diff')
         pol = policy.load(policy_path)
@@ -101,7 +102,7 @@ def main(argv=None, policy_path=policy.INSTALLED_POLICY, prompts_dir=prompt.INST
         if args.diff:
             diff, paths, digest = changes.from_file(args.diff)
             base = changes.git(args.clone, 'rev-parse', '--verify',
-                               f'{args.base or "origin/main"}^{{commit}}').strip()
+                               f'{engine.MAIN}^{{commit}}').strip()
             change = engine.Change(diff, paths, base, f'sha256:{digest}', body)
         else:
             diff, paths, base, head = changes.from_refs(args.clone, args.base, args.head)

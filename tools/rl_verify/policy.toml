@@ -40,6 +40,11 @@ evaluation = ""
 # A Codex home used only by rl-verify, so its sign-in is kept apart from any other Codex
 # sign-in on the workstation; it must hold no plaintext auth.json.
 codex_home = "~/.local/share/rl-verify/codex"
+# Empty until the check of what the Codex read-only sandbox lets the model read is done and
+# recorded in the spec (the spec's Tasks), and the pending decision on how far those reads may
+# reach is answered: until then the codex adapter refuses to run. Set it to where the result is
+# recorded.
+read_reach_checked = ""
 timeout_seconds = 900
 
 [providers.local]

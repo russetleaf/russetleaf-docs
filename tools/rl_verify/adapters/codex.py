@@ -4,48 +4,92 @@
 Decision 5, answered C: Codex on a ChatGPT Plus account used only by `rl-verify`. The command:
 
   codex exec --json --output-schema <answer-v1.json> --ephemeral --sandbox read-only
-             -m <model> -C <clone> -c cli_auth_credentials_store="keyring" -
+             --skip-git-repo-check -C <empty temporary folder> -m <model>
+             -c cli_auth_credentials_store="keyring" -c project_doc_max_bytes=0
+             -c project_root_markers=[] -
 
-  - `--output-schema`: "request a final response that conforms to a JSON Schema."; the answer is
-    validated again by `rl-verify` (schema.py);
+Codex reads the diff from the prompt on standard input only; it never runs in the clone, so the
+branch under review cannot give it instructions. What each part does, with the pages read on
+2027-01-01:
+
+  - `--output-schema`: "request a final response that conforms to a JSON Schema." (the
+    non-interactive mode page); `rl-verify` validates the answer again (schema.py);
   - `--ephemeral`: "Use `--ephemeral` when you don't want to persist session rollout files to
     disk.";
   - `--sandbox read-only`: the default ("By default, `codex exec` runs in a read-only
     sandbox."), named so a configuration file cannot widen it;
+  - `-C <empty folder>` and `--skip-git-repo-check`: the working folder is a new empty temporary
+    folder, not the clone. "Codex requires commands to run inside a Git repository to prevent
+    destructive changes." and the page allows `--skip-git-repo-check` "only if the environment
+    is safe": the folder is empty and the sandbox read-only;
+  - the project instructions: "Starting at the project root (typically the Git root), Codex
+    walks down to your current working directory." and "If Codex cannot find a project root,
+    it only checks the current directory." (learn.chatgpt.com/codex/agent-configuration/
+    agents-md). The empty folder has no AGENTS.md and no `.git`; `project_root_markers=[]`
+    makes Codex "skip searching parent directories" (the Advanced Config page); and
+    `project_doc_max_bytes=0` loads no project instructions at all: Codex's source returns
+    before any discovery when `config.project_doc_max_bytes == 0`
+    (codex-rs/core/src/agents_md.rs, `load_project_instructions`, tag rust-v0.180.0);
+  - the project configuration: Codex "loads every `.codex/config.toml` it finds" from the
+    project root down, "only when the project is trusted"; the empty folder holds none;
+  - the skills: "Codex scans `.agents/skills` in the current working directory, in the folder
+    one level above it when you launch Codex inside a Git repository, and at the repository
+    root." and the user scope is "`$HOME/.agents/skills`" (learn.chatgpt.com/codex/
+    build-skills). The working folder is empty and outside any repository, and the child's HOME
+    is a second empty temporary folder, so neither the clone's `.agents/skills` nor the
+    operator's is found. The bundled system skills stay on: the page turns them off only "in the
+    trusted `.codex/config.toml` for that project", and they come with Codex, not the branch;
+  - the global instructions: Codex reads `AGENTS.override.md` or `AGENTS.md` "In your Codex home
+    directory"; a `codex_home` holding either, or a `skills` folder, refuses the run;
   - `cli_auth_credentials_store="keyring"`: "`keyring` stores credentials in your operating
     system credential store and fails if it is unavailable." (learn.chatgpt.com/docs/auth), so
-    the run fails rather than fall back to a plaintext `auth.json`;
-  - `-`: the prompt is read from standard input, never put on the command line.
-  (learn.chatgpt.com/docs/non-interactive-mode, read 2027-01-01; the test run of the spec's
-  Tasks confirms the flags, the stdin prompt and the events on the real account.)
+    the run fails rather than fall back to a plaintext `auth.json`. The OS keyring is reached
+    through the session bus (DBUS_SESSION_BUS_ADDRESS, kept), not through HOME, so the empty
+    HOME should not stop the sign-in; the test run of the spec's Tasks confirms it;
+  - `-`: "`codex exec -` forces" reading the prompt from standard input, so it is never on the
+    command line.
 
-The child's environment is ENV_KEEP and CODEX_HOME only: the provider's `codex_home`, a folder
-used by nothing else, so this sign-in is kept apart from any other Codex sign-in on the
-workstation. A `codex_home` holding `auth.json` (a plaintext sign-in) refuses the run. Under
-decision 5's option A, a key named by `key_attributes` is read from the keyring and set as
-CODEX_API_KEY in the child's environment alone ("set `CODEX_API_KEY` only for the Codex
-invocation that needs it").
+What the read-only sandbox lets the model read is not on the pages read (the spec's Tasks ask
+for a check before the adapter is used, and a pending decision brief asks how far the reads
+may reach). Until the provider's policy table records that check in `read_reach_checked`, the
+adapter refuses to run.
 
-The events (the same page): `thread.started`, `turn.started`, `turn.completed` with `usage`
-(`input_tokens`, `cached_input_tokens`, `output_tokens`, `reasoning_output_tokens`),
-`turn.failed`, `item.*` and `error`. The answer is the text of the last `item.completed` whose
-item is an `agent_message` (the page does not say how to find the final message; this is the
-reading the test run confirms). No event is documented as naming the model, so
-`model_answered` is read only from a `model` field if an event carries one, and is otherwise
-None, which makes the run `unconfirmed-model` (the spec's rule). A failure whose message speaks
-of a usage limit is a refusal for the budget (`skipped-by-budget`), not a failure; its wording
+The child's environment is ENV_KEEP, CODEX_HOME (the provider's `codex_home`, a folder used by
+nothing else, so this sign-in is kept apart from any other Codex sign-in on the workstation)
+and HOME (the empty folder). A `codex_home` holding `auth.json` (a plaintext sign-in) refuses
+the run. Under decision 5's option A, a key named by `key_attributes` is read from the keyring
+and set as CODEX_API_KEY in the child's environment alone ("set `CODEX_API_KEY` only for the
+Codex invocation that needs it").
+
+The events: `thread.started`, `turn.started`, `turn.completed` with `usage`, `turn.failed`,
+`item.*` and `error`. Codex's source (codex-rs/exec/src/exec_events.rs, rust-v0.180.0) gives
+`usage` five counts, `input_tokens`, `cached_input_tokens`, `cache_write_input_tokens`,
+`output_tokens` and `reasoning_output_tokens`, and `turn.completed` always carries it, all zeros
+when the backend reports nothing. All zeros is therefore read as usage not reported (tokens
+None, with a notice), never as a run that cost nothing. The answer is the text of the last
+`item.completed` whose item is an `agent_message`. No event names the model (the same source),
+so `model_answered` is read only from a `model` field if a later version adds one, and is
+otherwise None, which makes the run `unconfirmed-model` (the spec's rule). A failure whose
+message speaks of a usage limit is a refusal for the budget (`skipped-by-budget`); its wording
 is not documented, so USAGE_LIMIT is checked against the test run's record.
 """
 import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 from . import AdapterError, Result, child_env, computed_cost, read_key
 
 USAGE_LIMIT = re.compile(r'usage limit|hit your limit|quota|limit.{0,40}reset', re.I)
 DEFAULT_TIMEOUT_SECONDS = 900
+USAGE_FIELDS = {'input': 'input_tokens', 'cached_input': 'cached_input_tokens',
+                'cache_write_input': 'cache_write_input_tokens', 'output': 'output_tokens',
+                'reasoning': 'reasoning_output_tokens'}
+# Files in the Codex home that would give every run instructions or skills.
+HOME_INSTRUCTIONS = ('AGENTS.md', 'AGENTS.override.md', 'skills')
+NO_USAGE = 'Codex reported no usage (all counts zero): the tokens are not known for this run.'
 
 
 def codex_home(settings):
@@ -56,34 +100,47 @@ def codex_home(settings):
     return Path(os.path.expanduser(value))
 
 
-def preflight(home):
-    """Refuse a Codex home that is missing or holds a plaintext sign-in."""
+def preflight(settings, home):
+    """Refuse a run before the read-reach check is recorded, or with a Codex home that is
+    missing, holds a plaintext sign-in, or holds instructions or skills."""
+    if not settings.get('read_reach_checked'):
+        raise AdapterError('the policy does not record the check of what the Codex read-only '
+                           'sandbox lets the model read (read_reach_checked); the spec\'s Tasks '
+                           'require it before the adapter is used')
     if not home.is_dir():
         raise AdapterError(f'the Codex home {home} does not exist; sign in from the setup guide')
     if (home / 'auth.json').exists():
         raise AdapterError(f'{home}/auth.json exists: the sign-in is stored in plaintext, not '
                            'the OS keyring; the run is refused (decision 5, C)')
+    found = [name for name in HOME_INSTRUCTIONS if (home / name).exists()]
+    if found:
+        raise AdapterError(f'the Codex home {home} holds {", ".join(found)}, which Codex would '
+                           'add to every run; the run is refused')
 
 
-def command(request, home):
+def command(request, workdir):
     provider = request.provider
     return [provider.settings.get('codex_bin', 'codex'), 'exec', '--json',
             '--output-schema', str(request.answer_schema), '--ephemeral',
-            '--sandbox', 'read-only', '-m', provider.model, '-C', str(request.clone),
-            '-c', 'cli_auth_credentials_store="keyring"', '-']
+            '--sandbox', 'read-only', '--skip-git-repo-check', '-C', str(workdir),
+            '-m', provider.model, '-c', 'cli_auth_credentials_store="keyring"',
+            '-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]', '-']
 
 
 def usage_tokens(usage):
+    """Return the token counts, or None when Codex reported none (every count zero)."""
     def count(name):
         value = usage.get(name)
         return value if isinstance(value, int) and not isinstance(value, bool) else None
-    return {'input': count('input_tokens'), 'cached_input': count('cached_input_tokens'),
-            'output': count('output_tokens'), 'reasoning': count('reasoning_output_tokens')}
+    tokens = {key: count(name) for key, name in USAGE_FIELDS.items()}
+    if not any(tokens.values()):
+        return None
+    return tokens
 
 
 def parse_events(text):
-    """Return (final text, tokens, model named, failure messages) from JSON Lines output."""
-    final, tokens, model, failures, events = None, None, None, [], 0
+    """Return (final text, tokens, model named, failure messages, usage seen) from JSON Lines."""
+    final, tokens, model, failures, events, usage_seen = None, None, None, [], 0, False
     for line in text.splitlines():
         line = line.strip()
         if not line:
@@ -104,6 +161,7 @@ def parse_events(text):
                 if isinstance(item.get('text'), str):
                     final = item['text']
         elif kind == 'turn.completed' and isinstance(event.get('usage'), dict):
+            usage_seen = True
             tokens = usage_tokens(event['usage'])
         elif kind in ('turn.failed', 'error'):
             error = event.get('error') if kind == 'turn.failed' else event
@@ -111,30 +169,37 @@ def parse_events(text):
             failures.append(message if isinstance(message, str) else kind)
     if events == 0:
         failures.append('codex printed no JSON events')
-    return final, tokens, model, failures
+    return final, tokens, model, failures, usage_seen
 
 
 def call(request):
     provider = request.provider
     environ = os.environ if request.environ is None else request.environ
     home = codex_home(provider.settings)
-    preflight(home)
-    extra = {'CODEX_HOME': str(home)}
+    preflight(provider.settings, home)
     key = read_key(provider.settings, request.run)
-    if key is not None:
-        extra['CODEX_API_KEY'] = key
     timeout = provider.settings.get('timeout_seconds', DEFAULT_TIMEOUT_SECONDS)
-    try:
-        completed = request.run(command(request, home), input=request.prompt.as_text(),
-                                capture_output=True, text=True, env=child_env(environ, extra),
-                                cwd=str(request.clone), timeout=timeout, check=False)
-    except subprocess.TimeoutExpired:
-        return Result(error=f'codex did not finish in {timeout} seconds')
-    except OSError as error:
-        return Result(error=f'codex could not run ({error.strerror or error})')
-    final, tokens, model, failures = parse_events(completed.stdout)
+    with tempfile.TemporaryDirectory(prefix='rl-verify-codex-') as scratch:
+        workdir, child_home = Path(scratch) / 'work', Path(scratch) / 'home'
+        workdir.mkdir()
+        child_home.mkdir()
+        extra = {'CODEX_HOME': str(home), 'HOME': str(child_home)}
+        if key is not None:
+            extra['CODEX_API_KEY'] = key
+        try:
+            completed = request.run(command(request, workdir), input=request.prompt.as_text(),
+                                    capture_output=True, text=True,
+                                    env=child_env(environ, extra), cwd=str(workdir),
+                                    timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            return Result(error=f'codex did not finish in {timeout} seconds')
+        except OSError as error:
+            return Result(error=f'codex could not run ({error.strerror or error})')
+    final, tokens, model, failures, usage_seen = parse_events(completed.stdout)
     cost, source = computed_cost(tokens, provider.settings.get('prices'))
     result = Result(model_answered=model, tokens=tokens, cost_usd=cost, cost_source=source)
+    if usage_seen and tokens is None:
+        result.notices.append(NO_USAGE)
     messages = failures + ([completed.stderr.strip()[-300:]] if completed.returncode else [])
     limit = next((message for message in messages if message and USAGE_LIMIT.search(message)),
                  None)

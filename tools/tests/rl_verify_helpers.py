@@ -41,8 +41,9 @@ ORIGIN = 'git@github.com:russetleaf/russetleaf-docs.git'
 
 
 def make_repo(folder, base_files, head_files, origin=ORIGIN, paths_list=PATHS_LIST,
-              renames=()):
-    """Create a repository with a base commit and a head commit; return (repo, base, head)."""
+              renames=(), main=True):
+    """Create a repository with a base commit and a head commit; return (repo, base, head).
+    With `main`, `origin/main` points at the base commit, as after a fetch."""
     repo = Path(folder) / 'clone'
     repo.mkdir()
     git(repo, 'init', '-q', '-b', 'main')
@@ -62,6 +63,8 @@ def make_repo(folder, base_files, head_files, origin=ORIGIN, paths_list=PATHS_LI
     git(repo, 'commit', '-q', '--no-gpg-sign', '-m', 'head')
     head = git(repo, 'rev-parse', 'HEAD')
     git(repo, 'remote', 'add', 'origin', origin)
+    if main:
+        git(repo, 'update-ref', 'refs/remotes/origin/main', base)
     return repo, base, head
 
 
@@ -78,6 +81,7 @@ model = "gpt-6.2-sol"
 model_family = "openai"
 evaluation = "{evaluation}"
 codex_home = "{codex_home}"
+read_reach_checked = "{read_reach_checked}"
 
 [providers.local]
 adapter = "http"
@@ -99,7 +103,8 @@ base_url = "https://api.example.invalid/v1"
 
 
 def write_policy(folder, tier='standard', fallback='["local"]', evaluation='record.md',
-                 codex_home=None, local_model='open-model-1', max_diff_bytes=60000):
+                 codex_home=None, local_model='open-model-1', max_diff_bytes=60000,
+                 read_reach_checked='spec record'):
     """Write a test policy in `folder` and return its path; `codex_home` is created."""
     folder = Path(folder)
     home = Path(codex_home) if codex_home else folder / 'codex-home'
@@ -107,7 +112,8 @@ def write_policy(folder, tier='standard', fallback='["local"]', evaluation='reco
     path = folder / 'policy.toml'
     path.write_text(POLICY.format(tier=tier, fallback=fallback, evaluation=evaluation,
                                   codex_home=home, local_model=local_model,
-                                  max_diff_bytes=max_diff_bytes), encoding='utf-8')
+                                  max_diff_bytes=max_diff_bytes,
+                                  read_reach_checked=read_reach_checked), encoding='utf-8')
     return path
 
 

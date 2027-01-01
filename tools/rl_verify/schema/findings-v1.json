@@ -45,10 +45,11 @@
     "tokens": {
       "type": ["object", "null"],
       "additionalProperties": false,
-      "required": ["input", "cached_input", "output", "reasoning"],
+      "required": ["input", "cached_input", "cache_write_input", "output", "reasoning"],
       "properties": {
         "input": {"type": ["integer", "null"], "minimum": 0},
         "cached_input": {"type": ["integer", "null"], "minimum": 0},
+        "cache_write_input": {"type": ["integer", "null"], "minimum": 0},
         "output": {"type": ["integer", "null"], "minimum": 0},
         "reasoning": {"type": ["integer", "null"], "minimum": 0}
       }

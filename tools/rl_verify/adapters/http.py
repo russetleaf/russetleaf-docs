@@ -96,6 +96,7 @@ def usage_tokens(usage):
     completion_details = usage.get('completion_tokens_details') or {}
     return {'input': count(usage.get('prompt_tokens')),
             'cached_input': count(prompt_details.get('cached_tokens')),
+            'cache_write_input': None,
             'output': count(usage.get('completion_tokens')),
             'reasoning': count(completion_details.get('reasoning_tokens'))}
 

@@ -2,9 +2,11 @@
 """One run of `rl-verify`: from the change to the validated findings document.
 
 The steps (the spec's "The shape"): check the clone against the policy's repository list; read
-the change; classify it; decide from the tier whether it runs; scan the diff for secrets; build
-the prompt; call the main provider's adapter, then the fallback order when it fails; validate
-the answer; write the document; hand its ledger record to the ledger.
+the change; classify it, with the merge gate's paths list read from `origin/main` (for a
+`--base`/`--head` change, from the merge base of the head with `origin/main`), never from the
+caller's `--base`, so a caller cannot choose an older list; decide from the tier whether it
+runs; scan the diff and the pull request body for secrets; build the prompt; call the main
+provider's adapter, then the fallback order when it fails; validate the answer; write the document; hand its ledger record to the ledger.
 
 The outcomes:
   - `skipped-by-policy`: the tier skips the class; `skip_reason` is the rule that matched;
@@ -13,8 +15,8 @@ The outcomes:
   - `failed`: every provider in the order failed, or the answer failed the schema (an answer
     that fails validation is never a run with no findings);
   - `unconfirmed-model`: the answer is valid but the provider's output did not name the pinned
-    model; every finding is then marked `grounded: false`, so it is listed and never acted on
-    alone;
+    model; the findings keep their computed `grounded`, and the outcome alone tells every
+    reader to handle each as an ungrounded finding is (listed, never acted on alone);
   - `partial`: a split diff with a part that failed, the file in `coverage.chunks_failed`;
   - `reviewed`: otherwise.
 
@@ -43,8 +45,10 @@ from . import SCHEMA_ID, adapters, changes, classify, policy, prompt, schema
 
 OUTPUT_DIR = Path.home() / '.local' / 'state' / 'russetleaf' / 'verify'
 FALLBACK_SAME_FAMILY = "Fallback run, writer's family (Claude)"
-UNCONFIRMED = ('The provider did not name the pinned model as the one that answered: the '
-               'findings are listed as ungrounded and are never acted on alone.')
+UNCONFIRMED = ('The provider did not name the pinned model as the one that answered: each '
+               'finding is handled as an ungrounded one is, listed and never acted on alone.')
+MAIN = 'origin/main'
+SHA = re.compile(r'[0-9a-f]{40}')
 URL = re.compile(r'^https?://\S+$')
 REPO_LINE = re.compile(r'^[^\s:]+:[1-9][0-9]*(?:-[1-9][0-9]*)?$')
 
@@ -81,14 +85,24 @@ def grounded(quotes):
                for quote in quotes)
 
 
-def findings_from(answer, confirmed):
-    """Return the document's findings from a valid answer, numbered, with `grounded` set."""
-    found = []
-    for number, item in enumerate(answer['findings'], start=1):
-        finding = {'id': f'F{number}', **item}
-        finding['grounded'] = confirmed and grounded(item['quotes'])
-        found.append(finding)
-    return found
+def findings_from(answer):
+    """Return the document's findings from a valid answer, numbered, with `grounded` computed
+    from the quotes (never taken from the model)."""
+    return [{'id': f'F{number}', **item, 'grounded': bool(grounded(item['quotes']))}
+            for number, item in enumerate(answer['findings'], start=1)]
+
+
+def list_ref(clone, change):
+    """Return (commit, None) for the merge gate's paths list, or (None, reason).
+
+    `origin/main`, or for a head commit its merge base with `origin/main`, as the merge gate
+    reads the list from the pull request's base branch; never the caller's `--base`."""
+    try:
+        if SHA.fullmatch(change.head):
+            return changes.git(clone, 'merge-base', MAIN, change.head).strip(), None
+        return changes.git(clone, 'rev-parse', '--verify', f'{MAIN}^{{commit}}').strip(), None
+    except changes.ChangeError as error:
+        return None, f'{MAIN} could not be read for the paths list ({error})'
 
 
 def context_text(repo, change_class, part=None):
@@ -139,7 +153,7 @@ def finish(document, result):
         document['notices'].append('The answer failed the schema: ' + '; '.join(problems[:5]))
         return
     confirmed = document['model_confirmed']
-    document['findings'] = findings_from(result.answer, confirmed)
+    document['findings'] = findings_from(result.answer)
     document['coverage']['files_not_reviewed'] = list(result.answer['files_not_reviewed'])
     if not confirmed:
         document['outcome'] = 'unconfirmed-model'
@@ -189,7 +203,10 @@ def run(clone, change, pol, repo, caller_class=None, prompts_dir=prompt.INSTALLE
     """Run one review and return (document, path written). Raises RunError before any call
     when the change or the class cannot be used."""
     started, run_id = now(), str(uuid.uuid4())
-    patterns, patterns_error = classify.base_patterns(clone, change.base)
+    ref, patterns_error = list_ref(clone, change)
+    patterns = None
+    if ref is not None:
+        patterns, patterns_error = classify.base_patterns(clone, ref)
     try:
         change_class = classify.classify(change.paths, patterns, change.body, caller_class,
                                          patterns_error)
@@ -205,6 +222,8 @@ def run(clone, change, pol, repo, caller_class=None, prompts_dir=prompt.INSTALLE
                            'the AI provider evaluation procedure is called')
         try:
             scan(change.diff)
+            if change.body:
+                scan(change.body)
         except changes.ChangeError as error:
             raise RunError(str(error)) from None
         try:

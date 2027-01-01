@@ -8,10 +8,13 @@ production folder is still production.
 
 The secret scan (the spec's "What rl-verify never does": "the diff is scanned with `gitleaks`
 ... and a run on a diff where it finds anything is refused") runs `gitleaks stdin` with the
-built-in rules, from an empty temporary folder, with no GITLEAKS_CONFIG in its environment and
-with `--ignore-gitleaks-allow`: gitleaks otherwise reads `.gitleaks.toml` and `.gitleaksignore`
-from the folder it runs in, and honors `gitleaks:allow` comments, so a branch under review could
-switch off the scan of its own diff. A scanner that cannot run refuses the run (fail closed).
+built-in rules on the diff and on the pull request's body, each of which is sent to the
+provider. It runs from an empty temporary folder, with `--ignore-gitleaks-allow`, and with an
+environment built from SCAN_ENV_KEEP only (no GITLEAKS_CONFIG or GITLEAKS_CONFIG_TOML, and HOME
+the empty folder): gitleaks otherwise reads `.gitleaks.toml` and `.gitleaksignore` from the
+folder it runs in, a configuration named by its environment, and `gitleaks:allow` comments, so a
+branch under review could switch off the scan of its own diff. A scanner that cannot run
+refuses the run (fail closed).
 """
 import hashlib
 import os
@@ -23,6 +26,7 @@ from pathlib import Path
 GIT_TIMEOUT_SECONDS = 60
 SCAN_TIMEOUT_SECONDS = 120
 FILE_HEADER = re.compile(r'^diff --git ', re.M)
+SCAN_ENV_KEEP = ('PATH', 'LANG', 'LC_ALL')
 
 
 class ChangeError(Exception):
@@ -136,9 +140,11 @@ def split_by_file(text):
 
 
 def scan_secrets(text, gitleaks='gitleaks'):
-    """Refuse a diff in which gitleaks finds a secret, or that it cannot scan (fail closed)."""
-    env = {key: value for key, value in os.environ.items() if not key.startswith('GITLEAKS_')}
+    """Refuse a text (the diff, or the pull request body) in which gitleaks finds a secret, or
+    that it cannot scan (fail closed)."""
     with tempfile.TemporaryDirectory(prefix='rl-verify-scan-') as empty:
+        env = {key: os.environ[key] for key in SCAN_ENV_KEEP if key in os.environ}
+        env['HOME'] = empty
         try:
             result = subprocess.run(
                 [gitleaks, 'stdin', '--no-banner', '--redact', '--ignore-gitleaks-allow',
@@ -149,7 +155,7 @@ def scan_secrets(text, gitleaks='gitleaks'):
             raise ChangeError(f'the secret scan could not run ({error}); the run is refused') \
                 from None
     if result.returncode == 1:
-        raise ChangeError('gitleaks found a possible secret in the diff; the run is refused and '
-                          'nothing was sent')
+        raise ChangeError('gitleaks found a possible secret in the text to be sent; the run is '
+                          'refused and nothing was sent')
     if result.returncode != 0:
         raise ChangeError(f'the secret scan failed (exit {result.returncode}); the run is refused')

@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened with the build
 - **Plan:** outside the plan steps; project work the operator asked for on 2027-01-01, to replace the Kiro-only proposal the operator set aside the same day ("pilot waits for the new design")
 - **Tier / estimate:** project work (`pm`) / 12–18 agent hours for decision 1's option D (answered), with the other decisions' own estimates below
-- **Status:** Draft; all twelve decisions answered on 2027-01-01 (D, A, A, A, C, A, A, B, A, A, A and B); ready to build. Nothing is built, bought or configured. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agents that wrote and corrected this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
+- **Status:** Draft; all twelve decisions answered on 2027-01-01 (D, A, A, A, C, A, A, B, A, A, A and B). The engine is built on `agent/rl-verify-engine`, pending merge; nothing is installed, bought or configured. Three decisions the build found are pending the operator ([Pending decisions from the build](#pending-decisions-from-the-build), decisions 13 to 15), and the `codex` adapter refuses to run until decision 13 is answered and its check recorded. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agents that wrote and corrected this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
 - **Dates:** started 2027-01-01
 
 ## Goal
@@ -61,7 +61,7 @@ One JSON document per run, the same for every provider, versioned as `rl-verify/
 | `run_id` | string | A UUID for the run |
 | `started_at`, `finished_at` | string | UTC times, ISO 8601 |
 | `repo`, `base`, `head` | string | The repository and the two commits (or the diff file's SHA-256) |
-| `class` | object | `production` (true or false), `kind` (`code`, `spec`, `procedure` or `docs`), and `source` (`paths`, `change-section` or `caller`) |
+| `class` | object | `production` (true or false), `kind` (`code`, `spec`, `procedure` or `docs`), `source` (`paths`, `change-section`, `caller`, or `none` for a change that is not production and that no caller raised), and `reasons` (a list of texts: each matching path with its pattern, a filled Change section, a raise by the caller, or the unreadable paths list that made it production) |
 | `tier` | string | `small`, `standard` or `full` |
 | `outcome` | string | `reviewed`, `unconfirmed-model`, `skipped-by-policy`, `skipped-by-budget`, `failed` or `partial` |
 | `skip_reason` | string or null | Why a run was skipped: the rule that matched, or the provider's refusal for a usage limit |
@@ -70,11 +70,12 @@ One JSON document per run, the same for every provider, versioned as `rl-verify/
 | `model_answered` | string or null | The model the provider's output named, where it names one |
 | `model_family` | string | The family of the pinned model, from the policy's provider table: such as `openai`, `anthropic` or `open-weight` |
 | `fallback` | boolean | True when the run used the policy's fallback provider instead of the main one |
-| `tokens` | object or null | `input`, `cached_input`, `output`, `reasoning`, where the provider reports them |
+| `tokens` | object or null | `input`, `cached_input`, `cache_write_input`, `output`, `reasoning`, where the provider reports them; null when it reports none, which for Codex includes a `turn.completed` whose counts are all zero, since its `usage` "defaults to all zeros when the backend reports nothing" (the verifier, reading `codex-rs/exec/src/exec_events.rs` at tag `rust-v0.180.0`), so no run is ever recorded as free |
 | `credits` | number or null | Plan credits, for providers that count in credits (Kiro) |
 | `cost_usd` | number or null | The cost of the run, with `cost_source`: `provider` (reported by the provider or gateway), `computed` (tokens times the policy's price table) or `unknown` |
 | `findings` | array | One object per finding (below) |
 | `coverage` | object | Files not reviewed and chunks failed, where the engine reports them |
+| `notices` | array | Texts every report that cites the run repeats: "Fallback run, writer's family (Claude)", a fallback passed over or failed, a split diff, an answer that failed the schema, usage not reported, and the `unconfirmed-model` handling |
 
 Each finding holds `id`, `file`, `start_line`, `end_line`, `severity` (`critical`, `high`, `medium`, `low` or `info`), `category` (`security`, `correctness`, `departure`, `procedure`, `style`), `claim`, `quotes` (a list of `text` and `url`: the passage the finding rests on, with its URL, or a file and line of the repository), and `grounded` (true only when at least one quote has a URL or a repository line). A finding without a source is kept and marked `grounded: false`. The schema is enforced at the model where the adapter allows it (`codex exec --output-schema`, the `response_format` JSON schema on an OpenAI-compatible endpoint) and by `rl-verify`'s own validation of every answer; an answer that fails validation makes the run `failed`, never a run with no findings.
 
@@ -93,7 +94,7 @@ Each finding holds `id`, `file`, `start_line`, `end_line`, `severity` (`critical
 | `kiro` | `kiro-cli chat --v3 --sandbox --no-interactive --trust-tools=read_file,grep_search --model <id>`, in text mode, inside the confinement decision 11 settles | Kiro, with `KIRO_API_KEY` | Asked for in the prompt and validated, since Kiro documents no schema for the answer | The credits line on stderr, which Kiro prints only in text mode |
 
 - **Command-line adapters** exist for vendors reachable only through their own client: Kiro, whose FAQ forbids "third-party automation harnesses ... that route requests outside of Kiro's native interfaces", and Codex signed in with a ChatGPT plan. A wrapper that only runs `kiro-cli` and reads its output is read as a native interface; the FAQ does not define "harness", so the build confirms that reading with AWS before the Kiro adapter is used (research, section 3).
-- **The Kiro command's flags:** Kiro's page says to "add `--v3` or `--v2` so the run does not depend on the default", and `--sandbox` is "Require the local command sandbox and exit if protection cannot start" ([Kiro headless mode](https://kiro.dev/docs/cli/headless)). The same page says "A trusted tool runs on any path it would ask about, outside the workspace too.", so a run limited to reading tools can still read files outside the clone, such as the files of the GNOME keyring or the credential caches; the page does not say that `--sandbox` limits what the reading tools reach. Decision 11, answered A on 2027-01-01, closes that gap with a project control: the Kiro adapter runs `kiro-cli` under `bubblewrap`, with a new empty home directory, the clone mounted read-only, only the Kiro key in its environment, and no other part of the operator's home, and a test shows that a read of a file outside the clone fails. Codex on Linux uses the same `bubblewrap` sandbox ([Codex sandboxing](https://learn.chatgpt.com/docs/sandboxing)), so the build installs it already. The Kiro adapter is built only if a Kiro month is chosen (decision 5, answered C, made Codex the pilot).
+- **The Kiro command's flags:** Kiro's page says to "add `--v3` or `--v2` so the run does not depend on the default", and `--sandbox` is "Require the local command sandbox and exit if protection cannot start" ([Kiro headless mode](https://kiro.dev/docs/cli/headless)). The same page says "A trusted tool runs on any path it would ask about, outside the workspace too.", so a run limited to reading tools can still read files outside the clone, such as the files of the GNOME keyring or the credential caches; the page does not say that `--sandbox` limits what the reading tools reach. Decision 11, answered A on 2027-01-01, closes that gap with a project control: the Kiro adapter runs `kiro-cli` under `bubblewrap`, with a new empty home directory, the clone mounted read-only, only the Kiro key in its environment, and no other part of the operator's home, and a test shows that a read of a file outside the clone fails. Codex on Linux uses the same `bubblewrap` sandbox ([Codex sandboxing](https://learn.chatgpt.com/docs/sandboxing)), so the build installs it already. The Kiro adapter is built only if a Kiro month is chosen (decision 5, answered C, made Codex the pilot); a draft existed at commit 782f5737 on `agent/rl-verify-engine` and was removed, and its confinement is kept as `tools/rl_verify/confine.py`. Its test, `RealConfinement` in `tools/tests/test_rl_verify_adapters.py`, runs on the workstation once the AppArmor profile `bwrap-userns-restrict` is in place, since the workstation sets `kernel.apparmor_restrict_unprivileged_userns = 1` and `bubblewrap` cannot start user namespaces without it; the test skips where `bubblewrap` cannot start, and fails instead with `RL_VERIFY_REQUIRE_BWRAP=1`.
 - **The `codex` adapter on the Plus sign-in (decision 5, answered C):**
     - **The account:** a ChatGPT Plus account used only by `rl-verify`, with its own email, so its allowance and its settings are nobody else's; the operator runs `codex login` in their own terminal, never in an agent's session, with Codex's credential store set to the OS keyring rather than the plaintext file ("Codex caches login details locally in a plaintext file at `~/.codex/auth.json` or in your OS-specific credential store.", [auth](https://learn.chatgpt.com/docs/auth)). The build keeps this sign-in apart from any other Codex sign-in on the workstation, and checks the name Codex gives its keyring entry.
     - **The sign-in lasts until revoked:** "For sign in with ChatGPT sessions, Codex refreshes tokens automatically during use before they expire, so active sessions usually continue without requiring another browser login." ([auth](https://learn.chatgpt.com/docs/auth)), so revocation is by signing out, in the runbook, and rotation is a yearly sign-out and new sign-in (The provider's key, below).
@@ -801,6 +802,102 @@ Answered by the operator on 2027-01-01: B, the installed copy only. (Category 1:
 - **A, the base branch:** it follows decision 18's principle, but a run in another repository reads whatever `russetleaf-docs` clone is at hand, which may be out of date.
 - **C, the working tree:** a change could lower its own tier or switch its provider, which CM-5 and decision 18's principle exist to prevent.
 
+## Pending decisions from the build
+
+The build of the engine on `agent/rl-verify-engine` found three points the operator decides under `AGENTS.md`'s "Ask the operator first". They are pending; nothing in the engine records them as decided, and the `codex` adapter refuses to run until decision 13 is answered and its check recorded in the policy's `read_reach_checked`. The passages were read on 2027-01-01 with WebFetch, and the Codex source by the verifier.
+
+### Decision 13 of 15: how far the `codex` adapter's reads may reach
+
+Pending the operator. (Category 1: a trust boundary, and what is sent to a third party. It unblocks the `codex` adapter; estimate: the operator's 10 minutes, then about 2 agent hours for A or 0.5 for B.)
+
+**The problem:** the `codex` adapter runs `codex exec` in its read-only sandbox, in an empty temporary folder rather than the clone, with project instructions off (`project_doc_max_bytes=0`) and the diff on standard input, so the branch under review gives Codex no instructions. But the diff is untrusted, and a prompt injection in it could ask the model to read a file of the operator's (the files of the keyring, `~/.aws`, the SSH configuration) and put its content in a request OpenAI keeps. Codex's pages say what the read-only mode forbids, not what it lets the model read, so the reach of its reads is the question decision 11 answered for Kiro.
+
+**The standard:**
+
+- OWASP, [LLM01 Prompt Injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/): "Indirect prompt injections occur when an LLM accepts input from external sources, such as websites or files."; "Restrict the model’s access privileges to the minimum necessary for its intended operations."
+- NIST SP 800-53 Rev. 5, AC-6 Least Privilege ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-6/)): "Employ the principle of least privilege, allowing only authorized accesses for users" "(or processes acting on behalf of users) that are necessary to accomplish assigned organizational tasks."
+- OpenAI, [Codex sandboxing](https://learn.chatgpt.com/codex/sandboxing): "`read-only`: The agent can inspect files, but it can’t edit files or run commands without approval."; "The sandbox determines which files and network resources commands can access."; "On Linux and WSL2, install bubblewrap with your package manager first:"; the only path control the page documents is for writes: "writable roots let you extend the places it can modify without removing the sandbox entirely." No setting that limits the paths the model may read was found.
+- OpenAI, [non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode): "By default, `codex exec` runs in a read-only sandbox."
+- Comparable production systems: this spec's decision 11 put Kiro's reading tools in a `bubblewrap` confinement that sees only the clone, for the same reason.
+
+**Options:**
+
+- **A: run `codex exec` inside the same `bubblewrap` confinement as decision 11.** What gets built: the adapter starts `codex exec` through `tools/rl_verify/confine.py`, with the empty working folder in place of the clone (the diff is on standard input), a new empty home, the Codex binary mounted read-only, and the session bus passed through for the keyring sign-in; a test that a read of a file outside the folder fails. Cost: about 2 agent hours; $0. Risk: Codex's own `bubblewrap` sandbox inside a second one may not start (nested user namespaces), and the keyring sign-in may need more of the home than the confinement shows; both are found in the build, and the workstation needs the AppArmor profile `bwrap-userns-restrict`. Work left: none. Departure: none.
+- **B: accept the reach as a controlled deviation.** What gets built: the adapter as it is, with the requirement (Codex's model may inspect files), its only use (`rl-verify`), and its controls (the read-only sandbox, the empty working folder, project instructions off, `gitleaks` on the diff) recorded. Cost: about 0.5 agent hours; $0. Risk: a prompt injection in a public pull request could have the model read any file the operator's user can read and send it to OpenAI; `gitleaks` scans the diff, not what the model reads. Work left: A, if a leak is suspected. Departure: from AC-6 and LLM01's least privilege.
+- **C: the API path (decision 5's A) with no tools.** What gets built: the HTTP adapter's `direct` engine against OpenAI's API with a key, which gives the model no tools and so no reads at all. Cost: about 1 agent hour for the switch and the key's setup guide part; usage priced at the API's rates within the $20 hard limit, in place of the flat plan. Risk: fewer reviews for the same $20 (decision 5's brief); a long-lived key, under decision 3's controls. Work left: none. Departure: from decision 5's answer C.
+
+### Recommendation: A, the `bubblewrap` confinement around `codex exec`
+
+**Why:**
+
+- LLM01 asks to "Restrict the model’s access privileges to the minimum necessary", and a review needs only the diff it is given: A leaves the model nothing else to read.
+- AC-6 allows "only authorized accesses ... (or processes acting on behalf of users)": the confinement makes that true whatever the model is asked, where the read-only sandbox limits only writes.
+- The stated fact that decision 11 chose the same control for Kiro and `tools/rl_verify/confine.py` already builds it, so the cost is the integration and its test.
+
+**Why not the others:**
+
+- **B, accept the reach:** it leaves credential files within reach of a prompt injection in a public pull request, with no control over what the model reads.
+- **C, the API path:** it removes the reads entirely, but reverses decision 5's answer and spends the $20 on fewer reviews; it stays the fallback if A cannot start.
+
+### Decision 14 of 15: the model the policy pins for the `codex` adapter
+
+Pending the operator. (Category 4: money, since the model sets how many reviews the flat plan allows; category 5: scope. Estimate: the operator's 5 minutes; it unblocks the pilot's first run.)
+
+**The problem:** `policy.toml` must pin one model (`-m`), and the spec names `gpt-6.2-sol` for the Plus plan. The source policy holds `gpt-6.2-sol`, marked pending. A change of model is a production change of the policy that the operator approves, so the first pin is the operator's too.
+
+**The standard:**
+
+- OpenAI, [Codex pricing](https://learn.chatgpt.com/docs/pricing), the estimated local messages per five hours on Plus: GPT-6.3 Astra 18-150, GPT-6.2 Astra 6-50, GPT-6.2 Sol 17-180, GPT-6 Astra 5-45, GPT-6.1 Sol 15-160, GPT-6.1 Terra 35-285, GPT-6 Sol 15-150 and GPT-6 Luna 350-3,000; and "Local messages and cloud chats share your plan's usage allowance. Weekly limits may also apply."
+- No industry standard found that sets which model a reviewer uses; sources searched: NIST SP 800-218 (PW.7), NIST AI 600-1 and the OWASP Top 10 for LLM Applications 2025, as read for this spec's decisions 1 and 7.
+
+**Options:**
+
+- **A: `gpt-6.2-sol`, the model this spec's prices and decision 7 rest on.** Cost: $0 beyond the plan; about 17-180 local messages per five hours. Risk: none new; the tier's run count (about 35 a day) fits the low end only if spread across the day. Work left: none. Departure: none.
+- **B: a model with a larger allowance, such as GPT-6.1 Terra (35-285) or GPT-6 Luna (350-3,000).** Cost: $0 beyond the plan. Risk: the quality of its reviews is not measured, and the spec's figures rest on GPT-6.2 Sol. Work left: the pilot's tally weighs it. Departure: none.
+- **C: the newest model, GPT-6.3 Astra (18-150).** Cost: $0 beyond the plan. Risk: an allowance like A's at its high end, and unmeasured reviews. Work left: as B. Departure: none.
+
+### Recommendation: A, `gpt-6.2-sol`
+
+**Why:**
+
+- The pricing page's estimate of 17-180 local messages per five hours for GPT-6.2 Sol is the figure decision 7's tier rests on, so A keeps the answered decisions consistent.
+- The stated fact that every figure in this spec (the price table, decision 5's comparison) is for GPT-6.2 Sol; changing the model later is one reviewed line of the policy.
+
+**Why not the others:**
+
+- **B, a larger allowance:** more reviews, but of unmeasured quality, a choice the pilot's tally can make with evidence.
+- **C, the newest model:** a similar allowance, with no figure in this spec behind it.
+
+### Decision 15 of 15: whether a `codex` run that names no model stays `unconfirmed-model`
+
+Pending the operator. (Category 2: a departure from this spec's rule is one option. Estimate: the operator's 5 minutes; it decides whether Codex runs count in the pilot's tally.)
+
+**The problem:** the spec's rule makes a run `unconfirmed-model` when "the provider's own output" does not name the pinned model, and the provider evaluation's decision 5 is checked "against `model_answered`, never against the pinned ID alone". No Codex JSON event names the model, so under the rule every Codex run is `unconfirmed-model`, its findings are handled as ungrounded ones are, and none counts in the pilot's tally.
+
+**The standard:**
+
+- OpenAI, [non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode): the events are "`thread.started`, `turn.started`, `turn.completed`, `turn.failed`, `item.*`, and `error`"; the page documents no event that names the model.
+- Codex's source, [`codex-rs/exec/src/exec_events.rs`](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/exec/src/exec_events.rs) at tag `rust-v0.180.0`, read by the verifier: no JSON event carries the model.
+- No industry standard found on confirming which model answered; sources searched: NIST AI 600-1 (GV-6.2), the OWASP Top 10 for LLM Applications 2025 (LLM03), as read for this spec.
+
+**Options:**
+
+- **A: keep the rule until the test run.** What gets built: nothing more; the engine already reads a `model` field if one appears. The test run checks Codex's other output (its stderr header, or the session's record) for the model, and a new brief follows if it finds one. Cost: $0; the test run's half hour, already planned. Risk: if nothing names the model, no Codex run counts in the pilot. Work left: the brief after the test run. Departure: none.
+- **B: count the `-m` pin, with no error or warning, as confirmation for Codex.** What gets built: a rule in the engine for the `codex` adapter. Cost: about 0.5 agent hours. Risk: a run on another model than the pin would be counted as confirmed, which is the case the rule exists for. Work left: none. Departure: from this spec's rule and the provider evaluation's decision 5 ("never against the pinned ID alone").
+- **C: switch to decision 5's A, the API, whose response carries `model`.** What gets built: as decision 13's option C. Cost: about 1 agent hour; usage priced at the API's rates within $20. Risk: fewer reviews for the money. Work left: none. Departure: from decision 5's answer C.
+
+### Recommendation: A, keep the rule until the test run
+
+**Why:**
+
+- The provider evaluation's decision 5 is checked "against `model_answered`, never against the pinned ID alone": A keeps that rule, and B is exactly the pinned ID alone.
+- The stated fact that the test run is already planned before the pilot, so A costs nothing and decides on what Codex actually prints.
+
+**Why not the others:**
+
+- **B, count the pin:** it departs from the rule for the one case the rule is meant to catch.
+- **C, the API path:** it answers the question by reversing decision 5, which the test run may show is unnecessary.
+
 ## Tasks
 
 Written for decisions 1 to 12 as answered (decision 5, C: Codex on a separate ChatGPT Plus account in the keyring; decision 6, A: a local open-weight model on the workstation; decision 7, A: the `standard` tier; decision 8, B: record, notify and flag skipped production reviews; decision 9, A: findings local only; decision 10, A: commands `rl-<purpose>`; decision 11, A: a confinement that sees only the clone; decision 12, B: the installed copy of the policy only), and the provider evaluation's decisions 1 to 6 (pull request #1159) as answered there.
@@ -808,9 +905,9 @@ Written for decisions 1 to 12 as answered (decision 5, C: Codex on a separate Ch
 - [ ] A setup guide, `docs/phase-1-russetleaf-dev/setup/rl-verify.md`, written before any of it is done and checked by the verifier against OpenAI's current pages, linked from this spec and the `nav`: the separate ChatGPT Plus account used only by `rl-verify`, with its own email and a test sign-in with each second factor; `codex login` in the operator's own terminal, with Codex's credential store set to the OS keyring and no plaintext `auth.json` left; "Improve the model for everyone" turned off; no credits bought and automatic reload off; and, only if the pilot switches to decision 5's A, the API key stored with `secret-tool` and the $20 hard limit (decisions 3 and 5; about 1.5 hours).
 - [ ] The test run (decision 5, C): one real `codex exec --json` run on the `rl-verify` account before the pilot, confirming that the `turn.completed` event carries the token counts under the sign-in, with the result recorded in this spec; if it does not, the pilot switches to decision 5's A and the setup guide's API key part is followed instead ([I1-253](../../phase-1-russetleaf-dev/improvements.md#the-list); about 0.5 hours).
 - [ ] The ChatGPT Plus plan passes the AI provider evaluation procedure (`docs/security/ai-provider-evaluation.md`), including the plan's retention against the evaluation's decision 3, which the pages read for decision 5 do not state, and its record is linked from the supplier register's OpenAI row, listed as pending the build (decision 5).
-- [ ] `tools/rl_verify/` with its tests: the entry point, the input and the findings schema `findings-v1.json` (with `model_answered`, `model_family` and `fallback`), the classifier (reusing `tools/check_merge_gate.py`'s matcher on the base branch's paths list), the policy reader (`policy.toml` only from the installed copy in `~/.local/lib/rl-verify/`, decision 12, B), the check that the installed policy matches `main` of `russetleaf-docs`, with a mismatch reported on the `Pace:` line, the `unconfirmed-model` rule, the fallback marking, the schema validation, and the local output: each run's findings JSON in `~/.local/state/russetleaf/verify/`, named by its run in the calling agent's report, with disputed findings passed to `open-items.md` and decision briefs and nothing posted to GitHub (decision 9, A) (about 4 hours).
-- [ ] The `codex` adapter on the Plus plan's sign-in (decision 5, C), with tests against recorded JSON Lines (the test run's among them), a check that the sign-in is read from the OS keyring and kept apart from any other Codex sign-in on the workstation, and a check of which paths the read-only sandbox lets the model read, recorded in the spec before the adapter is used (about 2 hours).
-- [ ] The HTTP adapter with the `direct` engine only (decision 1, D): the project's prompt, a diff over the policy's size limit split file by file with one call per file and the findings merged, and a failed part recorded in `coverage` with the run `partial`; its base URL in `rl-verify`'s own policy, pointed in the pilot at the local open-weight model server, since decision 5's C has no vendor API key (decision 6, A; about 2 hours).
+- [x] `tools/rl_verify/` with its tests (built on `agent/rl-verify-engine`; the merge gate's paths list is read from `origin/main`, or the head's merge base with it, never the caller's `--base`; the `Pace:` line shows the policy check's text once the ledger task adds the segment): the entry point, the input and the findings schema `findings-v1.json` (with `model_answered`, `model_family` and `fallback`), the classifier (reusing `tools/check_merge_gate.py`'s matcher on the base branch's paths list), the policy reader (`policy.toml` only from the installed copy in `~/.local/lib/rl-verify/`, decision 12, B), the check that the installed policy matches `main` of `russetleaf-docs`, with a mismatch reported on the `Pace:` line, the `unconfirmed-model` rule, the fallback marking, the schema validation, and the local output: each run's findings JSON in `~/.local/state/russetleaf/verify/`, named by its run in the calling agent's report, with disputed findings passed to `open-items.md` and decision briefs and nothing posted to GitHub (decision 9, A) (about 4 hours).
+- [ ] The `codex` adapter on the Plus plan's sign-in (decision 5, C), with tests against recorded JSON Lines (the test run's among them; built on `agent/rl-verify-engine` against fixtures written from the documented events, with `codex exec` run in an empty temporary folder, never the clone, and refusing to run until the policy's `read_reach_checked` records the check below and decision 13 is answered; the test run, the keyring check and the read-reach check remain), a check that the sign-in is read from the OS keyring and kept apart from any other Codex sign-in on the workstation, and a check of which paths the read-only sandbox lets the model read, recorded in the spec before the adapter is used (about 2 hours).
+- [x] The HTTP adapter with the `direct` engine only (decision 1, D; built on `agent/rl-verify-engine`): the project's prompt, a diff over the policy's size limit split file by file with one call per file and the findings merged, and a failed part recorded in `coverage` with the run `partial`; its base URL in `rl-verify`'s own policy, pointed in the pilot at the local open-weight model server, since decision 5's C has no vendor API key (decision 6, A; about 2 hours).
 - [ ] The local open-weight model server and its model, chosen through the AI provider evaluation procedure like any provider, the model under an OSI-approved license by [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s Update of 2026-12-29; installed on the workstation, used only by `rl-verify`, and started only for the fallback test and when Codex is down (decision 6, A; about 1 hour for the evaluation, 1 for the install).
 - [ ] The open-weight fallback test: the HTTP adapter's `direct` engine run against the local model server, in the test suite (skipped with a recorded reason when the server is not running), once in the pilot, and yearly after it by a reminder to run it by hand, as the provider evaluation's decision 4 asks (about 1 hour).
 - [ ] The Kiro adapter, only if a Kiro month is chosen: `kiro-cli chat --v3 --sandbox --no-interactive --trust-tools=read_file,grep_search` inside the confinement of decision 11, answered A: `bubblewrap` with a new empty home directory, the clone mounted read-only, only the Kiro key in its environment and no other part of the operator's home, with a test that a read of a file outside the clone fails, and a note in the supplier register's row for Kiro, when it is added, that the confinement is a project control, not Kiro's (about 2 hours, plus 2 for the confinement).
@@ -819,7 +916,7 @@ Written for decisions 1 to 12 as answered (decision 5, C: Codex on a separate Ch
 - [ ] The revocation and compromise runbook for the provider's credential, `docs/runbooks/rl-verify-key-compromise.md` (IA-5 d: under the Plus plan, sign the account out, remove Codex's keyring entry, sign in again from the setup guide and check the account's activity; under decision 5's A, revoke the key at the provider, remove the keyring item, create and store a new key, and check the ledger and the provider's usage for spend the ledger does not show), listed in the [runbook index](../../runbooks.md) (about 1 hour; checked by the verifier).
 - [ ] The reminders: the yearly rotation (IA-5 f), a sign-out and new sign-in under the Plus plan or a new key under A, as `rl-reminder-rotate-rl-verify-key.service` and `rl-reminder-rotate-rl-verify-key.timer`, the timer a year after the sign-in or key is created; and the quarterly check that "Improve the model for everyone" is still off (the provider evaluation's decision 2, B), unless that procedure's own quarterly review carries it; in `scripts/workstation/reminders/`, installed by `scripts/workstation/setup-ubuntu.sh`, with the reminder test the other units have (about 0.5 hours).
 - [ ] The prep and reviewer agents' definitions call `rl-verify`: the prep agent before `rl-agent-gh pr create`, the reviewer on every agent branch (decision 2, A; `.claude/agents/`, on the merge gate's list, so a production change the operator approves).
-- [ ] Governance: the [supplier register](../../security/suppliers.md)'s OpenAI row, listed as pending the build with this spec and completed from the provider evaluation's record, the [threat model](../../security/threat-model.md)'s B7, the [risk register](../../security/risk-register.md), the [statement of applicability](../../security/controls-matrix.md), [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s exceptions, the naming standard (decision 10, done in this spec's branch) and an ADR for the second verifier (about 2 hours).
+- [ ] Governance (it lands in the companion pull request from `agent/rl-verify-docs`, not in the engine's): the [supplier register](../../security/suppliers.md)'s OpenAI row, listed as pending the build with this spec and completed from the provider evaluation's record, the [threat model](../../security/threat-model.md)'s B7, the [risk register](../../security/risk-register.md), the [statement of applicability](../../security/controls-matrix.md), [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s exceptions, the naming standard (decision 10, done in this spec's branch) and an ADR for the second verifier (about 2 hours).
 - [ ] The pilot: one month on the policy's provider, with the `direct` engine's findings on large diffs weighed against the Claude `reviewer` agent's findings on the same changes; the pilot report with the tally, the cost per review, and whether [I1-251](../../phase-1-russetleaf-dev/improvements.md#the-list)'s trigger (the findings disappoint on large diffs) is met.
 
 ## Acceptance criteria

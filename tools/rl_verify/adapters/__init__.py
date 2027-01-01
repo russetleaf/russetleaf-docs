@@ -16,6 +16,7 @@ from typing import Callable, Optional
 # OS keyring (Secret Service) is reached through.
 ENV_KEEP = ('PATH', 'HOME', 'LANG', 'LC_ALL', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')
 KEY_TIMEOUT_SECONDS = 30
+TOKEN_KEYS = ('input', 'cached_input', 'cache_write_input', 'output', 'reasoning')
 
 
 class AdapterError(Exception):
@@ -38,7 +39,7 @@ class Request:
 class Result:
     answer: Optional[dict] = None        # the model's answer, not yet validated
     model_answered: Optional[str] = None
-    tokens: Optional[dict] = None        # input, cached_input, output, reasoning
+    tokens: Optional[dict] = None        # TOKEN_KEYS; None when the provider reported none
     credits: Optional[float] = None
     cost_usd: Optional[float] = None
     cost_source: str = 'unknown'
@@ -63,7 +64,7 @@ def add_tokens(total, tokens):
         return dict(tokens)
     return {key: (None if total.get(key) is None and tokens.get(key) is None
                   else (total.get(key) or 0) + (tokens.get(key) or 0))
-            for key in ('input', 'cached_input', 'output', 'reasoning')}
+            for key in TOKEN_KEYS}
 
 
 def computed_cost(tokens, prices):
@@ -106,5 +107,5 @@ def read_key(settings, run=subprocess.run):
 
 def get(name):
     """Return the adapter module for `name`."""
-    from . import codex, http, kiro
-    return {'codex': codex, 'http': http, 'kiro': kiro}[name]
+    from . import codex, http
+    return {'codex': codex, 'http': http}[name]

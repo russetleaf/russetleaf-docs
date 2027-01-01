@@ -30,7 +30,7 @@ class Prompt(NamedTuple):
     content: str
 
     def as_text(self):
-        """One text, for adapters that take a single prompt (codex, kiro)."""
+        """One text, for adapters that take a single prompt (codex)."""
         return f'{self.instructions}\n\n{self.content}'
 
 

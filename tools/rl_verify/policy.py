@@ -16,7 +16,7 @@ The file (the source copy is tools/rl_verify/policy.toml):
     (the provider evaluation's decision 4, answered B: an open-weight adapter first, then
     Claude). An `anthropic` provider is never the main one and never comes before an
     open-weight one;
-  - `[providers.<name>]`: `adapter` (`codex`, `http` or `kiro`), `vendor`, `model`,
+  - `[providers.<name>]`: `adapter` (`codex` or `http`), `vendor`, `model`,
     `model_family`, `evaluation` (where the AI provider evaluation procedure's record for it
     is), and the adapter's own settings (adapters/*.py). A provider with no `model` or no
     `evaluation` is not usable: as the main provider the run is refused, and in the fallback
@@ -39,7 +39,7 @@ INSTALLED_DIR = Path.home() / '.local' / 'lib' / 'rl-verify'
 INSTALLED_POLICY = INSTALLED_DIR / 'policy.toml'
 SOURCE_PATH = 'tools/rl_verify/policy.toml'
 TIERS = ('small', 'standard', 'full')
-ADAPTERS = ('codex', 'http', 'kiro')
+ADAPTERS = ('codex', 'http')
 OPEN_WEIGHT, ANTHROPIC = 'open-weight', 'anthropic'
 NAME = re.compile(r'[a-z0-9][a-z0-9-]*')
 REMOTE = re.compile(r'^(?:git@github\.com:|ssh://git@github\.com/)'

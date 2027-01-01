@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""Tests for the rl-verify adapters. No provider, network or keyring is reached: the codex and
-kiro commands are replaced by a recorder answering from recorded JSON Lines, the HTTP transport
-by a function, and `secret-tool` by the same recorder."""
+"""Tests for the rl-verify adapters and the confinement. No provider, network or keyring is
+reached: the codex command is replaced by a recorder answering from recorded JSON Lines, the
+HTTP transport by a function, and `secret-tool` by the same recorder."""
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -11,8 +12,8 @@ import unittest
 from pathlib import Path
 
 from rl_verify_helpers import FIXTURES, Recorder
-from rl_verify import adapters, policy, prompt, schema
-from rl_verify.adapters import codex, http, kiro
+from rl_verify import adapters, confine, policy, prompt, schema
+from rl_verify.adapters import codex, http
 
 ENVIRON = {'PATH': '/usr/bin', 'HOME': '/home/test', 'GH_TOKEN': 'gh-secret',
            'GITHUB_TOKEN': 'gh-secret-2', 'OPENAI_API_KEY': 'other', 'LANG': 'C.UTF-8',
@@ -71,6 +72,7 @@ class Codex(unittest.TestCase):
 
     def call(self, fixture, returncode=0, **settings):
         run = Recorder(fixture=fixture, returncode=returncode)
+        settings.setdefault('read_reach_checked', 'spec record')
         prov = provider('codex', codex_home=str(self.home), **settings)
         return codex.call(request(prov, run)), run
 
@@ -78,19 +80,28 @@ class Codex(unittest.TestCase):
         result, run = self.call('codex-reviewed.jsonl')
         self.assertIsNone(result.error)
         self.assertEqual(schema.validate_answer(result.answer), [])
-        self.assertEqual(result.tokens, {'input': 24763, 'cached_input': 24448, 'output': 122,
+        self.assertEqual(result.tokens, {'input': 24763, 'cached_input': 24448,
+                                         'cache_write_input': 315, 'output': 122,
                                          'reasoning': 64})
         self.assertIsNone(result.model_answered)  # no event names the model
         self.assertEqual(result.cost_source, 'unknown')  # a flat plan: no price table
+
+    def test_all_zero_usage_is_not_reported_never_free(self):
+        result, _ = self.call('codex-no-usage.jsonl')
+        self.assertIsNone(result.tokens)
+        self.assertIn(codex.NO_USAGE, result.notices)
+        self.assertEqual(result.answer, {'findings': [], 'files_not_reviewed': []})
 
     def test_the_command_and_its_environment(self):
         _, run = self.call('codex-reviewed.jsonl')
         argv, kwargs = run.calls[0]
         self.assertEqual(argv[:3], ['codex', 'exec', '--json'])
-        for flag in ('--ephemeral', '--output-schema', '-m', '-C'):
+        for flag in ('--ephemeral', '--output-schema', '-m', '--skip-git-repo-check'):
             self.assertIn(flag, argv)
         self.assertEqual(argv[argv.index('--sandbox') + 1], 'read-only')
-        self.assertIn('cli_auth_credentials_store="keyring"', argv)
+        for setting in ('cli_auth_credentials_store="keyring"', 'project_doc_max_bytes=0',
+                        'project_root_markers=[]'):
+            self.assertEqual(argv[argv.index(setting) - 1], '-c')
         self.assertEqual(argv[-1], '-')
         self.assertNotIn(PROMPT.content, ' '.join(argv))  # the prompt goes on stdin
         self.assertIn(PROMPT.content, kwargs['input'])
@@ -98,6 +109,35 @@ class Codex(unittest.TestCase):
         self.assertEqual(env['CODEX_HOME'], str(self.home))
         for name in ('GH_TOKEN', 'GITHUB_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY'):
             self.assertNotIn(name, env)
+
+    def test_codex_runs_in_an_empty_folder_never_the_clone(self):
+        seen = {}
+
+        def run(argv, **kwargs):
+            workdir = Path(argv[argv.index('-C') + 1])
+            seen.update(workdir=workdir, cwd=kwargs['cwd'], home=kwargs['env']['HOME'],
+                        entries=list(workdir.iterdir()),
+                        home_entries=list(Path(kwargs['env']['HOME']).iterdir()))
+            return Recorder(fixture='codex-reviewed.jsonl').answer
+        prov = provider('codex', codex_home=str(self.home), read_reach_checked='x')
+        codex.call(request(prov, run, clone=self.tmp.name))
+        self.assertNotEqual(seen['workdir'], Path(self.tmp.name))
+        self.assertEqual(str(seen['workdir']), seen['cwd'])
+        self.assertEqual((seen['entries'], seen['home_entries']), ([], []))
+        self.assertNotEqual(seen['home'], ENVIRON['HOME'])
+        self.assertFalse(seen['workdir'].exists())  # removed after the run
+
+    def test_refused_until_the_read_reach_check_is_recorded(self):
+        with self.assertRaisesRegex(adapters.AdapterError, 'read_reach_checked'):
+            self.call('codex-reviewed.jsonl', read_reach_checked='')
+
+    def test_instructions_or_skills_in_the_codex_home_refuse(self):
+        for name in ('AGENTS.md', 'AGENTS.override.md', 'skills'):
+            path = self.home / name
+            path.mkdir() if name == 'skills' else path.write_text('x')
+            with self.assertRaisesRegex(adapters.AdapterError, name):
+                self.call('codex-reviewed.jsonl')
+            path.rmdir() if name == 'skills' else path.unlink()
 
     def test_model_named_by_an_event(self):
         result, _ = self.call('codex-model-named.jsonl')
@@ -120,7 +160,8 @@ class Codex(unittest.TestCase):
 
     def test_no_json_events(self):
         run = Recorder(stdout='plain text\n')
-        result = codex.call(request(provider('codex', codex_home=str(self.home)), run))
+        result = codex.call(request(provider('codex', codex_home=str(self.home),
+                                             read_reach_checked='x'), run))
         self.assertIn('no JSON events', result.error)
 
     def test_plaintext_sign_in_refuses(self):
@@ -129,9 +170,10 @@ class Codex(unittest.TestCase):
             self.call('codex-reviewed.jsonl')
 
     def test_missing_home_refuses(self):
-        with self.assertRaises(adapters.AdapterError):
-            codex.call(request(provider('codex', codex_home=str(self.home / 'none'))))
-        with self.assertRaises(adapters.AdapterError):
+        with self.assertRaisesRegex(adapters.AdapterError, 'does not exist'):
+            codex.call(request(provider('codex', codex_home=str(self.home / 'none'),
+                                        read_reach_checked='x')))
+        with self.assertRaisesRegex(adapters.AdapterError, 'codex_home'):
             codex.call(request(provider('codex')))
 
     def test_an_api_key_goes_in_the_child_environment_only(self):
@@ -142,7 +184,7 @@ class Codex(unittest.TestCase):
         def run(argv, **kwargs):
             calls.append((argv, kwargs))
             return next(answers)
-        prov = provider('codex', codex_home=str(self.home),
+        prov = provider('codex', codex_home=str(self.home), read_reach_checked='x',
                         key_attributes=['service', 'rl-verify'])
         codex.call(request(prov, run))
         argv, kwargs = calls[1]
@@ -151,8 +193,9 @@ class Codex(unittest.TestCase):
 
     def test_the_documented_fixture_lines_parse(self):
         text = (FIXTURES / 'codex-reviewed.jsonl').read_text()
-        final, tokens, model, failures = codex.parse_events(text)
+        final, tokens, model, failures, usage_seen = codex.parse_events(text)
         self.assertEqual(failures, [])
+        self.assertTrue(usage_seen)
         self.assertEqual(json.loads(final)['files_not_reviewed'], [])
 
 
@@ -188,7 +231,8 @@ class Http(unittest.TestCase):
         result = http.call(request(self.prov(), transport=transport))
         self.assertEqual(result.answer, ANSWER)
         self.assertEqual(result.model_answered, 'open-model-1')
-        self.assertEqual(result.tokens, {'input': 100, 'cached_input': 20, 'output': 10,
+        self.assertEqual(result.tokens, {'input': 100, 'cached_input': 20,
+                                         'cache_write_input': None, 'output': 10,
                                          'reasoning': 3})
         url, headers, body = transport.calls[0]
         self.assertEqual(url, 'http://127.0.0.1:8080/v1/chat/completions')
@@ -253,75 +297,48 @@ class Http(unittest.TestCase):
         self.assertIsNone(result.model_answered)
 
 
-class Kiro(unittest.TestCase):
-    def test_the_confinement(self):
-        argv = kiro.confinement('/work/clone', ['/bin/true'], [('/home/u/kiro', '/opt/k')])
+class Confinement(unittest.TestCase):
+    def test_the_command(self):
+        argv = confine.confinement('/work/clone', ['/bin/true'], [('/home/u/bin', '/opt/b')])
         text = ' '.join(argv)
         self.assertEqual(argv[0], 'bwrap')
         self.assertIn('--unshare-all', argv)
         self.assertIn('--tmpfs /home', text)
         self.assertIn(f'--ro-bind {Path("/work/clone").resolve()} /work', text)
-        self.assertIn('--ro-bind /home/u/kiro /opt/k', text)
-        self.assertIn(f'--setenv HOME {kiro.SANDBOX_HOME}', text)
+        self.assertIn('--ro-bind /home/u/bin /opt/b', text)
+        self.assertIn(f'--setenv HOME {confine.SANDBOX_HOME}', text)
         self.assertNotIn('--bind ', text)  # nothing is mounted writable
         self.assertEqual(argv[-2:], ['--', '/bin/true'])
 
-    def test_the_key_is_in_the_environment_never_on_the_command_line(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = Path(tmp) / 'kiro-cli'
-            binary.write_text('')
-            answers = iter([Recorder(stdout='kiro-key\n').answer, Recorder(
-                stdout='Here it is:\n' + json.dumps(ANSWER) + '\n',
-                stderr='▸ Credits: 0.42 • Time: 12s\n').answer])
-            calls = []
-
-            def run(argv, **kwargs):
-                calls.append((argv, kwargs))
-                return next(answers)
-            prov = provider('kiro', model='claude-x', family='anthropic', kiro_bin=str(binary),
-                            key_attributes=['service', 'kiro'])
-            result = kiro.call(request(prov, run, clone=tmp))
-            argv, kwargs = calls[1]
-            self.assertNotIn('kiro-key', ' '.join(argv))
-            self.assertEqual(kwargs['env']['KIRO_API_KEY'], 'kiro-key')
-            self.assertEqual(sorted(kwargs['env']), ['HOME', 'KIRO_API_KEY', 'LANG', 'PATH'])
-            for flag in ('--v3', '--sandbox', '--no-interactive',
-                         '--trust-tools=read_file,grep_search'):
-                self.assertIn(flag, argv)
-            self.assertEqual(result.answer, ANSWER)
-            self.assertEqual(result.credits, 0.42)
-            self.assertIsNone(result.model_answered)
-
-    def test_needs_a_key(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = Path(tmp) / 'kiro-cli'
-            binary.write_text('')
-            with self.assertRaises(adapters.AdapterError):
-                kiro.call(request(provider('kiro', kiro_bin=str(binary))))
-
-    def test_last_json_object(self):
-        self.assertEqual(kiro.last_json_object('a {"x": 1} b {"y": {"z": 2}} c'),
-                         {'y': {'z': 2}})
-        self.assertIsNone(kiro.last_json_object('no json'))
+    def test_no_kiro_adapter_is_built(self):
+        with self.assertRaises(KeyError):
+            adapters.get('kiro')
 
 
 def bubblewrap_works():
     if not shutil.which('bwrap'):
         return False
     try:
-        probe = subprocess.run(kiro.confinement('/', ['/bin/true']), capture_output=True,
+        probe = subprocess.run(confine.confinement('/', ['/bin/true']), capture_output=True,
                                stdin=subprocess.DEVNULL, timeout=20, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return probe.returncode == 0
 
 
-@unittest.skipUnless(bubblewrap_works(), 'bubblewrap cannot start user namespaces here')
+REQUIRE_BWRAP = os.environ.get('RL_VERIFY_REQUIRE_BWRAP') == '1'
+
+
+@unittest.skipUnless(REQUIRE_BWRAP or bubblewrap_works(),
+                     'bubblewrap cannot start user namespaces here (set '
+                     'RL_VERIFY_REQUIRE_BWRAP=1 to fail instead)')
 class RealConfinement(unittest.TestCase):
-    """Decision 11, A: inside the confinement a read of a file outside the clone fails."""
+    """Decision 11, A: inside the confinement a read of a file outside the clone fails. On the
+    workstation it needs the AppArmor profile bwrap-userns-restrict; with
+    RL_VERIFY_REQUIRE_BWRAP=1 it runs, and fails, wherever bubblewrap cannot start."""
 
     def run_inside(self, clone, inner):
-        return subprocess.run(kiro.confinement(clone, inner), capture_output=True, text=True,
+        return subprocess.run(confine.confinement(clone, inner), capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=30, check=False,
                               env={'PATH': '/usr/bin:/bin'})
 
@@ -331,11 +348,12 @@ class RealConfinement(unittest.TestCase):
             clone.mkdir()
             (clone / 'inside.txt').write_text('inside\n')
             inside = self.run_inside(clone, ['/bin/cat', 'inside.txt'])
+            self.assertEqual(inside.returncode, 0, inside.stderr)
             self.assertEqual(inside.stdout, 'inside\n')
             outside = self.run_inside(clone, ['/bin/cat', str(Path(__file__).resolve())])
             self.assertNotEqual(outside.returncode, 0)
             self.assertEqual(outside.stdout, '')
-            home = self.run_inside(clone, ['/bin/ls', '-A', kiro.SANDBOX_HOME])
+            home = self.run_inside(clone, ['/bin/ls', '-A', confine.SANDBOX_HOME])
             self.assertEqual(home.stdout, '')
             write = self.run_inside(clone, ['/bin/sh', '-c', 'echo x > inside.txt'])
             self.assertNotEqual(write.returncode, 0)
