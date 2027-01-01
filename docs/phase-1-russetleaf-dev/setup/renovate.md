@@ -93,19 +93,26 @@ Run this part, and Part 4, in the terminal where the Bitwarden CLI was unlocked,
 
     Expected: one line of base64 text, 44 characters ending in `=` (the SHA-256 hash, as GitHub's page, [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), gives the command for), identical to the fingerprint the page shows next to the new key; where the page puts a prefix such as `SHA256:` before it, compare the text after the prefix. A different value, or an error that no file matches: stop, since the file is not the key just generated; delete it with `shred -u` and generate a new key (step 1).
 
-4. **Note the Client ID,** which identifies the app and is not a secret (the private key is). GitHub: "You can find your app's IDs on the settings page for your GitHub App." ([generating a JSON Web Token (JWT) for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)); that it is on the **General** page, labeled **Client ID**, is an on-screen check. It is kept in memory in `/dev/shm` for step 5, since a logged block's variables do not reach the next one. First run this block, in a block of its own, not logged, since it waits at a prompt:
+4. **Note the Client ID,** which identifies the app and is not a secret (the private key is). GitHub: "You can find your app's IDs on the settings page for your GitHub App." ([generating a JSON Web Token (JWT) for a GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)); that it is on the **General** page, labeled **Client ID**, is an on-screen check. It is kept in memory in `/dev/shm` for step 5, since a logged block's variables do not reach the next one. First run this block, in a block of its own, not logged, since `read` waits at a prompt and the next pasted line would become its answer:
 
     ```bash
-    read -r -p "russetleaf-renovate Client ID: " client_id && printf '%s\n' "${client_id}" >/dev/shm/rl-renovate-client-id; unset client_id
+    read -r -p "russetleaf-renovate Client ID: " client_id
     ```
 
-    **Expected:** the prompt `russetleaf-renovate Client ID:`, waiting. In the browser, on the app's settings page (step 1's path, then **Edit** next to `russetleaf-renovate`), copy the value shown under **Client ID** on the **General** page, paste it at the prompt and press Enter. **Expected:** the prompt returns, with no output. Then show the saved value:
+    **Expected:** the prompt `russetleaf-renovate Client ID:`, waiting. In the browser, on the app's settings page (step 1's path, then **Edit** next to `russetleaf-renovate`), copy the value shown under **Client ID** on the **General** page, paste it at the prompt and press Enter. **Expected:** the prompt returns, with no output. Then write the value to its file and show the saved value:
 
     ```bash
+    printf '%s\n' "${client_id}" >/dev/shm/rl-renovate-client-id
     cat /dev/shm/rl-renovate-client-id
     ```
 
-    **Expected:** one line, the Client ID, the same value the settings page shows under **Client ID**. A different or empty value: run both blocks again.
+    **Expected:** one line, the Client ID, the same value the settings page shows under **Client ID**. A different or empty value: run both blocks again. Then clear the variable, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    unset client_id
+    ```
+
+    **Expected:** no output.
 
 5. **Store the key in Bitwarden,** in a new **Note** item named `GitHub russetleaf-renovate - app private key`: the whole contents of the file in the note, and a custom text field named `Client ID` holding the Client ID. The block finds the file and reads the Client ID from step 4's file itself, and stops if either is empty:
 
@@ -182,7 +189,14 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
         gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
         ```
 
-        `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser. Press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, open `https://github.com/login/device`. If GitHub asks to sign in first, sign in as the operator's personal GitHub account: the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). Type the code from the terminal (type it rather than copy it, so the clipboard is not used), and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen); if GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login (on screen; not in the manual). A terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` may also print a warning that it stored the token in plain text ("If a credential store is not found or there is an issue using it gh will fallback to writing the token to a plain text file.", [`gh auth login`](https://cli.github.com/manual/gh_auth_login)): expected here, since the file is in `rl-operator`'s home folder, out of agents' reach, and sub-step 7 revokes the token. The scopes the web flow asks for by itself include `repo`, which setting a repository's environment secret needs. The manual does not document them (its line "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." is about a token passed with `--with-token`); `gh`'s source sets them: `minimumScopes := []string{"repo", "read:org", "gist"}` and `scopes := append(minimumScopes, additionalScopes...)` ([`internal/authflow/flow.go`](https://raw.githubusercontent.com/cli/cli/trunk/internal/authflow/flow.go)).
+        `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser. Press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, open `https://github.com/login/device`. If GitHub asks to sign in first, sign in as the operator's personal GitHub account: the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). Type the code from the terminal (type it rather than copy it, so the clipboard is not used), and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen); if GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login (on screen; not in the manual). A terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` may also print a warning that it stored the token in plain text ("If a credential store is not found or there is an issue using it gh will fallback to writing the token to a plain text file.", [`gh auth login`](https://cli.github.com/manual/gh_auth_login)): expected here, since the file is in `rl-operator`'s home folder, out of agents' reach, and sub-step 7 revokes the token. The scopes the web flow asks for by itself include `repo`, which setting a repository's environment secret needs. The manual does not document them (its line "The minimum required scopes for the token are: `repo`, `read:org`, and `gist`." is about a token passed with `--with-token`); `gh`'s source sets them: `minimumScopes := []string{"repo", "read:org", "gist"}` and `scopes := append(minimumScopes, additionalScopes...)` ([`internal/authflow/flow.go`](https://raw.githubusercontent.com/cli/cli/trunk/internal/authflow/flow.go)). Then check the sign-in, in the `rl-operator` terminal; the token is never shown:
+
+        ```bash
+        gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+        gh api user --jq '"login: \(.login), id: \(.id)"'
+        ```
+
+        **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)` (or `(keyring)`), with `repo` among the scopes (`gh auth status` prints the `Token scopes` line only for a token that starts `ghp_` or `gho_`; if it is absent, sub-step 4's list is the check that `repo` was granted); then `login:` and the operator's own login, and `id:` and the operator's numeric account ID, the same as the `operator_github_id` of `envs/github/actions.tf` that [Part 4, **Apply the variable**, step 1 of the agent merge gate setup guide](agent-merge-gate.md#apply-the-variable) reads. If another login or ID is shown, `gh` is signed in as the wrong account: sign out (sub-step 7) and stop.
 
     3. **Let the operator's own terminal run `sudo`:** in the terminal from Part 2 (not the `rl-operator` terminal), in a block of its own, not logged, since `sudo` asks for a touch of a YubiKey (`Please touch the device.`), then for the workstation login password (`[sudo] password for <user>:`, from the Bitwarden item `rl-onprem-ws01 - login`): "Update the user's cached credentials, authenticating the user if necessary." ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/), `-v`). The record is kept for this terminal only ("One time stamp record is used for each terminal", [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/), `timestamp_type`), for up to 15 minutes on this workstation (the build's default, unless `/etc/sudoers` sets another). Until sub-step 6 ends it, anything run in this terminal can use `sudo` without a touch: run only this step's blocks in it:
 
@@ -226,15 +240,26 @@ The secrets live in an environment named `renovate` in `russetleaf-docs`, which 
 
         **Expected:** no output. A later `sudo` in this terminal asks for the touch and the password again.
 
-    7. **Sign `gh` out and check that nothing is stored,** in the `rl-operator` terminal; this revokes the token on GitHub, and no token is shown:
+    7. **Sign `gh` out and check that nothing is stored,** in the `rl-operator` terminal; this revokes the token on GitHub, and no token is shown. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` ([`gh auth status`](https://cli.github.com/manual/gh_auth_status)), not from a call to the API. First the sign-out:
 
         ```bash
-        gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+        gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
+        ```
+
+        **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual), possibly after a line `✓ Revoked GitHub CLI OAuth token for <login> (github.com)`. `gh` revokes only a token that starts `gho_`: for any other token it removes the local copy, warns with one of the lines "GitHub App token was not revoked.", "Personal access token was not revoked." or "Authentication token was not revoked.", and still exits 0 ([`gh auth logout` source](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/auth/logout/logout.go)). Any line that ends "was not revoked." means the token is still live on GitHub: stop, and before going on, deal with it by the line shown, in the browser signed in on `https://github.com` as the operator's personal GitHub account:
+
+        - **"Personal access token was not revoked."** (`gh` then prints `  Revoke it at https://github.com/settings/tokens`): delete the token, as GitHub's [page on managing personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) sets out: click the profile picture, then **Settings**; in the left sidebar, **Developer settings**; under **Personal access tokens**, **Tokens (classic)** (`https://github.com/settings/tokens`) or **Fine-grained tokens** (`https://github.com/settings/personal-access-tokens`), looking in both when unsure which kind the token was; to the right of the token used for this job, click **Delete**. The confirmation dialog is **Not documented**: its final button is the one that names deleting the token, not the one that cancels (check on the screen). **Expected:** the token is listed on neither page.
+        - **"GitHub App token was not revoked."** (`gh` then prints "Revoke it through the app that issued it."): a user token, which starts `ghu_`, ends when the app's authorization is revoked, as GitHub's [page on reviewing and revoking authorization of GitHub Apps](https://docs.github.com/en/apps/using-github-apps/reviewing-and-revoking-authorization-of-github-apps) sets out: click the profile picture, then **Settings**; in the "Integrations" section of the sidebar, **Applications** (`https://github.com/settings/applications`); the **Authorized GitHub Apps** tab; next to the app the sign-in went through, click **Revoke**. A confirmation dialog, if one appears, is **Not documented**: its final button is the one that names revoking the app's access, not the one that cancels (check on the screen). **Expected:** the app is no longer listed on the tab. An installation token, which starts `ghs_`, is not revoked from that page: if no app the sign-in went through is listed there, change nothing, stop and reply `check` in the session.
+        - **"Authentication token was not revoked."**: change nothing, stop and reply `check` in the session.
+
+        If the logout exits with an error, the token was not revoked ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again, without `--no-revoke`. Then check that nothing is stored:
+
+        ```bash
         gh auth status 2>&1 | head -n 1
         if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
         ```
 
-        **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual); `You are not logged into any GitHub hosts. To log in, run: gh auth login`; and `hosts.yml: no token`. If the logout exits with an error, the token was not revoked ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again, without `--no-revoke`. Then type `exit`. **Expected:** the prompt returns to the operator's own account; close the window.
+        **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login`, and `hosts.yml: no token`. If a token is left, run the sign-out block again. Then type `exit`. **Expected:** the prompt returns to the operator's own account; close the window.
 
 3. **Lock the Bitwarden CLI.** First lock it, in a logged block that sets the data folder itself:
 

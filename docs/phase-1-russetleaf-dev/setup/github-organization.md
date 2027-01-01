@@ -58,19 +58,26 @@ The operator keeps no `gh` sign-in for routine work ([agent merge gate spec](../
 
     ```bash
     gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+    gh api user --jq '"login: \(.login), id: \(.id)"'
     ```
 
-    **Expected:** `Logged in to github.com account`, the operator's login and where the token is kept, with the scopes asked for (`project` among them for Part 10, step 3). The place is normally `(/home/rl-operator/.config/gh/hosts.yml)`; if it shows `(keyring)` instead, `gh` found a credential store, and step 7's check of `hosts.yml` then shows `no token` whether or not the sign-out worked, so step 7's first line, `You are not logged into any GitHub hosts`, is the check that decides.
+    **Expected:** `Logged in to github.com account`, the operator's login and where the token is kept, with the scopes asked for (`project` among them for Part 10, step 3). The place is normally `(/home/rl-operator/.config/gh/hosts.yml)`; if it shows `(keyring)` instead, `gh` found a credential store, and step 7's check of `hosts.yml` then shows `no token` whether or not the sign-out worked, so step 7's first line, `You are not logged into any GitHub hosts`, is the check that decides. `gh auth status` prints the `Token scopes` line only for a token that starts `ghp_` or `gho_`; if it is absent, the job's own first `gh` call is the check that the scopes were granted. Then `login:` and the operator's own login, and `id:` and the operator's numeric account ID, the same as the `operator_github_id` of `envs/github/actions.tf` that [Part 4, **Apply the variable**, step 1 of the agent merge gate setup guide](agent-merge-gate.md#apply-the-variable) reads. If another login or ID is shown, `gh` is signed in as the wrong account: sign out (step 6) and stop.
 
 5. **Run the job:** the part's own steps, written out there. **Expected:** for Part 16, step 4, its sub-step 7 lists the six `AWS_ROLE_AUDIT_` secrets, each updated within the last few minutes; for Part 10, step 3, its sub-step 8 ends without an error, and `https://github.com/orgs/russetleaf/projects/<number>` lists one issue per plan step, with the fields **Estimate**, **Actual hours**, **Start date** and **Target date**. Anything else: do not go on to the next part, but still carry out steps 6 and 7, so the token does not outlast the job.
 
-6. **Sign out,** in the `rl-operator` terminal; this revokes the token on GitHub:
+6. **Sign out,** in the `rl-operator` terminal; this revokes the token on GitHub. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` (each host's accounts, with their `login` and `active` fields, [`gh auth status`](https://cli.github.com/manual/gh_auth_status)), not from a call to the API:
 
     ```bash
-    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
     ```
 
-    **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual). If the command exits with an error instead, the token was not revoked and is still stored ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again; do not use `--no-revoke`, and do not type `exit` until this step succeeds.
+    **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual), possibly after a line `✓ Revoked GitHub CLI OAuth token for <login> (github.com)`. `gh` revokes only a token that starts `gho_`: for any other token it removes the local copy, warns with one of the lines "GitHub App token was not revoked.", "Personal access token was not revoked." or "Authentication token was not revoked.", and still exits 0 ([`gh auth logout` source](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/auth/logout/logout.go)). Any line that ends "was not revoked." means the token is still live on GitHub: stop, and before going on, deal with it by the line shown, in the browser signed in on `https://github.com` as the operator's personal GitHub account:
+
+    - **"Personal access token was not revoked."** (`gh` then prints `  Revoke it at https://github.com/settings/tokens`): delete the token, as GitHub's [page on managing personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) sets out ("click your profile picture, then click **Settings**", "In the left sidebar, click **Developer settings**", "under **Personal access tokens**, click either **Fine-grained tokens** or **Tokens (classic)**", "To the right of the personal access token you want to delete, click **Delete**."): click the profile picture, then **Settings**; in the left sidebar, **Developer settings**; under **Personal access tokens**, **Tokens (classic)** (`https://github.com/settings/tokens`) or **Fine-grained tokens** (`https://github.com/settings/personal-access-tokens`), looking in both when unsure which kind the token was; to the right of the token used for this job, click **Delete**. The confirmation dialog is **Not documented**: its final button is the one that names deleting the token, not the one that cancels (check on the screen). **Expected:** the token is listed on neither page.
+    - **"GitHub App token was not revoked."** (`gh` then prints "Revoke it through the app that issued it."): a user token, which starts `ghu_`, ends when the app's authorization is revoked, as GitHub's [page on reviewing and revoking authorization of GitHub Apps](https://docs.github.com/en/apps/using-github-apps/reviewing-and-revoking-authorization-of-github-apps) sets out ("click your profile picture, then click **Settings**", "In the "Integrations" section of the sidebar, click **Applications**", "Click the **Authorized GitHub Apps** tab", "click **Revoke**"): click the profile picture, then **Settings**; in the "Integrations" section of the sidebar, **Applications** (`https://github.com/settings/applications`); the **Authorized GitHub Apps** tab; next to the app the sign-in went through, click **Revoke**. A confirmation dialog, if one appears, is **Not documented**: its final button is the one that names revoking the app's access, not the one that cancels (check on the screen). **Expected:** the app is no longer listed on the tab. An installation token, which starts `ghs_`, is not revoked from that page: if no app the sign-in went through is listed there, change nothing, stop and reply `check` in the session.
+    - **"Authentication token was not revoked."**: change nothing, stop and reply `check` in the session.
+
+    If the command exits with an error instead, the token was not revoked and is still stored ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again; do not use `--no-revoke`, and do not type `exit` until this step succeeds.
 
 7. **Check that nothing is stored,** in the `rl-operator` terminal; no token is shown:
 
@@ -347,9 +354,10 @@ The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step,
 
         ```bash
         gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+        gh api user --jq '"login: \(.login), id: \(.id)"'
         ```
 
-        **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)` (or `(keyring)`), with `project` among the scopes.
+        **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)` (or `(keyring)`), with `project` among the scopes (`gh auth status` prints the `Token scopes` line only for a token that starts `ghp_` or `gho_`; if it is absent, the script's run in sub-step 8 is the check that `project` was granted); then `login:` and the operator's own login, and `id:` and the operator's numeric account ID, the same as the `operator_github_id` of `envs/github/actions.tf` that [Part 4, **Apply the variable**, step 1 of the agent merge gate setup guide](agent-merge-gate.md#apply-the-variable) reads. If another login or ID is shown, `gh` is signed in as the wrong account: sign out (sub-step 9) and stop.
 
     5. **Get ready to enter the commit's ID,** in a block of its own, since it waits at a prompt:
 
@@ -402,10 +410,16 @@ The public board **`RussetLeaf Phase 1 roadmap`** shows one issue per plan step,
 
         ```bash
         rm -rf ~/rl-docs-job
-        gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+        gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
         ```
 
-        **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual). If the logout exits with an error, the token was not revoked and is still stored ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again; do not use `--no-revoke`, and do not type `exit` until it succeeds.
+        The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` ([`gh auth status`](https://cli.github.com/manual/gh_auth_status)), not from a call to the API. **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual), possibly after a line `✓ Revoked GitHub CLI OAuth token for <login> (github.com)`. `gh` revokes only a token that starts `gho_`: for any other token it removes the local copy, warns with one of the lines "GitHub App token was not revoked.", "Personal access token was not revoked." or "Authentication token was not revoked.", and still exits 0 ([`gh auth logout` source](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/auth/logout/logout.go)). Any line that ends "was not revoked." means the token is still live on GitHub: stop, and before going on, deal with it by the line shown, in the browser signed in on `https://github.com` as the operator's personal GitHub account:
+
+        - **"Personal access token was not revoked."** (`gh` then prints `  Revoke it at https://github.com/settings/tokens`): delete the token, as GitHub's [page on managing personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) sets out: click the profile picture, then **Settings**; in the left sidebar, **Developer settings**; under **Personal access tokens**, **Tokens (classic)** (`https://github.com/settings/tokens`) or **Fine-grained tokens** (`https://github.com/settings/personal-access-tokens`), looking in both when unsure which kind the token was; to the right of the token used for this job, click **Delete**. The confirmation dialog is **Not documented**: its final button is the one that names deleting the token, not the one that cancels (check on the screen). **Expected:** the token is listed on neither page.
+        - **"GitHub App token was not revoked."** (`gh` then prints "Revoke it through the app that issued it."): a user token, which starts `ghu_`, ends when the app's authorization is revoked, as GitHub's [page on reviewing and revoking authorization of GitHub Apps](https://docs.github.com/en/apps/using-github-apps/reviewing-and-revoking-authorization-of-github-apps) sets out: click the profile picture, then **Settings**; in the "Integrations" section of the sidebar, **Applications** (`https://github.com/settings/applications`); the **Authorized GitHub Apps** tab; next to the app the sign-in went through, click **Revoke**. A confirmation dialog, if one appears, is **Not documented**: its final button is the one that names revoking the app's access, not the one that cancels (check on the screen). **Expected:** the app is no longer listed on the tab. An installation token, which starts `ghs_`, is not revoked from that page: if no app the sign-in went through is listed there, change nothing, stop and reply `check` in the session.
+        - **"Authentication token was not revoked."**: change nothing, stop and reply `check` in the session.
+
+        If the logout exits with an error, the token was not revoked and is still stored ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again; do not use `--no-revoke`, and do not type `exit` until it succeeds.
 
     10. **Check that nothing is stored;** no token is shown:
 
@@ -792,9 +806,10 @@ The `prowler` workflow in `russetleaf-infra` signs in to each member account wit
 
         ```bash
         gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+        gh api user --jq '"login: \(.login), id: \(.id)"'
         ```
 
-        **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)` (or `(keyring)`), with `repo` among the scopes.
+        **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)` (or `(keyring)`), with `repo` among the scopes (`gh auth status` prints the `Token scopes` line only for a token that starts `ghp_` or `gho_`; if it is absent, sub-step 7's list is the check that `repo` was granted); then `login:` and the operator's own login, and `id:` and the operator's numeric account ID, the same as the `operator_github_id` of `envs/github/actions.tf` that [Part 4, **Apply the variable**, step 1 of the agent merge gate setup guide](agent-merge-gate.md#apply-the-variable) reads. If another login or ID is shown, `gh` is signed in as the wrong account: sign out (sub-step 9) and stop.
 
     5. **Let the operator's own terminal run `sudo`,** in that terminal, in a block of its own, not logged, since `sudo` asks for a touch of a YubiKey (`Please touch the device.`), then for the workstation login password (`[sudo] password for <user>:`, from the Bitwarden item `rl-onprem-ws01 - login`): "Update the user's cached credentials, authenticating the user if necessary." ([sudo(8)](https://www.sudo.ws/docs/man/sudo.man/), `-v`). The record is kept for this terminal only ("One time stamp record is used for each terminal", [sudoers(5)](https://www.sudo.ws/docs/man/sudoers.man/), `timestamp_type`), for up to 15 minutes on this workstation (the build's default, unless `/etc/sudoers` sets another), so the next blocks in this terminal do not ask again. Until sub-step 8, anything run in this terminal can use `sudo` without a touch: run only this step's blocks in it:
 
@@ -836,13 +851,19 @@ The `prowler` workflow in `russetleaf-infra` signs in to each member account wit
 
         **Expected:** no output. A later `sudo` in this terminal asks for the touch and the password again.
 
-    9. **Sign `gh` out,** in the `rl-operator` terminal; this revokes the token on GitHub:
+    9. **Sign `gh` out,** in the `rl-operator` terminal; this revokes the token on GitHub. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` ([`gh auth status`](https://cli.github.com/manual/gh_auth_status)), not from a call to the API:
 
         ```bash
-        gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+        gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
         ```
 
-        **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual). If the command exits with an error, the token was not revoked and is still stored ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again; do not use `--no-revoke`, and do not type `exit` until it succeeds.
+        **Expected:** `✓ Logged out of github.com account` and the operator's login (on screen; not in the manual), possibly after a line `✓ Revoked GitHub CLI OAuth token for <login> (github.com)`. `gh` revokes only a token that starts `gho_`: for any other token it removes the local copy, warns with one of the lines "GitHub App token was not revoked.", "Personal access token was not revoked." or "Authentication token was not revoked.", and still exits 0 ([`gh auth logout` source](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/auth/logout/logout.go)). Any line that ends "was not revoked." means the token is still live on GitHub: stop, and before going on, deal with it by the line shown, in the browser signed in on `https://github.com` as the operator's personal GitHub account:
+
+        - **"Personal access token was not revoked."** (`gh` then prints `  Revoke it at https://github.com/settings/tokens`): delete the token, as GitHub's [page on managing personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) sets out: click the profile picture, then **Settings**; in the left sidebar, **Developer settings**; under **Personal access tokens**, **Tokens (classic)** (`https://github.com/settings/tokens`) or **Fine-grained tokens** (`https://github.com/settings/personal-access-tokens`), looking in both when unsure which kind the token was; to the right of the token used for this job, click **Delete**. The confirmation dialog is **Not documented**: its final button is the one that names deleting the token, not the one that cancels (check on the screen). **Expected:** the token is listed on neither page.
+        - **"GitHub App token was not revoked."** (`gh` then prints "Revoke it through the app that issued it."): a user token, which starts `ghu_`, ends when the app's authorization is revoked, as GitHub's [page on reviewing and revoking authorization of GitHub Apps](https://docs.github.com/en/apps/using-github-apps/reviewing-and-revoking-authorization-of-github-apps) sets out: click the profile picture, then **Settings**; in the "Integrations" section of the sidebar, **Applications** (`https://github.com/settings/applications`); the **Authorized GitHub Apps** tab; next to the app the sign-in went through, click **Revoke**. A confirmation dialog, if one appears, is **Not documented**: its final button is the one that names revoking the app's access, not the one that cancels (check on the screen). **Expected:** the app is no longer listed on the tab. An installation token, which starts `ghs_`, is not revoked from that page: if no app the sign-in went through is listed there, change nothing, stop and reply `check` in the session.
+        - **"Authentication token was not revoked."**: change nothing, stop and reply `check` in the session.
+
+        If the command exits with an error, the token was not revoked and is still stored ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)): check the network and run the block again; do not use `--no-revoke`, and do not type `exit` until it succeeds.
 
     10. **Check that nothing is stored,** in the `rl-operator` terminal; no token is shown:
 
