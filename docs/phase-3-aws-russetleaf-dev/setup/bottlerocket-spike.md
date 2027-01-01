@@ -226,19 +226,32 @@ Have these ready:
 
     **Pass** when step 1 shows no driver error and this step shows the alert.
 
-3. **Only if step 1 showed a driver error: one diagnostic retry without least privilege.** This learns whether the chart's four capabilities are the cause. Running Falco privileged on EKS departs from the Phase 1 [step 7.1 spec](../../specs/phase-1/7.1-falco.md), so the result goes to the operator as a decision brief; the criterion counts as failed until then.
+3. **Only if step 1 showed a driver error: one diagnostic retry without least privilege.** This learns whether the chart's four capabilities are the cause. Running Falco privileged on EKS departs from the Phase 1 [step 7.1 spec](../../specs/phase-1/7.1-falco.md), so the result goes to the operator as a decision brief; the criterion counts as failed until then. The change goes through a saved plan, the check and the apply, as Part 2 does. First plan it:
 
     ```bash
     rel="$(tofu output -raw node_group_release_version)"
     tofu plan -input=false -no-color -var "bottlerocket_release_version=${rel}" \
       -var falco_least_privileged=false -out=falco.tfplan 2>&1 | grep -E '^(Plan:|Error)'
+    ```
+
+    Expected: `Plan: 0 to add, 1 to change, 0 to destroy.` Then check the plan with `tools/check_plan.py`:
+
+    ```bash
+    tofu show -json -plan=falco.tfplan > /dev/shm/bottlerocket-spike-falco-plan.json
+    python3 ~/GitHub/russetleaf-infra/tools/check_plan.py /dev/shm/bottlerocket-spike-falco-plan.json
+    rm -f /dev/shm/bottlerocket-spike-falco-plan.json
+    ```
+
+    Expected: `0 problem(s)`. The JSON holds sensitive values in clear, so it is written to memory and deleted at once. If the check reports a problem, stop here and tell the agent, and delete the plan with `rm -f falco.tfplan`. Then apply the saved plan:
+
+    ```bash
     tofu apply -input=false -no-color falco.tfplan 2>&1 | grep -E '^(Apply complete|Error)'
     rm -f falco.tfplan
     sleep 60
     kubectl -n falco get pods -o wide
     ```
 
-    Expected: `Plan: 0 to add, 1 to change, 0 to destroy.`, `Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`, and the pods' state, which the agent records. Then repeat steps 1 and 2.
+    Expected: `Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`, and the pods' state, which the agent records. Then repeat steps 1 and 2.
 
 ## Part 5: Criterion 3, kube-bench's EKS profile
 
@@ -367,20 +380,40 @@ Step 5.1c captures a node's memory with AVML from Bottlerocket's admin container
 
 ## Part 9: Destroy and check that nothing is left
 
-1. **Plan and apply the destroy:**
+1. **Plan the destroy and save its text for review:**
 
     ```bash
     cd ~/GitHub/russetleaf-infra/spikes/bottlerocket
     rel="$(tofu output -raw node_group_release_version)"
     tofu plan -destroy -input=false -no-color -var "bottlerocket_release_version=${rel}" \
       -out=destroy.tfplan 2>&1 | grep -E '^(Plan:|Error)'
+    tofu show -no-color destroy.tfplan > ~/.local/state/russetleaf/handoff/bottlerocket-spike-destroy-plan.txt
+    ```
+
+    Expected: `Plan: 0 to add, 0 to change, 35 to destroy.` (the same count Part 2 added). The plan's text is saved for the agent, who reads it, searches it for secrets first, confirms that every resource is to be destroyed and none created, and deletes it after this part; wait for the agent's reply before step 3.
+
+2. **Check the destroy plan with `tools/check_plan.py`:**
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra/spikes/bottlerocket
+    tofu show -json -plan=destroy.tfplan > /dev/shm/bottlerocket-spike-destroy-plan.json
+    python3 ~/GitHub/russetleaf-infra/tools/check_plan.py /dev/shm/bottlerocket-spike-destroy-plan.json
+    rm -f /dev/shm/bottlerocket-spike-destroy-plan.json
+    ```
+
+    Expected: `0 problem(s)`. The JSON holds sensitive values in clear, so it is written to memory and deleted at once. If the check reports a problem, stop here and tell the agent.
+
+3. **Apply the saved destroy plan,** once the agent has confirmed the plan's text and the check printed `0 problem(s)`:
+
+    ```bash
+    cd ~/GitHub/russetleaf-infra/spikes/bottlerocket
     tofu apply -input=false -no-color destroy.tfplan 2>&1 | grep -E '^(Destroy complete|Apply complete|Error)'
     rm -f destroy.tfplan
     ```
 
-    Expected: `Plan: 0 to add, 0 to change, 35 to destroy.`, then, after about 15 minutes, `Apply complete! Resources: 0 added, 0 changed, 35 destroyed.` If the destroy stops with an error (a network interface still in use, for example), run the block again.
+    Expected: after about 15 minutes, `Apply complete! Resources: 0 added, 0 changed, 35 destroyed.` If the destroy stops with an error (a network interface still in use, for example), the saved plan is stale and cannot be applied again: run steps 1 to 3 again, which plan only what is left.
 
-2. **Check that nothing is left:**
+4. **Check that nothing is left:**
 
     ```bash
     p=(--profile rl-aws-admin --region us-east-1)
@@ -404,18 +437,18 @@ Step 5.1c captures a node's memory with AVML from Bottlerocket's admin container
 
     Expected: no output from the six `describe` and `list` commands; `NoSuchEntity` three times; `0`. A NAT gateway may show as `deleting` for a few minutes; run the block again until it is gone.
 
-3. **Remove the local files:**
+5. **Remove the local files.** The state's backup file still holds the state from before the destroy:
 
     ```bash
     cd ~/GitHub/russetleaf-infra/spikes/bottlerocket
     rm -f terraform.tfstate terraform.tfstate.backup "${HOME}/.kube/rl-use1-spike"
     rm -rf .terraform
-    git -C ~/GitHub/russetleaf-infra status --short
+    ls terraform.tfstate terraform.tfstate.backup .terraform "${HOME}/.kube/rl-use1-spike"
     ```
 
-    Expected: no output from `git status --short` (the state, the plans and `.terraform` are ignored by Git, and are now removed).
+    Expected: `ls` prints `ls: cannot access 'terraform.tfstate': No such file or directory`, and the same line for `terraform.tfstate.backup`, `.terraform` and the kubeconfig's full path. `git status` cannot show this, since the state files and `.terraform` are ignored by Git.
 
-4. **Clear the variables in this terminal:**
+6. **Clear the variables in this terminal:**
 
     ```bash
     unset TF_VAR_state_passphrase TF_VAR_aws_account_id TF_VAR_organization_id TF_VAR_public_access_cidrs KUBECONFIG AWS_PROFILE
