@@ -35,7 +35,7 @@ Every credential that is not a short-lived session, in alphabetical order. **Rot
 |---|---|---|---|---|
 | Bitwarden API key | The break-glass kit only (printed and encrypted copies), never the vault (decision log, 2026-12-27) | Signs the Bitwarden CLI in to the project's account without a YubiKey; the vault still needs the master password to unlock | On events | The CLI on the workstation, until it signs in with the new key |
 | Git signing key | The workstation (`~/.ssh/`, its passphrase in `rl-onprem-ws01 - RussetLeaf Git signing key`); its public part on GitHub and GitLab | Commits that show as verified | On events | Signed commits, until the new key is added |
-| GitHub CLI token | The workstation: the system keyring, or `~/.config/gh/hosts.yml` when there is none (`gh auth status` shows which) | The operator's GitHub account, with the scopes granted at `gh auth login` | On events | `gh` on the workstation, until it signs in again |
+| GitHub CLI token | None between jobs: the operator's own account keeps no `gh` sign-in, and the workstation account `rl-operator` signs in with `gh auth login --web` for each by-hand job and out with `gh auth logout`, which revokes the token ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D); while a job runs, `~rl-operator/.config/gh/hosts.yml` (mode `0600`, in the `0750` home folder) | The operator's GitHub account, with the scopes granted at that job's `gh auth login` | Per use: revoked at the end of each job | Nothing: the next job signs in again |
 | GitLab personal access tokens, one per repo | Bitwarden items `GitLab russetleaf/<repo> - personal access token`; the `GITLAB_PAT` secret of each repo's `gitlab-sync` environment | Pushing code to that one mirror project | Yearly (they expire after 12 months) | That repo's mirror to GitLab; it catches up at the next push |
 | GPG backup key | Bitwarden item `GnuPG russetleaf - backups key`; the break-glass kit | Decrypting the backup copies in Cloudflare R2 and the kit's cloud copies | Its expiry is extended every 2 years | Nothing, until the backups are encrypted to a new key |
 | Internal CA root | The Secret `internal-ca-root` in `cert-manager` on `rl-onprem`; Bitwarden item `rl-onprem - internal root CA` | Issuing any certificate that the cluster's internal TLS clients trust | On events; replaced by the CA rotation runbook (step 7.2) | Internal TLS connections, until every certificate is reissued from the new root and every client has the new bundle |
@@ -183,6 +183,65 @@ export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
 bw lock
 unset BW_SESSION
 ```
+
+### GitHub CLI jobs in `rl-operator`
+
+> [!IMPORTANT]
+> **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in these fixes runs as the workstation account `rl-operator`, signed in for the job and signed out at its end. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out, and the scopes each fix adds with `--scopes`.
+
+`rl-operator` cannot read the operator's home folder, so `bw`, `git`, `kubectl`, `aws`, `ssh-keygen` and the key files stay in the operator's own terminal, and only values that are not secret, such as a key's fingerprint compared by eye, cross between the terminals; no secret is typed or pasted into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs.
+
+1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    sudo -iu rl-operator
+    ```
+
+    **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name.
+
+2. **Check the terminal** (read-only):
+
+    ```bash
+    whoami
+    command -v gh
+    gh auth status 2>&1 | head -n 1
+    ```
+
+    **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in, an earlier job was not signed out: carry out steps 5 and 6 first.
+
+3. **Sign `gh` in as the operator.** `gh` asks for its minimum scopes, `repo`, `read:org` and `gist`, which starting a workflow needs; a fix that needs more names them, added to this command as `--scopes <scope>` (for example `--scopes read:ssh_signing_key`):
+
+    ```bash
+    gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+    ```
+
+    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (check the button names on the screen). If GitHub asks to confirm access, choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login.
+
+4. **Check the sign-in;** the file's contents are never shown:
+
+    ```bash
+    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+    stat -c '%U %a %n' ~/.config/gh/hosts.yml
+    ```
+
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`.
+
+5. **Sign out** once the job is done; this revokes the token on GitHub:
+
+    ```bash
+    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    ```
+
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds.
+
+6. **Check that nothing is stored;** no token is shown:
+
+    ```bash
+    gh auth status 2>&1 | head -n 1
+    if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
+    ```
+
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
 
 ### Bitwarden API key
 
@@ -849,42 +908,61 @@ The key file is `~/.ssh/id_ed25519_russetleaf_git_signing`, its passphrase in th
     ```
 
     **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`.
-5. **Check that the new key works and the old one is refused:** in a RussetLeaf repo, sign an empty test commit on a throwaway branch, verify it, and compare the keys GitHub holds with the old and new keys; the branch is deleted, never pushed:
+5. **Check that the new key works and the old one is refused:** in a RussetLeaf repo, sign an empty test commit on a throwaway branch, verify it, and print the fingerprints of the new and old keys, in the operator's own terminal; the branch is deleted, never pushed:
 
     ```bash
     cd ~/GitHub/russetleaf-docs
     start="$(git branch --show-current)"
     git switch -c pm-signing-key-check >/dev/null 2>&1 && git commit --allow-empty -S -m "Signing key check (not pushed)" >/dev/null && git verify-commit HEAD 2>&1 | grep -E 'Good|BAD|No principal'
     git switch "${start}" >/dev/null 2>&1 && git branch -D pm-signing-key-check
-    keys="$(gh api user/ssh_signing_keys --jq '.[].key')"
-    echo "GitHub signing keys: $(grep -c . <<<"${keys}"), new key: $(grep -c -F "$(cut -d' ' -f2 ~/.ssh/id_ed25519_russetleaf_git_signing.pub)" <<<"${keys}"), old key: $(grep -c -F "$(cut -d' ' -f2 /dev/shm/rl-old-signing-key.pub)" <<<"${keys}")"
+    echo "new key: $(ssh-keygen -lf ~/.ssh/id_ed25519_russetleaf_git_signing.pub | cut -d' ' -f2)"
+    echo "old key: $(ssh-keygen -lf /dev/shm/rl-old-signing-key.pub | cut -d' ' -f2)"
+    ```
+
+    **Expected:** a line starting `Good` and naming the Workspace address and `ED25519 key SHA256:<fingerprint>`, which shows the new key **works**; `Deleted branch pm-signing-key-check`; then `new key: SHA256:<fingerprint>` and `old key: SHA256:<fingerprint>`, two different values; keep them on screen. Then compare them with the signing keys GitHub holds, from the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), with `--scopes read:ssh_signing_key` added to the sign-in, which the `gh api` call needs ([workstation configuration](../phase-1-russetleaf-dev/plan.md#4-configuration)). In that terminal:
+
+    ```bash
+    echo "GitHub signing keys: $(gh api user/ssh_signing_keys --jq 'length')"
+    gh api user/ssh_signing_keys --jq '.[].key' | while read -r k; do ssh-keygen -lf - <<<"${k}" | cut -d' ' -f2; done
+    ```
+
+    **Expected:** `GitHub signing keys: 1`, then one `SHA256:<fingerprint>` line, the same as the operator's terminal showed for `new key:` and not the one for `old key:`: GitHub no longer holds the old key, so a commit it signs is not shown as **Verified**, and the local `allowed_signers` no longer trusts it, so the old key is **refused**. Only the keys' fingerprints, which are public, are compared by eye. Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), and, in the operator's own terminal, delete the old key's copy:
+
+    ```bash
     rm /dev/shm/rl-old-signing-key.pub
     ```
 
-    **Expected:** a line starting `Good` and naming the Workspace address and `ED25519 key SHA256:<fingerprint>`, which shows the new key **works**; `Deleted branch pm-signing-key-check`; then `GitHub signing keys: 1, new key: 1, old key: 0`: GitHub no longer holds the old key, so a commit it signs is not shown as **Verified**, and the local `allowed_signers` no longer trusts it, so the old key is **refused**. The `gh api` call needs the `read:ssh_signing_key` scope ([workstation configuration](../phase-1-russetleaf-dev/plan.md#4-configuration)).
+    **Expected:** no output.
 
 ### GitHub CLI token
 
-1. **Revoke:** on GitHub, the avatar, then **Settings → Applications → Authorized OAuth Apps**; next to **GitHub CLI**, select the **…** menu, then **Revoke**. **Expected:** **GitHub CLI** is gone from **Authorized OAuth Apps**, and on the workstation `gh auth status` now reports the token as invalid (its line for `github.com` shows a failed login, with `The token in <where it is stored> is invalid.`), which shows the old token is **refused**.
-2. **Replace:** on the workstation, sign `gh` in again as the [workstation configuration](../phase-1-russetleaf-dev/plan.md#4-configuration) does, in a block of its own, since it prompts:
+> [!IMPORTANT]
+> **Rewritten on 2026-12-31 and not yet run:** under the [agent merge gate spec](../specs/phase-1/agent-merge-gate.md)'s decision 11 (answered D on 2026-12-30), no `gh` token is kept between jobs: `rl-operator` signs in for each by-hand job and out at its end, and the operator's own account keeps no sign-in. A leaked token is one that a job's sign-out did not revoke, or one taken while a job ran, so the fix revokes every **GitHub CLI** authorization and checks that none is left; there is nothing to replace, since the next job signs in again. The verifier checks the **Authorized OAuth Apps** click path before this fix is used.
+
+1. **Revoke:** on GitHub, the avatar, then **Settings → Applications → Authorized OAuth Apps**; next to **GitHub CLI**, select the **…** menu, then **Revoke**. **Expected:** **GitHub CLI** is gone from **Authorized OAuth Apps**, which revokes every token GitHub CLI holds for the account, so the leaked token is **refused**. If **GitHub CLI** is not listed, no token is authorized: go on to step 2.
+2. **Check `rl-operator`:** open its terminal by steps 1 and 2 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), without signing in. **Expected:** step 2's `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in instead (a job that was not signed out), carry out steps 5 and 6. Step 1 has already revoked that token, so step 5's sign-out may exit with an error when it tries to revoke it again; then stop and bring it to the session: the file holds only a revoked token, and how to clear it without `--no-revoke` is checked by the verifier before this fix is used. If `gh` reports no sign-in, type `exit`. **Expected:** the prompt back in the operator's own account.
+3. **Check the operator's own account,** in the operator's own terminal; no token is shown:
 
     ```bash
-    gh auth login --hostname github.com --git-protocol ssh --web --scopes read:public_key,read:ssh_signing_key,project
+    gh auth status 2>&1 | head -n 1
+    secret-tool lookup service gh:github.com >/dev/null 2>&1 && echo "login keyring: gh token FOUND" || echo "login keyring: no gh token"
+    env | grep -cE '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN)='
     ```
 
-    Answer **Skip** when it offers to upload an SSH key (the keys are already registered), copy the one-time code it shows, and sign in to GitHub in the browser with a YubiKey (if the browser is not signed in, GitHub first asks for the password, from the Bitwarden item `GitHub personal - operator login`). **Expected:** `✓ Authentication complete.` and `✓ Logged in as <user>`. Then check it:
-
-    ```bash
-    gh auth status
-    ```
-
-    **Expected:** `github.com`, then `✓ Logged in to github.com account <user>` with where the token is stored (`keyring`, or `/home/<user>/.config/gh/hosts.yml` when there is no keyring), `Git operations protocol: ssh`, and the **Token scopes** granted, which include `project`, `read:public_key` and `read:ssh_signing_key`; the token itself is shown masked. The new token **works**.
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login`, `login keyring: no gh token` and `0`, as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md)'s Part 7 leaves the account. If the keyring holds a token, run `gh auth logout --hostname github.com` in the operator's own terminal and check again.
+4. **Nothing to replace:** the next by-hand job signs `rl-operator` in with a new token, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). **Expected:** at that job's step 4, the new token **works**.
 
 ### GitLab personal access tokens
 
 1. **Revoke:** on GitLab, the avatar, then **Edit profile → Access → Personal access tokens**; next to the token named after the repo, select the vertical ellipsis (**⋮**), then **Revoke**, and **Revoke** again in the dialog.
-2. **Replace:** create a new token and save it in the repo's environment, as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo) (Parts 4 and 5), and update the Bitwarden item with the token and its expiry date.
-3. **Check:** run the mirror workflow with `gh workflow run gitlab-sync.yml -R russetleaf/<repo>`, and check that GitLab's copy of `main` matches GitHub's, which shows the new token **works**. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)) with the commands of the [break-glass kit compromise runbook](break-glass-kit-compromise.md#part-12-machine-credentials), Part 12, step 1, after its workflow run: the item found once, `new token: HTTP 403` (accepted, though not allowed to describe itself) and `old token: HTTP 401` (refused).
+2. **Replace:** create a new token as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo) (Part 4), and update the Bitwarden item with the token and its expiry date. Then save it in the repo's environment: **PENDING: how the value reaches rl-operator is step 5.3 decision 12 (pending).** The secret is set with `gh secret set`, signed in as `rl-operator` ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)), which cannot reach the operator's Bitwarden, and the token is never typed or pasted across; until decision 12 is answered, this is not carried out, and the [break-glass kit compromise runbook](break-glass-kit-compromise.md#part-12-machine-credentials)'s Part 12, step 1 keeps the earlier command, commented out, as the placeholder. (The GitLab group setup guide's Part 5 is not rewritten for decision 11 yet.)
+3. **Check:** run the mirror workflow, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), with the repo's name in place of `<repo>`:
+
+    ```bash
+    gh workflow run gitlab-sync.yml -R russetleaf/<repo>
+    ```
+
+    **Expected:** the run's address, or `✓ Created workflow_dispatch event for gitlab-sync.yml at main` on a terminal. Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), and check that GitLab's copy of `main` matches GitHub's, which shows the new token **works**. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)) with the commands of the [break-glass kit compromise runbook](break-glass-kit-compromise.md#part-12-machine-credentials), Part 12, step 1, after its workflow run: the item found once, `new token: HTTP 403` (accepted, though not allowed to describe itself) and `old token: HTTP 401` (refused).
 
 ### Google OAuth client secret `rl-onprem-access`
 
@@ -1002,7 +1080,14 @@ For one app after a leak, or both on the yearly schedule. Run the terminal steps
 2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by its fingerprint. `envs/github`'s plans or applies fail until step 4. On the yearly schedule, leave it until step 5.
 3. **Replace the Bitwarden item:** note the old item's ID (`bw list items --search 'GitHub <app> - app private key' | jq -r '.[] | select(.name == "GitHub <app> - app private key") | .id'`), save the new key as the guide's Part 13, step 6, which creates a new item, and check it as its step 7; then move the old item to the trash with `bw delete item <old ID>`, so only one item has the name, and `shred -u` the downloaded file.
 4. **Replace the Secrets Manager secret:** the guide's Part 13, step 9, for that app. Expected: the secret's name, then `match`.
-5. **Check the new keys work, then remove the old ones:** start `opentofu-drift` by hand (`gh workflow run opentofu-drift.yml -R russetleaf/russetleaf-infra`), which plans with the read app, and, for the write app, `opentofu-apply` by hand (`gh workflow run opentofu-apply.yml -R russetleaf/russetleaf-infra`), approved in `apply`, its refresh-only apply ending `Apply complete! Resources: 0 added, 0 changed, 0 destroyed.` Both succeed, which shows the new keys **work**; then delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, each app then lists one key, the new fingerprint, so the old key is refused.
+5. **Check the new keys work, then remove the old ones:** start `opentofu-drift` by hand, which plans with the read app, and, for the write app, `opentofu-apply` by hand, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator) (run only the line for the app whose key changed, or both):
+
+    ```bash
+    gh workflow run opentofu-drift.yml -R russetleaf/russetleaf-infra
+    gh workflow run opentofu-apply.yml -R russetleaf/russetleaf-infra
+    ```
+
+    Then sign out, by steps 5 and 6 of that section. The `opentofu-apply` run is approved in `apply` on GitHub, its refresh-only apply ending `Apply complete! Resources: 0 added, 0 changed, 0 destroyed.` Both succeed, which shows the new keys **work**; then delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, each app then lists one key, the new fingerprint, so the old key is refused.
 6. **Move the reminder:** set `rl-reminder-rotate-opentofu-app-keys` to two weeks before the next due date, a year from today, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
 
 ### OpenTofu state passphrase
@@ -1021,8 +1106,14 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
       | jq -r '.[] | select(.name == "GitHub russetleaf-renovate - app private key") | .id'
     ```
 
-    Then save the new key as in Part 2 of the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once), which creates a new item; move the old item to the trash with `bw delete item <old ID>`, so only one item has the name; then set the environment's secret as in Part 4, and `shred -u` the downloaded file.
-4. **Check:** run the Renovate workflow by hand (`gh workflow run renovate.yml -R russetleaf/russetleaf-docs`), and check that it succeeds, which shows the new key **works**; the setup guide's Part 2 has already checked the item and that its note matches the key file ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)). The old key is not tried: GitHub deleted it in step 2, and its file was shredded.
+    Then save the new key as in Part 2 of the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once), which creates a new item; move the old item to the trash with `bw delete item <old ID>`, so only one item has the name; then set the environment's secret, and `shred -u` the downloaded file. **PENDING: how the value reaches rl-operator is step 5.3 decision 12 (pending).** The secret is set with `gh secret set`, signed in as `rl-operator` ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)), which cannot reach the operator's Bitwarden, and the key is never typed or pasted across; until decision 12 is answered, setting the secret is not carried out, and the [break-glass kit compromise runbook](break-glass-kit-compromise.md#part-12-machine-credentials)'s Part 12, step 2.3 keeps the earlier command, commented out, as the placeholder. (The Renovate setup guide's Part 4 is not rewritten for decision 11 yet.)
+4. **Check:** run the Renovate workflow by hand, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
+
+    ```bash
+    gh workflow run renovate.yml -R russetleaf/russetleaf-docs
+    ```
+
+    Then sign out, by steps 5 and 6 of that section, and check on **Actions** that the run succeeds, which shows the new key **works**; the setup guide's Part 2 has already checked the item and that its note matches the key file ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)). The old key is not tried: GitHub deleted it in step 2, and its file was shredded.
 5. **Move the reminder:** set `rl-reminder-rotate-renovate-key` to two weeks before the next due date, a year from today, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
 
 ### Slack bot token
@@ -1124,7 +1215,7 @@ Create a new webhook and replace the Bitwarden item, as in the [Slack and monito
 
 The URL has two copies in Secrets Manager, and a rotation updates both: `rl/org/slack/security-webhook` in russetleaf-shared-services, for `opentofu-drift` (steps 2 and 3), and, once [`russetleaf-infra` #189](https://github.com/russetleaf/russetleaf-infra/pull/189) is applied, `rl/onprem/crowdsec/slack-webhook` in russetleaf-onprem, for CrowdSec's Local API (step 4). The old URL is removed only after both hold the new one (step 5).
 
-1. **Replace the webhook in Slack, Bitwarden and the workflow's environment:** create a new webhook and save it in the item and in the `slack-security` environment, as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security) (Part 5, steps 4 and 5); step 5 checks the item and that the new URL **works** with a test message ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)).
+1. **Replace the webhook in Slack, Bitwarden and the workflow's environment:** create a new webhook and save it in the item and in the `slack-security` environment, as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security) (Part 5, steps 4 and 5); step 5 checks the item and that the new URL **works** with a test message ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)). Saving it in the environment is that guide's `gh secret set SLACK_WEBHOOK_URL`, run in the operator's own account, which keeps no `gh` sign-in under decision 11 ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)): **PENDING: how the value reaches rl-operator is step 5.3 decision 12 (pending).** The webhook URL is a secret, never typed or pasted across; until decision 12 is answered, the environment's copy is not replaced (the guide's Part 5 is not rewritten for decision 11 yet), so once step 5 removes the old URL in Slack, a workflow that reads the `slack-security` environment cannot post until the copy is replaced. `opentofu-drift` reads the Secrets Manager copy of step 2 instead, which step 3 checks.
 2. **Put the new URL in Secrets Manager** for `opentofu-drift`, piped from the item so it is never shown or on a command line. In the same terminal, with the Bitwarden CLI still unlocked, signed in to AWS: if `aws sts get-caller-identity --profile rl-shared-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set, the one session the secret's key lets put a value:
 
     ```bash
@@ -1140,7 +1231,7 @@ The URL has two copies in Secrets Manager, and a rotation updates both: `rl/org/
 
     Expected: `rl/org/slack/security-webhook` twice (from `describe-secret`, then `put-secret-value`). Only the plan role can read the value back (`bootstrap/ci-secrets.tf`), so the next step checks it from CI.
 
-3. **Check that `opentofu-drift` reads the new value:** start it by hand and wait for its result:
+3. **Check that `opentofu-drift` reads the new value:** start it by hand and wait for its result, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), then sign out by its steps 5 and 6:
 
     ```bash
     gh workflow run opentofu-drift.yml -R russetleaf/russetleaf-infra
@@ -1196,14 +1287,19 @@ The URL has two copies in Secrets Manager, and a rotation updates both: `rl/org/
 
 ### SSH keys
 
-A key handle alone is useless without its YubiKey. A lost or stolen YubiKey is handled by the [break-glass kit compromise runbook](break-glass-kit-compromise.md) (its YubiKey steps), which removes the key from GitHub and GitLab. Then check, with the remaining YubiKey plugged in:
+A key handle alone is useless without its YubiKey. A lost or stolen YubiKey is handled by the [break-glass kit compromise runbook](break-glass-kit-compromise.md) (its YubiKey steps), which removes the key from GitHub and GitLab. Then check, with the remaining YubiKey plugged in. First the keys GitHub holds, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), with `--scopes read:public_key` added to the sign-in, which listing SSH keys needs; then sign out by its steps 5 and 6:
 
 ```bash
 gh ssh-key list
+```
+
+**Expected:** no key whose title names the lost YubiKey (`<hostname> yubikey-primary <year>` or `<hostname> yubikey-backup <year>`), which shows its key is **refused**. Then, in the operator's own terminal:
+
+```bash
 ssh -T git@github.com
 ```
 
-**Expected:** `gh ssh-key list` shows no key whose title names the lost YubiKey (`<hostname> yubikey-primary <year>` or `<hostname> yubikey-backup <year>`), which shows its key is **refused**; `ssh -T git@github.com` asks for a touch of the remaining YubiKey and answers `Hi <user>! You've successfully authenticated, but GitHub does not provide shell access.`, which shows the remaining key **works**. GitLab's **SSH keys** page (the avatar, then **Edit profile → Access → SSH keys**) likewise lists no key of the lost YubiKey.
+**Expected:** a touch of the remaining YubiKey, then `Hi <user>! You've successfully authenticated, but GitHub does not provide shell access.`, which shows the remaining key **works**. GitLab's **SSH keys** page (the avatar, then **Edit profile → Access → SSH keys**) likewise lists no key of the lost YubiKey.
 
 ### Talos client credentials and the secrets bundle
 
@@ -1233,6 +1329,7 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 - Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-27; the CLI's source, [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts) (the prompts `client_id:` and `client_secret:`), checked 2026-12-29
 - Cloudflare: ["Account API tokens"](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) ("Go to Manage account > Settings", then "go to Access management > Account API tokens") and ["Roll API token"](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/) (the three-dot icon, **Roll** and **Confirm**, for user tokens), checked 2026-12-29
 - GitHub: ["Reviewing your authorized OAuth apps"](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps), checked 2026-12-17
+- GitHub: ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, `--scopes`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30; `ssh-keygen -lf -` reading a public key from standard input, and the scopes `read:ssh_signing_key` and `read:public_key` for `gh api user/ssh_signing_keys` and `gh ssh-key list`, are not yet checked (the verifier reads them before this runbook is used)
 - GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), checked 2026-12-17
 - GitHub: ["Reviewing the audit log for your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/reviewing-the-audit-log-for-your-organization), checked 2026-12-17
 - GitLab: ["Personal access tokens"](https://docs.gitlab.com/user/profile/personal_access_tokens/), ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), ["Use SSH keys to communicate with GitLab"](https://docs.gitlab.com/user/ssh/) and ["Sign commits with SSH keys"](https://docs.gitlab.com/user/project/repository/signed_commits/ssh/), checked 2026-12-17
