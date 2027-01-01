@@ -196,7 +196,7 @@ Until step 4 adds the YubiKey, `sudo` asks only `[sudo] password for <user>`: th
     sudo sed -i '/^@include common-auth$/i auth       required   pam_u2f.so authfile=/etc/u2f_mappings origin=pam://russetleaf-workstation appid=pam://russetleaf-workstation cue' /etc/pam.d/sudo /etc/pam.d/sudo-i && grep -n -B1 '^@include common-auth$' /etc/pam.d/sudo /etc/pam.d/sudo-i
     ```
 
-    Each file shows the `pam_u2f.so` line once, directly above `@include common-auth`; run the command only once. `required` means the touch must succeed and the password (from `common-auth`) is still asked for; `cue` prints "Please touch the device".
+    Each file shows the `pam_u2f.so` line once, directly above `@include common-auth`; run the command only once. `required` means the touch must succeed and the password (from `common-auth`) is still asked for; `cue` prints "Please touch the device.".
 5. **Test in a new terminal** (not the root shell), each command for `sudo` (`/etc/pam.d/sudo`) and `sudo -i` (`/etc/pam.d/sudo-i`). `sudo -k` clears `sudo`'s timestamp, so each test asks again:
     1. With only `yubikey-primary` plugged in, `sudo -k; sudo true && echo PASS` and `sudo -k; sudo -i true && echo PASS` each show "Please touch the device.", then ask `[sudo] password for <user>` (the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`), and print `PASS`.
     2. The same two commands with only `yubikey-backup` plugged in.

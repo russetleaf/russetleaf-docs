@@ -43,7 +43,7 @@ The operator keeps no stored `gh` sign-in ([agent merge gate spec](../../specs/p
 
     **Expected:** `/usr/bin/gh`; `You are not logged into any GitHub hosts. To log in, run: gh auth login` (an on-screen check: the manual does not give this text); and `rl-operator`. If the operator's own account is still signed in to `gh`, or `rl-operator` does not exist, stop: carry out [Part 5](agent-merge-gate.md#part-5-install-rl-operator-usrbingh-and-rl-agent-gh) and [Part 7](agent-merge-gate.md#part-7-move-the-operators-gh-sign-in-out-of-agents-reach) of the agent merge gate setup guide first.
 
-2. **Open a terminal as `rl-operator`,** in a block of its own, since it prompts. `sudo -i` asks twice ([workstation YubiKey setup guide, Part 2](workstation-yubikey.md#part-2-sudo-with-a-yubikey-and-the-password)): first for a touch of a YubiKey ("Please touch the device."), then `[sudo] password for` the operator's user: the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
+2. **Open a terminal as `rl-operator`,** in a block of its own, since it prompts. `sudo -iu rl-operator` asks twice ([workstation YubiKey setup guide, Part 2](workstation-yubikey.md#part-2-sudo-with-a-yubikey-and-the-password)): first for a touch of a YubiKey ("Please touch the device."), then `[sudo] password for <user>`, where `<user>` is the operator's own user name: the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`. If `sudo` was used in this terminal in the last 15 minutes, it asks for neither:
 
     ```bash
     sudo -iu rl-operator
