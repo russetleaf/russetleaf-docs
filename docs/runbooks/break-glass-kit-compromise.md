@@ -184,7 +184,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 > [!IMPORTANT]
 > **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in Part 12 runs as the workstation account `rl-operator`, signed in for the job and signed out at its end. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out. How a secret for `gh secret set` reaches `rl-operator` is step 5.3 decision 12, pending; Part 12 marks each such step **PENDING**.
 
-`rl-operator` cannot read the operator's home folder, so `bw`, `curl` and `openssl` stay in the operator's own terminal, and no secret is typed or pasted into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. Part 14, step 1 changes the workstation login password that `sudo` asks for here: after it, use the new one.
+`rl-operator` cannot read the operator's home folder, so `bw`, `curl` and `openssl` stay in the operator's own terminal, and no secret is typed or pasted into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. No block in that terminal is logged: a log written there lands in `/home/rl-operator` (mode `0750`), which the agent's account cannot read, so each block there runs without the logging wrapper, and the operator reports its result, or the **Expected** line seen, in the reply. Part 14, step 1 changes the workstation login password that `sudo` asks for here: after it, use the new one.
 
 1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
 
@@ -194,7 +194,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
     **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name.
 
-2. **Check the terminal** (read-only):
+2. **Check the terminal** (read-only; not logged):
 
     ```bash
     whoami
@@ -210,33 +210,33 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
     ```
 
-    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account (secured in Part 6), open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (check the button names on the screen). If GitHub asks to confirm access, choose the security key and touch `yubikey-primary` (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login.
+    The block is its own and not logged: `gh` waits for Enter, and under the logging wrapper's `tee` it does not wait. `gh` prints `! First copy your one-time code: XXXX-XXXX` (eight characters with a hyphen in the middle, which expire after 15 minutes: "The default is 900 seconds or 15 minutes", GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)) and `Press Enter to open github.com/login/device in your browser...`; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account (secured in Part 6), open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI**: GitHub's device flow names no buttons, so the button is **Not documented**; it is the one on the page that names **GitHub CLI** and grants it access, not the one that cancels (check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch `yubikey-primary` (no PIN). **Expected:** the terminal prints `✓ Authentication complete.`, `- gh config set -h github.com git_protocol ssh`, `✓ Configured git protocol`, `! Authentication credentials saved in plain text` (the sign that `gh` used its file store, `~/.config/gh/hosts.yml`, rather than a keyring) and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual). If the code expires before it is entered, press Ctrl+C and run the block again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 
-4. **Check the sign-in;** the file's contents are never shown:
+4. **Check the sign-in** (not logged); the file's contents are never shown:
 
     ```bash
     gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
     stat -c '%U %a %n' ~/.config/gh/hosts.yml
     ```
 
-    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`.
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 
-5. **Sign out** once the job is done; this revokes the token on GitHub:
+5. **Sign out** once the job is done (not logged); this revokes the token on GitHub. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` (each host's accounts, with their `login` and `active` fields), not from a call to the API:
 
     ```bash
-    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
     ```
 
-    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds.
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds. If `gh` says no account was given (the login came back empty), read the login with `gh auth status` and type it in: `gh auth logout --hostname github.com --user <login>`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 
-6. **Check that nothing is stored;** no token is shown:
+6. **Check that nothing is stored** (not logged); no token is shown:
 
     ```bash
     gh auth status 2>&1 | head -n 1
     if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
     ```
 
-    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage). Then type `exit`. **Expected:** the prompt returns to the operator's own account.
 
 ### Part 12: Machine credentials
 
@@ -268,7 +268,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     # unset pat
     ```
 
-    Once the four secrets are set, run the workflow in each repo, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
+    Once the four secrets are set, run the workflow in each repo, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator) (not logged; the operator reports the result in the reply):
 
     ```bash
     for repo in russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress; do
@@ -276,7 +276,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     done
     ```
 
-    **Expected:** a `gitlab-sync started` line for each of the four repos. On each repo's **Actions** page, the run succeeds, which shows the new token works. Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)), in the operator's own terminal, once for each repo: the item is found once, the new token works with GitLab's API, and the old one, from the item's password history, is refused:
+    **Expected:** for each of the four repos, `✓ Created workflow_dispatch event for gitlab-sync.yml at main`, the run's address and the hints `gh` prints on a terminal, then a `gitlab-sync started` line. On each repo's Actions page for the workflow, signed in on `https://github.com` as the operator's personal GitHub account, `https://github.com/russetleaf/russetleaf-docs/actions/workflows/gitlab-sync.yml`, `https://github.com/russetleaf/russetleaf-gitops/actions/workflows/gitlab-sync.yml`, `https://github.com/russetleaf/russetleaf-infra/actions/workflows/gitlab-sync.yml` and `https://github.com/russetleaf/russetleaf-wordpress/actions/workflows/gitlab-sync.yml`, the newest run succeeds, which shows the new token works. Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)), in the operator's own terminal, once for each repo: the item is found once, the new token works with GitLab's API, and the old one, from the item's password history, is refused:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -343,13 +343,13 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
         # unset key
         ```
 
-        Once the secret is set, run the workflow in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
+        Once the secret is set, run the workflow in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator) (not logged; the operator reports the result in the reply):
 
         ```bash
         gh workflow run renovate -R russetleaf/russetleaf-docs
         ```
 
-        **Expected:** the run's address (`https://github.com/russetleaf/russetleaf-docs/actions/runs/<id>`): in a logged block `gh`'s output is not a terminal, and `gh workflow run` then prints only the address; its `✓ Created workflow_dispatch event for renovate.yml at main` line appears only on a terminal (`if opts.IO.IsStdoutTTY()` in [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go)). On **Actions**, the run succeeds, which shows the new key **works**. Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator).
+        **Expected:** on the terminal, `✓ Created workflow_dispatch event for renovate.yml at main`, then the run's address (`https://github.com/russetleaf/russetleaf-docs/actions/runs/<id>`), then the hints `To see the created workflow run, try:` and `To see runs for this workflow, try:` (the format of [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go) when its output is a terminal). At that address, signed in on `https://github.com` as the operator's personal GitHub account, the run succeeds, which shows the new key **works**. Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator).
 
     4. **Delete the old key and the file:** under **Key pairs**, to the right of the old key, select **Delete**, then confirm with **Delete** in the dialog (GitHub: "When prompted, confirm you want to delete the private key by clicking **Delete**", [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). GitHub allows the deletion only once another key exists, and the old key works until it is deleted. Then delete the downloaded file:
 
@@ -499,7 +499,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - GitHub: ["Reviewing your security log"](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/reviewing-your-security-log), checked 2026-11-18
 - GitHub: ["Reviewing your SSH keys"](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/reviewing-your-ssh-keys), checked 2026-11-18
 - GitHub: ["`gh secret set`"](https://cli.github.com/manual/gh_secret_set), checked 2026-11-18
-- GitHub: ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30
+- GitHub: ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30; GitHub: the device flow's `expires_in` ("The default is 900 seconds or 15 minutes.") in ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps); GitHub CLI: ["gh auth status"](https://cli.github.com/manual/gh_auth_status) (`--json hosts`, `--active`, `--hostname`) and its source, [`pkg/cmd/auth/status/status.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/auth/status/status.go) (the `hosts` object, keyed by host, each account with `login` and `active`), and [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go) (what `gh workflow run` prints on a terminal), checked 2026-12-31
 - GitLab: ["Two-factor authentication"](https://docs.gitlab.com/user/profile/account/two_factor_authentication/) and ["Troubleshooting two-factor authentication (recovery codes)"](https://docs.gitlab.com/user/profile/account/two_factor_authentication_troubleshooting/), checked 2026-11-18
 - GitLab: ["Passwords"](https://docs.gitlab.com/user/profile/user_passwords/), checked 2026-11-18
 - GitLab: ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), checked 2026-11-18

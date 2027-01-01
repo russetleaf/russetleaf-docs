@@ -68,7 +68,7 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
 > [!IMPORTANT]
 > **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in this runbook runs as the workstation account `rl-operator`, signed in for the job and signed out at its end, and production merges are made in the browser. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out, and the `gh api` call that reads the pull request template (the `Accept: application/vnd.github.raw+json` header) and `gh pr create --body-file -`.
 
-`rl-operator` cannot read the operator's home folder, so the clone, `git`, `kubectl` and `argocd` stay in the operator's own terminal, and only values that are not secret, such as a branch name, are typed across into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs.
+`rl-operator` cannot read the operator's home folder, so the clone, `git`, `kubectl` and `argocd` stay in the operator's own terminal, and only values that are not secret, such as a branch name, are typed across into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. No block in that terminal is logged: a log written there lands in `/home/rl-operator` (mode `0750`), which the agent's account cannot read, so each block there runs without the logging wrapper, and the operator reports its result, or the **Expected** line seen, in the reply.
 
 1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
 
@@ -78,7 +78,7 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
 
     **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name.
 
-2. **Check the terminal** (read-only):
+2. **Check the terminal** (read-only; not logged):
 
     ```bash
     whoami
@@ -94,33 +94,33 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
     ```
 
-    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (check the button names on the screen). If GitHub asks to confirm access, choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login.
+    The block is its own and not logged: `gh` waits for Enter, and under the logging wrapper's `tee` it does not wait. `gh` prints `! First copy your one-time code: XXXX-XXXX` (eight characters with a hyphen in the middle, which expire after 15 minutes: "The default is 900 seconds or 15 minutes", GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)) and `Press Enter to open github.com/login/device in your browser...`; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI**: GitHub's device flow names no buttons, so the button is **Not documented**; it is the one on the page that names **GitHub CLI** and grants it access, not the one that cancels (check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.`, `- gh config set -h github.com git_protocol ssh`, `✓ Configured git protocol`, `! Authentication credentials saved in plain text` (the sign that `gh` used its file store, `~/.config/gh/hosts.yml`, rather than a keyring) and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual). If the code expires before it is entered, press Ctrl+C and run the block again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 
-4. **Check the sign-in;** the file's contents are never shown:
+4. **Check the sign-in** (not logged); the file's contents are never shown:
 
     ```bash
     gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
     stat -c '%U %a %n' ~/.config/gh/hosts.yml
     ```
 
-    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`.
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 
-5. **Sign out** once the job is done; this revokes the token on GitHub:
+5. **Sign out** once the job is done (not logged); this revokes the token on GitHub. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` (each host's accounts, with their `login` and `active` fields), not from a call to the API:
 
     ```bash
-    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
     ```
 
-    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds.
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds. If `gh` says no account was given (the login came back empty), read the login with `gh auth status` and type it in: `gh auth logout --hostname github.com --user <login>`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 
-6. **Check that nothing is stored;** no token is shown:
+6. **Check that nothing is stored** (not logged); no token is shown:
 
     ```bash
     gh auth status 2>&1 | head -n 1
     if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
     ```
 
-    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage). Then type `exit`. **Expected:** the prompt returns to the operator's own account.
 
 ### Fix 1: revert in Git and sync (Argo CD can sync)
 
@@ -200,13 +200,19 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     git -C ~/GitHub/russetleaf-gitops branch --show-current
     ```
 
-    **Expected:** `pm-revert-cilium-<short-sha>`. Then open the `rl-operator` terminal and sign in, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). In that terminal, type the branch's name as shown, in a block of its own and not logged, since `read` waits for the answer:
+    **Expected:** `pm-revert-cilium-<short-sha>`. Then open the `rl-operator` terminal and sign in, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). In that terminal, type the branch's name as shown, at the prompt `Branch of the revert:`, in a block of its own and not logged, since `read` waits for the answer:
 
     ```bash
-    read -r -p 'Branch of the revert: ' br && printf '%s\n' "${br}" > ~/rl-revert-branch
+    read -r -p 'Branch of the revert: ' br
     ```
 
-    **Expected:** no output. Then, in the same terminal, open the pull request with the body of the repository's template, read from GitHub, since `rl-operator` cannot read the operator's clone; the block creates nothing unless the branch typed is `pm-revert-cilium-` followed by seven hexadecimal characters:
+    **Expected:** the prompt, then the shell prompt again. Then, in the same terminal (not logged), save it to a file, so later blocks read it back:
+
+    ```bash
+    printf '%s\n' "${br}" > ~/rl-revert-branch
+    ```
+
+    **Expected:** no output. Then, in the same terminal (not logged; the operator reports the result in the reply), open the pull request with the body of the repository's template, read from GitHub, since `rl-operator` cannot read the operator's clone; the block creates nothing unless the branch typed is `pm-revert-cilium-` followed by seven hexadecimal characters:
 
     ```bash
     br="$(cat ~/rl-revert-branch 2>/dev/null)"
@@ -218,7 +224,7 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     fi
     ```
 
-    **Expected:** the pull request's address. Fill in the pull request's body on GitHub now (the Change section for an emergency change). Then, in the same terminal, wait for its checks:
+    **Expected:** the pull request's address, `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`. Fill in the pull request's body on GitHub now (the Change section for an emergency change): open that address, signed in on `https://github.com` as the operator's personal GitHub account; on the **Conversation** tab, the body is the pull request's first comment; in the upper-right corner of that comment, select the horizontal kebab icon (**Show options**), then **Edit**; fill in the Change section; then select **Update comment** at the bottom of the comment. GitHub documents these controls for editing a comment ([managing disruptive comments](https://docs.github.com/en/communities/moderating-comments-and-conversations/managing-disruptive-comments), "Redacting sensitive information"), not for a pull request's description as such, so for the description they are **Not documented**: recognize the menu as the icon at the top right of the first comment, the one that opens **Edit**, and the save button as the one at the bottom of the edit box that saves the text (on the comment page, **Update comment**). **Expected:** the first comment shows the filled Change section. Then, in the same terminal (not logged; the operator reports the result in the reply), wait for its checks:
 
     ```bash
     br="$(cat ~/rl-revert-branch)"
@@ -229,7 +235,7 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     gh pr checks "${br}" -R russetleaf/russetleaf-gitops --watch && gh pr view "${br}" -R russetleaf/russetleaf-gitops --json url --jq .url
     ```
 
-    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`, then the pull request's address. If a check fails, do not merge: fix the cause before running the block again. The merge is a production change, so it is made in the browser ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md); [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): open that address, signed in on `https://github.com` as the operator's personal GitHub account; scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**, accept the default commit message, and click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**; the repository deletes the merged branch on GitHub itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8). Then, in the `rl-operator` terminal, remove the branch file and sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
+    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`, then the pull request's address. If a check fails, do not merge: fix the cause before running the block again. The merge is a production change, so it is made in the browser ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md); [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): open that address, signed in on `https://github.com` as the operator's personal GitHub account; scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**, accept the default commit message, and click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**; the repository deletes the merged branch on GitHub itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8). Then, in the `rl-operator` terminal (not logged), remove the branch file and sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
 
     ```bash
     rm -f ~/rl-revert-branch
@@ -329,4 +335,4 @@ If neither fix brings the nodes back to `Ready`: declare an incident in `#rl-cri
 - Argo CD: ["FAQ"](https://argo-cd.readthedocs.io/en/stable/faq/) (Helm used only as a template mechanism), checked 2026-12-15
 - Argo CD: ["Helm"](https://argo-cd.readthedocs.io/en/stable/user-guide/helm/), checked 2026-12-15
 - Cilium: ["Upgrade Guide"](https://docs.cilium.io/en/stable/operations/upgrade/) (`kubectl rollout undo daemonset/cilium`), checked 2026-12-15
-- GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**) and ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30; `gh api` with the `Accept: application/vnd.github.raw+json` header and `gh pr create --body-file -` are not yet checked (the verifier reads them before this runbook is used)
+- GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**) and ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30; GitHub: the device flow's `expires_in` ("The default is 900 seconds or 15 minutes.") in ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) and the comment's **Show options** menu, **Edit** and **Update comment** in ["Managing disruptive comments"](https://docs.github.com/en/communities/moderating-comments-and-conversations/managing-disruptive-comments); GitHub CLI: ["gh auth status"](https://cli.github.com/manual/gh_auth_status) (`--json hosts`, `--active`, `--hostname`) and its source, [`pkg/cmd/auth/status/status.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/auth/status/status.go) (the `hosts` object, keyed by host, each account with `login` and `active`), checked 2026-12-31; `gh api` with the `Accept: application/vnd.github.raw+json` header and `gh pr create --body-file -` are not yet checked (the verifier reads them before this runbook is used)

@@ -189,7 +189,7 @@ unset BW_SESSION
 > [!IMPORTANT]
 > **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in these fixes runs as the workstation account `rl-operator`, signed in for the job and signed out at its end. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out, and the scopes each fix adds with `--scopes`.
 
-`rl-operator` cannot read the operator's home folder, so `bw`, `git`, `kubectl`, `aws`, `ssh-keygen` and the key files stay in the operator's own terminal, and only values that are not secret, such as a key's fingerprint compared by eye, cross between the terminals; no secret is typed or pasted into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs.
+`rl-operator` cannot read the operator's home folder, so `bw`, `git`, `kubectl`, `aws`, `ssh-keygen` and the key files stay in the operator's own terminal, and only values that are not secret, such as a key's fingerprint compared by eye, cross between the terminals; no secret is typed or pasted into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. No block in that terminal is logged: a log written there lands in `/home/rl-operator` (mode `0750`), which the agent's account cannot read, so each block there runs without the logging wrapper, and the operator reports its result, or the **Expected** line seen, in the reply.
 
 1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
 
@@ -199,7 +199,7 @@ unset BW_SESSION
 
     **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name.
 
-2. **Check the terminal** (read-only):
+2. **Check the terminal** (read-only; not logged):
 
     ```bash
     whoami
@@ -215,33 +215,33 @@ unset BW_SESSION
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
     ```
 
-    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (check the button names on the screen). If GitHub asks to confirm access, choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login.
+    The block is its own and not logged: `gh` waits for Enter, and under the logging wrapper's `tee` it does not wait. `gh` prints `! First copy your one-time code: XXXX-XXXX` (eight characters with a hyphen in the middle, which expire after 15 minutes: "The default is 900 seconds or 15 minutes", GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)) and `Press Enter to open github.com/login/device in your browser...`; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI**: GitHub's device flow names no buttons, so the button is **Not documented**; it is the one on the page that names **GitHub CLI** and grants it access, not the one that cancels (check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.`, `- gh config set -h github.com git_protocol ssh`, `✓ Configured git protocol`, `! Authentication credentials saved in plain text` (the sign that `gh` used its file store, `~/.config/gh/hosts.yml`, rather than a keyring) and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual). If the code expires before it is entered, press Ctrl+C and run the block again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 
-4. **Check the sign-in;** the file's contents are never shown:
+4. **Check the sign-in** (not logged); the file's contents are never shown:
 
     ```bash
     gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
     stat -c '%U %a %n' ~/.config/gh/hosts.yml
     ```
 
-    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`.
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 
-5. **Sign out** once the job is done; this revokes the token on GitHub:
+5. **Sign out** once the job is done (not logged); this revokes the token on GitHub. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` (each host's accounts, with their `login` and `active` fields), not from a call to the API:
 
     ```bash
-    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
     ```
 
-    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds.
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke` here (the one exception is a token already revoked on GitHub, in the [GitHub CLI token](#github-cli-token) fix), and do not type `exit` until this step succeeds. If `gh` says no account was given (the login came back empty), read the login with `gh auth status` and type it in: `gh auth logout --hostname github.com --user <login>`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 
-6. **Check that nothing is stored;** no token is shown:
+6. **Check that nothing is stored** (not logged); no token is shown:
 
     ```bash
     gh auth status 2>&1 | head -n 1
     if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
     ```
 
-    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage). Then type `exit`. **Expected:** the prompt returns to the operator's own account.
 
 ### Bitwarden API key
 
@@ -919,7 +919,7 @@ The key file is `~/.ssh/id_ed25519_russetleaf_git_signing`, its passphrase in th
     echo "old key: $(ssh-keygen -lf /dev/shm/rl-old-signing-key.pub | cut -d' ' -f2)"
     ```
 
-    **Expected:** a line starting `Good` and naming the Workspace address and `ED25519 key SHA256:<fingerprint>`, which shows the new key **works**; `Deleted branch pm-signing-key-check`; then `new key: SHA256:<fingerprint>` and `old key: SHA256:<fingerprint>`, two different values; keep them on screen. Then compare them with the signing keys GitHub holds, from the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), with `--scopes read:ssh_signing_key` added to the sign-in, which the `gh api` call needs ([workstation configuration](../phase-1-russetleaf-dev/plan.md#4-configuration)). In that terminal:
+    **Expected:** a line starting `Good` and naming the Workspace address and `ED25519 key SHA256:<fingerprint>`, which shows the new key **works**; `Deleted branch pm-signing-key-check`; then `new key: SHA256:<fingerprint>` and `old key: SHA256:<fingerprint>`, two different values; keep them on screen. Then compare them with the signing keys GitHub holds, from the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), with `--scopes read:ssh_signing_key` added to the sign-in, which the `gh api` call needs ("OAuth app tokens and personal access tokens (classic) need the read:ssh_signing_key scope to use this endpoint", [REST API endpoints for SSH signing keys](https://docs.github.com/en/rest/users/ssh-signing-keys)). In that terminal (not logged; the operator reports the result in the reply):
 
     ```bash
     echo "GitHub signing keys: $(gh api user/ssh_signing_keys --jq 'length')"
@@ -939,8 +939,14 @@ The key file is `~/.ssh/id_ed25519_russetleaf_git_signing`, its passphrase in th
 > [!IMPORTANT]
 > **Rewritten on 2026-12-31 and not yet run:** under the [agent merge gate spec](../specs/phase-1/agent-merge-gate.md)'s decision 11 (answered D on 2026-12-30), no `gh` token is kept between jobs: `rl-operator` signs in for each by-hand job and out at its end, and the operator's own account keeps no sign-in. A leaked token is one that a job's sign-out did not revoke, or one taken while a job ran, so the fix revokes every **GitHub CLI** authorization and checks that none is left; there is nothing to replace, since the next job signs in again. The verifier checks the **Authorized OAuth Apps** click path before this fix is used.
 
-1. **Revoke:** on GitHub, the avatar, then **Settings → Applications → Authorized OAuth Apps**; next to **GitHub CLI**, select the **…** menu, then **Revoke**. **Expected:** **GitHub CLI** is gone from **Authorized OAuth Apps**, which revokes every token GitHub CLI holds for the account, so the leaked token is **refused**. If **GitHub CLI** is not listed, no token is authorized: go on to step 2.
-2. **Check `rl-operator`:** open its terminal by steps 1 and 2 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), without signing in. **Expected:** step 2's `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in instead (a job that was not signed out), carry out steps 5 and 6. Step 1 has already revoked that token, so step 5's sign-out may exit with an error when it tries to revoke it again; then stop and bring it to the session: the file holds only a revoked token, and how to clear it without `--no-revoke` is checked by the verifier before this fix is used. If `gh` reports no sign-in, type `exit`. **Expected:** the prompt back in the operator's own account.
+1. **Revoke:** on GitHub, the avatar, then **Settings → Applications → Authorized OAuth Apps**; next to **GitHub CLI**, select the horizontal kebab icon (the **…** menu), then **Revoke** (GitHub: "click [the horizontal kebab icon], then click **Revoke**", GitHub's [page on reviewing authorized OAuth apps](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps)). A confirmation dialog, if one appears, is **Not documented**: its final button is the one that names revoking access for **GitHub CLI**, not the one that cancels. **Expected:** **GitHub CLI** is gone from **Authorized OAuth Apps**. That page does not say which of GitHub CLI's tokens the revocation ends (not documented); the check that the leaked token is **refused** is that no **GitHub CLI** authorization is left, and that step 2 finds no token still signed in. If **GitHub CLI** is not listed, no token is authorized: go on to step 2. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
+2. **Check `rl-operator`:** open its terminal by steps 1 and 2 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), without signing in (not logged; the operator reports the result in the reply). **Expected:** step 2's `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in instead (a job that was not signed out), carry out steps 5 and 6. Step 1 has already revoked that token, so step 5's sign-out may exit with an error when it tries to revoke it again. Then clear the revoked token locally, the way `gh` documents: "Use `--no-revoke` for local-only logout, without a network request." ([`gh auth logout`](https://cli.github.com/manual/gh_auth_logout)); it still warns that the token was not revoked, which is expected here, since step 1 revoked it. Read the login from step 2's `gh auth status` line and type it in place of `<login>`, in a block of its own and not logged:
+
+    ```bash
+    gh auth logout --hostname github.com --user <login> --no-revoke
+    ```
+
+    **Expected:** the warning that the token was not revoked, and the account logged out (the exact lines are on screen; not in the manual); then step 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator) shows `hosts.yml: no token`. Use `--no-revoke` only here, after step 1's revocation, never in a job's own sign-out. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage). If `gh` reports no sign-in, type `exit`. **Expected:** the prompt back in the operator's own account.
 3. **Check the operator's own account,** in the operator's own terminal; no token is shown:
 
     ```bash
@@ -949,20 +955,20 @@ The key file is `~/.ssh/id_ed25519_russetleaf_git_signing`, its passphrase in th
     env | grep -cE '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN)='
     ```
 
-    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login`, `login keyring: no gh token` and `0`, as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md)'s Part 7 leaves the account. If the keyring holds a token, run `gh auth logout --hostname github.com` in the operator's own terminal and check again.
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login`, `login keyring: no gh token` and `0`, as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md)'s Part 7 leaves the account. If the keyring holds a token, run `gh auth logout --hostname github.com` in the operator's own terminal and check again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
 4. **Nothing to replace:** the next by-hand job signs `rl-operator` in with a new token, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). **Expected:** at that job's step 4, the new token **works**.
 
 ### GitLab personal access tokens
 
 1. **Revoke:** on GitLab, the avatar, then **Edit profile → Access → Personal access tokens**; next to the token named after the repo, select the vertical ellipsis (**⋮**), then **Revoke**, and **Revoke** again in the dialog.
 2. **Replace:** create a new token as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo) (Part 4), and update the Bitwarden item with the token and its expiry date. Then save it in the repo's environment: **PENDING: how the value reaches rl-operator is step 5.3 decision 12 (pending).** The secret is set with `gh secret set`, signed in as `rl-operator` ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)), which cannot reach the operator's Bitwarden, and the token is never typed or pasted across; until decision 12 is answered, this is not carried out, and the [break-glass kit compromise runbook](break-glass-kit-compromise.md#part-12-machine-credentials)'s Part 12, step 1 keeps the earlier command, commented out, as the placeholder. (The GitLab group setup guide's Part 5 is not rewritten for decision 11 yet.)
-3. **Check:** run the mirror workflow, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), with the repo's name in place of `<repo>`:
+3. **Check:** run the mirror workflow, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), with the repo's name in place of `<repo>` (not logged; the operator reports the result in the reply):
 
     ```bash
     gh workflow run gitlab-sync.yml -R russetleaf/<repo>
     ```
 
-    **Expected:** the run's address, or `✓ Created workflow_dispatch event for gitlab-sync.yml at main` on a terminal. Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), and check that GitLab's copy of `main` matches GitHub's, which shows the new token **works**. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)) with the commands of the [break-glass kit compromise runbook](break-glass-kit-compromise.md#part-12-machine-credentials), Part 12, step 1, after its workflow run: the item found once, `new token: HTTP 403` (accepted, though not allowed to describe itself) and `old token: HTTP 401` (refused).
+    **Expected:** `✓ Created workflow_dispatch event for gitlab-sync.yml at main`, then the run's address (what `gh workflow run` prints on a terminal, by [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go)). Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), and check that GitLab's copy of `main` matches GitHub's, which shows the new token **works**. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)) with the commands of the [break-glass kit compromise runbook](break-glass-kit-compromise.md#part-12-machine-credentials), Part 12, step 1, after its workflow run: the item found once, `new token: HTTP 403` (accepted, though not allowed to describe itself) and `old token: HTTP 401` (refused).
 
 ### Google OAuth client secret `rl-onprem-access`
 
@@ -1080,14 +1086,14 @@ For one app after a leak, or both on the yearly schedule. Run the terminal steps
 2. **After a leak, revoke the old key at once:** under **Key pairs**, select **Delete** to the right of the old key, recognized by its fingerprint. `envs/github`'s plans or applies fail until step 4. On the yearly schedule, leave it until step 5.
 3. **Replace the Bitwarden item:** note the old item's ID (`bw list items --search 'GitHub <app> - app private key' | jq -r '.[] | select(.name == "GitHub <app> - app private key") | .id'`), save the new key as the guide's Part 13, step 6, which creates a new item, and check it as its step 7; then move the old item to the trash with `bw delete item <old ID>`, so only one item has the name, and `shred -u` the downloaded file.
 4. **Replace the Secrets Manager secret:** the guide's Part 13, step 9, for that app. Expected: the secret's name, then `match`.
-5. **Check the new keys work, then remove the old ones:** start `opentofu-drift` by hand, which plans with the read app, and, for the write app, `opentofu-apply` by hand, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator) (run only the line for the app whose key changed, or both):
+5. **Check the new keys work, then remove the old ones:** start `opentofu-drift` by hand, which plans with the read app, and, for the write app, `opentofu-apply` by hand, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator) (run only the line for the app whose key changed, or both; not logged, and the operator reports the result in the reply):
 
     ```bash
     gh workflow run opentofu-drift.yml -R russetleaf/russetleaf-infra
     gh workflow run opentofu-apply.yml -R russetleaf/russetleaf-infra
     ```
 
-    Then sign out, by steps 5 and 6 of that section. The `opentofu-apply` run is approved in `apply` on GitHub, its refresh-only apply ending `Apply complete! Resources: 0 added, 0 changed, 0 destroyed.` Both succeed, which shows the new keys **work**; then delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, each app then lists one key, the new fingerprint, so the old key is refused.
+    **Expected:** for each line, `✓ Created workflow_dispatch event for <workflow> at main` and the run's address. Then sign out, by steps 5 and 6 of that section. The runs are listed at `https://github.com/russetleaf/russetleaf-infra/actions/workflows/opentofu-drift.yml` and `https://github.com/russetleaf/russetleaf-infra/actions/workflows/opentofu-apply.yml`. The `opentofu-apply` run is approved in `apply` on GitHub, its refresh-only apply ending `Apply complete! Resources: 0 added, 0 changed, 0 destroyed.` Both succeed, which shows the new keys **work**; then delete the old key on GitHub (step 2), if not done already. Under **Key pairs**, each app then lists one key, the new fingerprint, so the old key is refused.
 6. **Move the reminder:** set `rl-reminder-rotate-opentofu-app-keys` to two weeks before the next due date, a year from today, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
 
 ### OpenTofu state passphrase
@@ -1107,13 +1113,13 @@ Rotate it at once as [ADR 1054](../phase-1-russetleaf-dev/adr/1054-opentofu-stat
     ```
 
     Then save the new key as in Part 2 of the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once), which creates a new item; move the old item to the trash with `bw delete item <old ID>`, so only one item has the name; then set the environment's secret, and `shred -u` the downloaded file. **PENDING: how the value reaches rl-operator is step 5.3 decision 12 (pending).** The secret is set with `gh secret set`, signed in as `rl-operator` ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)), which cannot reach the operator's Bitwarden, and the key is never typed or pasted across; until decision 12 is answered, setting the secret is not carried out, and the [break-glass kit compromise runbook](break-glass-kit-compromise.md#part-12-machine-credentials)'s Part 12, step 2.3 keeps the earlier command, commented out, as the placeholder. (The Renovate setup guide's Part 4 is not rewritten for decision 11 yet.)
-4. **Check:** run the Renovate workflow by hand, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
+4. **Check:** run the Renovate workflow by hand, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator) (not logged; the operator reports the result in the reply):
 
     ```bash
     gh workflow run renovate.yml -R russetleaf/russetleaf-docs
     ```
 
-    Then sign out, by steps 5 and 6 of that section, and check on **Actions** that the run succeeds, which shows the new key **works**; the setup guide's Part 2 has already checked the item and that its note matches the key file ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)). The old key is not tried: GitHub deleted it in step 2, and its file was shredded.
+    **Expected:** `✓ Created workflow_dispatch event for renovate.yml at main` and the run's address. Then sign out, by steps 5 and 6 of that section, and check at that address (the workflow's runs are listed at `https://github.com/russetleaf/russetleaf-docs/actions/workflows/renovate.yml`) that the run succeeds, which shows the new key **works**; the setup guide's Part 2 has already checked the item and that its note matches the key file ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)). The old key is not tried: GitHub deleted it in step 2, and its file was shredded.
 5. **Move the reminder:** set `rl-reminder-rotate-renovate-key` to two weeks before the next due date, a year from today, as in the plan's [moving a dated reminder](../phase-1-russetleaf-dev/plan.md#moving-a-dated-reminder).
 
 ### Slack bot token
@@ -1231,17 +1237,18 @@ The URL has two copies in Secrets Manager, and a rotation updates both: `rl/org/
 
     Expected: `rl/org/slack/security-webhook` twice (from `describe-secret`, then `put-secret-value`). Only the plan role can read the value back (`bootstrap/ci-secrets.tf`), so the next step checks it from CI.
 
-3. **Check that `opentofu-drift` reads the new value:** start it by hand and wait for its result, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), then sign out by its steps 5 and 6:
+3. **Check that `opentofu-drift` reads the new value:** start it by hand and wait for its result, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), then sign out by its steps 5 and 6 (not logged; the operator reports the result in the reply). The run's ID is taken from the runs started by hand (`-e workflow_dispatch`, "Filter runs by which event triggered the run", [`gh run list`](https://cli.github.com/manual/gh_run_list)), so a scheduled run of the same workflow is not picked up:
 
     ```bash
     gh workflow run opentofu-drift.yml -R russetleaf/russetleaf-infra
     sleep 10
-    id="$(gh run list -R russetleaf/russetleaf-infra --workflow opentofu-drift.yml --limit 1 --json databaseId -q '.[0].databaseId')"
+    id="$(gh run list -R russetleaf/russetleaf-infra --workflow opentofu-drift.yml -e workflow_dispatch --limit 1 --json databaseId -q '.[0].databaseId')"
+    echo "run: ${id:-NONE}"
     gh run watch "${id}" -R russetleaf/russetleaf-infra --exit-status >/dev/null && echo "opentofu-drift passed" || echo "opentofu-drift FAILED"
     gh run view "${id}" -R russetleaf/russetleaf-infra --json jobs -q '.jobs[].steps[] | select(.name == "Read the passphrase, the read app'"'"'s key and the webhook") | .conclusion'
     ```
 
-    Expected: `opentofu-drift passed`, then `success`: the plan role read the new value. The workflow posts to the webhook only when it finds drift or fails, so the URL itself was checked by the test message in step 1.
+    Expected: `✓ Created workflow_dispatch event for opentofu-drift.yml at main` and the run's address; `run: <id>`, the same number as at the end of that address (if it is `NONE` or another number, the list had not caught up: type `id=` followed by the number from the address, then run the block's last two lines again); then `opentofu-drift passed`, then `success`: the plan role read the new value. The workflow posts to the webhook only when it finds drift or fails, so the URL itself was checked by the test message in step 1.
 4. **Put the new URL in CrowdSec's copy,** `rl/onprem/crowdsec/slack-webhook` in russetleaf-onprem. *This step applies once [`russetleaf-infra` #189](https://github.com/russetleaf/russetleaf-infra/pull/189) is applied ([improvement I1-201](../phase-1-russetleaf-dev/improvements.md), pending step 7.9 decisions 1, 3 and 5);* until then the entry does not exist and the step is skipped. Its `ExternalSecret` `crowdsec-slack-webhook` writes the Secret of the same name, so the Secret is never replaced in the cluster (the introduction to these fixes): the value goes into Secrets Manager, piped from the item so it is never shown or on a command line, the `ExternalSecret` is synced at once, and the Local API, which reads `SLACK_WEBHOOK_URL` only when it starts, is restarted. In the same terminal, with the Bitwarden CLI still unlocked, signed in to AWS: if `aws sts get-caller-identity --profile rl-onprem-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-onprem-admin` is russetleaf-onprem with the `admin` permission set. First check, read-only, that the entry and the `ExternalSecret` exist:
 
     ```bash
@@ -1287,13 +1294,13 @@ The URL has two copies in Secrets Manager, and a rotation updates both: `rl/org/
 
 ### SSH keys
 
-A key handle alone is useless without its YubiKey. A lost or stolen YubiKey is handled by the [break-glass kit compromise runbook](break-glass-kit-compromise.md) (its YubiKey steps), which removes the key from GitHub and GitLab. Then check, with the remaining YubiKey plugged in. First the keys GitHub holds, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), with `--scopes read:public_key` added to the sign-in, which listing SSH keys needs; then sign out by its steps 5 and 6:
+A key handle alone is useless without its YubiKey. A lost or stolen YubiKey is handled by the [break-glass kit compromise runbook](break-glass-kit-compromise.md) (its YubiKey steps), which removes the key from GitHub and GitLab. Then check, with the remaining YubiKey plugged in. First the keys GitHub holds, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), with `--scopes read:public_key,read:ssh_signing_key` added to the sign-in: `gh ssh-key list` lists both the authentication keys, whose endpoint needs `read:public_key`, and the signing keys, whose endpoint needs `read:ssh_signing_key` ("OAuth app tokens and personal access tokens (classic) need the read:public_key scope to use this endpoint", [REST API endpoints for SSH keys](https://docs.github.com/en/rest/users/keys); the same sentence with `read:ssh_signing_key`, [REST API endpoints for SSH signing keys](https://docs.github.com/en/rest/users/ssh-signing-keys)), and without the second scope it prints a `warning:` line on standard error for the signing keys it could not list (`printError` in GitHub CLI's [`pkg/cmd/ssh-key/list/list.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/ssh-key/list/list.go)). Then sign out by its steps 5 and 6. In that terminal (not logged; the operator reports the result in the reply):
 
 ```bash
 gh ssh-key list
 ```
 
-**Expected:** no key whose title names the lost YubiKey (`<hostname> yubikey-primary <year>` or `<hostname> yubikey-backup <year>`), which shows its key is **refused**. Then, in the operator's own terminal:
+**Expected:** a table with the columns `TITLE`, `ID`, `KEY`, `TYPE` and `ADDED`, with no `warning:` line, and no key whose title names the lost YubiKey (`<hostname> yubikey-primary <year>` or `<hostname> yubikey-backup <year>`), which shows its key is **refused**. A `warning:` line means the signing keys were not listed: sign out, and sign in again with both scopes. Then, in the operator's own terminal:
 
 ```bash
 ssh -T git@github.com
@@ -1329,7 +1336,8 @@ These cannot be revoked. Until the CA rotation runbook exists (step 7.2), a leak
 - Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/), checked 2026-12-27; the CLI's source, [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts) (the prompts `client_id:` and `client_secret:`), checked 2026-12-29
 - Cloudflare: ["Account API tokens"](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) ("Go to Manage account > Settings", then "go to Access management > Account API tokens") and ["Roll API token"](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/) (the three-dot icon, **Roll** and **Confirm**, for user tokens), checked 2026-12-29
 - GitHub: ["Reviewing your authorized OAuth apps"](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps), checked 2026-12-17
-- GitHub: ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, `--scopes`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30; `ssh-keygen -lf -` reading a public key from standard input, and the scopes `read:ssh_signing_key` and `read:public_key` for `gh api user/ssh_signing_keys` and `gh ssh-key list`, are not yet checked (the verifier reads them before this runbook is used)
+- GitHub: ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, `--scopes`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30; GitHub: the device flow's `expires_in` ("The default is 900 seconds or 15 minutes.") in ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps), ["Reviewing your authorized OAuth apps"](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps) (the horizontal kebab icon, then **Revoke**; no confirmation dialog named, and nothing on which tokens a revocation ends), and the REST pages ["REST API endpoints for SSH keys"](https://docs.github.com/en/rest/users/keys) ("need the read:public_key scope") and ["REST API endpoints for SSH signing keys"](https://docs.github.com/en/rest/users/ssh-signing-keys) ("need the read:ssh_signing_key scope"); GitHub CLI: ["gh auth status"](https://cli.github.com/manual/gh_auth_status) (`--json hosts`, `--active`, `--hostname`) and its source, [`pkg/cmd/auth/status/status.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/auth/status/status.go) (the `hosts` object, keyed by host, each account with `login` and `active`); ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) ("Use `--no-revoke` for local-only logout, without a network request."); ["gh run list"](https://cli.github.com/manual/gh_run_list) (`-e`, `--event`: "Filter runs by which event triggered the run"); the source files [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go) (what `gh workflow run` prints on a terminal) and [`pkg/cmd/ssh-key/list/list.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/ssh-key/list/list.go) (the table's columns, and the `warning:` line for keys it could not list), checked 2026-12-31
+- OpenSSH: ["OpenSSH 7.2 release notes"](https://www.openssh.org/txt/release-7.2) ("ssh-keygen(1): allow fingerprinting from standard input, e.g. "ssh-keygen -lf -""), checked 2026-12-31
 - GitHub: ["Managing private keys for GitHub Apps"](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), checked 2026-12-17
 - GitHub: ["Reviewing the audit log for your organization"](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/reviewing-the-audit-log-for-your-organization), checked 2026-12-17
 - GitLab: ["Personal access tokens"](https://docs.gitlab.com/user/profile/personal_access_tokens/), ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), ["Use SSH keys to communicate with GitLab"](https://docs.gitlab.com/user/ssh/) and ["Sign commits with SSH keys"](https://docs.gitlab.com/user/project/repository/signed_commits/ssh/), checked 2026-12-17
