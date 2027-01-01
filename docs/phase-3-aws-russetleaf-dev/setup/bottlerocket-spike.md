@@ -132,7 +132,7 @@ Have these ready:
     tofu show -no-color spike.tfplan > ~/.local/state/russetleaf/handoff/bottlerocket-spike-plan.txt
     ```
 
-    Expected: the release; `OpenTofu has been successfully initialized!`; `Plan: 35 to add, 0 to change, 0 to destroy.` (the count may differ by one or two with the provider version). The plan's text is saved for the agent, who reads it, searches it for secrets first, and deletes it after Part 9.
+    Expected: the release; `OpenTofu has been successfully initialized!`; `Plan: 35 to add, 0 to change, 0 to destroy.` (the count may differ by one or two with the provider version). The plan's text is saved for the agent, who reads it, searches it for secrets first, confirms what it creates, and deletes it after Part 9; wait for the agent's reply before step 3.
 
 2. **Check the plan with `tools/check_plan.py`:**
 
@@ -142,9 +142,9 @@ Have these ready:
     rm -f /dev/shm/bottlerocket-spike-plan.json
     ```
 
-    Expected: `0 problem(s)`. The JSON holds sensitive values in clear, so it is written to memory and deleted at once.
+    Expected: `0 problem(s)`. The JSON holds sensitive values in clear, so it is written to memory and deleted at once. If the check reports a problem, stop here and tell the agent.
 
-3. **Apply the saved plan:**
+3. **Apply the saved plan,** once the agent has confirmed the plan's text and the check printed `0 problem(s)`:
 
     ```bash
     tofu apply -input=false -no-color spike.tfplan 2>&1 | grep -E '^(Apply complete|Error)'
