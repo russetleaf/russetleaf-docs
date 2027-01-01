@@ -142,11 +142,11 @@ kubectl get nodes
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops branch --show-current
-    git -C ~/GitHub/russetleaf-gitops status --short --untracked-files=no
+    git -C ~/GitHub/russetleaf-gitops status --porcelain
     ssh-add -l | grep -c 'russetleaf git signing'
     ```
 
-    **Expected:** a branch name, no `status` output, and `1`. If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. If the count is `0`, load the signing key, in a block of its own and not logged, which asks for `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:` (the passphrase from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`):
+    **Expected:** a branch name, no `status` output, and `1`. If `status` prints anything, someone has work in progress in the clone: change nothing, stop and reply `check` in the session. If the count is `0`, load the signing key, in a block of its own and not logged, which asks for `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:` (the passphrase from the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`):
 
     ```bash
     ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
@@ -154,7 +154,7 @@ kubectl get nodes
 
     **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<host> russetleaf git signing)`.
 
-2. **The commit to revert, read-only first:** the newest commit on `main` that touched Kyverno's files. The block switches branches and pulls, so it runs only in a clone with no one else's work in it: if step 1's `status` check printed anything, stop and use a separate clone, as that check says. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+2. **The commit to revert, read-only first:** the newest commit on `main` that touched Kyverno's files. The block switches branches and pulls, so it runs only in a clone with no one else's work in it: if step 1's `status` check printed anything, stop and reply `check` in the session, as that check says. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops switch main && git -C ~/GitHub/russetleaf-gitops pull --ff-only
@@ -182,7 +182,7 @@ kubectl get nodes
 
     **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-kyverno-<short-sha>`, and the push's `- [deleted]` line.
 
-3. **The pull request,** as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), which "links the incident thread". First the thread's link, in this order, since copying the link replaces the clipboard: paste this block first, in a block of its own and not logged, since `read` waits for the answer; then, in Slack, hover over the thread's first message in `#rl-critical`, click the three dots icon, then **Copy link** ([Slack's help article on message links](https://slack.com/help/articles/203274767)); then paste the link at the prompt `Link to the incident thread in #rl-critical:` and press Enter:
+3. **The pull request,** as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), which "links the incident thread". First the thread's link, in this order, since copying the link replaces the clipboard: paste this block first, in a block of its own and not logged, since `read` waits for the answer; then, in Slack, hover over the thread's first message in `#rl-critical`, click the three dots icon, then **Copy link** ([Slack's help article "Forward messages in Slack"](https://slack.com/help/articles/203274767)); then paste the link at the prompt `Link to the incident thread in #rl-critical:` and press Enter:
 
     ```bash
     read -r -p 'Link to the incident thread in #rl-critical: ' link
@@ -271,7 +271,7 @@ kubectl get nodes
     fi
     ```
 
-    **Expected:** `pm-revert-kyverno-<short-sha>` and no `status` output; then `Switched to branch 'main'`; `main` fast-forwarded; the newest commit is the squashed revert, whose subject is the pull request's title (GitHub usually adds ` (#<n>)`). Argo CD syncs `kyverno-policies` (or `kyverno`) automatically. If it prints `the clone has changes: nothing switched or pulled`, someone has work in progress in the clone: stop and use a separate clone.
+    **Expected:** `pm-revert-kyverno-<short-sha>` and no `status` output; then `Switched to branch 'main'` (or `Already on 'main'`, if the clone was already on `main`); `main` fast-forwarded; the newest commit is the squashed revert, whose subject is the pull request's title (GitHub usually adds ` (#<n>)`). Argo CD syncs `kyverno-policies` (or `kyverno`) automatically. If it prints `the clone has changes: nothing switched or pulled`, someone has work in progress in the clone: change nothing, stop and reply `check` in the session.
 
 4. **Check** the sync, within a few minutes of the merge:
 
