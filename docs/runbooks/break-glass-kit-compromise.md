@@ -32,7 +32,7 @@ The severities are those of the planned incident response runbook (`docs/runbook
 ## Checks
 
 1. **Record the start:** the date and time the exposure was found, the last time the kit was known to be safe, and what is missing or exposed (NIST SP 800-61r3, RS.MA-02 and RS.AN-06: the facts and every action are recorded as they happen). Keep the record on paper or in a file on the workstation, not in a service that may be compromised. Every step below adds its time and outcome to it.
-2. **Decide which computer is trusted:** the workstation, if it was not taken and shows no sign of tampering. If it was taken too, use another computer with a fresh browser profile, and treat the workstation as retired ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md#a-second-or-replacement-workstation), step 3).
+2. **Decide which computer is trusted:** the workstation, if it was not taken and shows no sign of tampering. If it was taken too, use another computer with a fresh browser profile, and treat the workstation as retired ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md#a-second-or-replacement-workstation), step 3). Part 12's `gh` steps run as the account `rl-operator` with the root-owned `/usr/bin/gh` ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)); another computer has them only once the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md)'s Part 5 has installed them there.
 3. **Have `yubikey-primary` at hand,** with its PIN. Every account is secured with it, and it becomes each account's only security key until a replacement arrives.
 4. **Order a replacement YubiKey** (a Security Key NFC, or a YubiKey 5 series key, which can also hold the GPG key later: [improvement I1-1](../phase-1-russetleaf-dev/improvements.md)) at once, so the accounts have a second key again as soon as possible.
 5. **Report a theft to the police,** for the insurance claim and the record (NIST SP 800-61r3, RS.CO-02, R5). Do not wait for the report before starting the fixes.
@@ -179,6 +179,65 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 2. **Change the password:** in **Email and Password**, select **Change Password**, enter an [account password](../phase-1-russetleaf-dev/setup/account-sign-in.md#generated-passwords-and-passphrases) generated in Bitwarden (24 characters: `A-Z`, `a-z`, `0-9` and `!@#$%^&*`), and select **Set Password**. Update the item's password. **Check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): with the app showing the project's account, search for `Healthchecks.io russetleaf - operator login`; exactly one item is found, with the new password (its **Password history** lists the old one). The new password **works** when a sign-out and a sign-in with it, copied from the item, succeed; the old one, copied from **Password history**, is **refused** at a second sign-in.
 3. healthchecks.io has no page to review or end other sessions. Check that the account's projects, and each project's checks and integrations are as expected.
 
+### GitHub CLI jobs in `rl-operator`
+
+> [!IMPORTANT]
+> **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in Part 12 runs as the workstation account `rl-operator`, signed in for the job and signed out at its end. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out. How a secret for `gh secret set` reaches `rl-operator` is step 5.3 decision 12, pending; Part 12 marks each such step **PENDING**.
+
+`rl-operator` cannot read the operator's home folder, so `bw`, `curl` and `openssl` stay in the operator's own terminal, and no secret is typed or pasted into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. Part 14, step 1 changes the workstation login password that `sudo` asks for here: after it, use the new one.
+
+1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    sudo -iu rl-operator
+    ```
+
+    **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name.
+
+2. **Check the terminal** (read-only):
+
+    ```bash
+    whoami
+    command -v gh
+    gh auth status 2>&1 | head -n 1
+    ```
+
+    **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in, an earlier job was not signed out: carry out steps 5 and 6 first.
+
+3. **Sign `gh` in as the operator,** with its minimum scopes, `repo`, `read:org` and `gist`, which starting a workflow needs and no more:
+
+    ```bash
+    gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+    ```
+
+    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account (secured in Part 6), open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (check the button names on the screen). If GitHub asks to confirm access, choose the security key and touch `yubikey-primary` (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login.
+
+4. **Check the sign-in;** the file's contents are never shown:
+
+    ```bash
+    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+    stat -c '%U %a %n' ~/.config/gh/hosts.yml
+    ```
+
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`.
+
+5. **Sign out** once the job is done; this revokes the token on GitHub:
+
+    ```bash
+    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    ```
+
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds.
+
+6. **Check that nothing is stored;** no token is shown:
+
+    ```bash
+    gh auth status 2>&1 | head -n 1
+    if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
+    ```
+
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
+
 ### Part 12: Machine credentials
 
 1. **The GitLab personal access tokens** (`GITLAB_PAT`, one per repo, each in the item `GitLab russetleaf/<repo> - personal access token`): for each repo, in GitLab, **Edit profile → Access → Personal access tokens**; next to the token, the vertical ellipsis, **Rotate**, then **Rotate** in the dialog. The old token stops working at once. (GitLab documents rotation for personal access tokens on its legacy token page; if a fine-grained token offers no **Rotate**, revoke it and create a new one as in the [GitLab group setup guide](../phase-1-russetleaf-dev/setup/gitlab-group.md#part-4-create-the-token-for-each-repo), Part 4.) Update the item, then the secret in the repo's `gitlab-sync` environment, without showing the token, setting `repo` to the repo's name. First check the CLI, read-only, in the project's data folder:
@@ -195,24 +254,34 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     export BW_SESSION="$(bw unlock --raw)"
     ```
 
-    Then, for each repo:
+    Then, for each repo, set the secret. **PENDING: how the value reaches rl-operator is step 5.3 decision 12 (pending).** `gh secret set` runs signed in as `rl-operator` ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)), which cannot reach the operator's Bitwarden, and the token is a secret, so it is never typed or pasted across. Until decision 12 is answered, this part of the step is not carried out; the command as written before decision 11 is kept below, commented out, as the placeholder, and is not run:
+
+    ```bash
+    # PENDING: how the value reaches rl-operator is step 5.3 decision 12 (pending).
+    # Placeholder, not run: the command as written before decision 11 D, in the operator's own account.
+    # export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    # bw sync      # without it, the CLI returns the old token from its last sync
+    # repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
+    # pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
+    #   && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
+    #   && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
+    # unset pat
+    ```
+
+    Once the four secrets are set, run the workflow in each repo, in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
+
+    ```bash
+    for repo in russetleaf-docs russetleaf-gitops russetleaf-infra russetleaf-wordpress; do
+      gh workflow run gitlab-sync.yml --repo "russetleaf/${repo}" && echo "${repo}: gitlab-sync started"
+    done
+    ```
+
+    **Expected:** a `gitlab-sync started` line for each of the four repos. On each repo's **Actions** page, the run succeeds, which shows the new token works. Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)), in the operator's own terminal, once for each repo: the item is found once, the new token works with GitLab's API, and the old one, from the item's password history, is refused:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     bw sync      # without it, the CLI returns the old token from its last sync
     repo=russetleaf-docs     # then russetleaf-gitops, russetleaf-infra, russetleaf-wordpress
-    pat="$(bw get password "GitLab russetleaf/${repo} - personal access token")" && [ -n "${pat}" ] \
-      && printf '%s' "${pat}" | gh secret set GITLAB_PAT --env gitlab-sync -R "russetleaf/${repo}" \
-      && echo "GITLAB_PAT set" || echo "GITLAB_PAT not set: check the CLI's data folder and unlock"
-    unset pat
-    gh workflow run gitlab-sync.yml --repo "russetleaf/${repo}"
-    ```
-
-    The run succeeds, which shows the new token works. Then **check the change** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)): the item is found once, the new token works with GitLab's API, and the old one, from the item's password history, is refused:
-
-    ```bash
-    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    repo=russetleaf-docs     # the same repo as the block above
     n="GitLab russetleaf/${repo} - personal access token"
     item="$(bw list items --search "${n}" | jq -c --arg n "${n}" '[.[] | select(.name == $n)]')"
     jq -r --arg n "${n}" 'length | "\(.) item(s) named \($n)"' <<<"${item}"
@@ -225,7 +294,7 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
     unset n item which t
     ```
 
-    Expected: `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `new token: HTTP 403` and `old token: HTTP 401`. The token's only permission is pushing code, so GitLab accepts it but refuses to describe it (`403`, `insufficient_granular_scope`), while a revoked token is not accepted at all (`401`); the workflow run above is what shows the new token pushes. `gh secret set` replaces a secret of the same name (GitHub's API creates or updates it); the check before it keeps an empty token from being saved when `bw` prints nothing.
+    Expected: `1 item(s) named GitLab russetleaf/<repo> - personal access token`, then `new token: HTTP 403` and `old token: HTTP 401`. The token's only permission is pushing code, so GitLab accepts it but refuses to describe it (`403`, `insufficient_granular_scope`), while a revoked token is not accepted at all (`401`); the workflow run above is what shows the new token pushes. `gh secret set` replaces a secret of the same name (GitHub's API creates or updates it); in the placeholder, the check before it keeps an empty token from being saved when `bw` prints nothing, which the step written for decision 12 keeps.
 2. **The Renovate app's private key** (`RENOVATE_APP_PRIVATE_KEY`, in the item `GitHub russetleaf-renovate - app private key`), with the vault unlocked as in step 1. The item is kept and its note replaced in place, so its name and its `Client ID` field stay as they are (the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md#part-2-the-private-key-in-bitwarden-once)'s Part 2 creates the item the first time).
     1. **Make a new key:** on GitHub, the profile picture, **Organizations**, **Settings** next to `russetleaf`, **Developer settings**, **Registered GitHub Apps**, **Edit** next to `russetleaf-renovate`, then **Credentials** in the left sidebar, **Key pairs**, **New key** (the screen's labels on 2026-12-24, in the [Renovate setup guide](../phase-1-russetleaf-dev/setup/renovate.md); GitHub's page, [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps), calls the two **Your organizations** and **GitHub Apps**). The browser downloads a `.pem` file. Check it against the fingerprint GitHub shows next to the new key: <!-- style: allow -->
 
@@ -262,18 +331,25 @@ Better Stack signs in with a link emailed to the Workspace address, secured in P
 
         **Expected:** `Syncing complete.`, `Old key copied to /dev/shm` (not on a run of the block again), `Note replaced`, `Syncing complete.`, then `Note matches the key file`. Any other line: keep the file, and fix the cause before the next step.
 
-    3. **Set the secret again** from the item, and run the workflow:
+    3. **Set the secret again** from the item, and run the workflow. **PENDING: how the value reaches rl-operator is step 5.3 decision 12 (pending).** `gh secret set` runs signed in as `rl-operator` ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)), which cannot reach the operator's Bitwarden, and the key is a secret, so it is never typed or pasted across. Until decision 12 is answered, setting the secret is not carried out; the command as written before decision 11 is kept below, commented out, as the placeholder, and is not run:
 
         ```bash
-        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-        key="$(bw get notes 'GitHub russetleaf-renovate - app private key')" && [ -n "${key}" ] \
-          && printf '%s\n' "${key}" | gh secret set RENOVATE_APP_PRIVATE_KEY --env renovate -R russetleaf/russetleaf-docs \
-          && echo "RENOVATE_APP_PRIVATE_KEY set" || echo "RENOVATE_APP_PRIVATE_KEY not set"
-        unset key
+        # PENDING: how the value reaches rl-operator is step 5.3 decision 12 (pending).
+        # Placeholder, not run: the command as written before decision 11 D, in the operator's own account.
+        # export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        # key="$(bw get notes 'GitHub russetleaf-renovate - app private key')" && [ -n "${key}" ] \
+        #   && printf '%s\n' "${key}" | gh secret set RENOVATE_APP_PRIVATE_KEY --env renovate -R russetleaf/russetleaf-docs \
+        #   && echo "RENOVATE_APP_PRIVATE_KEY set" || echo "RENOVATE_APP_PRIVATE_KEY not set"
+        # unset key
+        ```
+
+        Once the secret is set, run the workflow in the `rl-operator` terminal, opened and signed in by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
+
+        ```bash
         gh workflow run renovate -R russetleaf/russetleaf-docs
         ```
 
-        **Expected:** `RENOVATE_APP_PRIVATE_KEY set`, then the run's address (`https://github.com/russetleaf/russetleaf-docs/actions/runs/<id>`): in a logged block `gh`'s output is not a terminal, and `gh workflow run` then prints only the address; its `✓ Created workflow_dispatch event for renovate.yml at main` line appears only on a terminal (`if opts.IO.IsStdoutTTY()` in [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go)). The key reaches `gh` on standard input, never on a command line. On **Actions**, the run succeeds, which shows the new key **works**.
+        **Expected:** the run's address (`https://github.com/russetleaf/russetleaf-docs/actions/runs/<id>`): in a logged block `gh`'s output is not a terminal, and `gh workflow run` then prints only the address; its `✓ Created workflow_dispatch event for renovate.yml at main` line appears only on a terminal (`if opts.IO.IsStdoutTTY()` in [`pkg/cmd/workflow/run/run.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/workflow/run/run.go)). On **Actions**, the run succeeds, which shows the new key **works**. Then sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator).
 
     4. **Delete the old key and the file:** under **Key pairs**, to the right of the old key, select **Delete**, then confirm with **Delete** in the dialog (GitHub: "When prompted, confirm you want to delete the private key by clicking **Delete**", [managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)). GitHub allows the deletion only once another key exists, and the old key works until it is deleted. Then delete the downloaded file:
 
@@ -423,6 +499,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - GitHub: ["Reviewing your security log"](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/reviewing-your-security-log), checked 2026-11-18
 - GitHub: ["Reviewing your SSH keys"](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/reviewing-your-ssh-keys), checked 2026-11-18
 - GitHub: ["`gh secret set`"](https://cli.github.com/manual/gh_secret_set), checked 2026-11-18
+- GitHub: ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30
 - GitLab: ["Two-factor authentication"](https://docs.gitlab.com/user/profile/account/two_factor_authentication/) and ["Troubleshooting two-factor authentication (recovery codes)"](https://docs.gitlab.com/user/profile/account/two_factor_authentication_troubleshooting/), checked 2026-11-18
 - GitLab: ["Passwords"](https://docs.gitlab.com/user/profile/user_passwords/), checked 2026-11-18
 - GitLab: ["Active sessions"](https://docs.gitlab.com/user/profile/active_sessions/), checked 2026-11-18
