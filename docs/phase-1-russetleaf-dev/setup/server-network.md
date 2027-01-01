@@ -119,7 +119,7 @@ The ER605's web interface is used in **standalone mode** throughout: no Omada co
         sudo -v
         ```
 
-        It asks for a YubiKey touch (the key blinks; no PIN), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`. Expected: the prompt returns with no message. Then, with the WAN address and the second computer's address from sub-step 1 in place of the placeholders:
+        It asks for a YubiKey touch (the key blinks; no PIN: the `sudo` registration does not ask for one), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`. Expected: the prompt returns with no message. Then, with the WAN address and the second computer's address from sub-step 1 in place of the placeholders:
 
         ```bash
         wan_address='<the ER605 WAN address>'
@@ -260,7 +260,7 @@ The workstation's private key is generated on the workstation and never leaves i
         Expected: a line starting `Connection 'rl-onprem-vpn' successfully deactivated (D-Bus active path:`.
 
 8. **Add the preshared key,** once the tunnel works: WireGuard's optional preshared key adds a symmetric layer to the key exchange, so traffic recorded on the home network stays protected if Curve25519 is broken ("for post-quantum resistance", [wg(8)](https://git.zx2c4.com/wireguard-tools/plain/src/man/wg.8)). It is generated on the workstation and pasted into the router through the tunnel, so it is never typed or copied to another computer. On Ubuntu 24.04, NetworkManager keeps the imported profile as netplan YAML, `/etc/netplan/90-NM-<uuid>.yaml` (its tunnel has the netplan ID it was first saved with, here `rl-mgmt`, and the NetworkManager name `rl-onprem-vpn`), and netplan generates the profile NetworkManager reads, `/run/NetworkManager/system-connections/netplan-<ID>.nmconnection`, from it at every boot; `nmcli connection show rl-onprem-vpn` names that file under `FILENAME`. So the key goes into the netplan file, as `shared` beside the peer's `public` key, since NetworkManager 1.46's `nmcli` cannot edit a WireGuard peer (peer editing came in NetworkManager 1.56). `tools/wireguard_psk.py` makes the change, never displaying the file, and keeps it owned by root with mode `600`, as netplan recommends (it warns otherwise). If NetworkManager ever rewrites the file (a later `nmcli connection modify rl-onprem-vpn`, for example), the key still works but moves into the file's `networkmanager.passthrough` as `wireguard-peer.<public key>.preshared-key`, since netplan 1.1.2 keeps peer settings it does not parse there; the checks below count both places, and the tool's `remove` removes it from either.
-    1. Refresh `sudo`, on its own, since it prompts: `sudo -v`. It asks for a YubiKey touch (the key blinks; no PIN), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`. Expected: the prompt returns with no message.
+    1. Refresh `sudo`, on its own, since it prompts: `sudo -v`. It asks for a YubiKey touch (the key blinks; no PIN: the `sudo` registration does not ask for one), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`. Expected: the prompt returns with no message.
     2. **Check first,** read-only apart from bringing the tunnel up:
 
         ```bash

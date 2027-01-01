@@ -13,7 +13,7 @@ Have these ready:
 
 - **The workstation** set up by `scripts/workstation/setup-ubuntu.sh`, with the AWS CLI v2, `jq` and `curl`, and a clone of `russetleaf-infra`.
 - **The AWS CLI profiles** of the [AWS management account setup guide](aws-management-account.md#part-3-workstation-profiles-for-every-account-step-20), Part 3: `rl-mgmt-admin` and `rl-policytest-admin`.
-- **A sign-in:** run `aws sso login --sso-session russetleaf` and sign in to the AWS access portal, `https://russetleaf.awsapps.com/start`, where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button).
+- **A sign-in:** run `aws sso login --sso-session russetleaf` and sign in to the AWS access portal, `https://russetleaf.awsapps.com/start`, where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (and its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button).
 - **The policies applied** to Policy Staging (`tofu apply` in `russetleaf-infra/envs/org`), and `russetleaf-policy-test` in Policy Staging.
 
 ## Part 1: Run the read-only tests

@@ -27,7 +27,7 @@ Have these ready:
     aws sso login --sso-session russetleaf
     ```
 
-    The command opens the AWS access portal, `https://russetleaf.awsapps.com/start`, in the browser. The portal asks, in the order it shows them, for the Identity Center user's **Username**, then its **Password**, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). Expected: the terminal prints `Successfully logged into Start URL: https://russetleaf.awsapps.com/start`.
+    The command opens the AWS access portal, `https://russetleaf.awsapps.com/start`, in the browser. The portal asks, in the order it shows them, for the Identity Center user's **Username**, then its **Password**, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (and its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). Expected: the terminal prints `Successfully logged into Start URL: https://russetleaf.awsapps.com/start`.
 
 2. **Check the account and the edge's resources:**
 
