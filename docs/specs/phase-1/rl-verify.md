@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened with the build
 - **Plan:** outside the plan steps; project work the operator asked for on 2027-01-01, to replace the Kiro-only proposal the operator set aside the same day ("pilot waits for the new design")
 - **Tier / estimate:** project work (`pm`) / 12–18 agent hours for decision 1's option D (answered), with the other decisions' own estimates below
-- **Status:** Draft; decisions 1 to 7 answered on 2027-01-01 (D, A, A, A, C, A and A), five decisions pending the operator. Nothing is built, bought or configured. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agents that wrote and corrected this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
+- **Status:** Draft; decisions 1 to 8 answered on 2027-01-01 (D, A, A, A, C, A, A and B), four decisions pending the operator. Nothing is built, bought or configured. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agents that wrote and corrected this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
 - **Dates:** started 2027-01-01
 
 ## Goal
@@ -20,7 +20,7 @@ One command, `rl-verify`, reviews a change (a diff, or a branch against its base
     - The earlier Kiro-only proposal (`~/.local/state/russetleaf/briefs/ready/kiro-verifier-proposal.md`, outside the repository) had its decision 1 answered A (a 30-day Kiro pilot) and then set aside the same day; nothing of it was recorded in the repository, and its measurements, credentials and data-use points carry over here where they still apply.
 - **Separate from Phase 2:** the operator's instruction of 2027-01-01 is that `rl-verify` is separate from Phase 2. Nothing in this spec depends on a Phase 2 component or step: `rl-verify`'s HTTP endpoint is its own configurable URL in its own policy, and its local open-weight model server is its own, chosen through the AI provider evaluation procedure like any provider (decision 6).
 - **Depends on:** the answers below; the AI provider evaluation procedure, being written on the branch `agent/ai-provider-evaluation` as `docs/security/ai-provider-evaluation.md` (not yet on `main`, pull request #1159), which every provider passes before `rl-verify` may call it.
-- **What the two specs own:** the provider evaluation owns the monthly ceiling across AI suppliers (its decision 1), the training and retention rules (its decisions 2 and 3), the closed-model rule with its tested open-weight fallback (its decision 4), the model-family rule (its decision 5) and the volume measurement (its projection method). This spec owns the classes and tiers, the verifier's share within that ceiling and how its stop works, the key's storage and the adapters. Where this spec needs one of those rules, it cites the evaluation's decision rather than deciding it again.
+- **What the two specs own:** the provider evaluation owns the monthly ceiling across AI suppliers (its decision 1), the training and retention rules (its decisions 2 and 3), the closed-model rule with its tested open-weight fallback (its decision 4), the model-family rule (its decision 5) and the volume measurement (its projection method). This spec owns the classes and tiers, what happens when the verifier's allowance runs out and how the operator is told, the credential's storage and the adapters. Where this spec needs one of those rules, it cites the evaluation's decision rather than deciding it again.
 - **Lead times:** the separate ChatGPT Plus account used only by `rl-verify`, with its own email, and its sign-in (decision 5, answered C), created by the operator from the setup guide; none waits on a third party's review.
 
 ## Scope
@@ -36,7 +36,7 @@ One command, `rl-verify`, reviews a change (a diff, or a branch against its base
 caller (prep or reviewer agent, or the operator)
   -> rl-verify --base <ref> --head <ref>   or   --diff <file>
        1. classify the change (production or not; code, spec, procedure or docs)
-       2. read the policy: tier, provider, fallback, model, share
+       2. read the policy: tier, provider, fallback, model
        3. decide: run, or skip (recorded with its reason)
        4. call one adapter:  kiro | codex | http (engine: direct)
        5. validate the adapter's answer against the findings schema
@@ -64,7 +64,7 @@ One JSON document per run, the same for every provider, versioned as `rl-verify/
 | `class` | object | `production` (true or false), `kind` (`code`, `spec`, `procedure` or `docs`), and `source` (`paths`, `change-section` or `caller`) |
 | `tier` | string | `small`, `standard` or `full` |
 | `outcome` | string | `reviewed`, `unconfirmed-model`, `skipped-by-policy`, `skipped-by-budget`, `failed` or `partial` |
-| `skip_reason` | string or null | Why a run was skipped: the rule that matched, or the ledger's reading against the verifier's share |
+| `skip_reason` | string or null | Why a run was skipped: the rule that matched, or the provider's refusal for a usage limit |
 | `provider`, `adapter`, `model` | string | Such as `openai`, `http` and the model ID the policy pinned |
 | `model_confirmed` | boolean | Whether the provider's own output named the model that answered, and it was the model pinned |
 | `model_answered` | string or null | The model the provider's output named, where it names one |
@@ -80,7 +80,7 @@ Each finding holds `id`, `file`, `start_line`, `end_line`, `severity` (`critical
 
 **When the model is not confirmed:** some providers go on with another model when the pinned one cannot be set (Kiro: "If Kiro cannot set the requested model, it writes a warning to stderr and continues the run.", [Kiro headless mode](https://kiro.dev/docs/cli/headless)). When `model_confirmed` is false, the run's outcome is `unconfirmed-model`: its findings are kept in the ledger and the report, but each is handled as an ungrounded finding is (listed, never acted on alone), the run does not count in the pilot's tally of right and wrong findings, and three such runs in a row for one provider raise an open item for the operator. Kiro's headless page documents no record of the model that answered: neither the text output, the `stream-json` records nor the stderr credits line is described as naming one. A Kiro run therefore has `model_answered: null`, `model_confirmed: false` and the outcome `unconfirmed-model`, unless the build finds a documented record; the absence of the stderr warning is not taken as confirmation. The rule of the provider evaluation's decision 5 on model families (pull request #1159) is checked against `model_answered`, never against the pinned ID alone.
 
-**A fallback run is marked:** the policy names one main provider and the fallback order of the provider evaluation's decision 4 (pull request #1159, answered B): an open-weight adapter first, then Claude, with each run marked with the model that answered, then review by hand. The fallback is used only when the main provider fails (a spent share stops every run, fallback runs included, as under The budget meter). A run through a fallback sets `fallback: true`, its `model_family` and its `model_answered`; when that family is `anthropic`, the writer's family, the run's findings carry the line "Fallback run, writer's family (Claude)" in every report and `open-items.md` entry that cites them, so the operator weighs them as a same-family review. When the Claude fallback fails too, the run is `failed`, recorded in the ledger, and the change is reviewed by hand, by the Claude `verifier` and `reviewer` agents and the operator. The provider evaluation's decision 5, answered B, prefers a different family from the writer and allows the Claude fallback, marked as above.
+**A fallback run is marked:** the policy names one main provider and the fallback order of the provider evaluation's decision 4 (pull request #1159, answered B): an open-weight adapter first, then Claude, with each run marked with the model that answered, then review by hand. The fallback is used only when the main provider fails (a pause of the main provider's plan for a usage limit is not a failure: the run is `skipped-by-budget` and flagged, as under The budget meter). A run through a fallback sets `fallback: true`, its `model_family` and its `model_answered`; when that family is `anthropic`, the writer's family, the run's findings carry the line "Fallback run, writer's family (Claude)" in every report and `open-items.md` entry that cites them, so the operator weighs them as a same-family review. When the Claude fallback fails too, the run is `failed`, recorded in the ledger, and the change is reviewed by hand, by the Claude `verifier` and `reviewer` agents and the operator. The provider evaluation's decision 5, answered B, prefers a different family from the writer and allows the Claude fallback, marked as above.
 
 A SARIF 2.1.0 converter is built only if decision 9 publishes findings to code scanning.
 
@@ -148,7 +148,7 @@ A skip is recorded in the ledger like a run, with `outcome: skipped-by-policy` a
 
 ### The budget meter
 
-One ledger, `~/.local/state/russetleaf/verify-usage.jsonl`, takes one line per run or skip, with the fields of the schema except the findings. For a usage-priced provider, the monthly total in dollars against the verifier's share (decision 8) is the meter. For the pilot's flat plan (decision 5, answered C: ChatGPT Plus, $20 a month), the money is fixed, so the meter reads the token counts from each run's `turn.completed` event and counts runs in each five-hour window and each week against the plan's allowance rather than dollars. In both cases the share sits inside the monthly ceiling across AI suppliers that the provider evaluation's decision 1 sets (pull request #1159, answered B: $40 a month with a hard stop), which this spec does not set. Under that procedure's decision 6, answered B, each provider gives a figure per run and a hard stop. How each provider's usage is read:
+One ledger, `~/.local/state/russetleaf/verify-usage.jsonl`, takes one line per run or skip, with the fields of the schema except the findings. For the pilot's flat plan (decision 5, answered C: ChatGPT Plus, $20 a month), the money is fixed and Codex publishes no remaining allowance, so there is no dollar meter: the ledger reads the token counts from each run's `turn.completed` event and counts runs in each five-hour window and each week (decision 8, answered B). For a usage-priced provider, if the pilot switches to decision 5's A, the ledger also records each run's computed cost. The spend sits inside the monthly ceiling across AI suppliers that the provider evaluation's decision 1 sets (pull request #1159, answered B: $40 a month with a hard stop), which this spec does not set. Under that procedure's decision 6, answered B, each provider gives a figure per run and a hard stop. How each provider's usage is read:
 
 | Provider | Reading | Where it cannot be read |
 |---|---|---|
@@ -158,7 +158,15 @@ One ledger, `~/.local/state/russetleaf/verify-usage.jsonl`, takes one line per r
 | Kiro | The credits line on stderr, in text mode; credits times the plan's price per credit | Not in stream-json mode; the account total only through `/usage` or the portal |
 | HTTP to the local open-weight model server (decision 6, A) | Tokens only | No money per run; it runs on the workstation |
 
-**The stop:** before a run, `rl-verify` reads the ledger's total for the month against the verifier's share; at 80% it writes a notice to `open-items.md`, and at 90% it refuses new runs with `outcome: skipped-by-budget` until the month resets or the operator raises the share, which only the operator does (decision 8). It stops on a reading, never a projection, as `CLAUDE.md` does for Claude's usage. Where the provider can enforce a cap itself, the same amount as the share is set there too, so the stop holds even if the ledger is wrong. The provider evaluation defines its hard stop as three layers: the provider's cap, or a prepaid balance with auto-recharge off; this ledger; and the monthly review against the bill. The overshoot past the share is bounded by those layers, not zero. Under the pilot's Plus plan (decision 5, C), the notice and the stop apply to the ledger's count of runs against an allowance figure the policy holds, set from the pilot's first week (decision 8, to be put again), and the provider's hard stop is the plan's own pause at its limit, with no credits bought and automatic reload off ("You only pay for new credits when you confirm a purchase or use automatic reload.", [OpenAI](https://help.openai.com/en/articles/12642688)), so the spend never passes the flat $20. The status line's `Pace:` gains a segment such as `verify $12.40/$40 (31%) against line 35%`, or under the Plus plan `verify 41 runs this week`, once `rl-verify` is in use.
+**The stop (decision 8, answered B: record, notify and flag):**
+
+- **The hard stop is the plan's own pause:** no credits are bought and automatic reload is off, so when the allowance runs out the plan pauses ("If you continue using Codex after reaching a limit, Codex can automatically use credits you already have. You only pay for new credits when you confirm a purchase or use automatic reload.", [OpenAI](https://help.openai.com/en/articles/12642688)), and the spend never passes the flat $20. Under the provider evaluation's three layers, that pause is the provider's stop, this ledger the second, and the monthly review the third.
+- **A refused run is recorded:** a run the provider refuses for a usage limit is recorded as `outcome: skipped-by-budget`, with the refusal in `skip_reason`, production changes included. `rl-verify` acts on that actual refusal, a reading, never a projection, as `CLAUDE.md` does for Claude's usage.
+- **The notice:** the first refusal in a five-hour window writes a notice to `open-items.md`: the plan is paused, when it resets, and that buying a higher tier is the operator's option (decision 7's answer).
+- **The flag:** the batched merge hand-off in `open-items.md` marks each production pull request whose review was skipped "not reviewed by rl-verify (paused)". It is a flag, not a hold: the operator may approve before the rerun, and `rl-verify` never counts toward the merge gate.
+- **The rerun-first queue:** when the window resets, `rl-verify` reruns the skipped production reviews first, before new runs, and clears each flag as its review completes.
+
+The status line's `Pace:` gains a segment such as `verify 41 runs this week`, with `paused until HH:MM` during a pause, once `rl-verify` is in use.
 
 ### Where it runs
 
@@ -176,7 +184,7 @@ Decision 3, answered A on 2027-01-01: the operator creates the key and stores it
 - **The controls that limit it:**
     - **The keyring:** the key is held in the GNOME keyring and never passes through an agent's session (`AGENTS.md`, "Never let a secret pass through a session").
     - **The wrapper:** only the installed `rl-verify`, from its read-only module folder, reads the item, and passes it to the adapter's child environment alone. Agents run as the same Unix user, so the wrapper is defense in depth, not a boundary.
-    - **The spend limit:** the provider-side hard stop the AI provider evaluation procedure defines (the provider's cap, or a prepaid balance with auto-recharge off), set to the verifier's share (decision 8), with the ledger's stop in front of it, so a leaked key can spend no more than the share.
+    - **The spend limit:** the provider-side hard stop the AI provider evaluation procedure defines (the provider's cap, or a prepaid balance with auto-recharge off), set to the $20 hard limit of decision 5's option A, so a leaked key can spend no more than that limit.
     - **Revocation:** a revocation and compromise runbook (IA-5 d), listed in the [runbook index](../../runbooks.md).
     - **Rotation:** yearly, by a reminder timer, and at once on a suspected leak (IA-5 f).
 
@@ -545,14 +553,14 @@ Answered by the operator on 2027-01-01: A, `standard`, to finish the project qui
 
 **Why:**
 
-- PW.7.1 leaves the choice of review "as defined by the organization": the tier is that definition, and it can start narrow and widen on evidence.
-- The stated fact that the weekly limit is not published: a week at `small` measures how much of the allowance the runs use before the tier is widened.
-- PW.7.2 asks that discovered issues be recorded and triaged: the first week's recorded runs give the widening brief measured figures rather than a projection.
+- PW.7.1 leaves the choice of review "as defined by the organization", and its example says to follow "the organization’s policies or guidelines for when code review should be performed": the tier is that policy, and it can start narrow and widen on evidence.
+- The stated fact that OpenAI does not publish the weekly limit: one week at `small` shows a run's use of the allowance before `standard` is trusted.
+- PW.7.2 asks that discovered issues be recorded and triaged: the first week's recorded runs give the widening brief real figures.
 
 **Why not the others:**
 
-- **A, `standard`:** an unpublished weekly limit could pause the plan in the first week, and production changes would then go unreviewed.
-- **C, `full`:** A's risk, plus prose.
+- **A, `standard`:** it likely fits, but the unpublished weekly limit could pause production reviews in the first week.
+- **C, `full`:** A's risk, plus documentation prose that the style checks cover.
 
 #### As first put
 
@@ -596,11 +604,47 @@ The last column is the provider evaluation's ceiling (its decision 1, answered B
 - **A, `standard`:** at 93% of `full`'s volume it no longer saves what it was meant to save, and its 630 spec runs, many of them decision-log edits, can spend the share before late-month production changes are reviewed; the value of reviewing specs stays within reach through the widening brief.
 - **C, `full`:** it carries A's risk for 82 more runs of documentation prose that Vale, the style and link checks and the reviewer already cover.
 
-### Decision 8 of 12: the verifier's share of the AI supplier ceiling, and how its stop works
+### Decision 8 of 12: what happens when `rl-verify`'s allowance runs out, and how the operator is told
+
+Answered by the operator on 2027-01-01: B, record, notify and flag skipped production reviews. (Category 4: money; category 5: scope. It unblocks the meter, the notice, the flag and the rerun queue, about 3 agent hours.) The brief was put again after decisions 5 and 7 were answered; its final form follows, and the brief as first put, titled "the verifier's share of the AI supplier ceiling, and how its stop works", is kept below it.
+
+**The problem:** decision 5's answer C is a flat $20 plan that pauses at its limit, and decision 7's answer A reviews about 35 changes a day. Codex publishes no remaining allowance, so there is no dollar meter. When the plan pauses, reviews are skipped, production ones included, and the operator merges production changes through the merge gate.
+
+**The standard:**
+
+- NIST SP 800-218, PW.7.2 ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf)): "Perform the code review and/or code analysis based on the organization’s secure coding standards, and record and triage all discovered issues and recommended remediations in the development team’s workflow or issue tracking system."
+- OpenAI, [usage and credits](https://help.openai.com/en/articles/12642688): "If you continue using Codex after reaching a limit, Codex can automatically use credits you already have. You only pay for new credits when you confirm a purchase or use automatic reload."
+- OpenAI, [Codex pricing](https://learn.chatgpt.com/docs/pricing): "Local messages and cloud chats share your plan’s usage allowance. Weekly limits may also apply."
+- The project: `CLAUDE.md`, a stop "when a window's reading calls for the stop (never a projection)"; this spec, under What `rl-verify` never does: it "never counts toward the merge gate".
+
+**Options:**
+
+- **A: record and notify only.** What gets built: the ledger counts runs per five-hour window and per week, and records a run refused for a usage limit as `skipped-by-budget`; the first refusal in a window writes a notice to `open-items.md`: paused, when it resets, and a higher tier as the operator's option. Cost: about 2 agent hours; $0. Risk: a production change merged during a pause goes unreviewed, and is seen only in the ledger or the notice. Work left: none. Departure: none.
+- **B: A, plus a flag.** What gets built: as A, and the batched merge hand-off in `open-items.md` marks each production pull request "not reviewed by rl-verify (paused)"; when the window resets, `rl-verify` reruns those reviews first. Cost: about 3 agent hours; $0. Risk: the operator may approve before the rerun; it is a flag, not a hold. Work left: none. Departure: none.
+- **C: hold the operator's approval of a production change until it is reviewed.** What gets built: a hold on the approval until a review exists. Cost: about 4 agent hours; $0. Risk: an outage or a pause stops production merges. Work left: none. Departure: from this spec's "never counts toward the merge gate" and from `AGENTS.md`'s "evidence, never an approval".
+
+**What changed:** the $40 ceiling gave way to a flat plan whose allowance cannot be read, so the old share options (a notice at 80%, a stop at 90%) no longer apply; the LiteLLM quote is dropped.
+
+### Recommendation: B, record, notify and flag skipped production reviews
+
+**Why:**
+
+- PW.7.2 asks to "record and triage all discovered issues" in the team's workflow: B records every skip and puts the skipped production review in front of the operator at approval.
+- `CLAUDE.md` stops on "a window's reading ... (never a projection)": B reacts to an actual refusal, a reading, not a projection of the allowance.
+- The result stays evidence, never a gate, as this spec and `AGENTS.md` require, and the rerun-first rule closes the gap once the window resets.
+
+**Why not the others:**
+
+- **A, record and notify only:** the operator would learn of an unreviewed production change from a notice, not at approval.
+- **C, hold the approval:** delivery would wait on OpenAI's availability, and it departs from the evidence rule.
+
+#### As first put
+
+The brief as first put on 2027-01-01, kept as it was:
 
 Pending the operator (category 4: money). Estimate: the operator's 5 minutes; unblocks the meter and the stop.
 
-**The problem:** the provider evaluation's decision 1 (pull request #1159) sets one monthly ceiling for every AI supplier the project adds, answered B there: $40 a month with a hard stop, the figure the operator accepted for the set-aside Kiro pilot; the amount is that decision's, not this one's. The existing Claude plan, which the writer and the Claude `verifier` and `reviewer` agents use, is outside that ceiling in every one of its options, so the share meters only what `rl-verify` spends through the providers it calls, fallback runs included. Usage-based providers have no plan ceiling, so `rl-verify` needs its own share of that ceiling to meter against, and a stop that holds whatever the amount. Under decision 5's answer C, the verifier's share of the $40 reads as a flat $20, the ChatGPT Plus plan's price, whose own pause at its limit (no credits, automatic reload off) is the provider's hard stop; the meter counts runs against the plan's allowance rather than dollars, and the dollar amounts below apply only if the pilot switches to decision 5's A. The cost per review is unmeasured until the pilot's first week. The stop mechanics are the same in every option: a notice in `open-items.md` at 80% of the share, new runs refused at 90% on the ledger's reading, and only the operator raises the share.
+**The problem:** the provider evaluation's decision 1 (pull request #1159) sets one monthly ceiling for every AI supplier the project adds, answered B there: $40 a month with a hard stop, the figure the operator accepted for the set-aside Kiro pilot; the amount is that decision's, not this one's. The existing Claude plan, which the writer and the Claude `verifier` and `reviewer` agents use, is outside that ceiling in every one of its options, so the share meters only what `rl-verify` spends through the providers it calls, fallback runs included. Usage-based providers have no plan ceiling, so `rl-verify` needs its own share of that ceiling to meter against, and a stop that holds whatever the amount. The cost per review is unmeasured until the pilot's first week. The stop mechanics are the same in every option: a notice in `open-items.md` at 80% of the share, new runs refused at 90% on the ledger's reading, and only the operator raises the share.
 
 **The standard:**
 
@@ -615,9 +659,9 @@ Pending the operator (category 4: money). Estimate: the operator's 5 minutes; un
 - **B: half of the ceiling, the rest held for other AI suppliers.** What gets built: as A, against half the amount. Cost: as A; at most half the ceiling a month ($20 at a $40 ceiling). Risk: the pilot may stop before it has enough runs to weigh the `direct` engine's findings against the Claude reviewer's, while the held half has no supplier to use it. Work left: as A. Departure: none.
 - **C: no share of its own; the stop at the ceiling's total across every AI supplier.** What gets built: a meter that sums every supplier's spend, which needs each other supplier's usage read by a program. Cost: about 2 more agent hours; at most the ceiling a month. Risk: one supplier's use stops another's without a decision; a supplier whose use cannot be read makes the total unknown. Work left: the readers for each supplier. Departure: none.
 
-**What changed:** the provider evaluation's decision 1 recommended $40 a month, where it first recommended $20, so the amounts in options A and B above doubled; it is now answered B, $40 with a hard stop. The recommendation is unchanged. Since then, decision 5 was answered C on 2027-01-01: the spend is a flat $20 a month whatever the share, so options A and B no longer differ in money (B's half of the ceiling is the plan's price), and the open question becomes the allowance figure in runs at which the notice and the stop act. The options and the recommendation below are as written before that answer; the brief is to be put again.
+**What changed:** the provider evaluation's decision 1 recommended $40 a month, where it first recommended $20, so the amounts in options A and B above doubled; it is now answered B, $40 with a hard stop. The recommendation is unchanged.
 
-### Recommendation: A, the whole ceiling while `rl-verify` is the only supplier under it
+**Recommendation as first put: A, the whole ceiling while `rl-verify` is the only supplier under it**
 
 **Why:**
 
@@ -753,7 +797,7 @@ Pending the operator (category 1: a control over what judges a change). Estimate
 
 ## Tasks
 
-Written for decisions 1 to 7 as answered (decision 5, C: Codex on a separate ChatGPT Plus account in the keyring; decision 6, A: a local open-weight model on the workstation; decision 7, A: the `standard` tier), decisions 8 to 12 as recommended, and the provider evaluation's decisions 1 to 6 (pull request #1159) as answered there; each answer that differs changes the tasks it names.
+Written for decisions 1 to 8 as answered (decision 5, C: Codex on a separate ChatGPT Plus account in the keyring; decision 6, A: a local open-weight model on the workstation; decision 7, A: the `standard` tier; decision 8, B: record, notify and flag skipped production reviews), decisions 9 to 12 as recommended, and the provider evaluation's decisions 1 to 6 (pull request #1159) as answered there; each answer that differs changes the tasks it names.
 
 - [ ] A setup guide, `docs/phase-1-russetleaf-dev/setup/rl-verify.md`, written before any of it is done and checked by the verifier against OpenAI's current pages, linked from this spec and the `nav`: the separate ChatGPT Plus account used only by `rl-verify`, with its own email and a test sign-in with each second factor; `codex login` in the operator's own terminal, with Codex's credential store set to the OS keyring and no plaintext `auth.json` left; "Improve the model for everyone" turned off; no credits bought and automatic reload off; and, only if the pilot switches to decision 5's A, the API key stored with `secret-tool` and the $20 hard limit (decisions 3 and 5; about 1.5 hours).
 - [ ] The test run (decision 5, C): one real `codex exec --json` run on the `rl-verify` account before the pilot, confirming that the `turn.completed` event carries the token counts under the sign-in, with the result recorded in this spec; if it does not, the pilot switches to decision 5's A and the setup guide's API key part is followed instead ([I1-253](../../phase-1-russetleaf-dev/improvements.md#the-list); about 0.5 hours).
@@ -764,7 +808,7 @@ Written for decisions 1 to 7 as answered (decision 5, C: Codex on a separate Cha
 - [ ] The local open-weight model server and its model, chosen through the AI provider evaluation procedure like any provider, the model under an OSI-approved license by [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s Update of 2026-12-29; installed on the workstation, used only by `rl-verify`, and started only for the fallback test and when Codex is down (decision 6, A; about 1 hour for the evaluation, 1 for the install).
 - [ ] The open-weight fallback test: the HTTP adapter's `direct` engine run against the local model server, in the test suite (skipped with a recorded reason when the server is not running), once in the pilot, and yearly after it by a reminder to run it by hand, as the provider evaluation's decision 4 asks (about 1 hour).
 - [ ] The Kiro adapter, only if a Kiro month is chosen: `kiro-cli chat --v3 --sandbox --no-interactive --trust-tools=read_file,grep_search` inside the confinement of decision 11 (about 2 hours, plus 2 for the confinement).
-- [ ] The ledger, the meter, the notice, the stop and the `Pace:` segment in `tools/claude_usage.py`, with tests: the ledger reads the token counts from `turn.completed`, and under the Plus plan counts runs in each five-hour window and each week against the policy's allowance figure rather than dollars (decisions 5 and 8; about 3 hours).
+- [ ] The ledger, the notice, the flag, the rerun-first queue and the `Pace:` segment in `tools/claude_usage.py`, with tests: the ledger reads the token counts from `turn.completed` and counts runs in each five-hour window and each week; a run refused for a usage limit is `skipped-by-budget`; the first refusal in a window writes the notice to `open-items.md`; the batched merge hand-off marks each production pull request whose review was skipped "not reviewed by rl-verify (paused)"; and the skipped production reviews rerun first when the window resets (decisions 5 and 8; about 3 hours).
 - [ ] The installer in `scripts/workstation/setup-ubuntu.sh` (the command in `~/.local/bin`, the read-only module folder `~/.local/lib/rl-verify`, the guard hook's refusal of writes to both) with its bats test; no GitHub Actions workflow (decision 2, A) (about 2 hours).
 - [ ] The revocation and compromise runbook for the provider's credential, `docs/runbooks/rl-verify-key-compromise.md` (IA-5 d: under the Plus plan, sign the account out, remove Codex's keyring entry, sign in again from the setup guide and check the account's activity; under decision 5's A, revoke the key at the provider, remove the keyring item, create and store a new key, and check the ledger and the provider's usage for spend the ledger does not show), listed in the [runbook index](../../runbooks.md) (about 1 hour; checked by the verifier).
 - [ ] The reminders: the yearly rotation (IA-5 f), a sign-out and new sign-in under the Plus plan or a new key under A, as `rl-reminder-rotate-rl-verify-key.service` and `rl-reminder-rotate-rl-verify-key.timer`, the timer a year after the sign-in or key is created; and the quarterly check that "Improve the model for everyone" is still off (the provider evaluation's decision 2, B), unless that procedure's own quarterly review carries it; in `scripts/workstation/reminders/`, installed by `scripts/workstation/setup-ubuntu.sh`, with the reminder test the other units have (about 0.5 hours).
@@ -786,7 +830,8 @@ Written for decisions 1 to 7 as answered (decision 5, C: Codex on a separate Cha
 - [ ] A run through the policy's fallback has `fallback: true`, and a fallback of family `anthropic` carries the line "Fallback run, writer's family (Claude)" in its report and its `model_answered`; the policy tries the `anthropic` fallback only after the open-weight adapter has failed, and a failed Claude fallback makes the run `failed` for review by hand (the provider evaluation's decisions 4 and 5, answered B).
 - [ ] A policy file edited in the clone changes nothing until the setup script installs it (decision 12).
 - [ ] Under the Kiro adapter, a read of a file outside the clone fails (decision 11).
-- [ ] At 80% of the verifier's share on the ledger's reading (runs against the policy's allowance figure under the Plus plan, dollars under an API key), a notice is written to `open-items.md`; at 90%, the next run is `skipped-by-budget`.
+- [ ] A run the provider refuses for a usage limit is recorded as `skipped-by-budget`; the first such refusal in a five-hour window writes one notice to `open-items.md`, and a second in the same window writes none (decision 8, B).
+- [ ] A production pull request whose review was skipped for a usage limit is marked "not reviewed by rl-verify (paused)" in the batched merge hand-off, nothing holds its approval, and when the window resets its review runs before any new run and the mark is cleared.
 - [ ] A run in a clone outside the policy's repository list, the public repositories, is refused, `russetleaf-llm-summarizer` included while it is private (decision 4, A).
 - [ ] No adapter process has a GitHub token in its environment, and no provider credential (the Codex sign-in's tokens, or the key under decision 5's A) appears on a command line (checked with the test suite's process capture).
 - [ ] `rl-verify` has no code path that approves, merges or posts to GitHub under decision 9's option A.
@@ -795,8 +840,8 @@ Written for decisions 1 to 7 as answered (decision 5, C: Codex on a separate Cha
 
 - **Wrong findings acted on:** every finding is advice, disputes go to the operator, and ungrounded findings are never acted on alone.
 - **Prompt injection through the diff:** no GitHub token, no write access, no tools for the HTTP adapter's `direct` engine, a confinement for the Kiro adapter (decision 11), marked untrusted blocks, schema validation; the worst case for the HTTP engines is a misleading finding, which the conflict flow catches.
-- **A credential leak:** the revocation runbook; under the Plus plan the harm is the account's allowance and the content of its history, with no spend beyond the flat $20 since no credits are bought and automatic reload is off; under decision 5's A, it is bounded by the provider-side limit and the verifier's share.
-- **The weekly limit under the `standard` tier:** the weekly limit may pause the plan; the response is the 80% notice and buying a higher tier (the operator's stated choice, decision 7).
+- **A credential leak:** the revocation runbook; under the Plus plan the harm is the account's allowance and the content of its history, with no spend beyond the flat $20 since no credits are bought and automatic reload is off; under decision 5's A, it is bounded by the provider-side $20 limit.
+- **The weekly limit under the `standard` tier:** the weekly limit may pause the plan; the response is the notice on the first refusal and buying a higher tier (the operator's stated choice, decision 7), with skipped production reviews flagged and rerun first (decision 8).
 - **The Plus allowance too small, or no per-run token counts:** the pilot switches to decision 5's A ([I1-253](../../phase-1-russetleaf-dev/improvements.md#the-list)).
 - **A compromised dependency:** the `direct` engine brings in neither PR-Agent nor the LiteLLM library (decision 1, D); the dependencies it and the other adapters do use are pinned by hash and updated through Renovate's reviewed pull requests.
 - **The project's prompt weaker than PR-Agent's on large diffs:** the pilot weighs the `direct` engine's findings against the Claude `reviewer` agent's; if they disappoint, [I1-251](../../phase-1-russetleaf-dev/improvements.md#the-list) adds PR-Agent as an engine through the same adapter interface (about 2 agent hours).
