@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened with the build
 - **Plan:** outside the plan steps; project work the operator asked for on 2027-01-01, to replace the Kiro-only proposal the operator set aside the same day ("pilot waits for the new design")
 - **Tier / estimate:** project work (`pm`) / 14–20 agent hours for decision 1's option A, with the other decisions' own estimates below
-- **Status:** Draft; ten decisions pending the operator. Nothing is built, bought or configured. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agent that wrote this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
+- **Status:** Draft; twelve decisions pending the operator. Nothing is built, bought or configured. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agents that wrote and corrected this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
 - **Dates:** started 2027-01-01
 
 ## Goal
@@ -19,7 +19,8 @@ One command, `rl-verify`, reviews a change (a diff, or a branch against its base
     - Agents call GitHub only through `rl-agent-gh`, with a token minted per call, and the App's key sits in the GNOME keyring ([agent merge gate spec](agent-merge-gate.md), Approach part (d)).
     - The earlier Kiro-only proposal (`~/.local/state/russetleaf/briefs/ready/kiro-verifier-proposal.md`, outside the repository) had its decision 1 answered A (a 30-day Kiro pilot) and then set aside the same day; nothing of it was recorded in the repository, and its measurements, credentials and data-use points carry over here where they still apply.
     - LiteLLM is the Phase 2 gateway for every model call, from [Phase 2 step 2.2](../../phase-2-ai-mlops/plan.md#step-22-litellm-gateway); it is in the [supplier register](../../security/suppliers.md) because its releases were compromised twice in 2026, and how it is taken in is pending the operator there.
-- **Depends on:** the answers below; the AI provider evaluation procedure, being written on the branch `agent/ai-provider-evaluation` as `docs/security/ai-provider-evaluation.md` (not yet on `main`), which every provider passes before `rl-verify` may call it.
+- **Depends on:** the answers below; the AI provider evaluation procedure, being written on the branch `agent/ai-provider-evaluation` as `docs/security/ai-provider-evaluation.md` (not yet on `main`, pull request #1159), which every provider passes before `rl-verify` may call it.
+- **What the two specs own:** the provider evaluation owns the monthly ceiling across AI suppliers (its decision 1), the training and retention rules (its decisions 2 and 3), the closed-model rule with its tested open-weight fallback (its decision 4), the model-family rule (its decision 5) and the volume measurement (its projection method). This spec owns the classes and tiers, the verifier's share within that ceiling and how its stop works, the key's storage and the adapters. Where this spec needs one of those rules, it cites the evaluation's decision rather than deciding it again.
 - **Lead times:** an API key or a plan from the chosen provider (decision 5), created by the operator; none waits on a third party's review.
 
 ## Scope
@@ -35,7 +36,7 @@ One command, `rl-verify`, reviews a change (a diff, or a branch against its base
 caller (prep or reviewer agent, or the operator)
   -> rl-verify --base <ref> --head <ref>   or   --diff <file>
        1. classify the change (production or not; code, spec, procedure or docs)
-       2. read the policy: tier, provider, model, cap
+       2. read the policy: tier, provider, fallback, model, share
        3. decide: run, or skip (recorded with its reason)
        4. call one adapter:  kiro | codex | http (engine: direct or pr-agent)
        5. validate the adapter's answer against the findings schema
@@ -62,10 +63,13 @@ One JSON document per run, the same for every provider, versioned as `rl-verify/
 | `repo`, `base`, `head` | string | The repository and the two commits (or the diff file's SHA-256) |
 | `class` | object | `production` (true or false), `kind` (`code`, `spec`, `procedure` or `docs`), and `source` (`paths`, `change-section` or `caller`) |
 | `tier` | string | `small`, `standard` or `full` |
-| `outcome` | string | `reviewed`, `skipped-by-policy`, `skipped-by-budget`, `failed` or `partial` |
-| `skip_reason` | string or null | Why a run was skipped: the rule that matched, or the ledger's reading against the cap |
+| `outcome` | string | `reviewed`, `unconfirmed-model`, `skipped-by-policy`, `skipped-by-budget`, `failed` or `partial` |
+| `skip_reason` | string or null | Why a run was skipped: the rule that matched, or the ledger's reading against the verifier's share |
 | `provider`, `adapter`, `model` | string | Such as `openai`, `http` and the model ID the policy pinned |
-| `model_confirmed` | boolean | Whether the provider's own output named the model that answered |
+| `model_confirmed` | boolean | Whether the provider's own output named the model that answered, and it was the model pinned |
+| `model_answered` | string or null | The model the provider's output named, where it names one |
+| `model_family` | string | The family of the pinned model, from the policy's provider table: such as `openai`, `anthropic` or `open-weight` |
+| `fallback` | boolean | True when the run used the policy's fallback provider instead of the main one |
 | `tokens` | object or null | `input`, `cached_input`, `output`, `reasoning`, where the provider reports them |
 | `credits` | number or null | Plan credits, for providers that count in credits (Kiro) |
 | `cost_usd` | number or null | The cost of the run, with `cost_source`: `provider` (reported by the provider or gateway), `computed` (tokens times the policy's price table) or `unknown` |
@@ -73,6 +77,10 @@ One JSON document per run, the same for every provider, versioned as `rl-verify/
 | `coverage` | object | Files not reviewed and chunks failed, where the engine reports them |
 
 Each finding holds `id`, `file`, `start_line`, `end_line`, `severity` (`critical`, `high`, `medium`, `low` or `info`), `category` (`security`, `correctness`, `departure`, `procedure`, `style`), `claim`, `quotes` (a list of `text` and `url`: the passage the finding rests on, with its URL, or a file and line of the repository), and `grounded` (true only when at least one quote has a URL or a repository line). A finding without a source is kept and marked `grounded: false`. The schema is enforced at the model where the adapter allows it (`codex exec --output-schema`, the `response_format` JSON schema on an OpenAI-compatible endpoint) and by `rl-verify`'s own validation of every answer; an answer that fails validation makes the run `failed`, never a run with no findings.
+
+**When the model is not confirmed:** some providers go on with another model when the pinned one cannot be set (Kiro: "If Kiro cannot set the requested model, it writes a warning to stderr and continues the run.", [Kiro headless mode](https://kiro.dev/docs/cli/headless)). When `model_confirmed` is false, the run's outcome is `unconfirmed-model`: its findings are kept in the ledger and the report, but each is handled as an ungrounded finding is (listed, never acted on alone), the run does not count in the pilot's tally of right and wrong findings, and three such runs in a row for one provider raise an open item for the operator. The rule of the provider evaluation's decision 5 on model families (pull request #1159) is checked against `model_answered`, never against the pinned ID alone.
+
+**A fallback run is marked:** the policy names one main provider and at most one fallback, used only when the main provider fails or the verifier's share is spent. A run through the fallback sets `fallback: true` and its `model_family`; when that family is `anthropic`, the writer's family, the run's findings carry the line "Fallback run, writer's family (Claude)" in every report and `open-items.md` entry that cites them, so the operator weighs them as a same-family review. Whether a Claude fallback is allowed at all is the provider evaluation's decision 5: under its option A, the policy refuses an `anthropic` fallback; under B, it is allowed and marked as above; under C, it is allowed and still marked.
 
 A SARIF 2.1.0 converter is built only if decision 9 publishes findings to code scanning.
 
@@ -83,12 +91,14 @@ A SARIF 2.1.0 converter is built only if decision 9 publishes findings to code s
 | `codex` | `codex exec --json --output-schema <schema> --ephemeral -m <model>`, read-only sandbox (the default) | OpenAI with an API key, or any model behind LiteLLM through Codex's `model_providers` setting | Enforced by `--output-schema` | The `turn.completed` event's `usage` tokens; cost computed |
 | `http`, engine `direct` | One chat-completions call with `rl-verify`'s own prompt | One OpenAI-compatible base URL: a vendor's API, LiteLLM, vLLM or llama.cpp's server | The `response_format` JSON schema | The response's token counts and, through LiteLLM, its cost header |
 | `http`, engine `pr-agent` | PR-Agent's plain diff mode, `--diff-file <file> --json-output <path> review`, with host configuration only | The same base URL, set through `OPENAI__API_BASE` | PR-Agent's `--json-output`, mapped to the schema | The `--json-output` token usage, and `output_run_cost` |
-| `kiro` | `kiro-cli chat --no-interactive` with `--model <id>`, in text mode | Kiro, with `KIRO_API_KEY` | Asked for in the prompt and validated, since Kiro documents no schema for the answer | The credits line on stderr, which Kiro prints only in text mode |
+| `kiro` | `kiro-cli chat --v3 --sandbox --no-interactive --trust-tools=read_file,grep_search --model <id>`, in text mode, inside the confinement decision 11 settles | Kiro, with `KIRO_API_KEY` | Asked for in the prompt and validated, since Kiro documents no schema for the answer | The credits line on stderr, which Kiro prints only in text mode |
 
 - **Command-line adapters** exist for vendors reachable only through their own client: Kiro, whose FAQ forbids "third-party automation harnesses ... that route requests outside of Kiro's native interfaces", and Codex signed in with a ChatGPT plan. A wrapper that only runs `kiro-cli` and reads its output is read as a native interface; the FAQ does not define "harness", so the build confirms that reading with AWS before the Kiro adapter is used (research, section 3).
+- **The Kiro command's flags:** Kiro's page says to "add `--v3` or `--v2` so the run does not depend on the default", and `--sandbox` is "Require the local command sandbox and exit if protection cannot start." ([Kiro headless mode](https://kiro.dev/docs/cli/headless)). The same page says "A trusted tool runs on any path it would ask about, outside the workspace too.", so a run limited to reading tools can still read files outside the clone, such as the files of the GNOME keyring or the credential caches; the page does not say that `--sandbox` limits what the reading tools reach. That gap is decision 11, and the Kiro adapter is not used until it is answered.
 - **The HTTP adapter** speaks one wire format. Whether the URL is a vendor, the project's LiteLLM or a self-hosted server is configuration, which is what makes a self-hosted model later a change of URL (research, section 4). How it reaches a vendor before Phase 2's LiteLLM exists is decision 6.
+- **The open-weight fallback:** the provider evaluation's decision 4 (pull request #1159) recommends that a closed provider be accepted only with "an HTTP adapter able to reach an open-weight model" kept and tested. The HTTP adapter is tested against a local llama.cpp server (`llama-server`, which offers "OpenAI API compatible chat completions" and a "Schema-constrained JSON response format", [llama.cpp server README](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)) running a small open-weight model, in the build's tests and again at each quarterly review, so the fallback is known to work before it is needed. The model is chosen by the license rule of [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s Update of 2026-12-29.
 - **PR-Agent as the HTTP engine:** PR-Agent already picks its provider by one configuration key through LiteLLM, reviews a raw diff with no pull request and no GitHub token, writes JSON with token usage and a coverage object, runs single-shot calls with no tool use, and keeps approval off and host-only (research, section 7). It does not classify, budget, emit SARIF, host Kiro or a ChatGPT-plan Codex, read files beyond the diff and a few lines of context, or check a quote against its URL (research, section 7.9). Whether it is the engine, or `rl-verify`'s own prompt is, is part of decision 1.
-- **Every adapter runs with no GitHub token,** no write access to the repository, and no tools beyond reading files (`codex exec`'s read-only sandbox; Kiro's `--trust-tools` limited to reads; PR-Agent, which has no tools). The diff is untrusted input to the model: OWASP LLM01 says "Indirect prompt injections occur when an LLM accepts input from external sources, such as websites or files." ([OWASP LLM01](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)), and its mitigations "Restrict the model's access privileges to the minimum necessary for its intended operations." and "Separate and clearly denote untrusted content to limit its influence on user prompts." are built in: the diff and the pull request body are passed inside marked blocks, and the findings are validated against the schema.
+- **Every adapter runs with no GitHub token in its environment and no write access to the repository.** The HTTP adapter's engines call the model with no tools at all (the `direct` engine makes one call; PR-Agent makes single-shot calls with no tool use, research, section 7). The `codex` adapter runs in `codex exec`'s default sandbox ("By default, `codex exec` runs in a read-only sandbox.", [non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)); which paths that sandbox lets the model read was not found on the page, and the build checks it before the adapter is used. The Kiro adapter is limited to reading tools, whose reach outside the clone is decision 11. The diff is untrusted input to the model: OWASP LLM01 says "Indirect prompt injections occur when an LLM accepts input from external sources, such as websites or files." ([OWASP LLM01](https://genai.owasp.org/llmrisk/llm01-prompt-injection/)), and its mitigations "Restrict the model’s access privileges to the minimum necessary for its intended operations." and "Separate and clearly denote untrusted content to limit its influence on user prompts." are built in: the diff and the pull request body are passed inside marked blocks, and the findings are validated against the schema.
 
 ### What each provider can and cannot do
 
@@ -97,10 +107,10 @@ From the research of 2027-01-01 only; each cell rests on the URL in its row's la
 | Provider or back end | How it is reached | Structured answer | Per-run usage | Model pinning | Data use | Scripted use under the terms | License | Sources |
 |---|---|---|---|---|---|---|---|---|
 | Codex CLI (OpenAI) | `codex exec`, headless; "By default, `codex exec` runs in a read-only sandbox." | `--output-schema`, "Path to a JSON Schema for the model's final response."; `--json` events | `turn.completed` carries input, cached input, output and reasoning tokens; no dollar figure found | `--model`; `model_provider` and `model_providers.<id>.base_url` can point it at LiteLLM | Plus and Pro: "we may use your content to train our models" unless opted out; API and Business: not used for training by default, API inputs kept "for up to 30 days" | `codex exec` and "scriptable workflows" listed on Plus, Pro, Business and API key; "API keys are still the recommended default for automation." | Apache-2.0 | <https://learn.chatgpt.com/docs/non-interactive-mode>, <https://learn.chatgpt.com/docs/developer-commands?surface=cli>, <https://learn.chatgpt.com/docs/auth>, <https://learn.chatgpt.com/docs/pricing>, <https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance>, <https://openai.com/enterprise-privacy/>, <https://github.com/openai/codex> |
-| Kiro (Amazon) | `kiro-cli` only; no HTTP API documented | JSON Lines events with `--output-format stream-json`; no schema for the final answer | Credits line on stderr in text mode only ("With `--output-format stream-json`, Kiro does not print the line.") | `--model <id>` | Not in this research; the Kiro proposal records that individual plans' content may be used "for model training" unless opted out | "automation in software development (ex: reviews during CI/CD)" permitted; third-party harnesses "not permitted" | Proprietary (the Kiro proposal) | <https://kiro.dev/pricing>, <https://kiro.dev/docs/cli/headless> |
+| Kiro (Amazon) | `kiro-cli` only; no HTTP API documented | JSON Lines events with `--output-format stream-json`; no schema for the final answer | Credits line on stderr in text mode only ("With `--output-format stream-json`, Kiro does not print the line.") | `--model <id>` | "We may use certain content from Kiro Free Tier and Kiro individual subscribers for service improvement."; the uses include "fix Kiro operational issues, for de-bugging, or for model training."; "We do not use content from Kiro enterprise users for service improvement."; general retention of individual subscribers' content not found ([data protection](https://kiro.dev/docs/privacy-and-security/data-protection)) | "automation in software development (ex: reviews during CI/CD)" permitted; third-party harnesses "not permitted" | Proprietary (the Kiro proposal) | <https://kiro.dev/pricing>, <https://kiro.dev/docs/cli/headless>, <https://kiro.dev/docs/privacy-and-security/data-protection> |
 | LiteLLM (gateway) | One OpenAI-format API in front of OpenAI, Anthropic, Bedrock, vLLM, Ollama and OpenAI-compatible endpoints; llama.cpp through the generic `openai/` route | JSON-schema response format, passed to the back end | Spend per key through `/key/info`; a cost header per response (seen only in search) | Per-key model lists | That of the back end | Not applicable (self-hosted software) | MIT, except `litellm/enterprise/` | <https://docs.litellm.ai/docs/providers>, <https://docs.litellm.ai/docs/proxy/key_budgets>, <https://docs.litellm.ai/docs/proxy/virtual_keys>, <https://docs.litellm.ai/docs/enterprise>, <https://raw.githubusercontent.com/BerriAI/litellm/main/LICENSE> |
 | OpenAI API, behind the HTTP adapter | An API key, usage-based | JSON-schema response format | Token counts in the response (not read for this spec) | The model ID per call | Not used for training by default; retained "for up to 30 days" | The documented automation path | Proprietary service | <https://openai.com/enterprise-privacy/>, <https://openai.com/policies/services-agreement/> |
-| Anthropic API, behind LiteLLM | `ANTHROPIC_API_KEY` | JSON-schema response format | As LiteLLM | The model ID per call | Not in this research | Not in this research | Proprietary service | <https://docs.litellm.ai/docs/providers/anthropic> |
+| Anthropic API, behind LiteLLM (fallback only, as the provider evaluation's decision 5 allows) | `ANTHROPIC_API_KEY` | JSON-schema response format | As LiteLLM | The model ID per call | Not in this research | Not in this research | Proprietary service | <https://docs.litellm.ai/docs/providers/anthropic> |
 | Amazon Bedrock, behind LiteLLM | `bedrock/` prefix; boto3 credentials, including `aws_role_name` and `aws_web_identity_token` | As LiteLLM | As LiteLLM | The model ID per call | Not in this research | Not in this research | Proprietary service | <https://docs.litellm.ai/docs/providers/bedrock> |
 | Self-hosted vLLM or llama.cpp | `hosted_vllm/` or `openai/` with `api_base`; llama-server offers "OpenAI API compatible chat completions" | llama-server's "Schema-constrained JSON response format" | Tokens only; no money per run | The model the server loads | Stays on the project's hardware | Not applicable | That of the model weights ([ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md)'s Update of 2026-12-29) | <https://docs.litellm.ai/docs/providers/vllm>, <https://docs.litellm.ai/docs/providers/openai_compatible>, <https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md> |
 | PR-Agent (engine, not a provider) | Local Python or Docker; plain diff mode with no token and no pull request | `--json-output` with token usage and coverage; the model answers in YAML | Token usage; `output_run_cost` estimate | `[config] model` and `fallback_models` | That of the back end | Not applicable | MIT | <https://raw.githubusercontent.com/qodo-ai/pr-agent/main/docs/docs/usage-guide/plain_diff_mode.md>, <https://raw.githubusercontent.com/qodo-ai/pr-agent/main/docs/docs/commands/review.md>, <https://raw.githubusercontent.com/qodo-ai/pr-agent/main/pr_agent/settings/configuration.toml>, <https://raw.githubusercontent.com/qodo-ai/pr-agent/main/LICENSE> |
@@ -109,6 +119,8 @@ What no candidate does, from the same research: check a quoted standard against 
 
 A new provider is added only after it passes the AI provider evaluation procedure (`docs/security/ai-provider-evaluation.md`, on the branch `agent/ai-provider-evaluation`): its costs and projected use, its data terms, its license and whether it is paid or open weights, and where it departs from the project's criteria. The procedure's record is linked from the provider's row in the [supplier register](../../security/suppliers.md).
 
+**The Anthropic row** is used only as the policy's marked fallback, and only if the provider evaluation's decision 5 allows a Claude fallback (its options B and C); it is never the main provider while that decision's option A or B holds, since both prefer a different family from the Claude writer.
+
 ### The scope policy
 
 **The class** is worked out from the change itself, never from the author's word:
@@ -116,7 +128,7 @@ A new provider is added only after it passes the AI provider evaluation procedur
 - **Production:** a changed file matches the repository's `.github/merge-gate-paths.txt`, read from the base branch (`git show <base>:.github/merge-gate-paths.txt`) with the matcher of `tools/check_merge_gate.py`, or the pull request's **Change** section is filled. This is the merge gate's definition (decision 6 of the [agent merge gate spec](agent-merge-gate.md)), so the two can never disagree.
 - **Kind,** the highest that any changed file reaches, in this order: `code` (programs, scripts, workflows, OpenTofu, Kubernetes manifests and charts), `spec` (`docs/specs/`, ADRs, and the decision log), `procedure` (setup guides under `docs/*/setup/` and runbooks), then `docs` (every other Markdown file).
 
-**The tier** is set in the policy file, `tools/rl_verify/policy.toml`, read from the base branch like the paths list. Since `/tools/` is on `russetleaf-docs`' merge-gate list, a change of tier, provider, model or cap is a production change that the operator approves. The tiers:
+**The tier** is set in the policy file, `tools/rl_verify/policy.toml`. Where that file is read from (the base branch, the installed copy, or the branch under review) is decision 12: the merge gate reads its own tools from the base branch on `russetleaf-docs`' pull requests (decision 18 of the [agent merge gate spec](agent-merge-gate.md), answered B), but that answer covers only the gate's own tools, not a policy file under `/tools/`. Since `/tools/` is on `russetleaf-docs`' merge-gate list, a change of tier, provider, model or share is a production change that the operator approves, whichever copy is read. The tiers:
 
 | Class | `small` | `standard` | `full` |
 |---|---|---|---|
@@ -130,18 +142,18 @@ A skip is recorded in the ledger like a run, with `outcome: skipped-by-policy` a
 
 ### The budget meter
 
-One ledger, `~/.local/state/russetleaf/verify-usage.jsonl`, takes one line per run or skip, with the fields of the schema except the findings. The monthly total against the cap is the meter, whatever the provider. How each provider's usage is read:
+One ledger, `~/.local/state/russetleaf/verify-usage.jsonl`, takes one line per run or skip, with the fields of the schema except the findings. The monthly total against the verifier's share (decision 8) is the meter, whatever the provider; the share sits inside the monthly ceiling across AI suppliers that the provider evaluation's decision 1 sets (pull request #1159), which this spec does not set. How each provider's usage is read:
 
 | Provider | Reading | Where it cannot be read |
 |---|---|---|
 | Codex with an API key | Tokens from `turn.completed`; cost computed from the policy's price table | No dollar figure per run, so the cost is `computed`, reconciled monthly against the vendor's bill |
-| Codex with a ChatGPT plan | Tokens as above | The plan's allowance: "Local messages and cloud chats share your plan's usage allowance. Weekly limits may also apply." Whether `codex exec` runs count the same is not stated (research, gaps) |
+| Codex with a ChatGPT plan | Tokens as above | The plan's allowance: "Local messages and cloud chats share your plan’s usage allowance. Weekly limits may also apply." Whether `codex exec` runs count the same is not stated (research, gaps) |
 | HTTP through LiteLLM | The response cost header and `/key/info` spend, in dollars | None, once LiteLLM runs with its database ("Need a postgres database") |
 | HTTP direct to a vendor | Token counts in the response, cost computed | The vendor's own figure comes only with its bill |
 | Kiro | The credits line on stderr, in text mode; credits times the plan's price per credit | Not in stream-json mode; the account total only through `/usage` or the portal |
 | Self-hosted | Tokens only | No money per run; the hardware's cost is in the design's cost table |
 
-**The stop:** before a run, `rl-verify` reads the ledger's total for the month; at the stop set by decision 8 it refuses new runs with `outcome: skipped-by-budget`. It stops on a reading, never a projection, as `CLAUDE.md` does for Claude's usage. Where the back end can enforce a cap itself (a LiteLLM key's `max_budget`, "Once `spend` reaches `max_budget`, the key's requests fail until the budget resets or someone raises it", [LiteLLM key budgets](https://docs.litellm.ai/docs/proxy/key_budgets)), the same cap is set there too, so the stop holds even if the ledger is wrong. The status line's `Pace:` gains a segment such as `verify $12.40/$40 (31%) against line 35%` once `rl-verify` is in use.
+**The stop:** before a run, `rl-verify` reads the ledger's total for the month against the verifier's share; at 80% it writes a notice to `open-items.md`, and at 90% it refuses new runs with `outcome: skipped-by-budget` until the month resets or the operator raises the share, which only the operator does (decision 8). It stops on a reading, never a projection, as `CLAUDE.md` does for Claude's usage. Where the back end can enforce a cap itself (a LiteLLM key's `max_budget`, "Once `spend` reaches `max_budget`, the key's requests fail until the budget resets or someone raises it", [LiteLLM key budgets](https://docs.litellm.ai/docs/proxy/key_budgets)), the same amount as the share is set there too, so the stop holds even if the ledger is wrong. The status line's `Pace:` gains a segment such as `verify $6.20/$20 (31%) against line 35%` once `rl-verify` is in use.
 
 ### Where it runs
 
@@ -163,16 +175,16 @@ Never settled automatically:
 ### What `rl-verify` never does
 
 - It never approves a pull request, never merges, and never counts toward the merge gate: its result is evidence, as the reviewer's is (`AGENTS.md`). It is never a required check.
-- It never holds a GitHub token and never writes to a repository. PR-Agent runs only in its local or plain diff mode, which "cannot publish to a hosted platform", with `enable_auto_approval` off (host-only by PR-Agent's design) and labels and description rewrites off.
-- It never runs from a pull request comment, and never takes its prompt, policy or provider settings from the branch under review.
+- It never holds a GitHub token and never writes to a repository. PR-Agent runs only in its plain diff mode, where "Because there is no hosting platform to push to, `review` writes its findings, including any fixes," to its output instead ([PR-Agent, plain diff mode](https://raw.githubusercontent.com/qodo-ai/pr-agent/main/docs/docs/usage-guide/plain_diff_mode.md)), with `enable_auto_approval` off (host-only by PR-Agent's design) and labels and description rewrites off.
+- It never runs from a pull request comment, and never takes its prompt from the branch under review; where it reads its policy and provider settings from is decision 12.
 - It never sends a secret on purpose: the diff is scanned with `gitleaks`, the secret scanner pre-commit already runs, before it is sent, and a run on a diff where it finds anything is refused.
 - It never calls a provider that has not passed the AI provider evaluation procedure and the operator's decision.
 
 ## Decisions
 
-Ten decisions, in the order the build needs them, each the operator's under `AGENTS.md`'s "Ask the operator first". Decisions 2 to 10 apply only if decision 1 is answered A or B. The quoted passages were read on 2027-01-01. The NIST SP 800-53 and CSF passages were read on csf.tools, a third-party site that reproduces the NIST text, whose tool returns passages of at most 125 characters, so several are quoted in parts; the NIST PDFs were read through `pdftotext`.
+Twelve decisions, in the order the build needs them, each the operator's under `AGENTS.md`'s "Ask the operator first". Decisions 2 to 12 apply only if decision 1 is answered A or B. Decisions 11 and 12 were added on 2027-01-01 from the verifier's findings on this spec. Each brief follows the form of the decision-brief skill (`.agents/skills/decision-brief/SKILL.md`, proposed on its own branch): a Recommendation heading, **Why:** and **Why not the others:**. The quoted passages were read on 2027-01-01. The NIST SP 800-53 and CSF passages were read on csf.tools, a third-party site that reproduces the NIST text, whose tool returns passages of at most 125 characters, so several are quoted in parts; the NIST PDFs were read through `pdftotext`.
 
-### Decision 1 of 10: build `rl-verify` thin, or adopt PR-Agent whole
+### Decision 1 of 12: build `rl-verify` thin, or adopt PR-Agent whole
 
 Pending the operator (category 4: a new tool; category 5: scope). Estimate: the operator's 5 minutes; unblocks the build (14–20 agent hours for A).
 
@@ -193,11 +205,22 @@ Pending the operator (category 4: a new tool; category 5: scope). Estimate: the 
 
 - **A: build `rl-verify` thin, with PR-Agent as a candidate HTTP engine.** What gets built: the Approach above; the HTTP adapter with two engines, `direct` (the project's prompt, one call) and `pr-agent` (plain diff mode, host configuration only); the pilot runs both on the same changes for its first week and keeps the one with more grounded, correct findings per dollar. Cost: 14–20 agent hours; $0 beyond the provider (decisions 5 and 8). Risk: more of the project's own code to keep; PR-Agent is "a community-maintained legacy project" whose foundation transfer has no date (research, section 7.7), which the `direct` engine hedges. Work left: the Kiro adapter only if a Kiro month is chosen; SARIF only if decision 9 says so. Departure: none.
 - **B: adopt PR-Agent whole, with a small wrapper for the policy and the ledger.** What gets built: PR-Agent in plain diff mode as the only engine; a wrapper for the class, the tier, the ledger and the stop. Cost: 6–8 agent hours; $0 beyond the provider. Risk: providers reachable only through their own client (Kiro; Codex on a ChatGPT plan) are out of reach, so "Kiro one month" is not possible; the project depends on one community project for the whole review. Work left: a command-line adapter later means building A's interface after all. Departure: none.
-- **C: build nothing; strengthen the Claude `reviewer` instead.** What gets built: the reviewer run on a different Claude model from the writer, and source-grounded findings. Cost: 4–6 agent hours; $0, in Claude usage the pacing counts. Risk: one vendor family, the case SC-29's "common mode failures" names. Work left: A, if the reviewer keeps missing what a second family would catch. Departure: none.
+- **C: build nothing; strengthen the Claude `reviewer` instead.** What gets built: the reviewer run on a different Claude model from the writer, and source-grounded findings. Cost: 4–6 agent hours; $0, in Claude usage the pacing counts. Risk: one vendor family, the case SC-29's "common mode failures" names. Work left: A, if the reviewer keeps missing what a second family would catch. Departure: from the provider evaluation's decision 5 (pull request #1159) under its options A and B, which require or prefer a verifier of a different family from the writer.
 
-**Recommendation: A.** SR-3(1) and SC-29 ask for diverse sources so that one supplier's failure is not the system's, and GV-6.2-001 and GV-6.2-006 ask for documented fallbacks: A is the only option where a provider, or PR-Agent itself, can be replaced by editing the policy. B cannot reach Kiro or a ChatGPT-plan Codex, which the operator named. C keeps one family. A's `direct` engine costs about 2 hours more than using PR-Agent alone and removes the single dependency on a project with no stated maintainer base.
+### Recommendation: A, build `rl-verify` thin
 
-### Decision 2 of 10: where `rl-verify` runs: the workstation or GitHub Actions
+**Why:**
+
+- SR-3(1) asks for "a diverse set of sources" and SC-29 names diversity against "common mode failures": A is the only option where a provider, or PR-Agent itself, is replaced by editing the policy.
+- GV-6.2-001 and GV-6.2-006 ask for documented and tested fallbacks: A's HTTP adapter reaches a self-hosted open-weight model, the fallback the provider evaluation's decision 4 recommends.
+- The stated fact that PR-Agent is "a community-maintained legacy project" with no dated foundation transfer: of A's 14–20 hours, the `direct` engine is about 2 hours, and it removes the single dependency on PR-Agent.
+
+**Why not the others:**
+
+- **B, adopt PR-Agent whole:** it cannot reach Kiro or a ChatGPT-plan Codex, which the operator named, and it leaves PR-Agent as a single dependency.
+- **C, strengthen the Claude reviewer:** it keeps one family, which the provider evaluation's decision 5 (pull request #1159) settles against under its options A and B.
+
+### Decision 2 of 12: where `rl-verify` runs: the workstation or GitHub Actions
 
 Pending the operator (category 1: a trust boundary and where a credential lives). Estimate: the operator's 5 minutes; unblocks the installer and the adapters (about 6 agent hours).
 
@@ -217,9 +240,21 @@ Pending the operator (category 1: a trust boundary and where a credential lives)
 - **B: in GitHub Actions, on `pull_request` only, never `issue_comment` or `pull_request_target`.** What gets built: a reusable workflow in `russetleaf-docs` and callers in each repository, pushed by the operator (the App holds no **Workflows** permission); the key as an environment secret. Cost: about 8–10 agent hours; Actions minutes on the private repository; the operator's pushes. Risk: a `pull_request` run uses the pull request's own merge commit, so a change to what the job runs can read the secret (the merge gate's known gap); fork pull requests get no secrets, so outside contributions are not reviewed. Work left: none. Departure: none named, but IA-5 g is weaker than in A.
 - **C: both.** What gets built: A and B. Cost: about 14–16 agent hours; about double the provider's spend. Risk: both sets. Work left: none. Departure: as B.
 
-**Recommendation: A.** GitHub's guidance is to stop storing long-lived secrets where OpenID Connect exists and to keep privileged triggers away from untrusted pull requests; of the candidates in the research, only Bedrock through LiteLLM could take its credentials from GitHub's OpenID Connect (research, section 7.8), and it is not the pilot's provider (decision 5), so in Actions the key would sit where the merge gate spec already records that a pull request can change the code that runs. On the workstation, no comment trigger exists, the prompt and policy come from the installed copy and the base branch, and the key sits beside the App's key under the same controls.
+### Recommendation: A, on the workstation only
 
-### Decision 3 of 10: where the provider's key is kept and who may use it
+**Why:**
+
+- GitHub's secure use reference says "Any user with write access to your repository has read access to all secrets configured in your repository." and recommends OpenID Connect to "stop storing these credentials as long-lived secrets": no candidate provider for the pilot offers that path, so in Actions the key would be a long-lived stored secret.
+- The research's own inference, not a vendor statement, is that of the candidates only Bedrock through LiteLLM could take its credentials from GitHub's OpenID Connect, since LiteLLM's Bedrock page lists `aws_web_identity_token` (research, section 7.8); Bedrock is not the pilot's provider (decision 5).
+- The merge gate spec's known gap says a pull request can change the code that judges it; a `pull_request` run with the key would share that gap, which IA-5 g ("Protecting authenticator content from unauthorized disclosure") asks to avoid.
+- OWASP LLM01 warns of indirect injection from files; on the workstation no comment trigger exists, and the prompt comes from the installed copy.
+
+**Why not the others:**
+
+- **B, in GitHub Actions:** it puts a long-lived key where a pull request can change what reads it, and fork pull requests still get no review.
+- **C, both:** it carries B's exposure of the key and about doubles the provider's spend, for the one gain of reviewing the operator's own pull requests without a by-hand run.
+
+### Decision 3 of 12: where the provider's key is kept and who may use it
 
 Pending the operator (category 1: a credential). Estimate: the operator's 5 minutes, and about 15 minutes of hands to create and store the key; unblocks the adapters' tests against the real provider.
 
@@ -228,22 +263,33 @@ Pending the operator (category 1: a credential). Estimate: the operator's 5 minu
 **The standard:**
 
 - NIST SP 800-53 Rev. 5, IA-5 ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/ia/ia-5/)): d, "Establishing and implementing administrative procedures for initial authenticator distribution," "for lost or compromised or damaged authenticators, and for revoking authenticators;"; f, "Changing or refreshing authenticators [Assignment: organization-defined time period by authenticator type]" or when "[Assignment: organization-defined events] occur;"; g, "Protecting authenticator content from unauthorized disclosure and modification;"; h, "Requiring individuals to take, and having devices implement, specific controls to protect authenticators; and".
-- OpenAI, as read by the research ([non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)): "Set `CODEX_API_KEY` only for the Codex invocation that needs it."
+- OpenAI, [non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode): "For other automation environments, set `CODEX_API_KEY` only for the Codex invocation that needs it."
 - The project: `AGENTS.md`, "Never let a secret pass through a session"; the merge gate spec on `rl-agent-gh`: "These are defense in depth in the operator's own account, not a boundary".
 
 **Options:**
 
-- **A: in the GNOME keyring, read only by the installed `rl-verify`, with a spend limit at the provider.** What gets built: the operator creates the key and stores it with `secret-tool` in their own terminal; `rl-verify` reads it and passes it only in the adapter's child environment, never on a command line or in a file; a revocation and compromise runbook (IA-5 d) listed in the runbook index; yearly rotation by a reminder timer and at once on a suspected leak (IA-5 f); the key limited at the provider to the one project or key budget the verifier uses, where the provider allows it (checked in the provider evaluation). Cost: about 2 agent hours; $0. Risk: agents run as the same Unix user and could read the keyring, so the wrapper is defense in depth; the harm is bounded by the provider-side limit and decision 8's cap. Work left: a federated credential, if a provider offers one. Departure: a long-lived credential where the project's pattern is per call, recorded as a controlled deviation: the requirement (the provider offers nothing else), its only use (`rl-verify`), and its controls (the keyring, the wrapper, the spend limit, revocation, rotation).
+- **A: in the GNOME keyring, read only by the installed `rl-verify`, with a spend limit at the provider.** What gets built: the operator creates the key and stores it with `secret-tool` in their own terminal; `rl-verify` reads it and passes it only in the adapter's child environment, never on a command line or in a file; a revocation and compromise runbook (IA-5 d) listed in the runbook index; yearly rotation by a reminder timer and at once on a suspected leak (IA-5 f); the key limited at the provider to the one project or key budget the verifier uses, where the provider allows it (checked in the provider evaluation). Cost: about 2 agent hours; $0. Risk: agents run as the same Unix user and could read the keyring, so the wrapper is defense in depth; the harm is bounded by the provider-side limit and decision 8's share. Work left: a federated credential, if a provider offers one. Departure: a long-lived credential where the project's pattern is per call, recorded as a controlled deviation: the requirement (the provider offers nothing else), its only use (`rl-verify`), and its controls (the keyring, the wrapper, the spend limit, revocation, rotation).
 - **B: no stored key; the operator signs in for each batch.** What gets built: the adapters use a sign-in the operator starts in their own terminal and ends after the batch (Kiro's stored login; Codex's ChatGPT sign-in). Cost: about 1 agent hour; the operator's minutes on every batch. Risk: the stored sign-in is as reachable by agents while it lasts; the operator waits on work, against `CLAUDE.md`'s "The operator never waits on work that does not need them". Work left: none. Departure: from that rule.
 - **C: in Bitwarden, fetched per run.** What gets built: `rl-verify` runs `bw get` per run. Cost: about 2 agent hours. Risk: Bitwarden must be unlocked in the agents' session, which exposes every item, not one key. Work left: none. Departure: from "Never let a secret pass through a session".
 
-**Recommendation: A.** It meets IA-5 d and f with a runbook and named rotation events, and g and h by keeping the key out of every agent's session and off command lines, with the provider-side limit bounding the harm that the same-user exposure leaves. B puts the operator's hands on every batch, and C opens the whole vault.
+### Recommendation: A, the GNOME keyring with a provider-side limit
 
-### Decision 4 of 10: the data the provider may see
+**Why:**
+
+- IA-5 d asks for procedures "for revoking authenticators" and f for refreshing them at defined events: A brings a revocation runbook and named rotation events (yearly, and at once on a suspected leak).
+- IA-5 g and h ask that authenticator content be protected: the key stays out of every agent's session and off command lines, and OpenAI's page says to set the key "only for the Codex invocation that needs it", which the child-only environment does.
+- The stated fact that agents run as the same Unix user makes the wrapper defense in depth; the provider-side limit and decision 8's stop bound what a leak can cost.
+
+**Why not the others:**
+
+- **B, a sign-in per batch:** it puts the operator's hands on every batch, against `CLAUDE.md`'s "The operator never waits on work that does not need them", and the live sign-in is as reachable while it lasts.
+- **C, Bitwarden per run:** it needs the vault unlocked in the agents' session, which exposes every item, against "Never let a secret pass through a session".
+
+### Decision 4 of 12: which repositories `rl-verify` may send to a provider
 
 Pending the operator (category 1: what is sent to a third party). Estimate: the operator's 5 minutes; unblocks the policy's repository list.
 
-**The problem:** a provider receives unmerged diffs and, with `--pr`, pull request bodies. Four of the five working repositories are public, so their content becomes public once merged. `russetleaf-llm-summarizer` is private, and `russetleaf-agent-state` and `russetleaf-onprem-jobs` hold Internal information. Individual plans of some providers may train on what they receive unless the account opts out.
+**The problem:** a provider receives unmerged diffs and, with `--pr`, pull request bodies. Four of the five working repositories are public, so their content becomes public once merged. `russetleaf-llm-summarizer` is private, and `russetleaf-agent-state` and `russetleaf-onprem-jobs` hold Internal information. This decision sets only which repositories `rl-verify` may send from. Whether a provider may train on what it receives, and how long it may keep it, are the provider evaluation's decisions 2 and 3 (pull request #1159), which every provider passes before `rl-verify` calls it; the passages below on training show why the repository list matters while those rules are pending.
 
 **The standard:**
 
@@ -257,17 +303,28 @@ Pending the operator (category 1: what is sent to a third party). Estimate: the 
 
 **Options:**
 
-- **A: the four public repositories only; never the private ones.** What gets built: the policy's repository list, which `rl-verify` checks before any run (a run in another clone is refused). Cost: included; $0. Risk: unmerged public content reaches the provider before it is public; the private repository gets no second verifier. Work left: B, once a provider with no-training terms in its agreement is chosen. Departure: none.
-- **B: the public repositories and `russetleaf-llm-summarizer`, on a provider whose agreement excludes training; never `russetleaf-agent-state` or `russetleaf-onprem-jobs`.** What gets built: as A, with the private repository added only for providers the evaluation records as excluding training in their terms, not in a setting. Cost: included; $0. Risk: Internal content of one repository at a supplier, retained as its terms allow ("for up to 30 days" for OpenAI's API, research section 2). Work left: the security policy's Internal row names the provider. Departure: none, once the policy's Internal row is updated.
-- **C: every repository, the agent-state repository included.** What gets built: no repository list. Cost: $0. Risk: session state and Internal information at a third party, on terms the project controls only by settings. Work left: none. Departure: from the security policy's handling of Internal information.
+- **A: the four public repositories only; never the private ones.** What gets built: the policy's repository list, which `rl-verify` checks before any run (a run in another clone is refused). Cost: included; $0. Risk: unmerged public content reaches the provider before it is public; the private repository gets no second verifier. Work left: B, as a later brief once a provider has passed the provider evaluation's decisions 2 and 3 and the pilot has shown the reviews' value. Departure: none.
+- **B: the public repositories and `russetleaf-llm-summarizer`; never `russetleaf-agent-state` or `russetleaf-onprem-jobs`.** What gets built: as A, with the private repository on the list. Cost: included; $0. Risk: Internal content of one repository at a supplier, under whatever training and retention rules the provider evaluation's decisions 2 and 3 accept (such as OpenAI's API, whose inputs are kept "for up to 30 days", research section 2). Work left: the security policy's Internal row names the provider. Departure: none, once the policy's Internal row is updated.
+- **C: every repository, the agent-state repository included.** What gets built: no repository list. Cost: $0. Risk: session state and Internal information at a third party; a prompt injection or a provider's change of terms reaches the project's working notes, not only code. Work left: none. Departure: from the security policy's handling of Internal information ("Not published; shared only with the services that need it"), since the agent-state repository holds no code a verifier needs.
 
-**Recommendation: A for the pilot, B after it.** SA-9 and GV.SC-05 ask that the provider's obligations be in the agreement; OWASP LLM03 warns that terms change and opt-outs move. Public content bounds the harm if a provider's terms or settings fail, which A keeps for the month the pilot measures the value. B is the right next step for the private repository once the evaluation records no-training terms; the agent-state repository has no code to review and stays out in every option but C.
+### Recommendation: A, the four public repositories only
 
-### Decision 5 of 10: the first provider for the pilot
+**Why:**
+
+- OWASP LLM03 warns that "Unclear T&Cs and data privacy policies of the model operators lead to the application’s sensitive data being used", and that an operator can change its terms to require an opt-out: sending only content that becomes public on merge bounds the harm if a provider's terms or settings fail, whatever the provider evaluation's decisions 2 and 3 settle.
+- SA-9 and GV.SC-05 ask that providers meet the organization's requirements through their agreements: until those requirements are set (pull request #1159), A sends nothing the security policy classes Internal.
+- NIST AI 600-1 GV-6.1-007 asks for an inventory of "third-party entities with access to organizational content": A keeps that list to one provider and public content for the pilot.
+
+**Why not the others:**
+
+- **B, the public repositories and `russetleaf-llm-summarizer`:** it is the work left for later, a later brief once a provider has passed the evaluation's training and retention rules and the pilot has shown the value.
+- **C, every repository:** it sends the agent-state repository's working notes, which hold no code to review, against the security policy's "shared only with the services that need it".
+
+### Decision 5 of 12: the first provider for the pilot
 
 Pending the operator (category 4: money and a new supplier). Estimate: the operator's 5 minutes, then the provider evaluation (about 1 agent hour) and the key's creation; unblocks the pilot.
 
-**The problem:** the pilot needs one provider to start with. It should be a different family from the Claude writer (the research notes Anthropic "would be the same family as the writer"), its terms should allow scripted use, its data terms should meet decision 4, and its usage should be readable per run for the meter.
+**The problem:** the pilot needs one provider to start with. The provider evaluation (pull request #1159) sets the rules it must meet, still pending there: a different family from the Claude writer (its decision 5), training and retention (its decisions 2 and 3), a closed model only with a tested open-weight fallback (its decision 4), and usage readable per run (its decision 6). This decision picks, among candidates the research found, the one to put through that evaluation first.
 
 **The standard:**
 
@@ -275,16 +332,29 @@ Pending the operator (category 4: money and a new supplier). Estimate: the opera
 - NIST SP 800-53 Rev. 5, SR-6 ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/sr/sr-6/)): "Assess and review the supply chain-related risks associated with suppliers or contractors" "and the system, system component, or system service they provide" "[Assignment: organization-defined frequency]."
 - OWASP, [LLM03:2025](https://genai.owasp.org/llmrisk/llm032025-supply-chain/): "Regularly review and audit supplier Security and Access, ensuring no changes in their security posture or T&Cs."
 - The vendors, as read by the research: OpenAI, "API keys are still the recommended default for automation." ([auth](https://learn.chatgpt.com/docs/auth)); Kiro's FAQ permits "automation in software development (ex: reviews during CI/CD)" through its own clients ([Kiro pricing](https://kiro.dev/pricing)).
+- Prices, read on 2027-01-01: OpenAI's API, per 1M tokens at the standard tier, `gpt-6.2-sol` $2.00 input, $0.10 cached input and $10.00 output, and `gpt-5.3-codex` $1.75 input, $0.175 cached input and $14.00 output ([OpenAI API pricing](https://developers.openai.com/api/docs/pricing); `openai.com/api/pricing` now shows only the ChatGPT plans); ChatGPT Plus "$20" a month, with "Expanded access to Codex on desktop, web, and mobile." ([ChatGPT pricing](https://chatgpt.com/pricing)); Kiro Pro+ $40 a month for 2,000 credits, with add-on credits at "$0.04/credit" (the provider evaluation's Kiro example, from [Kiro pricing](https://kiro.dev/pricing)).
+- Data terms, read on 2027-01-01: OpenAI, "By default, we don’t use inputs or outputs from ChatGPT Business, ChatGPT Enterprise, ChatGPT Edu, or our API" and "When you use our services for individuals (Free, Plus, Pro), we may use your content to train our models." ([OpenAI](https://help.openai.com/en/articles/5722486-how-your-data-is-used-to-improve-model-performance)); Kiro, "We may use certain content from Kiro Free Tier and Kiro individual subscribers for service improvement.", with no general retention of individual subscribers' content found ([Kiro data protection](https://kiro.dev/docs/privacy-and-security/data-protection)).
 
 **Options:**
 
-- **A: OpenAI with an API key, through the `codex` adapter and the HTTP adapter.** What gets built: one API key (decision 3); the `codex` adapter with `--output-schema`, and the HTTP adapter's two engines against the same API, so the pilot compares the adapters on one supplier. Cost: usage-based, bounded by decision 8's cap; the price per token is read from OpenAI's price list in the provider evaluation (not read for this spec). Risk: a new supplier; API inputs kept "for up to 30 days"; no dollar figure per run, so the cost is computed from tokens. Work left: a supplier register row; an [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md) exception for the hosted model (the Codex CLI itself is Apache-2.0). Departure: none.
-- **B: Kiro on an individual plan, through the `kiro` adapter.** What gets built: the Kiro adapter in text mode; the opt-out set and checked before every run. Cost: a fixed plan; the Kiro proposal recorded Pro+ at $40 a month for 2,000 credits. Risk: content may be used for training unless opted out, and whether an API-key run honors the opt-out was not documented (the Kiro proposal); the answer has no schema; the HTTP engines go untested in the pilot. Work left: an [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md) exception (a proprietary CLI). Departure: none, if the opt-out test passes.
-- **C: Codex with a ChatGPT Plus sign-in.** What gets built: the `codex` adapter on a plan sign-in. Cost: a fixed plan (the price was not read for this spec). Risk: "we may use your content to train our models" unless opted out; the plan's allowance is shared with interactive use and its weekly limits, and whether `codex exec` counts the same is not stated, so the meter cannot read it; the page warns against ChatGPT-managed sign-in for public repositories (research, section 2). Work left: as A. Departure: none.
+- **A: OpenAI with an API key, through the `codex` adapter and the HTTP adapter.** What gets built: one API key (decision 3); the `codex` adapter with `--output-schema`, and the HTTP adapter's two engines against the same API, so the pilot compares the adapters on one supplier. Cost: about 5 agent hours for the two adapters (in decision 1's estimate); money usage-based at the prices above (such as $2.00 per 1M input tokens and $10.00 per 1M output tokens on `gpt-6.2-sol`), never more than decision 8's share, since the cost per run is measured only in the pilot's first week. Risk: a new supplier; API inputs kept "for up to 30 days"; no dollar figure per run, so the cost is computed from tokens. Work left: a supplier register row; an [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md) exception for the hosted model (the Codex CLI itself is Apache-2.0). Departure: none.
+- **B: Kiro on an individual plan, through the `kiro` adapter.** What gets built: the Kiro adapter in text mode; the opt-out set and checked before every run. Cost: about 2 agent hours for the adapter, plus decision 11's confinement; $40 a month for Pro+ (2,000 credits), with add-on credits at $0.04 each up to the share. Risk: content may be used for training unless opted out, and whether an API-key run honors the opt-out was not documented (the Kiro proposal); general retention not found, so it departs the provider evaluation's decision 3 under its option A; the answer has no schema; the reading tools reach outside the clone (decision 11); the HTTP engines go untested in the pilot. Work left: an [ADR 1053](../../phase-1-russetleaf-dev/adr/1053-open-source-tools-by-default.md) exception (a proprietary CLI). Departure: none, if the opt-out test passes.
+- **C: Codex with a ChatGPT Plus sign-in.** What gets built: the `codex` adapter on a plan sign-in. Cost: about 2 agent hours; $20 a month, fixed. Risk: "we may use your content to train our models" unless opted out, so it meets the provider evaluation's decision 2 only under its option B (a setting), never A; the plan's allowance is shared with the operator's interactive use and its weekly limits, and whether `codex exec` counts the same is not stated, so the meter cannot read the allowance; a sign-in in place of a key changes decision 3's answer; the page warns against ChatGPT-managed sign-in for public repositories (research, section 2); the HTTP engines go untested. Work left: as A. Departure: none.
 
-**Recommendation: A.** GV.SC-06 asks for due diligence before the relationship, and SA-9 and GV.SC-05 (decision 4) prefer obligations in the agreement: OpenAI's API excludes training by default in its terms, where B and C rest on an opt-out setting. A is also the only option that exercises both adapter kinds and both HTTP engines in one month, which decision 1's comparison needs, and its tokens per run are readable for the meter. Kiro stays available as a later month through its adapter, once its opt-out test passes.
+### Recommendation: A, OpenAI with an API key
 
-### Decision 6 of 10: how the HTTP adapter reaches a provider before Phase 2's LiteLLM exists
+**Why:**
+
+- OpenAI's data page says "By default, we don’t use inputs or outputs from ... our API" for training: A meets the provider evaluation's decision 2 under either of its options, a contract (A) or a setting (B), where Kiro's individual plan and ChatGPT Plus rest on a setting and meet it only under option B, and Kiro's retention was not found at all.
+- GV.SC-06 asks for "Planning and due diligence ... before entering into formal supplier" relationships: A's per-token prices are published, so the pilot's cost follows from its measured tokens, and decision 8's share bounds it from the first run.
+- The stated fact that A is the only option that exercises both adapter kinds and both HTTP engines in one month, which decision 1's comparison needs, with tokens per run readable for the meter (the provider evaluation's decision 6).
+
+**Why not the others:**
+
+- **B, Kiro on an individual plan:** its training rule rests on a setting, its retention was not found, and its reading tools reach outside the clone until decision 11 is answered; it stays available as a later month.
+- **C, Codex with ChatGPT Plus:** it trains unless opted out, and its allowance is shared with interactive use, so the meter cannot read what the verifier spent.
+
+### Decision 6 of 12: how the HTTP adapter reaches a provider before Phase 2's LiteLLM exists
 
 Pending the operator (category 1: a component that would hold the provider's key, whose releases were compromised twice in 2026; category 5: it moves part of Phase 2 step 2.2's intake earlier). Estimate: the operator's 5 minutes; unblocks the HTTP adapter (about 2 agent hours).
 
@@ -303,13 +373,24 @@ Pending the operator (category 1: a component that would hold the provider's key
 - **B: run the LiteLLM proxy on the workstation now.** What gets built: the proxy in a container pinned by digest, with its Postgres database for virtual keys and budgets; one virtual key with `max_budget` and `budget_duration`. Cost: about 4 more agent hours; $0. Risk: brings forward the intake the supplier register leaves pending, onto the machine that holds every key; one more service to update. Work left: moving to the cluster at step 2.2. Departure: from the Phase 2 plan's order (step 2.2), needing an Update there.
 - **C: no HTTP adapter until step 2.2; the `codex` adapter only.** What gets built: the `codex` adapter alone. Cost: about 2 fewer agent hours. Risk: decision 1's engine comparison and PR-Agent's trial wait for Phase 2. Work left: the HTTP adapter at step 2.2. Departure: none.
 
-**Recommendation: A.** SR-6 and AI 600-1's risk 12 ask that upstream components be assessed before they are integrated; A keeps the LiteLLM proxy, which would hold keys, behind the intake decision the supplier register already has pending, while the OpenAI-compatible URL keeps the switch to LiteLLM a one-line change. B's gateway cap is worth having, and is the right answer at step 2.2.
+### Recommendation: A, direct to the vendor until step 2.2
 
-### Decision 7 of 10: the scope policy's default tier
+**Why:**
+
+- SR-6 asks that "the supply chain-related risks associated with suppliers" be assessed, and AI 600-1's risk 12 names "improper supplier vetting": A keeps the LiteLLM proxy, which would hold keys, behind the intake decision the supplier register already has pending.
+- The stated fact that the adapter takes one OpenAI-compatible base URL keeps the move to LiteLLM at step 2.2 a one-line change, and the same URL reaches the local llama.cpp fallback.
+- LiteLLM's `max_budget` would add a gateway-side cap; until then decision 3's provider-side limit and decision 8's stop carry the budget, as the FinOps quote under decision 8 asks.
+
+**Why not the others:**
+
+- **B, the LiteLLM proxy on the workstation now:** it brings forward an intake the supplier register leaves pending, onto the machine that holds every key; its cap is the right answer at step 2.2.
+- **C, no HTTP adapter until step 2.2:** it leaves decision 1's engine comparison and the open-weight fallback the provider evaluation's decision 4 asks for untested until Phase 2.
+
+### Decision 7 of 12: the scope policy's default tier
 
 Pending the operator (category 4: money; category 5: scope). Estimate: the operator's 5 minutes; unblocks the policy file.
 
-**The problem:** the tier decides which changes are reviewed (the table under Approach). `russetleaf-docs` alone received 852 commits on `main` in the seven days to 2027-01-01 (the Kiro proposal's measurement), so `full` means thousands of runs a month, and `small` reviews only production changes.
+**The problem:** the tier decides which changes are reviewed (the table under Approach). The provider evaluation's projection method (pull request #1159) counted 1,144 merged pull requests on `main` in December 2026 across `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress` (370 in November): 135 touching workflows, OpenTofu or Kubernetes manifests, 256 other code, and 753 Markdown only. This spec's tiers map onto those counts only roughly: `small` reviews production changes, near the 135; `standard` adds code, specs and procedures, so more than 391, since specs and procedures are among the 753 Markdown-only pull requests; `full` reviews all 1,144.
 
 **The standard:**
 
@@ -318,33 +399,56 @@ Pending the operator (category 4: money; category 5: scope). Estimate: the opera
 
 **Options:**
 
-- **A: `standard`: production changes, code, specs and procedures; documentation prose skipped.** Cost: included in the build; spend bounded by decision 8, probably a fraction of all pull requests (unmeasured). Risk: prose-only documentation changes get no second verifier (they keep Vale, the style and link checks, and the reviewer). Work left: widen after the pilot. Departure: none.
-- **B: `small`: production changes only.** Cost: the least spend. Risk: specs and decision briefs, which carry the quoted standards and the operator's decisions, are not reviewed. Work left: widen after the pilot. Departure: none.
-- **C: `full`: every change.** Cost: the most spend; likely to reach decision 8's cap early in the month, after which nothing is reviewed. Risk: the cap turns coverage into first come, first served. Work left: none. Departure: none.
+- **A: `standard`: production changes, code, specs and procedures; documentation prose skipped.** Cost: included in the build; more than 391 runs a month on December's volume, spend bounded by decision 8's share. Risk: prose-only documentation changes get no second verifier (they keep Vale, the style and link checks, and the reviewer). Work left: widen after the pilot. Departure: none.
+- **B: `small`: production changes only.** Cost: the least spend, about 135 runs a month on December's volume. Risk: specs and decision briefs, which carry the quoted standards and the operator's decisions, are not reviewed. Work left: widen after the pilot. Departure: none.
+- **C: `full`: every change.** Cost: the most spend, 1,144 runs a month on December's volume; likely to reach decision 8's share early in the month, after which nothing is reviewed. Risk: the share turns coverage into first come, first served. Work left: none. Departure: none.
 
-**Recommendation: A.** PW.7.1 leaves the choice to the organization's policy, which the tier is; specs and procedures are where an error reaches the operator's decisions and hands, so a policy that reviews production alone (B) skips the kinds of change a second family most helps with. C spends the cap on prose the existing checks already cover.
+### Recommendation: A, `standard`
 
-### Decision 8 of 10: the monthly budget cap and the stop at the cap
+**Why:**
+
+- PW.7.1 leaves the choice of review "as defined by the organization", and its example says to follow "the organization’s policies or guidelines for when code review should be performed": the tier is that policy.
+- PW.7.2 asks that discovered issues be recorded and triaged: specs and procedures carry the quoted standards and the operator's decisions and hands, where an error costs most, and `standard` reviews them.
+- The stated volume (753 of December's 1,144 pull requests were Markdown only) shows that `full` spends most of the share on prose that Vale, the style and link checks and the reviewer already cover.
+
+**Why not the others:**
+
+- **B, `small`:** it skips the specs and decision briefs, the kinds of change a second family most helps with.
+- **C, `full`:** it spends the share on documentation prose and leaves late-month production changes unreviewed once the share is spent.
+
+### Decision 8 of 12: the verifier's share of the AI supplier ceiling, and how its stop works
 
 Pending the operator (category 4: money). Estimate: the operator's 5 minutes; unblocks the meter and the stop.
 
-**The problem:** usage-based providers have no plan ceiling, so the cap is the project's. The cost per review is unmeasured until the pilot's first week. The operator accepted $40 for one month of a Kiro pilot before that design was set aside.
+**The problem:** the provider evaluation's decision 1 (pull request #1159) sets one monthly ceiling for every AI supplier the project adds, and recommends $20 a month there; the amount is that decision's, not this one's. Usage-based providers have no plan ceiling, so `rl-verify` needs its own share of that ceiling to meter against, and a stop that holds whatever the amount. The cost per review is unmeasured until the pilot's first week. The stop mechanics are the same in every option: a notice in `open-items.md` at 80% of the share, new runs refused at 90% on the ledger's reading, and only the operator raises the share.
 
 **The standard:**
 
 - FinOps Foundation, FinOps Framework, [Budgeting capability](https://www.finops.org/framework/capabilities/budgeting/): "Live execution thresholds are enforced against the budget; spend approaching a budget line triggers a defined response" "such as an alert, approval gate, or throttle, before the overage happens."; and "Being unfavorable to budget requires action as soon as it is detected."
 - LiteLLM, [key budgets](https://docs.litellm.ai/docs/proxy/key_budgets): "Once `spend` reaches `max_budget`, the key's requests fail until the budget resets or someone raises it".
 - The project: `CLAUDE.md`, a stop "when a window's reading calls for the stop (never a projection)"; the recurring costs rule in `AGENTS.md` (the design's cost table and the overview's monthly total change with the decision).
+- No industry standard found that sets an amount; sources searched: the FinOps Framework's Budgeting capability, NIST SP 800-53 Rev. 5 (SA-9), NIST CSF 2.0 GV.SC. The amount of the ceiling is the provider evaluation's decision 1.
 
 **Options:**
 
-- **A: $40 a month; a notice at 80% or 10 points ahead of the month's straight line; new runs stop at 90% on the ledger's reading; only the operator raises the cap.** What gets built: the meter, the `Pace:` segment, the notice in `open-items.md`, the stop, and the provider-side limit at $40 where the provider allows one. Cost: included in the build; at most $40 a month (about $480 a year). Risk: reviews stop near the month's end if usage runs high; the ledger's computed cost can differ from the bill (reconciled monthly). Work left: resize from the pilot's measured cost per review. Departure: none.
-- **B: $100 a month, same notices and stop.** Cost: at most $100 a month. Risk: paying headroom for an unmeasured need. Work left: as A. Departure: none.
-- **C: $20 a month, same notices and stop.** Cost: at most $20 a month. Risk: the pilot may stop before it has enough runs to compare engines. Work left: as A. Departure: none.
+- **A: the whole ceiling while `rl-verify` is the only AI supplier added under it.** What gets built: the meter against the ceiling's amount, the `Pace:` segment, the notice at 80%, the stop at 90%, and the provider-side limit set to the same amount where the provider allows one; the brief that adds a second supplier under the ceiling splits it. Cost: included in the build (about 3 agent hours); at most the ceiling a month ($20, about $240 a year, if the provider evaluation's decision 1 is answered as recommended). Risk: reviews stop near the month's end if usage runs high; the ledger's computed cost can differ from the bill (reconciled monthly). Work left: the split, when a second supplier is added. Departure: none.
+- **B: half of the ceiling, the rest held for other AI suppliers.** What gets built: as A, against half the amount. Cost: as A; at most half the ceiling a month ($10 at a $20 ceiling). Risk: the pilot may stop before it has enough runs to compare engines, while the held half has no supplier to use it. Work left: as A. Departure: none.
+- **C: no share of its own; the stop at the ceiling's total across every AI supplier.** What gets built: a meter that sums every supplier's spend, which needs each other supplier's usage read by a program. Cost: about 2 more agent hours; at most the ceiling a month. Risk: one supplier's use stops another's without a decision; a supplier whose use cannot be read makes the total unknown. Work left: the readers for each supplier. Departure: none.
 
-**Recommendation: A.** The FinOps Budgeting capability asks for a defined response before the overage: the notice is the alert, the operator's raise is the approval gate, and the stop at 90% of a reading is the throttle, with room for the delay between a run and its reading. $40 is the month's spend the operator already accepted for a pilot, and the first week's measured cost per review settles the second month.
+### Recommendation: A, the whole ceiling while `rl-verify` is the only supplier under it
 
-### Decision 9 of 10: whether the verifier's findings are published
+**Why:**
+
+- The FinOps Budgeting capability asks that "spend approaching a budget line triggers a defined response" such as "an alert, approval gate, or throttle, before the overage happens": the 80% notice is the alert, the operator's raise is the approval gate, and the stop at 90% of a reading is the throttle, with room for the delay between a run and its reading.
+- "Being unfavorable to budget requires action as soon as it is detected.": the stop acts on the ledger's reading before each run, never on a projection, as `CLAUDE.md` does for Claude's usage.
+- No industry standard sets an amount, so the amount stays where the provider evaluation's decision 1 puts it, and A spends no part of it on a split that has no second supplier yet.
+
+**Why not the others:**
+
+- **B, half of the ceiling:** it holds money for suppliers that do not exist while the pilot may run out of runs.
+- **C, the ceiling's total across suppliers:** it lets one supplier's use stop another's without a decision, and needs a usage reader for every supplier.
+
+### Decision 9 of 12: whether the verifier's findings are published
 
 Pending the operator (category 1: what is published). Estimate: the operator's 5 minutes; unblocks the output path (and the SARIF converter, about 1 agent hour, only for C).
 
@@ -353,7 +457,7 @@ Pending the operator (category 1: what is published). Estimate: the operator's 5
 **The standard:**
 
 - NIST SP 800-218, PW.7.2 ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf)): "record and triage all discovered issues and recommended remediations in the development team’s workflow or issue tracking system."
-- GitHub, [uploading a SARIF file](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/uploading-a-sarif-file-to-github): "You can upload SARIF files generated outside GitHub and see code scanning alerts from third-party tools in your repository."; "For private and internal repositories, code scanning is available when GitHub Code Security features are enabled." The page read does not say who can see the alerts on a public repository; that is checked before C is built.
+- GitHub, [uploading a SARIF file](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/uploading-a-sarif-file-to-github): "You can upload SARIF files generated outside GitHub and see code scanning alerts from third-party tools in your repository."; "For private and internal repositories, code scanning is available when GitHub Code Security features are enabled for the repository." The page read does not say who can see the alerts on a public repository; that is checked before C is built.
 - The project's [security policy](../../security/policy.md#information-classification): Public content is "Reviewed before publishing; free of anything internal or secret".
 
 **Options:**
@@ -362,31 +466,117 @@ Pending the operator (category 1: what is published). Estimate: the operator's 5
 - **B: a comment on the pull request, with security findings held back until fixed.** What gets built: `rl-agent-gh pr comment` with the non-security findings; security findings local, as in A. Cost: about 1 agent hour; $0. Risk: unreviewed model output published on public repositories, against the policy's "Reviewed before publishing"; the line between security and other findings is the model's own category. Work left: none. Departure: from the security policy's review before publishing, unless the operator reviews each comment.
 - **C: SARIF to code scanning.** What gets built: the converter, and the upload, which needs `upload-sarif` in a workflow (so decision 2's B) or the REST upload with a token holding code scanning write. Cost: about 3 agent hours, plus a new App permission; $0 on public repositories. Risk: as B, with alerts persisting in the Security tab; a new permission (category 1). Work left: none. Departure: as B.
 
-**Recommendation: A.** PW.7.2 asks that issues be recorded and triaged in the team's workflow, which `open-items.md` and the briefs are; the security policy asks that public content be reviewed before it is published, which an automatic comment or alert is not. The pilot's tally of right and wrong findings is the evidence for revisiting B or C.
+### Recommendation: A, local only
 
-### Decision 10 of 10: the naming rule for installed workstation commands and their keyring items
+**Why:**
+
+- PW.7.2 asks to "record and triage all discovered issues and recommended remediations in the development team’s workflow or issue tracking system": `open-items.md`, the agents' reports and the briefs are that workflow.
+- The security policy says Public content is "Reviewed before publishing; free of anything internal or secret": an automatic comment or alert on a public repository is published unreviewed.
+- The stated fact that the pilot exists to measure how often findings are wrong: its tally is the evidence for revisiting B or C.
+
+**Why not the others:**
+
+- **B, a comment on the pull request:** it publishes unreviewed model output, and the line between security and other findings is the model's own category.
+- **C, SARIF to code scanning:** it publishes as B does, keeps the alerts in the Security tab, and needs a new App permission or an Actions workflow.
+
+### Decision 10 of 12: the naming rule for installed workstation commands and their keyring items
 
 Pending the operator (the naming standard has no rule for these; `AGENTS.md`: "where it has no rule, propose one and ask the operator"). Estimate: the operator's 2 minutes; unblocks the installer's names.
 
 **The problem:** `rl-agent-push` and `rl-agent-gh` are installed commands, and `GitHub russetleaf-agent-push - app private key` is a keyring item, but the [naming standard](../../standards/naming.md#the-workstation) states no rule for either. This spec needs a command name and a keyring item for each provider's key.
 
-**The standard:** No industry standard found; sources searched: the project's [naming standard](../../standards/naming.md) and [ADR 1065](../../phase-1-russetleaf-dev/adr/1065-naming-standard.md), and the [agent push credential spec](agent-push-credential.md) and [agent merge gate spec](agent-merge-gate.md), which name `rl-agent-push`, `rl-agent-gh` and the keyring item without a rule. The naming standard's own general rule: "a name's scope follows the project code, `rl-<scope>-<purpose>[-<detail>]`".
+**The standard:** No industry standard found; sources searched: the project's [naming standard](../../standards/naming.md) and [ADR 1065](../../phase-1-russetleaf-dev/adr/1065-naming-standard.md), and the [agent push credential spec](agent-push-credential.md) and [agent merge gate spec](agent-merge-gate.md), which name `rl-agent-push`, `rl-agent-gh` and the keyring item without a rule. The naming standard's own general rule, in full: "a name's scope follows the project code, `rl-<scope>-<purpose>[-<detail>]`, as in [ADR 1041](../../phase-1-russetleaf-dev/adr/1041-naming-convention.md)'s `rl-onprem-cp01`. The scope is a site code for anything that belongs to one site, even while only one site exists and even inside a container that belongs to that site; names for things that serve the whole organization carry no site." Its workstation section already names systemd user units `rl-<purpose>.service` and second user accounts `rl-<role>`, with no scope.
 
 **Options:**
 
 - **A: commands `rl-<purpose>`; keyring items `<service> <name> - <what it holds>`.** What gets built: a rule in the naming standard's "The workstation" section covering `rl-agent-push`, `rl-agent-gh` and `rl-verify`, and the keyring items `OpenAI rl-verify - api key` (or the chosen provider's name), following the existing item. Cost: about 0.5 agent hours; $0. Risk: none found. Work left: none. Departure: none.
 - **B: commands `rl-workstation-<purpose>`, with the scope the general rule asks for.** What gets built: the rule, and the two existing commands renamed (`rl-workstation-agent-push`, `rl-workstation-agent-gh`), with their installer, guard hook rules, documents and tests. Cost: about 3 agent hours; $0. Risk: renaming two commands the hooks and rulesets' documents name. Work left: none. Departure: none.
 
-**Recommendation: A.** It records the pattern the two installed commands already follow, where B renames working controls for no security or operational gain; workstation commands serve the whole organization, which the general rule writes with no site.
+### Recommendation: A, commands `rl-<purpose>`
+
+**Why:**
+
+- The naming standard's rule says the scope "is a site code for anything that belongs to one site" and that "names for things that serve the whole organization carry no site": an installed workstation command belongs to no site and serves the whole organization, so `<scope>` has nothing to hold and is dropped, as in `rl-<purpose>`.
+- The same standard's workstation section already names systemd user units `rl-<purpose>.service` and second accounts `rl-<role>` with no scope, so A extends a rule the standard already applies on the workstation.
+- The stated fact that `rl-agent-push` and `rl-agent-gh` already follow A, so the rule records them rather than changing them.
+
+**Why not the others:**
+
+- **B, `rl-workstation-<purpose>`:** "workstation" is not a site code in the standard, and B renames two working controls that hooks and documents name, for no security or operational gain.
+
+### Decision 11 of 12: how far the Kiro adapter's reading tools may reach
+
+Pending the operator (category 1: a trust boundary, and what is sent to a third party). Estimate: the operator's 5 minutes; unblocks the Kiro adapter (about 2 agent hours for A), needed only if a Kiro month is chosen (decision 5).
+
+**The problem:** the Kiro adapter runs `kiro-cli` headless with only reading tools trusted. Kiro's page says "A trusted tool runs on any path it would ask about, outside the workspace too.", so a trusted `read_file` can read any file the agents' Unix user can, such as the files of the GNOME keyring, `~/.aws` and the SSH configuration. The diff is untrusted: a prompt injection in it could ask the model to read such a file and send its content to Kiro, inside a request the provider keeps. `--sandbox` is "Require the local command sandbox and exit if protection cannot start."; the page does not say that it limits the reading tools' paths.
+
+**The standard:**
+
+- OWASP, [LLM01 Prompt Injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/): "Indirect prompt injections occur when an LLM accepts input from external sources, such as websites or files."; "Restrict the model’s access privileges to the minimum necessary for its intended operations."
+- NIST SP 800-53 Rev. 5, AC-6 Least Privilege ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-6/)): "Employ the principle of least privilege, allowing only authorized accesses for users (or processes acting on behalf of users)" (the control goes on: that are necessary to accomplish assigned tasks).
+- Kiro, [headless mode](https://kiro.dev/docs/cli/headless): "A trusted tool runs on any path it would ask about, outside the workspace too."; `--trust-tools` takes "a comma-separated list of tool IDs"; `--sandbox`, "Require the local command sandbox and exit if protection cannot start."
+- Comparable production systems: `codex exec` documents "By default, `codex exec` runs in a read-only sandbox." ([non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)), a limit on writes; which paths its reads reach was not found either, and the build checks it for the `codex` adapter.
+
+**Options:**
+
+- **A: run `kiro-cli` inside a confinement that sees only the clone.** What gets built: the adapter starts `kiro-cli` with `bubblewrap` (or a rootless container), a new empty home directory, the clone mounted read-only, the Kiro key passed in its environment alone, and no other part of the operator's home; a test that a read of a file outside the clone fails. Cost: about 2 agent hours; $0. Risk: Kiro may need files the confinement hides (its own settings and login), found in the build. Work left: a supplier register note that the confinement is a project control, not Kiro's. Departure: none.
+- **B: accept the reach, with read-only tools and `--sandbox`, as a controlled deviation.** What gets built: the adapter as written, recorded as a controlled deviation (the requirement: Kiro's reading tools; its only use: `rl-verify`; its controls: read-only tools, `--sandbox`, `gitleaks` on the diff). Cost: none beyond the adapter; $0. Risk: a prompt injection can send any file the user can read to Kiro, credential caches included; `gitleaks` scans the diff, not what the model reads. Work left: A, if a leak is suspected. Departure: from AC-6 and LLM01's least privilege.
+- **C: no Kiro adapter until Kiro documents a path limit for reading tools.** What gets built: nothing for Kiro now. Cost: saves about 2 agent hours; $0. Risk: the operator's "Kiro one month" waits on Kiro's documentation. Work left: A or the documented limit, when a Kiro month is chosen. Departure: none.
+
+### Recommendation: A, a confinement that sees only the clone
+
+**Why:**
+
+- Kiro's own page says a trusted tool "runs on any path it would ask about, outside the workspace too", so the reading tools alone do not meet LLM01's "minimum necessary for its intended operations"; a review needs the clone and nothing else.
+- AC-6 asks for "only authorized accesses ... (or processes acting on behalf of users)": the confinement makes the clone the only thing the process can read, whatever the model is asked to do.
+- The stated fact that `--sandbox` is documented as a command sandbox, not a path limit on reading tools, so it cannot be counted on for this.
+
+**Why not the others:**
+
+- **B, accept the reach:** a prompt injection in a public pull request could send credential files to a third party, a departure from least privilege with no control that covers what the model reads.
+- **C, no Kiro adapter:** it keeps the risk out, but holds back the Kiro month the operator named for a limit A provides at about 2 hours.
+
+### Decision 12 of 12: where `rl-verify` reads its policy file from
+
+Pending the operator (category 1: a control over what judges a change). Estimate: the operator's 5 minutes; unblocks the policy reader (in decision 1's estimate).
+
+**The problem:** the policy file, `tools/rl_verify/policy.toml`, sets the tier, the provider, the model and the verifier's share. If `rl-verify` read it from the branch under review, a change could lower its own tier or point at another provider. The merge gate faced the same question for its own tools, and its decision 18 (answered B, 2026-12-30) checks them out from the base branch on `russetleaf-docs`' own pull requests, "so a pull request that edits `tools/check_merge_gate.py` is judged by the copy already reviewed onto `main`" ([agent merge gate spec](agent-merge-gate.md)). That answer covers only the gate's own tools, not a policy file under `/tools/`, so the choice for `rl-verify` is the operator's. A change to the file is a production change under either copy, since `/tools/` is on `russetleaf-docs`' merge-gate list.
+
+**The standard:**
+
+- NIST SP 800-53 Rev. 5, CM-5 Access Restrictions for Change ([csf.tools](https://csf.tools/reference/nist-sp-800-53/r5/cm/cm-5/)): "Define, document, approve, and enforce physical and logical access restrictions associated with changes to the system."
+- OWASP, [LLM01 Prompt Injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/): "Restrict the model’s access privileges to the minimum necessary for its intended operations."
+- The project's precedent: decision 18 of the [agent merge gate spec](agent-merge-gate.md) (base branch for the gate's tools) and its decision 6 (the paths list "read from the base branch"); `rl-agent-gh` loads its modules "only from the installed folder `~/.local/lib/rl-agent-gh`" (the same spec, Approach).
+
+**Options:**
+
+- **A: from the base branch of the change under review.** What gets built: `git show <base>:tools/rl_verify/policy.toml`, as the paths list is read; the file held in `russetleaf-docs` and read from that repository's `main` for changes in the other repositories. Cost: included; $0. Risk: a run in another repository needs a current `russetleaf-docs` clone to read `main` from, and a stale clone reads an old policy. Work left: none. Departure: none.
+- **B: from the installed copy only.** What gets built: `setup-ubuntu.sh` installs the policy with the command into `~/.local/lib/rl-verify/`, read-only, as the prompts are; a change takes effect after it merges and the setup script is run again. Cost: included; $0. Risk: the installed policy lags `main` until the script is rerun, so an approved change does not act at once. Work left: a check that the installed copy matches `main`, reported in the `Pace:` line. Departure: none.
+- **C: from the working tree of the branch under review.** What gets built: a plain file read. Cost: saves under an hour. Risk: a change can lower its own tier, raise its own share or switch provider, and be judged by its own settings until the merge gate catches the path. Work left: none. Departure: from CM-5 and from the principle of merge-gate decision 18.
+
+### Recommendation: B, the installed copy only
+
+**Why:**
+
+- CM-5 asks that access restrictions on changes be enforced: the installed copy is read-only, changed only by the setup script after the production change merges, so no branch can change the policy that judges it.
+- It matches the project's precedent for `rl-agent-gh`, whose modules load "only from the installed folder", and it keeps the prompt and the policy in one place, the installed copy, where the Approach already reads the prompt.
+- It works the same in all five repositories with no dependency on a current `russetleaf-docs` clone, where A reads a stale policy from a stale clone.
+
+**Why not the others:**
+
+- **A, the base branch:** it follows decision 18's principle, but a run in another repository reads whatever `russetleaf-docs` clone is at hand, which may be out of date.
+- **C, the working tree:** a change could lower its own tier or switch its provider, which CM-5 and decision 18's principle exist to prevent.
 
 ## Tasks
 
-Written for decisions 1 to 10 answered as recommended; each answer that differs changes the tasks it names.
+Written for decisions 1 to 12 answered as recommended, and the provider evaluation's decisions (pull request #1159) as recommended there; each answer that differs changes the tasks it names.
 
 - [ ] The provider passes the AI provider evaluation procedure (`docs/security/ai-provider-evaluation.md`), and its record is linked from a new supplier register row (decision 5).
-- [ ] `tools/rl_verify/` with its tests: the entry point, the input and the findings schema `findings-v1.json`, the classifier (reusing `tools/check_merge_gate.py`'s matcher on the base branch's paths list), the policy reader (`policy.toml` from the base branch) and the schema validation (about 4 hours).
-- [ ] The `codex` adapter, with tests against recorded JSON Lines (about 2 hours).
+- [ ] `tools/rl_verify/` with its tests: the entry point, the input and the findings schema `findings-v1.json` (with `model_answered`, `model_family` and `fallback`), the classifier (reusing `tools/check_merge_gate.py`'s matcher on the base branch's paths list), the policy reader (`policy.toml` from the installed copy, decision 12), the `unconfirmed-model` rule, the fallback marking, and the schema validation (about 4 hours).
+- [ ] The `codex` adapter, with tests against recorded JSON Lines, and a check of which paths the read-only sandbox lets the model read, recorded in the spec before the adapter is used (about 2 hours).
 - [ ] The HTTP adapter with the `direct` and `pr-agent` engines, PR-Agent pinned by hash with host configuration only and labels, description rewrites and approval off (about 3 hours).
+- [ ] The open-weight fallback test: the HTTP adapter's `direct` engine run against a local llama.cpp `llama-server` with a small open-weight model under an OSI-approved license, in the test suite (skipped with a recorded reason when no server is running) and in a quarterly reminder to run it by hand, as the provider evaluation's decision 4 asks (about 1 hour).
+- [ ] The Kiro adapter, only if a Kiro month is chosen: `kiro-cli chat --v3 --sandbox --no-interactive --trust-tools=read_file,grep_search` inside the confinement of decision 11 (about 2 hours, plus 2 for the confinement).
 - [ ] The ledger, the meter, the notice, the stop and the `Pace:` segment in `tools/claude_usage.py`, with tests (about 3 hours).
 - [ ] The installer in `scripts/workstation/setup-ubuntu.sh` (the command, the read-only module folder, the guard hook's refusal of writes to both) with its bats test (about 2 hours).
 - [ ] A setup guide for the provider's key, with the keyring entry and the provider-side limit, and the revocation runbook listed in the [runbook index](../../runbooks.md) (about 1.5 hours; checked by the verifier before the operator follows it).
@@ -400,7 +590,12 @@ Written for decisions 1 to 10 answered as recommended; each answer that differs 
 - [ ] Under the `standard` tier, a prose-only documentation change is skipped, and the ledger shows `skipped-by-policy` with the rule that matched.
 - [ ] Switching `provider` in `policy.toml` between `codex` and `http` changes nothing else, and both runs produce JSON that validates against `findings-v1.json`.
 - [ ] A provider answer that fails the schema makes the run `failed`, never a run with no findings.
-- [ ] At 90% of the cap on the ledger's reading, the next run is `skipped-by-budget`.
+- [ ] The HTTP adapter's `direct` engine, pointed at a local llama.cpp `llama-server` with an open-weight model, returns JSON that validates against `findings-v1.json`, with `model_family: open-weight`.
+- [ ] A run whose output does not name the pinned model has `model_confirmed: false` and `outcome: unconfirmed-model`, and its findings are listed as ungrounded.
+- [ ] A run through the policy's fallback has `fallback: true`, and a fallback of family `anthropic` carries the line "Fallback run, writer's family (Claude)" in its report; the policy refuses an `anthropic` fallback when the provider evaluation's decision 5 is answered A.
+- [ ] A policy file edited in the clone changes nothing until the setup script installs it (decision 12).
+- [ ] Under the Kiro adapter, a read of a file outside the clone fails (decision 11).
+- [ ] At 80% of the verifier's share on the ledger's reading, a notice is written to `open-items.md`; at 90%, the next run is `skipped-by-budget`.
 - [ ] A run in a clone outside the policy's repository list is refused (decision 4).
 - [ ] No adapter process has a GitHub token in its environment, and the provider key appears on no command line (checked with the test suite's process capture).
 - [ ] `rl-verify` has no code path that approves, merges or posts to GitHub under decision 9's option A.
@@ -408,8 +603,8 @@ Written for decisions 1 to 10 answered as recommended; each answer that differs 
 ## Risks and rollback
 
 - **Wrong findings acted on:** every finding is advice, disputes go to the operator, and ungrounded findings are never acted on alone.
-- **Prompt injection through the diff:** no tools beyond reads, no token, marked untrusted blocks, schema validation; the worst case is a misleading finding, which the conflict flow catches.
-- **A key leak:** the revocation runbook; the harm is bounded by the provider-side limit and the cap.
+- **Prompt injection through the diff:** no GitHub token, no write access, no tools for the HTTP engines, a confinement for the Kiro adapter (decision 11), marked untrusted blocks, schema validation; the worst case for the HTTP engines is a misleading finding, which the conflict flow catches.
+- **A key leak:** the revocation runbook; the harm is bounded by the provider-side limit and the verifier's share.
 - **A compromised dependency** (PR-Agent or the LiteLLM library): pinned by hash, updated through Renovate's reviewed pull requests; the `direct` engine runs without them.
 - **Rollback:** remove `rl-verify` from the agents' definitions and uninstall it; revoke the key. Nothing else depends on it, since it gates nothing.
 - **Scripts:** the installer's changes follow the [bash script standard](../../standards/bash.md); the programs are Python under `tools/`, with tests.
