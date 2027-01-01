@@ -107,7 +107,7 @@ Note in the run's folder the time of every event the card's table names: the fau
 
     **Expected:** `<kind>.chaos-mesh.org "<experiment>" deleted` (for the Job, `job.batch "node-disk-fill-test" deleted`). Post the abort, with its time and reason, in `#rl-onprem-alerts`.
 
-2. **Revert the experiment's manifest** in `russetleaf-gitops` in a pull request, so that `main` no longer holds it. Whether a sync could re-create the object before the revert merges depends on how the Application that holds the experiments syncs, which is not yet settled ([For the build](#for-the-build)); watch for the object to reappear until the revert is synced.
+2. **Revert the experiment's manifest** in `russetleaf-gitops` in a pull request, so that `main` no longer holds it. Whether a sync could re-create the object before the revert merges depends on how the Application that holds the experiments syncs, which is not yet settled ([For the build](#for-the-build); deferred as [I1-232](../phase-1-russetleaf-dev/improvements.md#the-list), due before the first experiment runs); watch for the object to reappear until the revert is synced.
 
 3. **For the switch-port partition of `rl-onprem-cp02`** (decision 4, **PENDING**), turn the port back on, or plug the cable back in; no object deletion stops it.
 
@@ -151,7 +151,7 @@ If an abort does not return the system to its baseline: declare an incident in `
 
 ## For the build
 
-- The path in `russetleaf-gitops` that holds the experiments' manifests, the Application that syncs them, and how it syncs; whether an object deleted during an abort can be re-created by a sync before the revert merges, and how the abort prevents it. The spec does not settle this; a choice about the sync policy of the fault injector's objects goes to the operator as a decision.
+- The path in `russetleaf-gitops` that holds the experiments' manifests, the Application that syncs them, and how it syncs; whether an object deleted during an abort can be re-created by a sync before the revert merges, and how the abort prevents it. The spec does not settle this; a choice about the sync policy of the fault injector's objects goes to the operator as a decision. Recorded as [I1-232](../phase-1-russetleaf-dev/improvements.md#the-list) in the Phase 1 improvements list, **Deferred**, due before the first experiment runs in step 8.6.
 - The status fields and events Chaos Mesh 2.8.10 shows for an injected and a recovered fault, from the vendor's pages, for [Part 2](#part-2-start-the-fault), step 2.
 - The output `kubectl delete` prints for each Chaos Mesh kind.
 - The commands of step 7.11's steady-state measures, copied in once its runbooks are written.
