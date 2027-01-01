@@ -899,7 +899,7 @@ Spec: [step 5.11 spec](../specs/phase-1/5.11-front-end-quality-gates.md) (draft;
 - **Restrict Seccomp (Strict):** every container must use `seccompProfile: RuntimeDefault` (exceptions only for third-party components that genuinely need another profile)
 - **Require Run As Non-Root**
 - **Require Read-Only Root Filesystem**
-- **Require Pod Probes** (`require-probes`; readiness and liveness on long-running workloads)
+- **Require Pod Probes** (`require-probes`, the project's adapted object; the library's object is `require-pod-probes`, in folder `require-probes`; readiness and liveness on long-running workloads)
 - **Restrict NodePort Services** (object `restrict-nodeport`, folder `restrict-node-port`), plus blocking `LoadBalancer` Services
 - **Unique Ingress Host and Path** (`unique-ingress-paths`), plus a matching rule for `HTTPRoute` hostnames on premises ([ADR 1044](adr/1044-cilium-gateway-api.md))
 - **Disallow Secrets from Env Vars** (object `secrets-not-from-env-vars`, folder `disallow-secrets-from-env-vars`) and (if supported) a **`hostUsers: false`** requirement for application namespaces.
