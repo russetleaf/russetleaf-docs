@@ -63,68 +63,9 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
 
 ## Fixes
 
-### GitHub CLI jobs in `rl-operator`
-
-> [!IMPORTANT]
-> **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in this runbook runs as the workstation account `rl-operator`, signed in for the job and signed out at its end, and production merges are made in the browser. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out, and the `gh api` call that reads the pull request template (the `Accept: application/vnd.github.raw+json` header) and `gh pr create --body-file -`.
-
-`rl-operator` cannot read the operator's home folder, so the clone, `git`, `kubectl` and `argocd` stay in the operator's own terminal, and only values that are not secret, such as a branch name, are typed across into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. No block in that terminal is logged: a log written there lands in `/home/rl-operator` (mode `0750`), which the agent's account cannot read, so each block there runs without the logging wrapper, and the operator reports its result, or the **Expected** line seen, in the reply. PENDING: whether and how these blocks are logged is agent merge gate decision 27, pending the operator ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132), written there as "Decision 3 of 3: how blocks run in the `rl-operator` terminal are logged and checked"); until it is answered, this is the interim.
-
-1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks first for a touch of a YubiKey (`Please touch the device.`) and then for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`, in that order as checked on the machine on 2026-12-31 ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132), agent merge gate spec, from `/etc/pam.d/sudo-i`):
-
-    ```bash
-    sudo -iu rl-operator
-    ```
-
-    **Expected:** `Please touch the device.` (touch the YubiKey), then `[sudo] password for <user>:`, then the prompt changes to `rl-operator@` and the workstation's host name.
-
-2. **Check the terminal** (read-only; not logged):
-
-    ```bash
-    whoami
-    command -v gh
-    gh auth status 2>&1 | head -n 1
-    ```
-
-    **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in, an earlier job was not signed out: carry out steps 5 and 6 first.
-
-3. **Sign `gh` in as the operator,** with its minimum scopes, `repo`, `read:org` and `gist`, which this runbook's jobs need and no more:
-
-    ```bash
-    gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
-    ```
-
-    The block is its own and not logged: `gh` waits for Enter, and under the logging wrapper's `tee` it does not wait. `gh` prints `! First copy your one-time code: XXXX-XXXX` (eight characters with a hyphen in the middle, which expire after 15 minutes: "The default is 900 seconds or 15 minutes", GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)) and `Press Enter to open github.com/login/device in your browser...`; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI**: GitHub's device flow names no buttons, so the button is **Not documented**; it is the one on the page that names **GitHub CLI** and grants it access, not the one that cancels (check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.`, `- gh config set -h github.com git_protocol ssh`, `✓ Configured git protocol`, `! Authentication credentials saved in plain text` (the sign that `gh` used its file store, `~/.config/gh/hosts.yml`, rather than a keyring) and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual). If the code expires before it is entered, press Ctrl+C and run the block again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec).
-
-4. **Check the sign-in** (not logged); the file's contents are never shown:
-
-    ```bash
-    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
-    stat -c '%U %a %n' ~/.config/gh/hosts.yml
-    ```
-
-    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec).
-
-5. **Sign out** once the job is done (not logged); this revokes the token on GitHub. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` (each host's accounts, with their `login` and `active` fields), not from a call to the API:
-
-    ```bash
-    gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
-    ```
-
-    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds. If `gh` says no account was given (the login came back empty), read the login with `gh auth status` and type it in: `gh auth logout --hostname github.com --user <login>`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec).
-
-6. **Check that nothing is stored** (not logged); no token is shown:
-
-    ```bash
-    gh auth status 2>&1 | head -n 1
-    if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
-    ```
-
-    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec). Then type `exit`. **Expected:** the prompt returns to the operator's own account.
-
 ### Fix 1: revert in Git and sync (Argo CD can sync)
 
-1. **Revert the change** in `russetleaf-gitops`: a revert of the commit found in Checks, step 2, through a pull request as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), merged in the browser once its checks pass. The blocks are those of the [CoreDNS rollback runbook](rollback-coredns.md#fix-1-revert-in-git-and-sync-names-still-resolve)'s Fix 1, step 1, with Cilium's paths. First, read-only, the clone's state:
+1. **Revert the change** in `russetleaf-gitops`: a revert of the commit found in Checks, step 2, through a pull request as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), merged once its checks pass. The blocks are those of the [CoreDNS rollback runbook](rollback-coredns.md#fix-1-revert-in-git-and-sync-names-still-resolve)'s Fix 1, step 1, with Cilium's paths. First, read-only, the clone's state:
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops branch --show-current
@@ -194,60 +135,69 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
 
     **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-cilium-<short-sha>`, and the remote branch deleted. Then go back to the list above, enter the right number, and create the revert again.
 
-    Then open the pull request, from the `rl-operator` terminal ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)). First, in the operator's own terminal, read-only, the branch's name:
+    Then open the pull request and merge it in the browser: the operator keeps no `gh` sign-in, and production merges are made on `https://github.com` in the browser, behind the operator's security-key sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D). First, read-only, the address of the pull request form, built from the branch's name:
 
     ```bash
-    git -C ~/GitHub/russetleaf-gitops branch --show-current
+    br="$(git -C ~/GitHub/russetleaf-gitops branch --show-current)"
+    case "${br}" in
+      pm-revert-cilium-*) echo "https://github.com/russetleaf/russetleaf-gitops/compare/main...${br}?quick_pull=1" ;;
+      *) echo "not on a pm-revert-cilium branch (${br}): stop" ;;
+    esac
     ```
 
-    **Expected:** `pm-revert-cilium-<short-sha>`. Then open the `rl-operator` terminal and sign in, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). In that terminal, type the branch's name as shown, at the prompt `Branch of the revert:`, in a block of its own and not logged, since `read` waits for the answer:
+    **Expected:** one address, `https://github.com/russetleaf/russetleaf-gitops/compare/main...pm-revert-cilium-<short-sha>?quick_pull=1` (`quick_pull=1` opens the form directly, as GitHub's [using query parameters to create a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) shows). If it prints `not on a pm-revert-cilium branch`, stop: the revert was not created. Then, in the browser ([creating a pull request](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request), [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)):
+
+    1. **Open the form:** open the address the block printed, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). The link the revert block's `git push` printed after `Create a pull request for 'pm-revert-cilium-<short-sha>' on GitHub by visiting:` (`https://github.com/russetleaf/russetleaf-gitops/pull/new/<branch>`) also opens the form, against the repository's default branch, `main`, and may be used instead; the address the block printed stays the main path, since it names `main` itself. **Expected:** the form to open a pull request, with the **base** branch `main` and the **compare** branch `pm-revert-cilium-<short-sha>` (the two branch menus GitHub's page names), a title field, and the description box holding the repository's template (GitHub: "project contributors will automatically see the template's contents in the pull request body").
+    2. **Type the title and the body:** in the title field, type `Revert the Cilium change <short-sha> (emergency change)`, with the short hash from the branch's name. In the description box, select all of the template's text and replace it with the body below, typed or copied from this page, with the short hash in place of `<short-sha>` and the incident thread's link in place of `<incident-thread-link>` (an emergency change links the incident thread, [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md); copy it with Slack's **Copy link** on the thread's first message in `#rl-critical`). The body holds no secret, and nothing else is added to it:
+
+        ```text
+        ## Summary
+
+        Reverts the Cilium change <short-sha>, which broke the cluster's network (runbook rollback-cilium, Fix 1).
+
+        ## Links
+
+        - **Issue:** none (the incident thread is linked under Type)
+        - **Spec:** https://docs.russetleaf.dev/specs/phase-1/3.1-gitops-argocd/
+
+        ## Change
+
+        For a production change ([ADR 1063](https://docs.russetleaf.dev/phase-1-russetleaf-dev/adr/1063-change-management/)).
+
+        - **Type:** emergency (incident thread: <incident-thread-link>)
+        - **Risk:** high: it touches Cilium
+        - **Impact:** restores Cilium's chart and values as they were before the reverted commit, once the `cilium` Application is synced by hand
+        - **Tested:** the required checks; no rehearsal, as an emergency change
+        - **Rollback:** revert this pull request; minutes
+        - **Window:** when merged (emergency change)
+        - **Verified:** added as a comment after the merge
+
+        ## Checklist
+
+        Tick each item, or leave it empty and say why under it.
+
+        - [x] **Docs updated, or not needed:** not needed for a revert
+        - [x] **Decisions recorded,** or none made: none
+        - [x] **Deferred work recorded,** or none: none
+        - [ ] **Checks pass locally:** `pre-commit run --all-files` and markdownlint
+
+          Not run for an emergency revert; CI runs the same checks.
+        ```
+
+        **Expected:** the title field holds the title, and the description box holds the body, with no `<short-sha>` or `<incident-thread-link>` left in it.
+    3. **Create it:** click **Create pull request** (GitHub's documentation writes it Create Pull Request), not **Create draft pull request** in the button's drop-down (written Create Draft Pull Request there). **Expected:** the pull request's page opens, at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with the pull request open and its checks starting at the bottom of the page.
+    4. **Wait for the checks:** on that page, scroll down to the bottom of the pull request and watch the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check. The `merge-gate` row (`merge-gate / merge-gate`) passes by itself, as the operator's own change ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 8, answered A); no approval is needed, and GitHub does not let an author approve their own pull request. If it fails, check that the branch does not start with `agent/`, and see the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#if-something-goes-wrong)'s troubleshooting. If another check fails, nothing is merged: fix the cause on the same branch, push it, and wait for the checks again.
+    5. **Merge it,** once every check is green, on the same page: scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**; type a commit message or accept the default message if prompted; if the account has more than one email address associated with it (only verified addresses appear in the list), click the email address drop-down menu and select the address to use as the Git author email address; then click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**, and the page also shows "Pull request successfully merged and closed". The repository setting **Automatically delete head branches** (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8) deletes the branch on merge unless a rule protects `pm-*` branches, and one does: the ruleset `agent-branches` (`russetleaf-infra`, `envs/github/rulesets.tf`) covers every branch but `agent/**` and the default branch, and restricts their creation, update and deletion, with the operator (the organization's owner) and the App `russetleaf-renovate` as its only bypass actors; GitHub's documentation does not say which actor the automatic deletion runs as, which the [agent push credential spec](../specs/phase-1/agent-push-credential.md)'s checks are still to settle. So if the page then offers **Delete branch**, click it (the operator bypasses the ruleset); **Expected:** the branch shown as deleted.
+
+    Then bring the clone's `main` up to date; `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
-    read -r -p 'Branch of the revert: ' br
+    cd ~/GitHub/russetleaf-gitops
+    git switch main && git pull --ff-only
+    git log -1 --format='%h %s'
     ```
 
-    **Expected:** the prompt, then the shell prompt again. Then, in the same terminal (not logged), save it to a file, so later blocks read it back:
-
-    ```bash
-    printf '%s\n' "${br}" > ~/rl-revert-branch
-    ```
-
-    **Expected:** no output. Then, in the same terminal (not logged, the interim until decision 27 is answered; the operator reports the result in the reply), open the pull request with the body of the repository's template, read from GitHub, since `rl-operator` cannot read the operator's clone; the block creates nothing unless the branch typed is `pm-revert-cilium-` followed by seven hexadecimal characters:
-
-    ```bash
-    br="$(cat ~/rl-revert-branch 2>/dev/null)"
-    if printf '%s\n' "${br}" | grep -qxE 'pm-revert-cilium-[0-9a-f]{7}'; then
-      gh api repos/russetleaf/russetleaf-gitops/contents/.github/pull_request_template.md -H 'Accept: application/vnd.github.raw+json' \
-        | gh pr create -R russetleaf/russetleaf-gitops --base main --head "${br}" --title "Revert the Cilium change ${br#pm-revert-cilium-} (emergency change)" --body-file -
-    else
-      echo "branch: ${br:-NONE}, not a pm-revert-cilium branch: stop"
-    fi
-    ```
-
-    **Expected:** the pull request's address, `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`. Fill in the pull request's body on GitHub now (the Change section for an emergency change): open that address, signed in on `https://github.com` as the operator's personal GitHub account; on the **Conversation** tab, the body is the pull request's first comment; in the upper-right corner of that comment, select the horizontal kebab icon (**Show options**), then **Edit**; fill in the Change section; then select **Update comment** at the bottom of the comment. GitHub documents these controls for editing a comment ([managing disruptive comments](https://docs.github.com/en/communities/moderating-comments-and-conversations/managing-disruptive-comments), "Redacting sensitive information"), not for a pull request's description as such, so for the description they are **Not documented**: recognize the menu as the icon at the top right of the first comment, the one that opens **Edit**, and the save button as the one at the bottom of the edit box that saves the text (on the comment page, **Update comment**). **Expected:** the first comment shows the filled Change section. Then, in the same terminal (not logged, the interim until decision 27 is answered; the operator reports the result in the reply), wait for its checks:
-
-    ```bash
-    br="$(cat ~/rl-revert-branch)"
-    for _ in $(seq 1 30); do
-      [ -n "$(gh pr checks "${br}" -R russetleaf/russetleaf-gitops --json name --jq '.[].name' 2>/dev/null)" ] && break
-      sleep 10
-    done
-    gh pr checks "${br}" -R russetleaf/russetleaf-gitops --watch && gh pr view "${br}" -R russetleaf/russetleaf-gitops --json url --jq .url
-    ```
-
-    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`, then the pull request's address. If a check fails, do not merge: fix the cause before running the block again. The merge is a production change, so it is made in the browser ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md); [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): open that address, signed in on `https://github.com` as the operator's personal GitHub account; scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**, accept the default commit message, and click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**; the repository deletes the merged branch on GitHub itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8). Then, in the `rl-operator` terminal (not logged), remove the branch file and sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
-
-    ```bash
-    rm -f ~/rl-revert-branch
-    ```
-
-    **Expected:** no output. Then, in the operator's own terminal, bring `main` up to date; `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
-
-    ```bash
-    git -C ~/GitHub/russetleaf-gitops switch main && git -C ~/GitHub/russetleaf-gitops pull --ff-only
-    ```
-
-    **Expected:** `Switched to branch 'main'`, then `main` fast-forwarded to the squashed revert; the local branch `pm-revert-cilium-…` stays and does no harm.
+    **Expected:** `Switched to branch 'main'`; `main` fast-forwarded; the newest commit is the squashed revert, whose subject is the pull request's title (GitHub usually adds ` (#<n>)`). The local branch `pm-revert-cilium-…` stays and does no harm.
 
 2. **Sync Cilium by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 
@@ -288,7 +238,7 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
 
     **Expected:** `deployment.apps/cilium-operator rolled back`, then the rollout status reporting that the Deployment `cilium-operator` `successfully rolled out`.
 
-3. **Revert in Git:** run every block of Fix 1, step 1, in order (the read-only check of the clone, the signing key, the list of commits, the number, the summary, the revert, the pull request and the merge, with the undo block only if the summary is wrong), with the same **Expected**, so that Argo CD does not apply the broken change again. Until the merge, the `cilium` Application shows `OutOfSync`, which is expected.
+3. **Revert in Git:** run every block of Fix 1, step 1, in order (the read-only check of the clone, the signing key, the list of commits, the number, the summary, the revert, the pull request's address, the pull request opened and merged in the browser, and the update of `main`, with the undo block only if the summary is wrong), with the same **Expected**, so that Argo CD does not apply the broken change again. Until the merge, the `cilium` Application shows `OutOfSync`, which is expected.
 4. **Sync once Argo CD works again,** so the ConfigMaps match the reverted values too:
 
     ```bash
@@ -335,4 +285,7 @@ If neither fix brings the nodes back to `Ready`: declare an incident in `#rl-cri
 - Argo CD: ["FAQ"](https://argo-cd.readthedocs.io/en/stable/faq/) (Helm used only as a template mechanism), checked 2026-12-15
 - Argo CD: ["Helm"](https://argo-cd.readthedocs.io/en/stable/user-guide/helm/), checked 2026-12-15
 - Cilium: ["Upgrade Guide"](https://docs.cilium.io/en/stable/operations/upgrade/) (`kubectl rollout undo daemonset/cilium`), checked 2026-12-15
-- GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**) and ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30; GitHub: the device flow's `expires_in` ("The default is 900 seconds or 15 minutes.") in ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) and the comment's **Show options** menu, **Edit** and **Update comment** in ["Managing disruptive comments"](https://docs.github.com/en/communities/moderating-comments-and-conversations/managing-disruptive-comments); GitHub CLI: ["gh auth status"](https://cli.github.com/manual/gh_auth_status) (`--json hosts`, `--active`, `--hostname`) and its source, [`pkg/cmd/auth/status/status.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/auth/status/status.go) (the `hosts` object, keyed by host, each account with `login` and `active`), checked 2026-12-31; `gh api` with the `Accept: application/vnd.github.raw+json` header and `gh pr create --body-file -` are not yet checked (the verifier reads them before this runbook is used)
+- GitHub: ["About issue and pull request templates"](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/about-issue-and-pull-request-templates) (the template in the pull request's body), checked 2026-12-31
+- GitHub: ["Creating a pull request"](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request) (**base**, **compare**, **Create pull request**), checked 2026-12-31
+- GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**), checked 2026-12-31
+- GitHub: ["Using query parameters to create a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) (the compare address with `quick_pull=1`), checked 2026-12-31
