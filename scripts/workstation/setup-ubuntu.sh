@@ -813,8 +813,9 @@ function install_reminders() {
 ########################################
 # Install the short command rl-console (quiet-interface decision 7, answered D on 2027-01-01):
 # this clone's rl-console.sh copied to ~/.local/bin/rl-console (mode 0555) and
-# scripts/lib/common.sh to ~/.local/lib/rl-console/ (mode 0444), outside every clone, as
-# install_agent_push does, so the console opens with the reviewed launcher and its check that
+# scripts/lib/common.sh to ~/.local/lib/rl-console/ (mode 0444, in a folder left 0555), outside
+# every clone, as install_agent_push and install_agent_gh do, so the console opens with the
+# reviewed launcher and its check that
 # the clone is on main, not one that a branch or an edit in the shared clone changed. A rerun
 # replaces both, so a change merged in the repo reaches the workstation. A link left from an
 # earlier install is replaced; a file there that is neither a link nor an earlier copy (no
@@ -842,8 +843,15 @@ function install_console_command() {
       return 0
     fi
   fi
-  install -d -m 0755 "${CONSOLE_LIB_DIR}"
+  # The library folder is opened for the write and left read-only (0555), as install_agent_gh
+  # leaves its own
+  if [[ -d "${CONSOLE_LIB_DIR}" ]]; then
+    chmod 0755 "${CONSOLE_LIB_DIR}"
+  else
+    install -d -m 0755 "${CONSOLE_LIB_DIR}"
+  fi
   install -m 0444 "${SCRIPT_DIR}/../lib/common.sh" "${CONSOLE_LIB_DIR}/common.sh"
+  chmod 0555 "${CONSOLE_LIB_DIR}"
   install -m 0555 "${SCRIPT_DIR}/rl-console.sh" "${target}"
 }
 

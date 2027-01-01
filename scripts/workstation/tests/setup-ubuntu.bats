@@ -29,11 +29,13 @@ bats_require_minimum_version 1.5.0
 #   None
 ########################################
 function teardown() {
-  local lib="${BATS_TEST_TMPDIR}/.local/lib/rl-agent-gh"
+  local lib
 
-  if [[ -d "${lib}" ]]; then
-    chmod u+w "${lib}"
-  fi
+  for lib in "${BATS_TEST_TMPDIR}/.local/lib/rl-agent-gh" "${BATS_TEST_TMPDIR}/.local/lib/rl-console"; do
+    if [[ -d "${lib}" ]]; then
+      chmod u+w "${lib}"
+    fi
+  done
 }
 
 ########################################
@@ -342,6 +344,19 @@ exit 255"
   cmp -s "${SCRIPTS_DIR}/../lib/common.sh" "${lib}/common.sh"
   [ "$(stat -c %a "${bin}/rl-console")" = 555 ]
   [ "$(stat -c %a "${lib}/common.sh")" = 444 ]
+  [ "$(stat -c %a "${lib}")" = 555 ]
+}
+
+@test "a second run replaces rl-console's library and leaves its folder read-only" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local lib="${BATS_TEST_TMPDIR}/.local/lib/rl-console"
+  cmp -s "${SCRIPTS_DIR}/../lib/common.sh" "${lib}/common.sh"
+  [ "$(stat -c %a "${lib}")" = 555 ]
 }
 
 @test "a link to the clone left from an earlier install is replaced by the copy, and a second run replaces the copy" {

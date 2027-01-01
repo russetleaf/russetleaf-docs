@@ -25,7 +25,9 @@ set -Eeuo pipefail
 # On that server it sets vi keys only (the operator's rule, 2027-01-01): mode-keys and
 # status-keys vi, and in copy-mode-vi v to begin a selection, y to copy it to the Wayland
 # clipboard with wl-copy, C-v for a rectangle, and a mouse drag copying with wl-copy too (GNOME
-# Terminal ignores OSC 52, so set-clipboard cannot reach the clipboard). Panes 2 to 4 take no
+# Terminal ignores OSC 52, so set-clipboard cannot reach the clipboard). copy-command is set to
+# wl-copy as well, so Enter, and any other copy-pipe with no command of its own, also copies to
+# the clipboard. Panes 2 to 4 take no
 # typing (select-pane -d); pane 1, Claude Code, and pane 5, the scrolling viewer, do. Mouse
 # mode, the pane titles and remain-on-exit failed are set on this session only (remain-on-exit
 # on for pane 5, so q leaves it for respawn-pane); ~/.tmux.conf is left alone. Claude Code must
@@ -33,13 +35,16 @@ set -Eeuo pipefail
 # attaches and changes nothing.
 #
 # setup-ubuntu.sh installs this script as ~/.local/bin/rl-console, a copy outside every clone,
-# and scripts/lib/common.sh in ~/.local/lib/rl-console/, where the copy loads it from; run from
-# the clone, it loads the clone's scripts/lib/common.sh (quiet-interface decision 7, answered D
-# on 2027-01-01). Before it builds a new session, it checks that the clone is on main, with no
-# changes to tracked files and not behind its last-fetched origin/main, since panes 2 to 5 and
-# Claude Code's hooks run the clone's checkout; otherwise it names what it found and asks
-# whether to open the console anyway (default no; without a terminal it refuses). --any-branch
-# skips the check.
+# and scripts/lib/common.sh as ~/.local/lib/rl-console/common.sh, the only library the installed
+# copy loads; when that file is missing, the copy stops and asks for setup-ubuntu.sh to be run
+# again. The copy counts as installed when it runs from ~/.local/bin or from a folder outside
+# every Git clone; run from a clone (scripts/workstation/rl-console.sh), it loads that clone's
+# scripts/lib/common.sh (quiet-interface decision 7, answered D on 2027-01-01). Before it builds a
+# new session, it checks that the clone is on main, with no staged, unstaged or untracked changes
+# (git status --porcelain) and not behind its last-fetched origin/main, since panes 2 to 5 and
+# Claude Code's hooks run the clone's checkout, and an untracked module there would be imported
+# too; otherwise it names what it found and asks whether to open the console anyway (default no;
+# without a terminal it refuses). --any-branch skips the check.
 #
 # With no rl-console session, when the last build's Claude Code session ID of the same kind
 # (a normal build's in console-resume, a --test build's in console-resume-test, both in the
@@ -63,8 +68,8 @@ set -Eeuo pipefail
 ########################################
 function init_script() {
   # Constants
-  # Run through the link ~/.local/bin/rl-console, the script's own folder is the clone's
-  # (readlink -f follows the link), so ../lib/common.sh is found
+  # Run through a link left from an earlier install, the script's own folder is the clone's
+  # (readlink -f follows the link), so it counts as run from the clone (see load_library)
   local source="${BASH_SOURCE[0]}"
   if [[ -L "${source}" ]] && command -v readlink >/dev/null 2>&1; then
     source="$(readlink -f "${source}")"
@@ -76,8 +81,10 @@ function init_script() {
   # The console's own tmux server (tmux -L), kept apart from the operator's other sessions
   readonly SOCKET="rl-console"
   readonly WINDOW="work"
-  # What y and a mouse drag in copy mode pipe the selection to: the Wayland clipboard
+  # What y, a mouse drag and Enter in copy mode pipe the selection to: the Wayland clipboard
   readonly COPY_COMMAND="wl-copy"
+  # The most lines of git status --porcelain the clone check names
+  readonly MAX_CHANGES=10
   readonly CONSOLE_TOOL="tools/claude_console.py"
   # The size the session is built at when no terminal gives one; tmux resizes the window to
   # the client when it attaches
@@ -99,7 +106,7 @@ function init_script() {
   readonly ERR_CLONE=65      # The clone is not on main, clean and up to date, and was not confirmed
   readonly ERR_NO_SESSION=66 # --resume found no saved session, or its transcript is gone
   readonly ERR_NO_TMUX=69    # tmux or Claude Code (claude) is not installed
-  readonly ERR_CONFIG=78     # The repo is not a russetleaf-docs clone with the console tool
+  readonly ERR_CONFIG=78     # The repo has no console tool, or the installed copy has no library
 
   # Global variables
   no_color="false"
@@ -187,9 +194,9 @@ conversation beside it, and the decisions, the background agents and the open it
 bottom row. When the session exists, attaches to it and changes nothing. When it does not,
 and the last build's Claude Code session can still be resumed, asks whether to resume it
 (default yes) and rebuilds the five panes around it. Before it builds, it checks that the
-clone is on main, with no changes to tracked files and not behind its last-fetched
-origin/main; otherwise it asks whether to open the console anyway (default no), and
-without a terminal it refuses.
+clone is on main, with no staged, unstaged or untracked changes (git status --porcelain)
+and not behind its last-fetched origin/main; otherwise it names what it found and asks
+whether to open the console anyway (default no), and without a terminal it refuses.
 
 Available options:
   -h|--help       Display help
@@ -215,13 +222,14 @@ Available options:
 Exit codes:
   0    Success
   64   Invalid option or missing argument
-  65   The clone is not on main, has changes to tracked files or is behind
+  65   The clone is not on main, has staged, unstaged or untracked changes, or is behind
        origin/main, and the operator did not confirm (or there was no terminal)
   66   --resume found no saved session of the same kind (--test or not),
        or its transcript is gone
   69   tmux or Claude Code (claude) is not installed or not on PATH
        (scripts/workstation/setup-ubuntu.sh installs both)
-  78   The repo is not a russetleaf-docs clone with ${CONSOLE_TOOL}
+  78   The repo is not a russetleaf-docs clone with ${CONSOLE_TOOL}, or the installed
+       copy's library (~/.local/lib/rl-console/common.sh) is missing
   Any other non-zero code is that of the command that failed.
 EOF
 }
@@ -250,22 +258,23 @@ function check_requirements() {
 }
 
 ########################################
-# Check, before a new session is built, that the clone is on main, has no changes to tracked
-# files (git status --porcelain, untracked files left out) and is not behind its last-fetched
-# origin/main, since panes 2 to 5 and Claude Code's hooks run the clone's checkout
+# Check, before a new session is built, that the clone is on main, has no staged, unstaged or
+# untracked changes (git status --porcelain, untracked files included, since an untracked module
+# such as tools/json.py would be imported by the console tool) and is not behind its
+# last-fetched origin/main, since panes 2 to 5 and Claude Code's hooks run the clone's checkout
 # (quiet-interface decision 7, answered D). Otherwise name what was found and ask whether to
 # open the console anyway, default no; without a terminal to ask on, refuse. Nothing is
 # fetched: the check compares with the origin/main the clone last fetched
 # Globals:
-#   any_branch, repo, ERR_CLONE (read)
+#   any_branch, repo, ERR_CLONE, MAX_CHANGES (read)
 # Arguments:
 #   None
 # Outputs:
 #   The findings and the question go to stderr
 ########################################
 function check_clone() {
-  local branch changes behind answer=""
-  local -a found=()
+  local branch changes behind named answer=""
+  local -a found=() listed=()
 
   if [[ "${any_branch}" == "true" ]]; then
     return 0
@@ -279,9 +288,15 @@ function check_clone() {
   if [[ "${branch}" != "main" ]]; then
     found+=("the clone is on ${branch}, not main")
   fi
-  changes="$(git -C "${repo}" status --porcelain --untracked-files=no)"
+  changes="$(git -C "${repo}" status --porcelain)"
   if [[ -n "${changes}" ]]; then
-    found+=("the clone has changes to tracked files (git -C ${repo} status)")
+    mapfile -t listed <<<"${changes}"
+    named="$(printf '%s; ' "${listed[@]:0:MAX_CHANGES}")"
+    named="${named%; }"
+    if [[ ${#listed[@]} -gt ${MAX_CHANGES} ]]; then
+      named+="; and $((${#listed[@]} - MAX_CHANGES)) more"
+    fi
+    found+=("the clone has staged, unstaged or untracked changes (git -C ${repo} status --porcelain): ${named}")
   fi
   if git -C "${repo}" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
     behind="$(git -C "${repo}" rev-list --count HEAD..refs/remotes/origin/main)"
@@ -380,7 +395,9 @@ function attach_session() {
 
 ########################################
 # Set the console server's keys and copying: vi keys only (the operator's rule), copy mode's y
-# and a mouse drag copying to the Wayland clipboard with wl-copy. Server and global options are
+# and a mouse drag copying to the Wayland clipboard with wl-copy, and copy-command set to
+# wl-copy, so Enter and any other copy-pipe with no command of its own copy there too. Server
+# and global options are
 # safe here, since the server (tmux -L rl-console) holds only the console
 # Globals:
 #   COPY_COMMAND (read)
@@ -393,6 +410,7 @@ function set_keys() {
   # GNOME Terminal ignores OSC 52, so tmux's own clipboard setting would reach no clipboard;
   # copying goes through wl-copy alone
   tmux_cmd set-option -s set-clipboard off
+  tmux_cmd set-option -s copy-command "${COPY_COMMAND}"
   tmux_cmd bind-key -T copy-mode-vi v send-keys -X begin-selection
   tmux_cmd bind-key -T copy-mode-vi y send-keys -X copy-pipe-and-cancel "${COPY_COMMAND}"
   tmux_cmd bind-key -T copy-mode-vi C-v send-keys -X rectangle-toggle
@@ -685,21 +703,63 @@ function build_session() {
 }
 
 ########################################
-# Main function
+# Whether this copy is the installed one: run from ~/.local/bin, or from a folder in no Git clone
+# (no .git, folder or file, in it or in any folder above it)
+# Globals:
+#   SCRIPT_DIR, HOME (read)
 # Arguments:
-#   $@ (optional): Options passed to the script
+#   None
+# Returns:
+#   0 when installed, 1 when run from a clone
 ########################################
-function main() {
-  init_script
-  # The library: the installed copy's (~/.local/bin/../lib/rl-console/common.sh) when it is
-  # there, otherwise the clone's (scripts/workstation/../lib/common.sh)
-  if [[ -f "${SCRIPT_DIR}/../lib/rl-console/common.sh" ]]; then
+function is_installed() {
+  local dir="${SCRIPT_DIR}"
+
+  if [[ "${dir}" == "${HOME}/.local/bin" ]]; then
+    return 0
+  fi
+  while [[ -n "${dir}" ]]; do
+    if [[ -e "${dir}/.git" ]]; then
+      return 1
+    fi
+    dir="${dir%/*}"
+  done
+  return 0
+}
+
+########################################
+# Load scripts/lib/common.sh. The installed copy loads only ../lib/rl-console/common.sh beside
+# its own folder (~/.local/lib/rl-console/common.sh) and stops when it is missing; a copy run
+# from a clone loads that clone's ../lib/common.sh. common.sh is not loaded yet, so the error is
+# written with printf
+# Globals:
+#   SCRIPT_DIR, SCRIPT_NAME, ERR_CONFIG (read)
+# Arguments:
+#   None
+########################################
+function load_library() {
+  if is_installed; then
+    if [[ ! -f "${SCRIPT_DIR}/../lib/rl-console/common.sh" ]]; then
+      printf '%s: ERROR: %s is missing; run scripts/workstation/setup-ubuntu.sh again from the russetleaf-docs clone to install it\n' \
+        "${SCRIPT_NAME}" "${SCRIPT_DIR}/../lib/rl-console/common.sh" >&2
+      exit "${ERR_CONFIG}"
+    fi
     # shellcheck source=../lib/common.sh
     source "${SCRIPT_DIR}/../lib/rl-console/common.sh"
   else
     # shellcheck source=../lib/common.sh
     source "${SCRIPT_DIR}/../lib/common.sh"
   fi
+}
+
+########################################
+# Main function
+# Arguments:
+#   $@ (optional): Options passed to the script
+########################################
+function main() {
+  init_script
+  load_library
   install_traps
   parse_params "$@"
   init_colors "${no_color}"
