@@ -11,11 +11,12 @@ A decision brief puts one decision to the operator. The form and its rules are i
 
 1. **One decision per brief, one brief per reply,** in the order the work needs them.
 2. **The parts come in the skeleton's order,** with the labels written as shown, in bold, so the operator and the hook find each one.
-3. **Each option starts its own line** with its letter and a colon (`- **A: <short name>.**`), so the option letters can be found.
-4. **The recommendation is a heading line of its own,** `Recommendation: <letter>, <short name>`, never a sentence inside a paragraph.
-5. **Every Why bullet rests on a quoted standard or a stated fact** from the brief: name the standard or the fact in the bullet.
-6. **Why not the others has one line per option not chosen,** each starting with that option's letter.
-7. **What changed** appears only when a brief is put again after a fact behind it changed, just before the Recommendation; it says which fact changed and whether the recommendation moved.
+3. **The standard part holds passages quoted word for word, each with its URL, read in this session (by the agent or the verifier),** from the industry and security standards that apply, alongside the vendor's own documentation, and how comparable production systems handle the question (`AGENTS.md`, "Decision briefs"). A vendor's product documentation alone is not enough when an industry standard covers the question. "Common practice", "usually" or a claim from memory is never a standard.
+4. **Each option starts its own line** with its letter and a colon (`- **A: <short name>.**`), so the option letters can be found.
+5. **The recommendation is a heading line of its own,** `Recommendation: <letter>, <short name>`, naming one option only, never a sentence inside a paragraph.
+6. **Every Why bullet rests on a quoted standard or a stated fact** from the brief: name the standard or the fact in the bullet.
+7. **Why not the others has one line per option not chosen,** each starting with that option's letter.
+8. **What changed** appears only when a brief is put again after a fact behind it changed, just before the Recommendation; it says which fact changed and whether the recommendation moved.
 
 ## Skeleton
 
@@ -54,7 +55,7 @@ A decision brief puts one decision to the operator. The form and its rules are i
 
 ## Example
 
-The example shows the form only; its sources were not read for a real decision.
+The example shows the form only, and its sources are illustrative: the Argo CD passage was read on 2027-01-01, but the other sources were not searched for a real decision.
 
 ```text
 **Decision 1 of 1: Argo CD sync mode for CoreDNS**
@@ -63,7 +64,7 @@ The example shows the form only; its sources were not read for a real decision.
 
 **The standard:**
 
-- Argo CD, Automated Sync Policy: "Automated sync will not occur if the previous sync failed" (https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/)
+- Argo CD, Automated Sync Policy, "Automated Sync Semantics": "Automatic sync will not reattempt a sync if the previous sync attempt against the same commit-SHA and parameters had failed." (https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/)
 - No industry standard found; sources searched: NIST SP 800-53 Rev. 5 (the CM family), the CIS Kubernetes Benchmark.
 - Comparable production systems: Argo CD sets the sync policy per application, so each team chooses per component.
 
@@ -77,7 +78,7 @@ The example shows the form only; its sources were not read for a real decision.
 **Why:**
 
 - A bad commit never applies itself, and name resolution is a single point of failure for every workload.
-- The quoted page shows automated sync stops after a failed sync, so B gives no safety a manual sync lacks.
+- The quoted page says automatic sync does not reattempt a commit whose sync failed, so under B a failed CoreDNS change still waits for the operator, and B saves no step in the case that matters most.
 
 **Why not the others:**
 

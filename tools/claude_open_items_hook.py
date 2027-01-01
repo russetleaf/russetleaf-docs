@@ -112,16 +112,18 @@ check", "Writing each step"); checked on every reply:
   substitution (`$(` or a backtick) and no pipe; `source` and `.` run a file, so they are
   not setters (decision log, 2026-12-29).
 - **Decision briefs follow a fixed form:** a reply with a decision (a line starting
-  "Decision", after an optional heading mark or bold, such as "**Decision 2 of 4: ...**";
-  only the first such line is checked, and the brief runs from it to the Open items heading)
-  has, after it, a passage quoted word for word with its URL, an "Options" part with options
+  "Decision", after an optional heading mark or bold, such as "**Decision 2 of 4: ...**",
+  outside fenced blocks, which are left out so a skeleton or draft shown in a ```text fence
+  is not a brief; each brief runs from its line to the next such line or the Open items
+  heading, whichever comes first) has, after it, a passage quoted word for word with its URL, an "Options" part with options
   A and B, and the Recommendation part of the decision-brief skill's skeleton
   (.agents/skills/decision-brief/SKILL.md; decision log, 2026-12-27; the operator's order,
   2027-01-01, after two briefs in two days left the recommendation in a closing paragraph):
   (a) after the Options label, a line of its own that starts "Recommendation" (after an
   optional bullet, heading mark or bold) and names one option letter next, as in "###
   Recommendation: B, Thin wrapper", "**Recommendation:** B" or "- **Recommendation: Option
-  A**"; the letter must be one of the options listed between the Options label and that
+  A**", and no second option letter right after it ("Recommendation: A or B", "A/B", "A,
+  B" are refused; "B, A thin wrapper" is not); the letter must be one of the options listed between the Options label and that
   line (a line starting with the letter and a colon, period, parenthesis or dash), when any
   are found; a recommendation inside a paragraph ("my recommendation is B") does not count;
   (b) after it, a "Why" label (a line starting "Why", then a colon or the line's end) with at
@@ -131,8 +133,9 @@ check", "Writing each step"); checked on every reply:
   ("- **B, Automatic sync:** ..."), or naming the letter in the label line itself ("**Why
   not B:** ..."). The reason names each missing part and points to the skill. Not checked:
   that each Why bullet is tied to a quoted standard or a fact, the optional "What changed"
-  part, and any brief after the first in the reply. The check applies on agent-only turns
-  too, and, like every check, is not repeated on a reply sent back (`stop_hook_active`).
+  part. A reply with more than one such line is sent back as well, since AGENTS.md puts
+  decisions one per reply, and the reason names each line; every brief in it is still
+  checked. The check applies on agent-only turns too, and, like every check, is not repeated on a reply sent back (`stop_hook_active`).
 - **The written next reply answers a decision only beside its brief:** when the last
   `Reply:` line answers a step's decision (a step number, then a colon and a letter A to E,
   such as `4.7: C` or `5.6 decision 6: A`), the reply has a heading containing "Decision"
@@ -370,7 +373,8 @@ OPTIONS = re.compile(r'^\s*([-*]\s*|\d+\.\s*)?(#{1,6}\s*)?(\*\*|__)?Options\b', 
 # "**Recommendation:** B", "- **Recommendation: A**"), never a sentence in a paragraph; then a
 # "Why" label with a bullet after it, and a "Why not" label with a line for every other option.
 RECOMMENDATION = re.compile(r'^[ \t]*([-*][ \t]+)?(#{1,6}[ \t]+)?(\*\*|__)?[Rr]ecommendation[ \t]*'
-                            r'(\*\*|__)?[ \t]*[:—–-]?[ \t]*(\*\*|__)?[ \t]*(Option[ \t]+)?([A-E])\b',
+                            r'(\*\*|__)?[ \t]*[:—–-]?[ \t]*(\*\*|__)?[ \t]*(Option[ \t]+)?([A-E])\b'
+                            r'(?![ \t]*(\*\*|__)?[ \t]*(or|and|/|&|\+|,)[ \t]*(Option[ \t]+)?[A-E]\b(?![ \t]+[a-z]))',
                             re.MULTILINE)
 WHY = re.compile(r'^[ \t]*([-*][ \t]+)?(#{1,6}[ \t]+)?(\*\*|__)?Why(?![ \t]+not\b)[ \t]*(\*\*|__)?'
                  r'[ \t]*(:|$)', re.MULTILINE)
@@ -520,6 +524,12 @@ DECISION_REASON = (
     '"**Why:**" bullets and "**Why not the others:**" lines. Missing: {missing}. Rewrite the '
     'brief from the skeleton in ' + TEMPLATE + ' (the decision-brief skill); if the '
     'point has only one sensible answer, state it as the plan instead of asking.'
+)
+ONE_PER_REPLY_REASON = (
+    'The reply puts more than one decision to the operator: {lines}. AGENTS.md ("Decision '
+    'briefs"): "Decisions are put one per reply, in the order the work needs them, each '
+    'answerable on its own." Keep the first decision the work needs in this reply, and move '
+    'the others to the ready briefs for later replies.'
 )
 ANSWER_REASON = (
     'The reply written out at the end ("{line}") answers decision {step}, but this reply does '
@@ -1477,6 +1487,10 @@ def brief_missing(reply, start):
     heading = HEADING.search(brief)
     if heading:
         brief = brief[:heading.start()]
+    first_line = brief.find('\n', len(brief) - len(brief.lstrip()))
+    following = DECISION.search(brief, first_line) if first_line >= 0 else None
+    if following:
+        brief = brief[:following.start()]
     missing = []
     if not (URL.search(brief) and QUOTED.search(brief)):
         missing.append('a passage quoted word for word with its URL')
@@ -1525,11 +1539,21 @@ def recommendation_missing(brief):
 
 def decision_problems(reply):
     """The reason a decision brief in the reply lacks a part of the fixed form, if any."""
-    found = DECISION.search(reply)
+    text = prose(reply)
+    found = list(DECISION.finditer(text))
     if not found:
         return []
-    missing = brief_missing(reply, found.start())
-    return [DECISION_REASON.format(missing='; '.join(missing))] if missing else []
+    problems = []
+    if len(found) > 1:
+        problems.append(ONE_PER_REPLY_REASON.format(
+            lines='; '.join('"' + m.group(0).strip() + text[m.end():].split('\n', 1)[0][:60] + '"'
+                            for m in found)))
+    for number, match in enumerate(found, 1):
+        missing = brief_missing(text, match.start())
+        if missing:
+            where = ' (brief ' + str(number) + ' of ' + str(len(found)) + ')' if len(found) > 1 else ''
+            problems.append(DECISION_REASON.format(missing='; '.join(missing) + where))
+    return problems
 
 
 def answer_problems(reply):

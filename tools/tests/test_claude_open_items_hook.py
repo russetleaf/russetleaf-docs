@@ -756,6 +756,64 @@ class RecommendationTest(unittest.TestCase):
         example = skill.split('## Example', 1)[1].split('```text\n', 1)[1].split('```', 1)[0]
         self.assertEqual(hook.decision_problems(example), [])
 
+    def test_two_options_named_refused(self):
+        for line in ['### Recommendation: A or B', '**Recommendation:** A/B', '### Recommendation: A, B',
+                     '### Recommendation: A and B, depending on cost']:
+            text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', line)
+            self.assertIn('"Recommendation: <letter>', hook.decision_problems(text)[0], line)
+
+    def test_a_name_starting_with_an_article_accepted(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', '### Recommendation: A, A manual sync')
+        self.assertEqual(hook.decision_problems(text), [])
+
+    def test_fenced_skeleton_is_not_a_brief(self):
+        reply = ('The skill is ready for review. Its skeleton:\n\n```text\n**Decision N of M: <title>**\n\n'
+                 '**The problem:** <what is being built>\n\n### Recommendation: <letter>, <short name>\n```\n\n' + END)
+        self.assertEqual(hook.decision_problems(reply), [])
+
+    def test_fenced_draft_beside_a_good_brief_accepted(self):
+        reply = GOOD_BRIEF.replace('## Open items', '```text\n**Decision 2 of 2: draft**\n```\n\n## Open items')
+        self.assertEqual(hook.decision_problems(reply), [])
+
+
+SECOND_BRIEF = GOOD_BRIEF.split('## Open items')[0].replace('Decision 1 of 2', 'Decision 2 of 2')
+OPEN_ITEMS = '## Open items' + GOOD_BRIEF.split('## Open items')[1]
+
+
+class TwoBriefsTest(unittest.TestCase):
+    """Each brief ends at the next "Decision" line, and a reply holds one decision (2027-01-01)."""
+
+    def test_broken_first_with_good_second_refused(self):
+        first = SECOND_BRIEF.replace('Decision 2 of 2', 'Decision 1 of 2').replace(REC_PART, '')
+        problems = hook.decision_problems(first + '\n' + SECOND_BRIEF + '\n' + OPEN_ITEMS)
+        self.assertTrue(any('more than one decision' in p for p in problems))
+        self.assertTrue(any('"Recommendation: <letter>' in p and '(brief 1 of 2)' in p for p in problems))
+        self.assertFalse(any('(brief 2 of 2)' in p for p in problems))
+
+    def test_good_first_with_broken_second_refused(self):
+        first = SECOND_BRIEF.replace('Decision 2 of 2', 'Decision 1 of 2')
+        second = SECOND_BRIEF.replace(REC_PART, '')
+        problems = hook.decision_problems(first + '\n' + second + '\n' + OPEN_ITEMS)
+        self.assertTrue(any('more than one decision' in p for p in problems))
+        self.assertTrue(any('(brief 2 of 2)' in p for p in problems))
+        self.assertFalse(any('(brief 1 of 2)' in p for p in problems))
+
+    def test_two_good_briefs_refused_as_two_decisions(self):
+        first = SECOND_BRIEF.replace('Decision 2 of 2', 'Decision 1 of 2')
+        problems = hook.decision_problems(first + '\n' + SECOND_BRIEF + '\n' + OPEN_ITEMS)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('Decisions are put one per reply', problems[0])
+        self.assertIn('Decision 1 of 2', problems[0])
+        self.assertIn('Decision 2 of 2', problems[0])
+
+    def test_decide_blocks_two_decisions(self):
+        first = SECOND_BRIEF.replace('Decision 2 of 2', 'Decision 1 of 2')
+        result = hook.decide({'last_assistant_message': first + '\n' + SECOND_BRIEF + '\n' + OPEN_ITEMS})
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('more than one decision', result['reason'])
+
+
+class NoSecondBlockTest(unittest.TestCase):
     def test_no_second_block_in_a_row(self):
         text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', 'I recommend A.')
         self.assertIsNone(hook.decide({'last_assistant_message': text, 'stop_hook_active': True}))
