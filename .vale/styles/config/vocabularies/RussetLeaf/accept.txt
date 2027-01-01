@@ -129,6 +129,7 @@ protectable
 Pulumi
 Pushgateway
 Pyrra
+Qodo
 Qwen
 RCPs?
 [Rr]ebuildable

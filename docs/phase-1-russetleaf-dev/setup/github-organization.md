@@ -154,7 +154,7 @@ A pull request still needs no approval in the `main` ruleset itself (`required_a
 
     **Expected:** `{"enforcement":"active","id":<number>,"name":"main"}`; an error such as `Name must be unique` means the repo already has the ruleset (step 2.4 manages it from then on).
 
-From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). `gh pr create --fill` ignores the template, so the body is written from a copy of it instead, in a fixed file in memory so each block finds it. The pattern, run in the repo's clone with the branch name, paths and message filled in:
+From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). GitHub puts the template in the description box of the pull request form, so the body is filled in there. The operator keeps no `gh` sign-in for routine work, and opens and merges pull requests on `https://github.com` in the browser, behind the operator's security-key sign-in ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D). The pattern, run in the repo's clone with the repo, branch name, paths and message filled in:
 
 1. **Check the clone first** (read-only): the branch, uncommitted files, and whether the commit-signing key is loaded:
 
@@ -172,36 +172,42 @@ From then on, a change goes to a branch, is pushed, and is merged once its check
 
     **Expected:** `Identity added: <file> (<host> russetleaf git signing)`.
 
-2. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+2. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN). Use a branch name that does not start with `agent/`: that prefix is kept for the coding agents' branches ([naming standard](../../standards/naming.md)):
 
     ```bash
     git switch -c <branch>
     git add <paths> && git commit -S -m "<message>"
     git push -u origin <branch>
-    cp .github/pull_request_template.md /dev/shm/rl-pr-body.md
     ```
 
     **Expected:** `Switched to a new branch '<branch>'`, the commit's summary line, and the push ending `set up to track 'origin/<branch>'`.
 
-3. **Write the body** in its own step, not logged, since `vim` takes over the terminal:
+3. **Print the address of the pull request form** (read-only), built from the repo's folder and the branch's name:
 
     ```bash
-    vim /dev/shm/rl-pr-body.md
+    repo="$(basename "$(git rev-parse --show-toplevel)")"
+    br="$(git branch --show-current)"
+    [ "${br}" != main ] && echo "https://github.com/russetleaf/${repo}/compare/main...${br}?quick_pull=1" || echo "on main: stop"
     ```
 
-4. **Open the pull request, wait for its checks and merge it;** the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+    **Expected:** one address, `https://github.com/russetleaf/<repo>/compare/main...<branch>?quick_pull=1` (`quick_pull=1` opens the form directly, as GitHub's [using query parameters to create a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) shows). If it prints `on main: stop`, the branch of step 2 was not created: go back to step 2.
+
+4. **Open the pull request, wait for its checks and merge it,** in the browser ([creating a pull request](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request), [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)):
+
+    1. **Open the form:** open the address step 3 printed, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). **Expected:** the form to open a pull request, with the **base** branch `main` and the **compare** branch `<branch>` (the two branch menus GitHub's page names), a title field, and the description box holding the repo's template (GitHub: "project contributors will automatically see the template's contents in the pull request body").
+    2. **Type the title and fill in the body:** in the title field, type the commit's summary line from step 2. In the description box, fill in the template's sections in place: **Summary**; **Links** (the issue and the spec, or `none`); **Change**, filled in for a production change, or, for any other change, replaced by only the line `Not a production change`, with the reasons in **Summary**; and the **Checklist**, each item ticked (`[x]`) or left empty with the reason under it. Replace every `<!-- ... -->` comment of the template with the text, and add no secret. **Expected:** the title field holds the title, and the description box holds the filled sections, with no `<!--` left in it.
+    3. **Create it:** click **Create pull request** (GitHub's documentation writes it Create Pull Request), not **Create draft pull request** in the button's drop-down (written Create Draft Pull Request there). **Expected:** the pull request's page opens, at `https://github.com/russetleaf/<repo>/pull/<n>`, with the pull request open and its checks starting at the bottom of the page.
+    4. **Wait for the checks:** on that page, scroll down to the bottom of the pull request and watch the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check. Once the [agent merge gate](agent-merge-gate.md) is set up, its `merge-gate` row (`merge-gate / merge-gate` outside `russetleaf-docs`) passes by itself, as the operator's own change from a branch that does not start with `agent/` ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 8, answered A); no approval is needed, and GitHub does not let an author approve their own pull request. If a check fails, nothing is merged: fix the cause on the same branch, push it, and wait for the checks again.
+    5. **Merge it,** once every check is green, on the same page: scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**; type a commit message or accept the default message if prompted; if the account has more than one email address associated with it (only verified addresses appear in the list), click the email address drop-down menu and select the address to use as the Git author email address; then click **Confirm squash and merge**. **Expected:** the pull request shows **Merged** (an on-screen check: GitHub's page does not describe the screen after the merge). If the page then offers **Delete branch**, click it; **Expected:** the branch shown as deleted.
+
+5. **Bring the clone's `main` up to date;** `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
-    gh pr create --title "$(git log -1 --format=%s)" --body-file /dev/shm/rl-pr-body.md && rm -f /dev/shm/rl-pr-body.md
-    for _ in $(seq 1 30); do
-      [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
-      sleep 10
-    done
-    gh pr checks --watch && gh pr merge --squash
     git switch main && git pull --ff-only
+    git log -1 --format='%h %s'
     ```
 
-    **Expected:** the pull request's address; the checks registering within five minutes, then every check `pass`; the merge; `main` fast-forwarded to the squashed commit. If a check fails, nothing is merged: fix the cause and push again.
+    **Expected:** `Switched to branch 'main'`; `main` fast-forwarded; the newest commit is the squashed change, whose subject is the pull request's title (GitHub usually adds `(#<n>)` after a space).
 
 ## Part 9: Limit the actions workflows can use
 
@@ -649,6 +655,7 @@ The organization's part of the step 1.1 test:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub: ["Using query parameters to create a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) (`quick_pull=1`), ["Creating a pull request"](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request) (the base and compare menus, **Create Pull Request**), ["Creating a pull request template for your repository"](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/creating-a-pull-request-template-for-your-repository) and ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**), for Part 8's pattern, checked 2026-12-31
 - GitHub CLI: ["gh secret set"](https://cli.github.com/manual/gh_secret_set) (the value read from standard input) and ["gh secret list"](https://cli.github.com/manual/gh_secret_list); GitHub: ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets); OpenTofu: ["Command: output"](https://opentofu.org/docs/cli/commands/output/) ("If `NAME` is specified, only the output specified will be returned"); and the GitHub CLI's source, [`pkg/cmd/secret/set/set.go`](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/secret/set/set.go) (the confirmation printed only when the output is a terminal), for Part 16, checked 2026-12-29 by the verifier
 
 - GitHub: ["Upgrading your account's plan"](https://docs.github.com/en/billing/how-tos/manage-plan-and-licenses/upgrade-plan) and ["GitHub's plans"](https://docs.github.com/en/get-started/learning-about-github/githubs-plans), checked 2026-12-28; the real path went through **Licensing**, which the documentation did not name
