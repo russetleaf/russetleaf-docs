@@ -553,68 +553,101 @@ exit 0"
 }
 
 ########################################
-# Lay out an installed copy under a temporary HOME, outside every Git clone: the launcher as
-# home/bin/rl-console and, unless told not to, the library as home/lib/rl-console/common.sh, a
-# copy of scripts/lib/common.sh with a line added that says it was loaded
+# Lay out an installed copy under a temporary HOME: the launcher as
+# <home>/.local/bin/rl-console and, unless told not to, the library as
+# <home>/.local/lib/rl-console/common.sh, a copy of scripts/lib/common.sh with a line added that
+# says it was loaded
 # Globals:
 #   BATS_TEST_TMPDIR, BATS_TEST_DIRNAME, SCRIPT (read)
+#   TEST_HOME (set: the temporary HOME)
 #   INSTALLED (set: the installed launcher's path)
 # Arguments:
 #   $1 (optional): "no-library" to leave the library out
 ########################################
 function install_layout() {
-  local home="${BATS_TEST_TMPDIR}/home"
-
-  mkdir -p "${home}/bin"
-  cp "${SCRIPT}" "${home}/bin/rl-console"
-  chmod 0555 "${home}/bin/rl-console"
-  INSTALLED="${home}/bin/rl-console"
+  TEST_HOME="${BATS_TEST_TMPDIR}/home"
+  mkdir -p "${TEST_HOME}/.local/bin"
+  cp "${SCRIPT}" "${TEST_HOME}/.local/bin/rl-console"
+  chmod 0555 "${TEST_HOME}/.local/bin/rl-console"
+  INSTALLED="${TEST_HOME}/.local/bin/rl-console"
   if [[ "${1:-}" != "no-library" ]]; then
-    mkdir -p "${home}/lib/rl-console"
+    mkdir -p "${TEST_HOME}/.local/lib/rl-console"
     {
       cat "${BATS_TEST_DIRNAME}/../../lib/common.sh"
       printf '%s\n' "printf 'installed library loaded\\n' >&2"
-    } >"${home}/lib/rl-console/common.sh"
+    } >"${TEST_HOME}/.local/lib/rl-console/common.sh"
   fi
 }
 
-@test "an installed copy outside every clone loads the installed library, in a dry run" {
+@test "a copy installed in ~/.local/bin loads the installed library, in a dry run" {
   setup_console
   install_layout
-  HOME="${BATS_TEST_TMPDIR}/home" run_isolated "${INSTALLED}" --dry-run --no-attach -C "${REPO}"
+  HOME="${TEST_HOME}" run_isolated "${INSTALLED}" --dry-run --no-attach -C "${REPO}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"installed library loaded"* ]]
   [[ "${output}" == *"new-session"* ]]
 }
 
-@test "an installed copy without its library exits 78 and asks for setup-ubuntu.sh to be run again" {
+@test "a HOME with a trailing slash still finds the installed copy" {
+  setup_console
+  install_layout
+  HOME="${TEST_HOME}/" run_isolated "${INSTALLED}" --dry-run --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"installed library loaded"* ]]
+}
+
+@test "a HOME that is itself a Git clone (dotfiles) still loads the installed library" {
+  setup_console
+  install_layout
+  mkdir -p "${TEST_HOME}/.git"
+  HOME="${TEST_HOME}" run_isolated "${INSTALLED}" --dry-run --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"installed library loaded"* ]]
+}
+
+@test "a copy installed in ~/.local/bin without its library exits 78 with the whole error line" {
   setup_console
   install_layout no-library
-  HOME="${BATS_TEST_TMPDIR}/home" run_isolated "${INSTALLED}" --dry-run --no-attach -C "${REPO}"
+  HOME="${TEST_HOME}" run_isolated "${INSTALLED}" --dry-run --no-attach -C "${REPO}"
   [ "${status}" -eq 78 ]
-  [[ "${output}" == *"lib/rl-console/common.sh is missing; run scripts/workstation/setup-ubuntu.sh again"* ]]
+  [ "${output}" = "error: ~/.local/lib/rl-console/common.sh is missing; run scripts/workstation/setup-ubuntu.sh again from the russetleaf-docs clone to install it" ]
+}
+
+@test "--help works without the library" {
+  setup_console
+  install_layout no-library
+  HOME="${TEST_HOME}" run_isolated "${INSTALLED}" -C "${REPO}" --help
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Usage: rl-console"* ]]
+  [[ "${output}" == *"Exit codes:"* ]]
+}
+
+@test "the value of -C is not read as a request for help" {
+  setup_console
+  install_layout no-library
+  HOME="${TEST_HOME}" run_isolated "${INSTALLED}" -C --help --dry-run
+  [ "${status}" -eq 78 ]
 }
 
 @test "a copy run from the clone loads the clone's library, not an installed one" {
   setup_console
   install_layout
-  HOME="${BATS_TEST_TMPDIR}/home" run_isolated "${SCRIPT}" --dry-run --no-attach -C "${REPO}"
+  HOME="${TEST_HOME}" run_isolated "${SCRIPT}" --dry-run --no-attach -C "${REPO}"
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"installed library loaded"* ]]
 }
 
-@test "a clone check finds a clone's .git file as well as a .git folder" {
+@test "a copy in a folder outside any clone, with no library beside it, exits 78 with the whole error line" {
+  local parent
+
   setup_console
-  mkdir -p "${BATS_TEST_TMPDIR}/wt/scripts/workstation" "${BATS_TEST_TMPDIR}/wt/scripts/lib"
-  printf 'gitdir: /elsewhere\n' >"${BATS_TEST_TMPDIR}/wt/.git"
-  cp "${SCRIPT}" "${BATS_TEST_TMPDIR}/wt/scripts/workstation/rl-console.sh"
-  {
-    cat "${BATS_TEST_DIRNAME}/../../lib/common.sh"
-    printf '%s\n' "printf 'clone library loaded\\n' >&2"
-  } >"${BATS_TEST_TMPDIR}/wt/scripts/lib/common.sh"
-  run_isolated "${BATS_TEST_TMPDIR}/wt/scripts/workstation/rl-console.sh" --dry-run --no-attach -C "${REPO}"
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"clone library loaded"* ]]
+  install_layout
+  mkdir -p "${BATS_TEST_TMPDIR}/elsewhere/bin"
+  cp "${SCRIPT}" "${BATS_TEST_TMPDIR}/elsewhere/bin/rl-console"
+  parent="$(cd -P "${BATS_TEST_TMPDIR}/elsewhere" && pwd -P)"
+  HOME="${TEST_HOME}" run_isolated "${BATS_TEST_TMPDIR}/elsewhere/bin/rl-console" --dry-run --no-attach -C "${REPO}"
+  [ "${status}" -eq 78 ]
+  [ "${output}" = "error: ${parent}/lib/common.sh is missing; run rl-console as installed in ~/.local/bin by scripts/workstation/setup-ubuntu.sh, or as scripts/workstation/rl-console.sh in a russetleaf-docs clone" ]
 }
 
 @test "a clone on another branch, without a terminal, is refused with exit 65 before any pane is built" {

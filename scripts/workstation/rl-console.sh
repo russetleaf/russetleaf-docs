@@ -36,10 +36,12 @@ set -Eeuo pipefail
 #
 # setup-ubuntu.sh installs this script as ~/.local/bin/rl-console, a copy outside every clone,
 # and scripts/lib/common.sh as ~/.local/lib/rl-console/common.sh, the only library the installed
-# copy loads; when that file is missing, the copy stops and asks for setup-ubuntu.sh to be run
-# again. The copy counts as installed when it runs from ~/.local/bin or from a folder outside
-# every Git clone; run from a clone (scripts/workstation/rl-console.sh), it loads that clone's
-# scripts/lib/common.sh (quiet-interface decision 7, answered D on 2027-01-01). Before it builds a
+# copy loads; when that file is missing, the copy stops with exit code 78 and asks for
+# setup-ubuntu.sh to be run again. The copy counts as installed only when it is installed in
+# ~/.local/bin (its folder, with links resolved, is ~/.local/bin); any other copy is a clone's
+# (scripts/workstation/rl-console.sh) and loads ../lib/common.sh beside its folder, stopping with
+# exit code 78 when that is missing (quiet-interface decision 7, answered D on 2027-01-01).
+# --help works without the library. Before it builds a
 # new session, it checks that the clone is on main, with no staged, unstaged or untracked changes
 # (git status --porcelain) and not behind its last-fetched origin/main, since panes 2 to 5 and
 # Claude Code's hooks run the clone's checkout, and an untracked module there would be imported
@@ -74,11 +76,12 @@ function init_script() {
   if [[ -L "${source}" ]] && command -v readlink >/dev/null 2>&1; then
     source="$(readlink -f "${source}")"
   fi
-  SCRIPT_DIR="$(cd "$(dirname "${source}")" && pwd)"
+  SCRIPT_DIR="$(cd -P "$(dirname "${source}")" && pwd -P)"
   readonly SCRIPT_DIR
   readonly SCRIPT_NAME="${0##*/}"
   readonly SESSION="rl-console"
-  # The console's own tmux server (tmux -L), kept apart from the operator's other sessions
+  # The console's own tmux server (tmux -L), kept apart from the operator's other sessions; the
+  # name is proposed and pending the operator (docs/standards/naming.md)
   readonly SOCKET="rl-console"
   readonly WINDOW="work"
   # What y, a mouse drag and Enter in copy mode pipe the selection to: the Wayland clipboard
@@ -106,7 +109,7 @@ function init_script() {
   readonly ERR_CLONE=65      # The clone is not on main, clean and up to date, and was not confirmed
   readonly ERR_NO_SESSION=66 # --resume found no saved session, or its transcript is gone
   readonly ERR_NO_TMUX=69    # tmux or Claude Code (claude) is not installed
-  readonly ERR_CONFIG=78     # The repo has no console tool, or the installed copy has no library
+  readonly ERR_CONFIG=78     # The repo has no console tool, or the launcher has no library
 
   # Global variables
   no_color="false"
@@ -229,7 +232,8 @@ Exit codes:
   69   tmux or Claude Code (claude) is not installed or not on PATH
        (scripts/workstation/setup-ubuntu.sh installs both)
   78   The repo is not a russetleaf-docs clone with ${CONSOLE_TOOL}, or the installed
-       copy's library (~/.local/lib/rl-console/common.sh) is missing
+       copy's library (~/.local/lib/rl-console/common.sh), or a clone copy's
+       (../lib/common.sh beside its folder), is missing
   Any other non-zero code is that of the command that failed.
 EOF
 }
@@ -703,53 +707,102 @@ function build_session() {
 }
 
 ########################################
-# Whether this copy is the installed one: run from ~/.local/bin, or from a folder in no Git clone
-# (no .git, folder or file, in it or in any folder above it)
+# Whether this copy is installed in ~/.local/bin: its folder, with links resolved, is
+# ~/.local/bin, with links resolved the same way (so a HOME with a trailing slash or reached
+# through a link still matches). Any other copy is a clone's
 # Globals:
 #   SCRIPT_DIR, HOME (read)
 # Arguments:
 #   None
 # Returns:
-#   0 when installed, 1 when run from a clone
+#   0 when installed in ~/.local/bin, 1 otherwise
 ########################################
 function is_installed() {
-  local dir="${SCRIPT_DIR}"
+  local bin
 
-  if [[ "${dir}" == "${HOME}/.local/bin" ]]; then
-    return 0
-  fi
-  while [[ -n "${dir}" ]]; do
-    if [[ -e "${dir}/.git" ]]; then
-      return 1
-    fi
-    dir="${dir%/*}"
-  done
-  return 0
+  bin="$(cd -P "${HOME}/.local/bin" 2>/dev/null && pwd -P)" || return 1
+  [[ "${SCRIPT_DIR}" == "${bin}" ]]
 }
 
 ########################################
-# Load scripts/lib/common.sh. The installed copy loads only ../lib/rl-console/common.sh beside
-# its own folder (~/.local/lib/rl-console/common.sh) and stops when it is missing; a copy run
-# from a clone loads that clone's ../lib/common.sh. common.sh is not loaded yet, so the error is
-# written with printf
-# Globals:
-#   SCRIPT_DIR, SCRIPT_NAME, ERR_CONFIG (read)
+# Whether the options ask for help (-h or --help), skipping the value of -C and --repo
 # Arguments:
-#   None
+#   $@ (optional): Options passed to the script
+# Returns:
+#   0 when they ask for help, 1 otherwise
+########################################
+function wants_help() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -h | --help)
+        return 0
+        ;;
+      -C | --repo)
+        shift
+        ;;
+    esac
+    shift || true
+  done
+  return 1
+}
+
+########################################
+# Load scripts/lib/common.sh. The copy installed in ~/.local/bin loads only
+# ~/.local/lib/rl-console/common.sh; any other copy loads ../lib/common.sh beside its own folder
+# (a clone's scripts/lib/common.sh). When the library is missing, --help still prints the usage;
+# otherwise the launcher stops with exit code 78. common.sh is not loaded yet, so the error is
+# written with printf, in log_error's format without its colors
+# Globals:
+#   SCRIPT_DIR, HOME, ERR_CONFIG (read)
+# Arguments:
+#   $@ (optional): Options passed to the script
 ########################################
 function load_library() {
+  local parent
+
   if is_installed; then
-    if [[ ! -f "${SCRIPT_DIR}/../lib/rl-console/common.sh" ]]; then
-      printf '%s: ERROR: %s is missing; run scripts/workstation/setup-ubuntu.sh again from the russetleaf-docs clone to install it\n' \
-        "${SCRIPT_NAME}" "${SCRIPT_DIR}/../lib/rl-console/common.sh" >&2
-      exit "${ERR_CONFIG}"
+    if [[ -f "${HOME}/.local/lib/rl-console/common.sh" ]]; then
+      # shellcheck source=../lib/common.sh
+      source "${HOME}/.local/lib/rl-console/common.sh"
+      return
     fi
-    # shellcheck source=../lib/common.sh
-    source "${SCRIPT_DIR}/../lib/rl-console/common.sh"
-  else
-    # shellcheck source=../lib/common.sh
-    source "${SCRIPT_DIR}/../lib/common.sh"
+    # The message shows the path as the operator writes it; the tilde is text, not a path to expand
+    # shellcheck disable=SC2088
+    library_missing \
+      "~/.local/lib/rl-console/common.sh is missing; run scripts/workstation/setup-ubuntu.sh again from the russetleaf-docs clone to install it" \
+      "$@"
   fi
+  parent="$(cd -P "${SCRIPT_DIR}/.." && pwd -P)"
+  parent="${parent%/}"
+  if [[ -f "${parent}/lib/common.sh" ]]; then
+    # shellcheck source=../lib/common.sh
+    source "${parent}/lib/common.sh"
+    return
+  fi
+  library_missing \
+    "${parent}/lib/common.sh is missing; run rl-console as installed in ~/.local/bin by scripts/workstation/setup-ubuntu.sh, or as scripts/workstation/rl-console.sh in a russetleaf-docs clone" \
+    "$@"
+}
+
+########################################
+# Stop because the library is missing: print the usage when the options ask for help, otherwise
+# the error, in log_error's format without its colors, and exit 78
+# Globals:
+#   ERR_CONFIG (read)
+# Arguments:
+#   $1 (required): The error message
+#   $@ (optional): Options passed to the script, after the message
+########################################
+function library_missing() {
+  local message="$1"
+
+  shift
+  if wants_help "$@"; then
+    usage
+    exit 0
+  fi
+  printf 'error: %s\n' "${message}" >&2
+  exit "${ERR_CONFIG}"
 }
 
 ########################################
@@ -759,7 +812,7 @@ function load_library() {
 ########################################
 function main() {
   init_script
-  load_library
+  load_library "$@"
   install_traps
   parse_params "$@"
   init_colors "${no_color}"
