@@ -11,6 +11,8 @@
 
 > **Update ([Phase 2 decision log](../../phase-2-ai-mlops/plan.md#decision-log), 2026-12-29):** the rule covers **model weights the project downloads and runs**, such as Phase 2's self-hosted model, which therefore runs under an OSI-approved license (SmolLM3-3B, Apache-2.0, with Qwen3-4B-Instruct-2507 and Granite 3.3 2B Instruct as the alternatives). Hosted models reached through an API (Claude, Amazon Bedrock) stay in the exceptions below ([Phase 2 step 1.1 spec](../../specs/phase-2/1.1-summarizer-repo.md#decisions), decision 2, answered A by the operator).
 
+> **Update (2027-01-01):** at the operator's request, the one row "Claude Code and hosted models (Claude, Amazon Bedrock)" is replaced by a row for **Claude**, whose columns are written out in full under [The Claude exception](#the-claude-exception), and a row for **Amazon Bedrock**. Claude has been the project's coding agent since Phase 1 began. The decision is unchanged: both stay exceptions.
+
 ## Context
 
 The project's own code and documentation are GPL v3.0 ([ADR 1049](1049-licensing.md)), and it is published so others can read and reuse how the platform is built. Most of its tools are open source, but a review on 2026-11-06 found some that are not, or that have moved away from open source:
@@ -42,12 +44,50 @@ There was no rule for choosing between an open-source tool and one that is not, 
 | **GitHub** (repos, Actions, GHCR, code scanning) | A hosted service | Forgejo, GitLab Community Edition | Free for public repos and the integrations the pipeline relies on ([ADR 1030](1030-github-actions-ci.md)); the GitLab mirror of every repo limits the dependence |
 | **AWS**, **Cloudflare**, **Google** (sign-in), **Google Workspace** (the project's identity and mail, [ADR 1059](1059-google-workspace-identity.md)) | Hosted services | Self-hosted equivalents | The platform is built on them by design ([ADR 1019](1019-aws-multi-account-sra.md)); their free tiers cover most of it |
 | **Slack**, and **Amazon Q Developer** (AWS notifications into Slack) | Hosted services | Mattermost, Zulip | Free, with phone notifications and the integrations already in use; a self-hosted chat server would be one more thing to keep running, and would be down when the cluster is |
-| **Claude Code** and hosted models (Claude, Amazon Bedrock) | Proprietary | Open-weight models (Phase 2 runs one with llama.cpp) | How the project is built ([ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md)), and the Phase 2 summaries' main model |
+| **Claude** (Anthropic): Claude Code with its subagents and hooks, the Anthropic plan it signs in with, and the Claude models; in Phase 2 also the Claude Code GitHub Action and Claude Haiku 5.5 on Amazon Bedrock | Proprietary: Claude Code's license reserves all rights, Anthropic's terms forbid reverse engineering it, and the models are used only as Anthropic's service ([The Claude exception](#the-claude-exception)) | Open-source agent harnesses (Aider, OpenCode, OpenHands) with open-weight coding models such as Qwen3-Coder, run locally | The coding agent that builds every phase ([ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md)), whose permission settings and hooks enforce the project's guardrails; the alternatives need a GPU the project does not have. The instructions stay tool-neutral, so the dependence is limited ([The Claude exception](#the-claude-exception)) |
+| **Amazon Bedrock** (Phase 2) | A hosted service, whose models (Claude Haiku 5.5, Amazon Nova Lite) are proprietary | Open-weight models (Phase 2 runs SmolLM3-3B with llama.cpp) | The Phase 2 summaries' main model, behind the LiteLLM gateway, which can fall back to the self-hosted model ([Phase 2 design](../../phase-2-ai-mlops/design.md)) |
 | **Google Authenticator** (only to set up GitHub's two-factor sign-in and GitLab's recovery codes, after which the entries are deleted, and for the uptime checker if codes are all it offers; not used for the AWS root user, [ADR 1056](1056-aws-root-mfa-two-security-keys.md)) | A proprietary app | **Aegis** (Android, GPL 3.0: no cloud sync, encrypted local backups) or **Ente Auth** (iOS, Android and desktop, AGPL 3.0: optional end-to-end-encrypted sync) | The operator's choice, with cloud sync on and the Google Account under Advanced Protection. Either alternative is a drop-in replacement if it is changed later |
 | **Better Stack** (the external uptime checks, [design](../design.md#alerting-and-notifications-slack)) | A hosted, proprietary service | Uptime Kuma, Gatus (self-hosted) | Watching the site from outside needs a service outside the platform: a self-hosted checker on premises would go down with what it watches, and no hosted open-source checker offers a free plan with Slack (UptimeRobot's free plan has none). Its free plan is for personal projects, as this one is. The heartbeat service, healthchecks.io, is open source (BSD-3-Clause), and a different provider, so one outage cannot silence both checks |
 | **WPScan** (WordPress plugin vulnerabilities) | Its CLI is under its own source-available license, and its vulnerability data comes from a commercial service with a free daily limit | None with the same coverage; Wordfence Intelligence offers a free (not open-source) vulnerability feed | Non-commercial use like this project's is allowed, and the free limit covers a weekly scan; revisit if the limit or terms change |
 
 **Open core, used only for the open parts:** Infracost (the CLI is Apache 2.0; prices come from its free hosted pricing service), CrowdSec (the engine is MIT; the console and paid blocklists are not used), LiteLLM (the MIT core; not its enterprise features). **Copyleft licenses** such as the AGPL (Grafana, Loki, Tempo, k6) are open source; running unmodified copies puts no obligations on the project.
+
+### The Claude exception
+
+Claude, Anthropic's coding agent and models, has built the project since Phase 1 began: Claude edits the repos through Claude Code, and the operator reviews every change and does all work on hardware and accounts ([ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md)). The row above gives each column in short; this section gives each in full.
+
+**What is used:**
+
+- **Claude Code,** the CLI, on the operator's workstation, installed from Anthropic's signed apt repository by the setup script ([supplier register](../../security/suppliers.md)), with its subagents (the `prep`, `reviewer`, `scanner` and `verifier` agents in `.claude/agents/`) and its hooks (`tools/claude_*_hook.py`, configured in `.claude/settings.json`), as the [agent setup README](../../agents/README.md) lists them.
+- **The Anthropic plan** that Claude Code signs in with, whose usage windows the pacing in `CLAUDE.md` and `tools/claude_usage.py` is built on. Neither the supplier register nor the design's cost table names the plan or its price; that is an open item below.
+- **The Claude models** that Claude Code calls through Anthropic's API.
+- **In Phase 2:** the **Claude Code GitHub Action** in `russetleaf-llm-summarizer` and `russetleaf-gitops` ([Phase 2 plan](../../phase-2-ai-mlops/plan.md#step-11b-agent-workspace-and-guardrails), step 1.1b), and **Claude Haiku 5.5** on Amazon Bedrock as the summaries' main model, reached through AWS under AWS's terms ([Phase 2 design](../../phase-2-ai-mlops/design.md)).
+
+**Why it is not open source:**
+
+- **Claude Code's license reserves every right:** its repository's license file reads "© Anthropic PBC. All rights reserved. Use is subject to Anthropic's Commercial Terms of Service." ([`anthropics/claude-code` license](https://github.com/anthropics/claude-code/blob/main/LICENSE.md)). No OSI-approved license is offered.
+- **Anthropic's terms forbid what an open-source license allows:** the Commercial Terms say "Customer may not and must not attempt to [...] reverse engineer or duplicate the Services" ([Commercial Terms of Service](https://www.anthropic.com/legal/commercial-terms), section D.4); the Consumer Terms forbid "To decompile, reverse engineer, disassemble, or otherwise reduce our Services to human-readable form", and say "The Services are owned, operated, and provided by us" ([Consumer Terms of Service](https://www.anthropic.com/legal/consumer-terms), sections 3 and 10). Anthropic's Claude Code page assigns the Consumer Terms to its "Free, Pro, Max, and Ultra" plans and the Commercial Terms to "Team, Enterprise, and API users" ([Data usage](https://code.claude.com/docs/en/data-usage)); which of them governs the project's use follows from the plan, an open item below.
+- **The models are a hosted service:** the project reaches them only through Anthropic's API or Amazon Bedrock, and never holds their weights, so the rule for downloaded weights in the Update of 2026-12-29 does not apply to them.
+
+**Open-source alternatives:**
+
+- **Agent harnesses:** Aider ("aider is AI pair programming in your terminal", Apache-2.0, which "can connect to almost any LLM, including local models"; [Aider](https://github.com/Aider-AI/aider)), OpenCode ("The open source coding agent.", MIT; [OpenCode](https://github.com/anomalyco/opencode)) and OpenHands ("The self-hosted developer control center for coding agents and automations.", MIT; [OpenHands](https://github.com/All-Hands-AI/OpenHands)).
+- **Open-weight coding models,** run locally behind one of those harnesses: Qwen3-Coder, whose smaller instruction-tuned model is published under Apache-2.0 ([its model card](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct)), with GGUF builds for llama.cpp ([Qwen3-Coder](https://github.com/QwenLM/Qwen3-Coder)), the runtime Phase 2 already uses.
+
+**Why it is kept:**
+
+- **Technical:** the project's working method is built on it. [ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md) names Claude Code "as the coding agent, used interactively on the workstation, where its permission settings enforce the rules below", and the four defined agents and the hooks the [agent setup README](../../agents/README.md) lists are Claude Code's subagent and hook features; a replacement harness would need each rebuilt and tested again.
+- **Security:** the guardrails that hold every time run in Claude Code's hooks and permission settings: `tools/claude_guard_hook.py` enforces Git over SSH with the security keys, refuses reads of credential files and refuses `gh pr merge` on a production change, and `permissions.deny` in `.claude/settings.json` backs it ([agent setup README](../../agents/README.md#hooks)). A harness without an equivalent pre-tool hook would lose these downstream controls, and would rest only on GitHub's side of the [agent merge gate](../../specs/phase-1/agent-merge-gate.md). Anthropic's published assurance (SOC 2 Type II and ISO/IEC 27001 among it) is recorded in the [supplier register](../../security/suppliers.md).
+- **Operational:** the pacing in `CLAUDE.md` runs background agents to the plan's usage windows, with a stop before each limit and a scheduled resume, so background agents keep working while the operator is away; `tools/claude_usage.py` and `tools/claude_open_items_hook.py` enforce it. The work that needs no decision goes on while the operator answers the next one (`CLAUDE.md`, "Agents and waiting").
+- **Cost:** a local open-weight model needs a GPU, and "the on-premises environment has no GPU" ([Phase 2 design](../../phase-2-ai-mlops/design.md)); the rented spot GPU that Phase 2 uses is started for one fine-tuning run and terminated, not kept running for a coding agent. The plan is a fixed recurring cost rather than per-token billing; its price is not yet recorded (an open item below).
+
+**What limits the dependence:**
+
+- **Everything the agents use is plain Markdown and code in Git:** the plans, specs, ADRs, standards and decision log are in the repos, mirrored to GitLab ([ADR 1060](1060-github-organization-and-gitlab-group.md)), and none is held in a Claude service; a session's memory is never the only place a rule lives ([ADR 1068](1068-agent-instruction-layers.md)).
+- **The shared rules are in `AGENTS.md`,** "a format most coding agents read, so the choice of tool can change without rewriting them" ([ADR 2004](../../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md)); Codex, for one, reads it ([ADR 1068](1068-agent-instruction-layers.md)).
+- **The layers of [ADR 1068](1068-agent-instruction-layers.md) keep the Claude-only part small and separate:** only what Claude Code alone can follow is in `CLAUDE.md`, below its `@AGENTS.md` import; procedures are tool-neutral skills in `.agents/skills/`; and the rules a program checks are hooks and CI checks whose docstrings and tests describe them, so a new tool would replace `CLAUDE.md` and the Claude Code hooks, and keep the rest.
+- **The boundary is on GitHub, not in the tool:** the `main` rulesets, the required checks and the `merge-gate` check hold for any agent or person, whatever harness they use ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md)).
+- **If Anthropic's service is lost,** the work goes on by hand with the same rules and checks, or Claude Code runs through Amazon Bedrock in the Organization, a change that needs a recorded decision ([supplier register](../../security/suppliers.md)).
 
 ## Alternatives considered
 
@@ -67,8 +107,11 @@ There was no rule for choosing between an open-source tool and one that is not, 
 
 - A recorded exception gains a practical open-source replacement, or its terms change (for example, WPScan's free limit).
 - A switched tool falls behind: Opengrep stops tracking new language versions, Moto lacks an AWS feature the tests need, or Zensical stalls before Material for MkDocs' end of life.
+- For Claude: Anthropic's terms, its data-use policy or the plan's usage limits change, or an open-weight coding model with an open-source harness can run on hardware the project has.
 
 ## Open items
+
+- The Anthropic plan: which plan Claude Code signs in with, its monthly price (absent from the design's cost table and the overview's monthly total), and its model-improvement setting are not recorded in the repository; they decide which of Anthropic's terms apply and what Anthropic may keep, so they are for the operator to record.
 
 - Phase 1 step 0.2: confirm the S3 offload plugin works against Moto's S3 endpoint (it replaces the LocalStack-or-MinIO choice).
 - Phase 1 step 5.1: Opengrep in CI, with the project's rules and any outside rule set whose license allows it.
@@ -98,3 +141,11 @@ There was no rule for choosing between an open-source tool and one that is not, 
 - BerriAI: ["LiteLLM license"](https://github.com/BerriAI/litellm/blob/main/LICENSE), checked 2026-12-27
 - Grafana Labs: ["Grafana, Loki, and Tempo will be relicensed to AGPLv3"](https://grafana.com/blog/2021/04/20/grafana-loki-tempo-relicensing-to-agplv3/), checked 2026-12-27
 - Grafana Labs: ["k6: A modern load testing tool, using Go and JavaScript"](https://github.com/grafana/k6), checked 2026-12-27
+- Anthropic: ["claude-code/LICENSE.md"](https://github.com/anthropics/claude-code/blob/main/LICENSE.md), checked 2027-01-01
+- Anthropic: ["Commercial Terms of Service"](https://www.anthropic.com/legal/commercial-terms) (section D.4), checked 2027-01-01
+- Anthropic: ["Consumer Terms of Service"](https://www.anthropic.com/legal/consumer-terms) (sections 3 and 10), checked 2027-01-01
+- Anthropic: ["Data usage"](https://code.claude.com/docs/en/data-usage) (which terms govern each plan), checked 2027-01-01
+- Aider: ["aider is AI pair programming in your terminal"](https://github.com/Aider-AI/aider), checked 2027-01-01
+- OpenCode: ["The open source coding agent."](https://github.com/anomalyco/opencode), checked 2027-01-01
+- OpenHands: ["OpenHands: AI-Driven Development"](https://github.com/All-Hands-AI/OpenHands), checked 2027-01-01
+- Qwen: ["Qwen3-Coder"](https://github.com/QwenLM/Qwen3-Coder) and ["`Qwen/Qwen3-Coder-30B-A3B-Instruct`"](https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct) (Apache-2.0), checked 2027-01-01
