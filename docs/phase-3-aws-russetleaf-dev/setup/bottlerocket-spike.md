@@ -138,7 +138,7 @@ Have these ready:
 
     ```bash
     tofu show -json -plan=spike.tfplan > /dev/shm/bottlerocket-spike-plan.json
-    python3 ~/GitHub/russetleaf-infra/tools/check_plan.py /dev/shm/bottlerocket-spike-plan.json
+    AWS_PROFILE=rl-aws-admin python3 ~/GitHub/russetleaf-infra/tools/check_plan.py /dev/shm/bottlerocket-spike-plan.json
     rm -f /dev/shm/bottlerocket-spike-plan.json
     ```
 
@@ -231,18 +231,19 @@ Have these ready:
     ```bash
     rel="$(tofu output -raw node_group_release_version)"
     tofu plan -input=false -no-color -var "bottlerocket_release_version=${rel}" \
-      -var falco_least_privileged=false -out=falco.tfplan 2>&1 | grep -E '^(Plan:|Error)'
+      -var falco_least_privileged=false -out=falco.tfplan 2>&1 | grep -E '^(Plan:|No changes|Error)'
+    tofu show -no-color falco.tfplan > ~/.local/state/russetleaf/handoff/bottlerocket-spike-falco-plan.txt
     ```
 
-    Expected: `Plan: 0 to add, 1 to change, 0 to destroy.` Then check the plan with `tools/check_plan.py`:
+    Expected: `Plan: 0 to add, 1 to change, 0 to destroy.` The plan's text is saved for the agent, who reads it, searches it for secrets first, confirms that the one change is Falco's `helm_release` with least privilege turned off, and deletes it afterwards; wait for the agent's reply before the apply below. Then check the plan with `tools/check_plan.py`:
 
     ```bash
     tofu show -json -plan=falco.tfplan > /dev/shm/bottlerocket-spike-falco-plan.json
-    python3 ~/GitHub/russetleaf-infra/tools/check_plan.py /dev/shm/bottlerocket-spike-falco-plan.json
+    AWS_PROFILE=rl-aws-admin python3 ~/GitHub/russetleaf-infra/tools/check_plan.py /dev/shm/bottlerocket-spike-falco-plan.json
     rm -f /dev/shm/bottlerocket-spike-falco-plan.json
     ```
 
-    Expected: `0 problem(s)`. The JSON holds sensitive values in clear, so it is written to memory and deleted at once. If the check reports a problem, stop here and tell the agent, and delete the plan with `rm -f falco.tfplan`. Then apply the saved plan:
+    Expected: `0 problem(s)`. The JSON holds sensitive values in clear, so it is written to memory and deleted at once. `check_plan.py` checks the resources a plan creates or updates, here the one `helm_release` update, so the agent's reading of the plan's text is the review of what the change does. If the check reports a problem, stop here and tell the agent, and delete the plan with `rm -f falco.tfplan`. Then, once the agent has confirmed the plan's text, apply the saved plan:
 
     ```bash
     tofu apply -input=false -no-color falco.tfplan 2>&1 | grep -E '^(Apply complete|Error)'
@@ -384,24 +385,22 @@ Step 5.1c captures a node's memory with AVML from Bottlerocket's admin container
 
     ```bash
     cd ~/GitHub/russetleaf-infra/spikes/bottlerocket
-    rel="$(tofu output -raw node_group_release_version)"
-    tofu plan -destroy -input=false -no-color -var "bottlerocket_release_version=${rel}" \
-      -out=destroy.tfplan 2>&1 | grep -E '^(Plan:|Error)'
+    tofu plan -destroy -input=false -no-color -out=destroy.tfplan 2>&1 | grep -E '^(Plan:|No changes|Error)'
     tofu show -no-color destroy.tfplan > ~/.local/state/russetleaf/handoff/bottlerocket-spike-destroy-plan.txt
     ```
 
-    Expected: `Plan: 0 to add, 0 to change, 35 to destroy.` (the same count Part 2 added). The plan's text is saved for the agent, who reads it, searches it for secrets first, confirms that every resource is to be destroyed and none created, and deletes it after this part; wait for the agent's reply before step 3.
+    Expected: `Plan: 0 to add, 0 to change, 35 to destroy.` (the same count Part 2 added; on a retry after a partial destroy, the count of what is left). The plan passes no `bottlerocket_release_version`: a destroy plan does not use the release, and the variable's default is valid, whereas `tofu output -raw node_group_release_version` can fail on a retry once the node group is gone. The plan's text is saved for the agent, who reads it, searches it for secrets first, confirms that every resource is to be destroyed and none created, and deletes it after this part; wait for the agent's reply before step 3.
 
 2. **Check the destroy plan with `tools/check_plan.py`:**
 
     ```bash
     cd ~/GitHub/russetleaf-infra/spikes/bottlerocket
     tofu show -json -plan=destroy.tfplan > /dev/shm/bottlerocket-spike-destroy-plan.json
-    python3 ~/GitHub/russetleaf-infra/tools/check_plan.py /dev/shm/bottlerocket-spike-destroy-plan.json
+    AWS_PROFILE=rl-aws-admin python3 ~/GitHub/russetleaf-infra/tools/check_plan.py /dev/shm/bottlerocket-spike-destroy-plan.json
     rm -f /dev/shm/bottlerocket-spike-destroy-plan.json
     ```
 
-    Expected: `0 problem(s)`. The JSON holds sensitive values in clear, so it is written to memory and deleted at once. If the check reports a problem, stop here and tell the agent.
+    Expected: `0 problem(s)`. The JSON holds sensitive values in clear, so it is written to memory and deleted at once. `check_plan.py` checks only the resources a plan creates or updates, so on a plan that only destroys, `0 problem(s)` holds by construction; the review that counts is the agent's reading of the plan's text in step 1. If the check reports a problem, stop here and tell the agent.
 
 3. **Apply the saved destroy plan,** once the agent has confirmed the plan's text and the check printed `0 problem(s)`:
 
