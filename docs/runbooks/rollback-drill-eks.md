@@ -298,10 +298,17 @@ Written for the reading that "a fresh instance" is the demo's own instance; whic
     **Expected:** one bucket name, `rl-aws-db-backups-<suffix>`; the last three dumps, the newest from the last `demo-down`. Write its key (the last column of the last line) in a block of its own, not logged; the prompt is `Dump key:`:
 
     ```bash
-    read -r -p 'Dump key: ' k && printf '%s\n' "${k}" >/dev/shm/rl-drill-dump-key
+    read -r -p 'Dump key: ' k
     ```
 
-    **Expected:** no output.
+    **Expected:** no output after the key is entered. Then save the key for the later steps:
+
+    ```bash
+    printf '%s\n' "${k}" >/dev/shm/rl-drill-dump-key
+    cat /dev/shm/rl-drill-dump-key
+    ```
+
+    **Expected:** the key entered at the prompt, the last column of the newest dump's line.
 
 2. **Write a second marker,** which the dump does not hold:
 
