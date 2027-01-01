@@ -134,8 +134,55 @@ The setup script (Part 6, step 6) installs the operator console's short command,
     command -v notify-send wl-copy pgrep
     ```
 
-    **Expected:** `command -v rl-console` prints `<home>/.local/bin/rl-console`; `readlink` prints the path of `scripts/workstation/rl-console.sh` in the clone the setup script ran from (`<home>/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh`); `tmux -V` prints `tmux 3.4` (the version Ubuntu 24.04 ships); and the last line prints three paths, `/usr/bin/notify-send`, `/usr/bin/wl-copy` and `/usr/bin/pgrep`. If `command -v rl-console` prints nothing while `readlink` prints the path, `~/.local/bin` is not on the `PATH` of this shell: Ubuntu's `~/.profile` adds `$HOME/.local/bin` to the `PATH` only when the folder exists at sign-in, so sign out, sign in again and repeat the check. If `readlink` prints nothing, the setup script did not finish: run it again and read its last error.
-2. **Use the console** as the [operator console guide](operator-console.md) sets out: its first run (Parts 1 to 3) once the [workstation YubiKey setup guide](workstation-yubikey.md) and Claude Code are set up, then its daily use.
+    **Expected:** `command -v rl-console` prints `<home>/.local/bin/rl-console`; `readlink` prints the path of `scripts/workstation/rl-console.sh` in the clone the setup script ran from (`<home>/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh`); `tmux -V` prints `tmux 3.4` (the version Ubuntu 24.04 ships); and the last line prints three paths, `/usr/bin/notify-send`, `/usr/bin/wl-copy` and `/usr/bin/pgrep`.
+
+    - **`command -v rl-console` prints nothing while `readlink` prints the path:** `~/.local/bin` is not on the `PATH` of this shell. The setup script adds a line to `~/.bashrc` that puts `~/.local/bin` on the `PATH` of every new shell, so open a new terminal and repeat the check. If `rl-console` is still not found, check that the line is there:
+
+        ```bash
+        grep -c 'local/bin' ~/.bashrc
+        ```
+
+        **Expected:** `1` or more. If it prints `0`, the setup script stopped before it set up the shell: run it again and read its last error.
+    - **`readlink` prints nothing while `command -v rl-console` prints the path:** `~/.local/bin/rl-console` is a file that is not a link, which the setup script leaves as it is, with the warning `exists and is not a link; left as it is`. Inspect it:
+
+        ```bash
+        ls -l ~/.local/bin/rl-console
+        ```
+
+        **Expected:** a line that starts with `-` (a plain file), not `l` (a link). Move it aside with `mv ~/.local/bin/rl-console ~/.local/bin/rl-console.old`, run the setup script again, and repeat the check.
+    - **Both print nothing:** the setup script did not finish: run it again and read its last error.
+2. **Check what the console needs,** once the [workstation YubiKey setup guide](workstation-yubikey.md) is done and Claude Code is signed in, in a terminal window maximized to at least 160 columns:
+
+    ```bash
+    claude auth status --text
+    git -C ~/GitHub/russetleaf-docs fetch origin
+    git -C ~/GitHub/russetleaf-docs status --short --branch
+    stty size
+    tmux has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
+    ```
+
+    **Expected:** the sign-in status naming the Claude Code account, with no error (`claude auth status` exits with code 1 when Claude Code is not signed in: sign in with `claude auth login` first); the clone's status as one line, `## main...origin/main`, with no `[ahead <n>]` or `[behind <n>]` after it and no file listed below it (if it says `behind`, run `git -C ~/GitHub/russetleaf-docs pull --ff-only` and repeat the check; if it names another branch, says `ahead` or lists files, the clone holds work that is not on `main`, possibly a coding agent's: do not open the console until that work is committed to its own branch or removed); two numbers, the terminal's rows then its columns, the columns at least `160` (if fewer, maximize the window and repeat the check); and `no rl-console session`.
+3. **Open the console** with a new Claude Code session (`--new` skips the question about resuming an earlier console's session):
+
+    ```bash
+    rl-console --new
+    ```
+
+    **Expected:** the line `==> Building the tmux session rl-console`, then the `tmux` session with five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until Claude Code writes the session's transcript, then `== session <id> ==`. Pane 3 shows a `Pace:` line and a `Waiting approvals:` line at its top, then a `Decisions:` line and the ranked items. Pane 4 shows `Background work: no data yet` until Claude Code's first reply. Pane 5 shows the top of `open-items.md` with a status line at its bottom that starts `q quits · prefix+z zooms`.
+4. **Check the renderer:** in pane 1, type `/tui` and press `Enter`.
+
+    **Expected:** Claude Code prints `Current renderer: fullscreen. Usage: /tui <classic|fullscreen>`. If it names the classic renderer, see the operator console guide's [If something goes wrong](operator-console.md#if-something-goes-wrong).
+5. **Detach and attach again:** press `Ctrl+b`, then `d`.
+
+    **Expected:** the shell the console was opened from comes back, with the line `[detached (from session rl-console)]`. Attach again:
+
+    ```bash
+    rl-console
+    ```
+
+    **Expected:** the line `Session rl-console exists; attaching.`, then the five panes as they were, with Claude Code still running in pane 1.
+
+The [operator console guide](operator-console.md) covers the rest of the first run (Part 3) and the console's daily use.
 
 ## Checks
 
