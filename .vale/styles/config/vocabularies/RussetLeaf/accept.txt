@@ -82,6 +82,7 @@ Kasten
 Kata
 Katib
 KEDA
+Kiro(?:'s)?
 Kopia
 KServe
 ksk

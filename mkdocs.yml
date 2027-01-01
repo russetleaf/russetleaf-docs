@@ -92,6 +92,7 @@ nav:
       - "Appendix: NIST SP 800-218 (SSDF) checklist": security/controls-matrix-ssdf.md
       - Threat model: security/threat-model.md
       - Supplier register: security/suppliers.md
+      - AI provider evaluation: security/ai-provider-evaluation.md
       - Cryptography inventory: security/cryptography.md
   - Standards:
       - Agent setup: agents/README.md
