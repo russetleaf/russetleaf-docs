@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened with the build
 - **Plan:** outside the plan steps; project work the operator asked for on 2027-01-01, to replace the Kiro-only proposal the operator set aside the same day ("pilot waits for the new design")
 - **Tier / estimate:** project work (`pm`) / 12–18 agent hours for decision 1's option D (answered), with the other decisions' own estimates below
-- **Status:** Draft; decisions 1 to 6 answered on 2027-01-01 (D, A, A, A, C and A), six decisions pending the operator. Nothing is built, bought or configured. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agents that wrote and corrected this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
+- **Status:** Draft; decisions 1 to 7 answered on 2027-01-01 (D, A, A, A, C, A and A), five decisions pending the operator. Nothing is built, bought or configured. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agents that wrote and corrected this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
 - **Dates:** started 2027-01-01
 
 ## Goal
@@ -144,7 +144,7 @@ A new provider is added only after it passes the AI provider evaluation procedur
 
 **The repository list** is defined by visibility (decision 4, answered A): the public repositories, `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress`. `russetleaf-llm-summarizer` joins the list when [Phase 2 step 1.1](../../phase-2-ai-mlops/plan.md#step-11-the-russetleaf-llm-summarizer-repo) makes it public, as that step says ("then **make it public**"); until then a run in it is refused, as a run in `russetleaf-agent-state`, `russetleaf-onprem-jobs` or any other clone is. Adding a private repository is a later brief ([I1-252](../../phase-1-russetleaf-dev/improvements.md#the-list)).
 
-A skip is recorded in the ledger like a run, with `outcome: skipped-by-policy` and the rule that matched, so the operator can see what the verifier did not read. The default tier is decision 7. NIST SP 800-218 leaves the choice to the organization: "Determine whether code review (a person looks directly at the code to find issues) and/or code analysis (tools are used to find issues in code, either in a fully automated way or in conjunction with a person) should be used, as defined by the organization." (PW.7.1, [NIST SP 800-218](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf)).
+A skip is recorded in the ledger like a run, with `outcome: skipped-by-policy` and the rule that matched, so the operator can see what the verifier did not read. The policy file's default tier is `standard` (decision 7, answered A on 2027-01-01). NIST SP 800-218 leaves the choice to the organization: "Determine whether code review (a person looks directly at the code to find issues) and/or code analysis (tools are used to find issues in code, either in a fully automated way or in conjunction with a person) should be used, as defined by the organization." (PW.7.1, [NIST SP 800-218](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf)).
 
 ### The budget meter
 
@@ -523,6 +523,41 @@ Pending the operator (category 1: a component that would hold the provider's key
 
 ### Decision 7 of 12: the scope policy's default tier
 
+Answered by the operator on 2027-01-01: A, `standard`, to finish the project quickly, with a higher plan tier bought this month if the allowance proves too small. (Category 4: money; category 5: scope. It unblocks the policy file.) The brief was put again after decision 5's answer; its final form follows, and the brief as first put is kept below it.
+
+**The problem:** the tier decides which changes are reviewed (the table under Approach). On December's volume, measured by the provider evaluation's projection method (pull request #1159), `small` is 277 runs a month (about 9 a day), `standard` 1,074 (about 35 a day) and `full` 1,156 (about 37 a day). Decision 5's answer C replaced the $40 API ceiling with a flat $20 plan, so extra runs cost nothing until the allowance runs out; then the plan pauses, and reviews are skipped until it resets.
+
+**The standard:**
+
+- NIST SP 800-218, PW.7.1 ([PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf)): "Determine whether code review (a person looks directly at the code to find issues) and/or code analysis (tools are used to find issues in code, either in a fully automated way or in conjunction with a person) should be used, as defined by the organization."; its first example: "Follow the organization’s policies or guidelines for when code review should be performed and how it should be conducted."
+- NIST SP 800-218, PW.7.2 (same PDF): "Perform the code review and/or code analysis based on the organization’s secure coding standards, and record and triage all discovered issues and recommended remediations in the development team’s workflow or issue tracking system."
+- OpenAI, [Codex pricing](https://learn.chatgpt.com/docs/pricing): for Plus, GPT-6.2 Sol is estimated at 17-180 local messages per five hours, and "Local messages and cloud chats share your plan’s usage allowance. Weekly limits may also apply." The weekly limit is not published.
+
+**Options** (no cost beyond the $20 in each):
+
+- **A: `standard`: production changes, code, specs and procedures; documentation prose skipped.** Cost: included in the build; $0 beyond the plan. Risk: about 35 runs a day fits the five-hour estimate even at its low end if spread across the day, but the unpublished weekly limit could pause the plan late in the week. Work left: none. Departure: none.
+- **B: `small` for the pilot's first week, then a widening brief with the allowance measured.** Cost: included in the build; $0 beyond the plan. Risk: specs, procedures and decision briefs get no second verifier in the first week (they keep the Claude `verifier` and `reviewer` agents and the checks). Work left: the widening brief after the first week. Departure: none.
+- **C: `full`: every change.** Cost: included in the build; $0 beyond the plan. Risk: as A, plus 82 more runs of documentation prose. Work left: none. Departure: none.
+
+**What changed:** decision 5 was answered C, so the allowance decides the tier, not the cost per run.
+
+### Recommendation: B, `small` for one week, then widen on measured use
+
+**Why:**
+
+- PW.7.1 leaves the choice of review "as defined by the organization": the tier is that definition, and it can start narrow and widen on evidence.
+- The stated fact that the weekly limit is not published: a week at `small` measures how much of the allowance the runs use before the tier is widened.
+- PW.7.2 asks that discovered issues be recorded and triaged: the first week's recorded runs give the widening brief measured figures rather than a projection.
+
+**Why not the others:**
+
+- **A, `standard`:** an unpublished weekly limit could pause the plan in the first week, and production changes would then go unreviewed.
+- **C, `full`:** A's risk, plus prose.
+
+#### As first put
+
+The brief as first put on 2027-01-01, kept as it was:
+
 Pending the operator (category 4: money; category 5: scope). Estimate: the operator's 5 minutes; unblocks the policy file.
 
 **The problem:** the tier decides which changes are reviewed (the table under Approach). The provider evaluation's projection method (pull request #1159) measures December 2026 across `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress` with `tools/ai_provider_volume.py`, which classes each squash-merged pull request on `main` by this spec's classifier, with the merge gate's own matcher (`tools/check_merge_gate.py`) on each repository's `.github/merge-gate-paths.txt`:
@@ -546,9 +581,9 @@ The last column is the provider evaluation's ceiling (its decision 1, answered B
 - **B: `small`: production changes only, for the pilot.** Cost: included in the build; 277 runs a month on December's volume, $0.144 a run on average at $40. Risk: specs, procedures and decision briefs, which carry the quoted standards and the operator's decisions, get no second verifier (they keep the Claude `verifier` and `reviewer` agents and the checks). Work left: a brief to widen to `standard` once the pilot's first week has measured the cost per run (the provider evaluation's `F`, `t` and `O`) and 1,074 runs fit the share; the change of tier is a production change of `policy.toml` that the operator approves. Departure: none.
 - **C: `full`: every change.** Cost: included in the build; 1,156 runs a month on December's volume, $0.035 a run on average at $40, only 82 runs more than A (documentation prose, median 4 lines). Risk: as A, the share spent before the month ends and production changes skipped after it. Work left: none. Departure: none.
 
-**What changed:** this brief first cited counts by file type (135, 391 and 753 of 1,144 pull requests), which mapped onto the tiers only roughly. Measured by the classifier itself, `standard` is 1,074 runs, 93% of `full`, so it no longer saves what it was meant to save, and at $40 it leaves under four cents a run. The recommendation moved from A (`standard`) to B (`small`). Since then, decision 5 was answered C on 2027-01-01: the pilot runs on ChatGPT Plus at a flat $20 a month, so the table's last column, the most a run may cost on average at $40, no longer bounds the pilot; what bounds it is the plan's allowance (for Plus, GPT-6.2 Sol is estimated at 17-180 local messages per five hours, and "Weekly limits may also apply.", [pricing](https://learn.chatgpt.com/docs/pricing)), counted in runs. The options and the recommendation below are as written before that answer; the brief is to be put again with the runs of each tier weighed against the allowance.
+**What changed:** this brief first cited counts by file type (135, 391 and 753 of 1,144 pull requests), which mapped onto the tiers only roughly. Measured by the classifier itself, `standard` is 1,074 runs, 93% of `full`, so it no longer saves what it was meant to save, and at $40 it leaves under four cents a run. The recommendation moved from A (`standard`) to B (`small`).
 
-### Recommendation: B, `small`, widened by a brief once the cost per run is measured
+**Recommendation as first put: B, `small`, widened by a brief once the cost per run is measured**
 
 **Why:**
 
@@ -718,7 +753,7 @@ Pending the operator (category 1: a control over what judges a change). Estimate
 
 ## Tasks
 
-Written for decisions 1 to 6 as answered (decision 5, C: Codex on a separate ChatGPT Plus account in the keyring; decision 6, A: a local open-weight model on the workstation), decisions 7 to 12 as recommended, and the provider evaluation's decisions 1 to 6 (pull request #1159) as answered there; each answer that differs changes the tasks it names.
+Written for decisions 1 to 7 as answered (decision 5, C: Codex on a separate ChatGPT Plus account in the keyring; decision 6, A: a local open-weight model on the workstation; decision 7, A: the `standard` tier), decisions 8 to 12 as recommended, and the provider evaluation's decisions 1 to 6 (pull request #1159) as answered there; each answer that differs changes the tasks it names.
 
 - [ ] A setup guide, `docs/phase-1-russetleaf-dev/setup/rl-verify.md`, written before any of it is done and checked by the verifier against OpenAI's current pages, linked from this spec and the `nav`: the separate ChatGPT Plus account used only by `rl-verify`, with its own email and a test sign-in with each second factor; `codex login` in the operator's own terminal, with Codex's credential store set to the OS keyring and no plaintext `auth.json` left; "Improve the model for everyone" turned off; no credits bought and automatic reload off; and, only if the pilot switches to decision 5's A, the API key stored with `secret-tool` and the $20 hard limit (decisions 3 and 5; about 1.5 hours).
 - [ ] The test run (decision 5, C): one real `codex exec --json` run on the `rl-verify` account before the pilot, confirming that the `turn.completed` event carries the token counts under the sign-in, with the result recorded in this spec; if it does not, the pilot switches to decision 5's A and the setup guide's API key part is followed instead ([I1-253](../../phase-1-russetleaf-dev/improvements.md#the-list); about 0.5 hours).
@@ -740,7 +775,7 @@ Written for decisions 1 to 6 as answered (decision 5, C: Codex on a separate Cha
 ## Acceptance criteria
 
 - [ ] A change with a file on the merge-gate list is classed production, and a `--class` that would lower it is refused.
-- [ ] Under the `small` tier (decision 7), a change that is not production is skipped, and under `standard` a prose-only documentation change is; each skip shows in the ledger as `skipped-by-policy` with the rule that matched.
+- [ ] Under the default `standard` tier (decision 7, A), a prose-only documentation change is skipped, and under `small` a change that is not production is; each skip shows in the ledger as `skipped-by-policy` with the rule that matched.
 - [ ] Before the pilot, the test run's `turn.completed` event under the Plus sign-in carries the token counts, recorded in this spec; if it does not, the policy's provider is decision 5's A before the pilot's first run.
 - [ ] After `codex login`, the sign-in is in the OS keyring and no plaintext `auth.json` exists in the Codex home folder that `rl-verify` uses.
 - [ ] Switching `provider` in `policy.toml` between `codex` and `http` (the HTTP adapter pointed at the local open-weight model server in the pilot) changes nothing else, and both runs produce JSON that validates against `findings-v1.json`.
@@ -761,6 +796,7 @@ Written for decisions 1 to 6 as answered (decision 5, C: Codex on a separate Cha
 - **Wrong findings acted on:** every finding is advice, disputes go to the operator, and ungrounded findings are never acted on alone.
 - **Prompt injection through the diff:** no GitHub token, no write access, no tools for the HTTP adapter's `direct` engine, a confinement for the Kiro adapter (decision 11), marked untrusted blocks, schema validation; the worst case for the HTTP engines is a misleading finding, which the conflict flow catches.
 - **A credential leak:** the revocation runbook; under the Plus plan the harm is the account's allowance and the content of its history, with no spend beyond the flat $20 since no credits are bought and automatic reload is off; under decision 5's A, it is bounded by the provider-side limit and the verifier's share.
+- **The weekly limit under the `standard` tier:** the weekly limit may pause the plan; the response is the 80% notice and buying a higher tier (the operator's stated choice, decision 7).
 - **The Plus allowance too small, or no per-run token counts:** the pilot switches to decision 5's A ([I1-253](../../phase-1-russetleaf-dev/improvements.md#the-list)).
 - **A compromised dependency:** the `direct` engine brings in neither PR-Agent nor the LiteLLM library (decision 1, D); the dependencies it and the other adapters do use are pinned by hash and updated through Renovate's reviewed pull requests.
 - **The project's prompt weaker than PR-Agent's on large diffs:** the pilot weighs the `direct` engine's findings against the Claude `reviewer` agent's; if they disappoint, [I1-251](../../phase-1-russetleaf-dev/improvements.md#the-list) adds PR-Agent as an engine through the same adapter interface (about 2 agent hours).
