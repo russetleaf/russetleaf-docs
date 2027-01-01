@@ -50,7 +50,7 @@ With one operator, no second person approves changes; the compensating controls 
 | **Internal** | Account names and IDs, internal hostnames and addresses, logs, monitoring data, Slack messages, private notes | Slack, the private GitHub repositories (`russetleaf-onprem-jobs` and `russetleaf-agent-state`, which holds the coding agent's resume file and full list of open items, never a secret) and the private GitLab mirrors, Bitwarden, the cluster's logs and metrics | Not published; shared only with the services that need it |
 | **Secret** | Passwords, keys, tokens, recovery codes, the break-glass kit, personal data of the site's visitors | Bitwarden, AWS Secrets Manager, the break-glass kit, the encrypted databases | Never in Git, chat, AI tools or logs; encrypted at rest and in transit; access logged where the service allows |
 
-Personal data is further governed by the [record of processing](../phase-1-russetleaf-dev/plan.md#step-512-compliance-scope-and-privacy-gdpr-basics) (step 5.12).
+Personal data is further governed by the [record of processing](../privacy/record-of-processing.md) and the [compliance scope](compliance.md) (step 5.12).
 
 ### Why account IDs are not published
 
