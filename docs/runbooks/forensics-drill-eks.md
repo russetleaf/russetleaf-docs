@@ -68,15 +68,15 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
 > [!IMPORTANT]
 > **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in this runbook (Part 2, step 2, and Part 8, steps 1 to 3 and 5) runs as the workstation account `rl-operator`, signed in for the job and signed out at its end. Before the drill, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out. This is not open point (1): that point is the credential the `forensic-hold` workflow itself uses, not the operator's sign-in that starts it.
 
-`rl-operator` cannot read the operator's home folder, so the notes, `kubectl` and `aws` stay in the operator's own terminal, and only values that are not secret, such as the saved value of `DEMO_MAX_HOURS`, are written into the notes by hand. The second terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. No block in that terminal is logged: a log written there lands in `/home/rl-operator` (mode `0750`), which the agent's account cannot read, so each block there runs without the logging wrapper, and the operator reports its result, or the **Expected** line seen, in the reply.
+`rl-operator` cannot read the operator's home folder, so the notes, `kubectl` and `aws` stay in the operator's own terminal, and only values that are not secret, such as the saved value of `DEMO_MAX_HOURS`, are written into the notes by hand. The second terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. No block in that terminal is logged: a log written there lands in `/home/rl-operator` (mode `0750`), which the agent's account cannot read, so each block there runs without the logging wrapper, and the operator reports its result, or the **Expected** line seen, in the reply. PENDING: whether and how these blocks are logged is agent merge gate decision 27, pending the operator ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132), written there as "Decision 3 of 3: how blocks run in the `rl-operator` terminal are logged and checked"); until it is answered, this is the interim.
 
-1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
+1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks first for a touch of a YubiKey (`Please touch the device.`) and then for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`, in that order as checked on the machine on 2026-12-31 ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132), agent merge gate spec, from `/etc/pam.d/sudo-i`):
 
     ```bash
     sudo -iu rl-operator
     ```
 
-    **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name.
+    **Expected:** `Please touch the device.` (touch the YubiKey), then `[sudo] password for <user>:`, then the prompt changes to `rl-operator@` and the workstation's host name.
 
 2. **Check the terminal** (read-only; not logged):
 
@@ -94,7 +94,7 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
     ```
 
-    The block is its own and not logged: `gh` waits for Enter, and under the logging wrapper's `tee` it does not wait. `gh` prints `! First copy your one-time code: XXXX-XXXX` (eight characters with a hyphen in the middle, which expire after 15 minutes: "The default is 900 seconds or 15 minutes", GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)) and `Press Enter to open github.com/login/device in your browser...`; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI**: GitHub's device flow names no buttons, so the button is **Not documented**; it is the one on the page that names **GitHub CLI** and grants it access, not the one that cancels (check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.`, `- gh config set -h github.com git_protocol ssh`, `✓ Configured git protocol`, `! Authentication credentials saved in plain text` (the sign that `gh` used its file store, `~/.config/gh/hosts.yml`, rather than a keyring) and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual). If the code expires before it is entered, press Ctrl+C and run the block again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
+    The block is its own and not logged: `gh` waits for Enter, and under the logging wrapper's `tee` it does not wait. `gh` prints `! First copy your one-time code: XXXX-XXXX` (eight characters with a hyphen in the middle, which expire after 15 minutes: "The default is 900 seconds or 15 minutes", GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)) and `Press Enter to open github.com/login/device in your browser...`; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI**: GitHub's device flow names no buttons, so the button is **Not documented**; it is the one on the page that names **GitHub CLI** and grants it access, not the one that cancels (check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.`, `- gh config set -h github.com git_protocol ssh`, `✓ Configured git protocol`, `! Authentication credentials saved in plain text` (the sign that `gh` used its file store, `~/.config/gh/hosts.yml`, rather than a keyring) and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual). If the code expires before it is entered, press Ctrl+C and run the block again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec).
 
 4. **Check the sign-in** (not logged); the file's contents are never shown:
 
@@ -103,7 +103,7 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
     stat -c '%U %a %n' ~/.config/gh/hosts.yml
     ```
 
-    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec).
 
 5. **Sign out** once the job is done (not logged); this revokes the token on GitHub. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` (each host's accounts, with their `login` and `active` fields), not from a call to the API:
 
@@ -111,7 +111,7 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
     gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
     ```
 
-    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds. If `gh` says no account was given (the login came back empty), read the login with `gh auth status` and type it in: `gh auth logout --hostname github.com --user <login>`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds. If `gh` says no account was given (the login came back empty), read the login with `gh auth status` and type it in: `gh auth logout --hostname github.com --user <login>`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec).
 
 6. **Check that nothing is stored** (not logged); no token is shown:
 
@@ -120,7 +120,7 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
     if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
     ```
 
-    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage). Then type `exit`. **Expected:** the prompt returns to the operator's own account.
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec). Then type `exit`. **Expected:** the prompt returns to the operator's own account.
 
 ### Part 1: The alert
 
@@ -161,7 +161,7 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
 
     **Expected:** `node/<node> annotated`.
 
-2. **Set the forensic hold** with the `forensic-hold` workflow in `russetleaf-infra` (open point (1): its credential is the step 5.1c spec's decision 1, pending the operator; its input name is set when step 5.1c builds the workflow). Open the `rl-operator` terminal and sign in, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), then, in that terminal (not logged; the operator reports the result in the reply):
+2. **Set the forensic hold** with the `forensic-hold` workflow in `russetleaf-infra` (open point (1): its credential is the step 5.1c spec's decision 1, pending the operator; its input name is set when step 5.1c builds the workflow). Open the `rl-operator` terminal and sign in, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator), then, in that terminal (not logged, the interim until decision 27 is answered; the operator reports the result in the reply):
 
     ```bash
     gh workflow run forensic-hold.yml -R russetleaf/russetleaf-infra -f action=set
@@ -327,7 +327,7 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
 
 **Risk:** low. **Reversible:** yes.
 
-1. **`demo-down` refuses** while the hold is set. Open the `rl-operator` terminal and sign in, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator); it stays open, signed in, until step 5. In that terminal (not logged; the operator reports the result in the reply):
+1. **`demo-down` refuses** while the hold is set. Open the `rl-operator` terminal and sign in, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator); it stays open, signed in, until step 5. In that terminal (not logged, the interim until decision 27 is answered; the operator reports the result in the reply):
 
     ```bash
     gh workflow run demo-down.yml -R russetleaf/russetleaf-infra
@@ -335,7 +335,7 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
 
     **Expected:** `✓ Created workflow_dispatch event for demo-down.yml at main` and the run's address; then, on the workflow's Actions page, `https://github.com/russetleaf/russetleaf-infra/actions/workflows/demo-down.yml` (signed in on `https://github.com` as the operator's personal GitHub account), the newest run fails at its first step with `Forensic hold set: release it with the forensic-hold workflow before demo-down`, and destroys nothing.
 
-2. **The safety net alerts without tearing down:** save the repository variable `DEMO_MAX_HOURS` to a file in `rl-operator`'s home folder, set it to `0` and run the safety net by hand (the workflow's file name is set when step 5.1 builds it), in the `rl-operator` terminal (not logged; the operator reports the result in the reply). The block changes the variable and starts the run only once the saved value is checked, since each command after the check is chained to it with `&&`:
+2. **The safety net alerts without tearing down:** save the repository variable `DEMO_MAX_HOURS` to a file in `rl-operator`'s home folder, set it to `0` and run the safety net by hand (the workflow's file name is set when step 5.1 builds it), in the `rl-operator` terminal (not logged, the interim until decision 27 is answered; the operator reports the result in the reply). The block changes the variable and starts the run only once the saved value is checked, since each command after the check is chained to it with `&&`:
 
     ```bash
     gh variable get DEMO_MAX_HOURS -R russetleaf/russetleaf-infra >~/demo-max-hours
@@ -346,7 +346,7 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
 
     **Expected:** `saved <hours>`, the value in force before the drill, which the operator writes in the notes by hand (the value is not secret; `rl-operator` cannot write to the notes); then the line `gh variable set` prints for the change (on screen; not in the manual), then `✓ Created workflow_dispatch event for demo-safety-net.yml at main` and the run's address. If `saved` does not print, nothing after it ran: the variable is unchanged and no run started; stop and find the value in the repository's settings. Then messages in `#rl-costs` and `#rl-critical`, and the stack still up (`kubectl get nodes`, in the operator's own terminal, answers).
 
-3. **Restore `DEMO_MAX_HOURS`** from the saved value, in the `rl-operator` terminal (not logged; the operator reports the result in the reply):
+3. **Restore `DEMO_MAX_HOURS`** from the saved value, in the `rl-operator` terminal (not logged, the interim until decision 27 is answered; the operator reports the result in the reply):
 
     ```bash
     gh variable set DEMO_MAX_HOURS -R russetleaf/russetleaf-infra --body "$(cat ~/demo-max-hours)"
@@ -368,7 +368,7 @@ Write the UTC time (`date -u +%H:%M:%S`) at each step's start in the drill's not
 
     **Expected:** no output from the commands that change the instance and the role (on a Spot node, the termination protection change is skipped, as in Part 7, step 2), and none from the last: the policy is attached to nothing.
 
-5. **Release the hold** (open point (1), as Part 2, step 2), in the `rl-operator` terminal from step 1 (not logged; the operator reports the result in the reply):
+5. **Release the hold** (open point (1), as Part 2, step 2), in the `rl-operator` terminal from step 1 (not logged, the interim until decision 27 is answered; the operator reports the result in the reply):
 
     ```bash
     gh workflow run forensic-hold.yml -R russetleaf/russetleaf-infra -f action=release

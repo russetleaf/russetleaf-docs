@@ -84,15 +84,15 @@ The `argocd --core` commands read Argo CD's objects in the namespace of the curr
 > [!IMPORTANT]
 > **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in this runbook runs as the workstation account `rl-operator`, signed in for the job and signed out at its end, and production merges are made in the browser. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out.
 
-`rl-operator` cannot read the operator's home folder, so the clone, `git`, `kubectl`, `argocd` and `bw` stay in the operator's own terminal, and only values that are not secret, such as a branch name or a Slack link, are typed across into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. No block in that terminal is logged: a log written there lands in `/home/rl-operator` (mode `0750`), which the agent's account cannot read, so each block there runs without the logging wrapper, and the operator reports its result, or the **Expected** line seen, in the reply.
+`rl-operator` cannot read the operator's home folder, so the clone, `git`, `kubectl`, `argocd` and `bw` stay in the operator's own terminal, and only values that are not secret, such as a branch name or a Slack link, are typed across into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs. No block in that terminal is logged: a log written there lands in `/home/rl-operator` (mode `0750`), which the agent's account cannot read, so each block there runs without the logging wrapper, and the operator reports its result, or the **Expected** line seen, in the reply. PENDING: whether and how these blocks are logged is agent merge gate decision 27, pending the operator ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132), written there as "Decision 3 of 3: how blocks run in the `rl-operator` terminal are logged and checked"); until it is answered, this is the interim.
 
-1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
+1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks first for a touch of a YubiKey (`Please touch the device.`) and then for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`, in that order as checked on the machine on 2026-12-31 ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132), agent merge gate spec, from `/etc/pam.d/sudo-i`):
 
     ```bash
     sudo -iu rl-operator
     ```
 
-    **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name.
+    **Expected:** `Please touch the device.` (touch the YubiKey), then `[sudo] password for <user>:`, then the prompt changes to `rl-operator@` and the workstation's host name.
 
 2. **Check the terminal** (read-only; not logged):
 
@@ -110,7 +110,7 @@ The `argocd --core` commands read Argo CD's objects in the namespace of the curr
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
     ```
 
-    The block is its own and not logged: `gh` waits for Enter, and under the logging wrapper's `tee` it does not wait. `gh` prints `! First copy your one-time code: XXXX-XXXX` (eight characters with a hyphen in the middle, which expire after 15 minutes: "The default is 900 seconds or 15 minutes", GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)) and `Press Enter to open github.com/login/device in your browser...`; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI**: GitHub's device flow names no buttons, so the button is **Not documented**; it is the one on the page that names **GitHub CLI** and grants it access, not the one that cancels (check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.`, `- gh config set -h github.com git_protocol ssh`, `✓ Configured git protocol`, `! Authentication credentials saved in plain text` (the sign that `gh` used its file store, `~/.config/gh/hosts.yml`, rather than a keyring) and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual). If the code expires before it is entered, press Ctrl+C and run the block again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
+    The block is its own and not logged: `gh` waits for Enter, and under the logging wrapper's `tee` it does not wait. `gh` prints `! First copy your one-time code: XXXX-XXXX` (eight characters with a hyphen in the middle, which expire after 15 minutes: "The default is 900 seconds or 15 minutes", GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)) and `Press Enter to open github.com/login/device in your browser...`; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI**: GitHub's device flow names no buttons, so the button is **Not documented**; it is the one on the page that names **GitHub CLI** and grants it access, not the one that cancels (check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.`, `- gh config set -h github.com git_protocol ssh`, `✓ Configured git protocol`, `! Authentication credentials saved in plain text` (the sign that `gh` used its file store, `~/.config/gh/hosts.yml`, rather than a keyring) and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual). If the code expires before it is entered, press Ctrl+C and run the block again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec).
 
 4. **Check the sign-in** (not logged); the file's contents are never shown:
 
@@ -119,7 +119,7 @@ The `argocd --core` commands read Argo CD's objects in the namespace of the curr
     stat -c '%U %a %n' ~/.config/gh/hosts.yml
     ```
 
-    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec).
 
 5. **Sign out** once the job is done (not logged); this revokes the token on GitHub. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` (each host's accounts, with their `login` and `active` fields), not from a call to the API:
 
@@ -127,7 +127,7 @@ The `argocd --core` commands read Argo CD's objects in the namespace of the curr
     gh auth logout --hostname github.com --user "$(gh auth status --active --hostname github.com --json hosts --jq '.hosts["github.com"][]? | select(.active) | .login')"
     ```
 
-    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds. If `gh` says no account was given (the login came back empty), read the login with `gh auth status` and type it in: `gh auth logout --hostname github.com --user <login>`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage).
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds. If `gh` says no account was given (the login came back empty), read the login with `gh auth status` and type it in: `gh auth logout --hostname github.com --user <login>`. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec).
 
 6. **Check that nothing is stored** (not logged); no token is shown:
 
@@ -136,7 +136,7 @@ The `argocd --core` commands read Argo CD's objects in the namespace of the curr
     if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
     ```
 
-    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is a pending decision (brief rl-operator-gh-token-storage). Then type `exit`. **Expected:** the prompt returns to the operator's own account.
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (a brief not yet in a spec). Then type `exit`. **Expected:** the prompt returns to the operator's own account.
 
 ## Symptoms
 
@@ -266,7 +266,7 @@ kubectl get nodes
     printf '%s\n' "${link}" > ~/rl-incident-link
     ```
 
-    **Expected:** no output. Then, in the same terminal (not logged; the operator reports the result in the reply), the body, written from the repository's template into a file in `rl-operator`'s home folder, which the operator's own account cannot reach. The block holds a here-document, which ends only at an `EOF` at the very start of a line, so a hand-off copies it without this list's four-space indent:
+    **Expected:** no output. Then, in the same terminal (not logged, the interim until decision 27 is answered; the operator reports the result in the reply), the body, written from the repository's template into a file in `rl-operator`'s home folder, which the operator's own account cannot reach. The block holds a here-document, which ends only at an `EOF` at the very start of a line, so a hand-off copies it without this list's four-space indent:
 
     ```bash
     b=~/rl-pr-body.md
@@ -312,7 +312,7 @@ kubectl get nodes
     [ -n "${bad}" ] && [ -n "${link}" ] && gh pr create -R russetleaf/russetleaf-gitops --base main --head "${br}" --title "Revert ${bad}: Kyverno refusing requests (emergency change)" --body-file "${b}" && rm -f "${b}" ~/rl-incident-link
     ```
 
-    **Expected:** the pull request's address; nothing if the branch typed is not `pm-revert-kyverno-` followed by seven hexadecimal characters, or the link was not saved or is not a single `https://` address with no spaces (then stop, check the branch in the operator's own terminal, and run the two `read` blocks and the block that saves them again). The link goes into the body as plain text (Python's `str.replace`, not `sed`, so a `&` or `|` in a Slack link cannot change it); `read -r` takes one line, so neither answer can hold a newline. Then, in the same terminal (not logged; the operator reports the result in the reply), wait for its checks to register and pass:
+    **Expected:** the pull request's address; nothing if the branch typed is not `pm-revert-kyverno-` followed by seven hexadecimal characters, or the link was not saved or is not a single `https://` address with no spaces (then stop, check the branch in the operator's own terminal, and run the two `read` blocks and the block that saves them again). The link goes into the body as plain text (Python's `str.replace`, not `sed`, so a `&` or `|` in a Slack link cannot change it); `read -r` takes one line, so neither answer can hold a newline. Then, in the same terminal (not logged, the interim until decision 27 is answered; the operator reports the result in the reply), wait for its checks to register and pass:
 
     ```bash
     br="$(cat ~/rl-revert-branch)"
