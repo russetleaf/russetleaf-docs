@@ -74,8 +74,43 @@ function setup_console() {
   TMUX_COUNT="${BATS_TEST_TMPDIR}/tmux.count"
   export REPO TMUX_LOG TMUX_COUNT
   stub claude "claude stub"
-  # Each command that creates a pane prints a new pane ID, %1, %2 and so on
-  stub_script tmux "printf '%s\\n' \"\$*\" >>\"\${TMUX_LOG}\"
+  # A stub git for the clone check: on main, clean and up to date unless the test sets
+  # STUB_GIT_BRANCH, STUB_GIT_CHANGES (a changed tracked file), STUB_GIT_UNTRACKED (an untracked
+  # file), STUB_GIT_BEHIND, STUB_GIT_NO_ORIGIN or STUB_GIT_NOT_REPO. It answers only the exact
+  # calls the check makes, in the repo given with -C; any other call fails with exit 99 and is
+  # named on stderr
+  stub_script git "[ -z \"\${STUB_GIT_NOT_REPO:-}\" ] || exit 128
+if [ \"\$1\" != -C ] || [ \"\$2\" != \"\${REPO}\" ]; then
+  echo \"stub git: unexpected call: \$*\" >&2
+  exit 99
+fi
+shift 2
+case \"\$*\" in
+  'rev-parse --abbrev-ref HEAD') echo \"\${STUB_GIT_BRANCH:-main}\" ;;
+  'rev-parse --verify --quiet refs/remotes/origin/main')
+    [ -z \"\${STUB_GIT_NO_ORIGIN:-}\" ] || exit 1
+    echo 0123456789abcdef0123456789abcdef01234567
+    ;;
+  'status --porcelain')
+    [ -z \"\${STUB_GIT_CHANGES:-}\" ] || echo ' M tools/claude_console.py'
+    [ -z \"\${STUB_GIT_UNTRACKED:-}\" ] || echo '?? tools/json.py'
+    ;;
+  'rev-list --count HEAD..refs/remotes/origin/main') echo \"\${STUB_GIT_BEHIND:-0}\" ;;
+  *)
+    echo \"stub git: unexpected call: \$*\" >&2
+    exit 99
+    ;;
+esac
+exit 0"
+  # The stub logs each call without its leading "-L rl-console", the console's own server; a
+  # call that does not start with it is logged with "NOSOCKET " in front. Each command that
+  # creates a pane prints a new pane ID, %1, %2 and so on
+  stub_script tmux "if [ \"\$1\" = -L ] && [ \"\$2\" = rl-console ]; then
+  shift 2
+  printf '%s\\n' \"\$*\" >>\"\${TMUX_LOG}\"
+else
+  printf 'NOSOCKET %s\\n' \"\$*\" >>\"\${TMUX_LOG}\"
+fi
 case \"\$1\" in
   has-session) exit ${has} ;;
   new-session | split-window)
@@ -145,12 +180,23 @@ exit 0"
   [ "${#lines[@]}" -eq 2 ]
 }
 
-@test "inside tmux, an existing session is switched to" {
+@test "inside the console's own tmux server, an existing session is switched to" {
   setup_console 0
-  TMUX="/tmp/tmux-1000/default,1,0" run_isolated "${SCRIPT}" -C "${REPO}"
+  TMUX="/tmp/tmux-1000/rl-console,1,0" run_isolated "${SCRIPT}" -C "${REPO}"
   [ "${status}" -eq 0 ]
   run cat "${TMUX_LOG}"
   [ "${lines[1]}" = "switch-client -t =rl-console" ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+@test "inside another tmux server, the console is attached nested on its own server, with a warning" {
+  setup_console 0
+  TMUX="/tmp/tmux-1000/default,1,0" run_isolated "${SCRIPT}" -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"attaching nested"* ]]
+  run cat "${TMUX_LOG}"
+  [ "${lines[1]}" = "attach-session -t =rl-console" ]
+  [ "${#lines[@]}" -eq 2 ]
 }
 
 @test "--no-attach with an existing session does nothing but check it" {
@@ -161,36 +207,70 @@ exit 0"
   [ "${#lines[@]}" -eq 1 ]
 }
 
-@test "a new session is built in order: five panes, options on its own session, titles, shell window" {
+@test "a new session is built in order: its own server, vi keys, five panes, titles, panes 2 to 4 disabled, shell window" {
   setup_console
   run_isolated "${SCRIPT}" -C "${REPO}"
   [ "${status}" -eq 0 ]
   run cat "${TMUX_LOG}"
   [ "${lines[0]}" = "has-session -t =rl-console" ]
   [[ "${lines[1]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"}" ]]
-  [ "${lines[2]}" = "set-option -w -t =rl-console:work remain-on-exit failed" ]
-  [ "${lines[3]}" = "set-option -w -t =rl-console:work pane-border-status top" ]
-  [ "${lines[4]}" = "set-option -w -t =rl-console:work pane-border-format  #{@rl_title} " ]
-  [ "${lines[5]}" = "set-option -t =rl-console: mouse on" ]
-  [ "${lines[6]}" = "split-window -v -d -P -F #{pane_id} -l 40% -t %1 -c ${REPO} watch -t -n 10 python3 tools/claude_console.py decisions" ]
-  [[ "${lines[7]}" == "split-window -h -d -P -F #{pane_id} -l 45% -t %1 -c ${REPO} python3 tools/claude_console.py conversation --follow --repo ${REPO} --session "* ]]
-  [ "${lines[8]}" = "split-window -h -d -P -F #{pane_id} -l 67% -t %2 -c ${REPO} watch -c -t -n 5 python3 tools/claude_console.py agents --ansi --notify" ]
-  [ "${lines[9]}" = "split-window -h -d -P -F #{pane_id} -l 50% -t %4 -c ${REPO} python3 tools/claude_console.py openitems" ]
-  [ "${lines[10]}" = "set-option -p -t %5 remain-on-exit on" ]
-  [ "${lines[11]}" = "select-pane -t %1 -T 1 claude" ]
-  [ "${lines[12]}" = "set-option -p -t %1 @rl_title 1 claude" ]
-  [ "${lines[13]}" = "select-pane -t %3 -T 2 conversation" ]
-  [ "${lines[15]}" = "select-pane -t %2 -T 3 decisions, approvals and pace" ]
-  [ "${lines[17]}" = "select-pane -t %4 -T 4 agents" ]
-  [ "${lines[19]}" = "select-pane -t %5 -T 5 open items" ]
-  [ "${lines[21]}" = "new-window -d -t =rl-console: -n shell -c ${REPO}" ]
-  [ "${lines[22]}" = "select-window -t =rl-console:work" ]
-  [ "${lines[23]}" = "select-pane -t %1" ]
-  [ "${lines[24]}" = "attach-session -t =rl-console" ]
-  [ "${#lines[@]}" -eq 25 ]
-  # No global option is set, so ~/.tmux.conf and the other sessions are left alone
-  run grep -e ' -g' -e 'set-option -s' "${TMUX_LOG}"
-  [ "${status}" -ne 0 ]
+  [ "${lines[2]}" = "set-option -g mode-keys vi" ]
+  [ "${lines[3]}" = "set-option -g status-keys vi" ]
+  [ "${lines[4]}" = "set-option -s set-clipboard off" ]
+  [ "${lines[5]}" = "set-option -s copy-command wl-copy" ]
+  [ "${lines[6]}" = "bind-key -T copy-mode-vi v send-keys -X begin-selection" ]
+  [ "${lines[7]}" = "bind-key -T copy-mode-vi y send-keys -X copy-pipe-and-cancel wl-copy" ]
+  [ "${lines[8]}" = "bind-key -T copy-mode-vi C-v send-keys -X rectangle-toggle" ]
+  [ "${lines[9]}" = "bind-key -T copy-mode-vi MouseDragEnd1Pane send-keys -X copy-pipe-and-cancel wl-copy" ]
+  [ "${lines[10]}" = "set-option -w -t =rl-console:work remain-on-exit failed" ]
+  [ "${lines[11]}" = "set-option -w -t =rl-console:work pane-border-status top" ]
+  [ "${lines[12]}" = "set-option -w -t =rl-console:work pane-border-format  #{@rl_title} " ]
+  [ "${lines[13]}" = "set-option -t =rl-console: mouse on" ]
+  [ "${lines[14]}" = "split-window -v -d -P -F #{pane_id} -l 40% -t %1 -c ${REPO} watch -t -n 10 python3 tools/claude_console.py decisions" ]
+  [[ "${lines[15]}" == "split-window -h -d -P -F #{pane_id} -l 45% -t %1 -c ${REPO} python3 tools/claude_console.py conversation --follow --repo ${REPO} --session "* ]]
+  [ "${lines[16]}" = "split-window -h -d -P -F #{pane_id} -l 67% -t %2 -c ${REPO} watch -c -t -n 5 python3 tools/claude_console.py agents --ansi --notify" ]
+  [ "${lines[17]}" = "split-window -h -d -P -F #{pane_id} -l 50% -t %4 -c ${REPO} python3 tools/claude_console.py openitems" ]
+  [ "${lines[18]}" = "set-option -p -t %5 remain-on-exit on" ]
+  [ "${lines[19]}" = "select-pane -t %1 -T 1 claude" ]
+  [ "${lines[20]}" = "set-option -p -t %1 @rl_title 1 claude" ]
+  [ "${lines[21]}" = "select-pane -t %3 -T 2 conversation" ]
+  [ "${lines[23]}" = "select-pane -t %2 -T 3 decisions, approvals and pace" ]
+  [ "${lines[25]}" = "select-pane -t %4 -T 4 agents" ]
+  [ "${lines[27]}" = "select-pane -t %5 -T 5 open items" ]
+  [ "${lines[29]}" = "select-pane -d -t %3" ]
+  [ "${lines[30]}" = "select-pane -d -t %2" ]
+  [ "${lines[31]}" = "select-pane -d -t %4" ]
+  [ "${lines[32]}" = "new-window -d -t =rl-console: -n shell -c ${REPO}" ]
+  [ "${lines[33]}" = "select-window -t =rl-console:work" ]
+  [ "${lines[34]}" = "select-pane -t %1" ]
+  [ "${lines[35]}" = "attach-session -t =rl-console" ]
+  [ "${#lines[@]}" -eq 36 ]
+}
+
+@test "every tmux call goes to the console's own server (-L rl-console), so its global options reach no other session" {
+  setup_console
+  run_isolated "${SCRIPT}" -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -c '^NOSOCKET ' "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "the check for an existing session and the attach go to the console's own server too" {
+  setup_console 0
+  run_isolated "${SCRIPT}" -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -c '^NOSOCKET ' "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "panes 2 to 4 take no input; pane 1, Claude Code, and pane 5, the viewer, are never disabled" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep '^select-pane -d ' "${TMUX_LOG}"
+  [ "${#lines[@]}" -eq 3 ]
+  [[ "${output}" != *"-t %1"* ]]
+  [[ "${output}" != *"-t %5"* ]]
 }
 
 @test "without --test, Claude Code is started with every tool and the scheduler on" {
@@ -242,10 +322,13 @@ exit 0"
   make_isolated_bin
   run_isolated "${SCRIPT}" --dry-run -C /nowhere
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"tmux new-session -d -P -F"* ]]
-  [[ "${output}" == *"tmux split-window -h -d -P -F"*"-t %agents"*"openitems"* ]]
-  [[ "${output}" == *"tmux set-option -w -t =rl-console:work remain-on-exit failed"* ]]
-  [[ "${output}" == *"tmux attach-session -t =rl-console"* ]]
+  [[ "${output}" == *"tmux -L rl-console new-session -d -P -F"* ]]
+  [[ "${output}" == *"tmux -L rl-console split-window -h -d -P -F"*"-t %agents"*"openitems"* ]]
+  [[ "${output}" == *"tmux -L rl-console set-option -w -t =rl-console:work remain-on-exit failed"* ]]
+  [[ "${output}" == *"tmux -L rl-console bind-key -T copy-mode-vi y send-keys -X copy-pipe-and-cancel wl-copy"* ]]
+  [[ "${output}" == *"tmux -L rl-console select-pane -d -t %agents"* ]]
+  [[ "${output}" != *"select-pane -d -t %items"* ]]
+  [[ "${output}" == *"tmux -L rl-console attach-session -t =rl-console"* ]]
   [[ "${output}" != *"has-session"* ]]
 }
 
@@ -459,12 +542,201 @@ exit 0"
   [[ "${output}" == *"(Claude Code session ${SAVED_ID}, resumed)"* ]]
 }
 
-@test "run through a link, as setup-ubuntu.sh installs rl-console, it finds its library and builds the session" {
+@test "run through a link left from an earlier install, it finds the clone's library and builds the session" {
   setup_console
   ln -s "$(command -v readlink)" "${BIN}/readlink"
   mkdir -p "${BATS_TEST_TMPDIR}/link-dir"
   ln -s "${SCRIPT}" "${BATS_TEST_TMPDIR}/link-dir/rl-console"
   run_isolated "${BATS_TEST_TMPDIR}/link-dir/rl-console" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  grep -q '^new-session ' "${TMUX_LOG}"
+}
+
+########################################
+# Lay out an installed copy under a temporary HOME, outside every Git clone: the launcher as
+# home/bin/rl-console and, unless told not to, the library as home/lib/rl-console/common.sh, a
+# copy of scripts/lib/common.sh with a line added that says it was loaded
+# Globals:
+#   BATS_TEST_TMPDIR, BATS_TEST_DIRNAME, SCRIPT (read)
+#   INSTALLED (set: the installed launcher's path)
+# Arguments:
+#   $1 (optional): "no-library" to leave the library out
+########################################
+function install_layout() {
+  local home="${BATS_TEST_TMPDIR}/home"
+
+  mkdir -p "${home}/bin"
+  cp "${SCRIPT}" "${home}/bin/rl-console"
+  chmod 0555 "${home}/bin/rl-console"
+  INSTALLED="${home}/bin/rl-console"
+  if [[ "${1:-}" != "no-library" ]]; then
+    mkdir -p "${home}/lib/rl-console"
+    {
+      cat "${BATS_TEST_DIRNAME}/../../lib/common.sh"
+      printf '%s\n' "printf 'installed library loaded\\n' >&2"
+    } >"${home}/lib/rl-console/common.sh"
+  fi
+}
+
+@test "an installed copy outside every clone loads the installed library, in a dry run" {
+  setup_console
+  install_layout
+  HOME="${BATS_TEST_TMPDIR}/home" run_isolated "${INSTALLED}" --dry-run --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"installed library loaded"* ]]
+  [[ "${output}" == *"new-session"* ]]
+}
+
+@test "an installed copy without its library exits 78 and asks for setup-ubuntu.sh to be run again" {
+  setup_console
+  install_layout no-library
+  HOME="${BATS_TEST_TMPDIR}/home" run_isolated "${INSTALLED}" --dry-run --no-attach -C "${REPO}"
+  [ "${status}" -eq 78 ]
+  [[ "${output}" == *"lib/rl-console/common.sh is missing; run scripts/workstation/setup-ubuntu.sh again"* ]]
+}
+
+@test "a copy run from the clone loads the clone's library, not an installed one" {
+  setup_console
+  install_layout
+  HOME="${BATS_TEST_TMPDIR}/home" run_isolated "${SCRIPT}" --dry-run --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"installed library loaded"* ]]
+}
+
+@test "a clone check finds a clone's .git file as well as a .git folder" {
+  setup_console
+  mkdir -p "${BATS_TEST_TMPDIR}/wt/scripts/workstation" "${BATS_TEST_TMPDIR}/wt/scripts/lib"
+  printf 'gitdir: /elsewhere\n' >"${BATS_TEST_TMPDIR}/wt/.git"
+  cp "${SCRIPT}" "${BATS_TEST_TMPDIR}/wt/scripts/workstation/rl-console.sh"
+  {
+    cat "${BATS_TEST_DIRNAME}/../../lib/common.sh"
+    printf '%s\n' "printf 'clone library loaded\\n' >&2"
+  } >"${BATS_TEST_TMPDIR}/wt/scripts/lib/common.sh"
+  run_isolated "${BATS_TEST_TMPDIR}/wt/scripts/workstation/rl-console.sh" --dry-run --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"clone library loaded"* ]]
+}
+
+@test "a clone on another branch, without a terminal, is refused with exit 65 before any pane is built" {
+  setup_console
+  STUB_GIT_BRANCH="agent/some-task" run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone is on agent/some-task, not main"* ]]
+  [[ "${output}" == *"no terminal to ask on"* ]]
+  run grep -c '^new-session ' "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "a detached HEAD is named as such and refused without a terminal" {
+  setup_console
+  STUB_GIT_BRANCH="HEAD" run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone is on a detached HEAD, not main"* ]]
+}
+
+@test "changes to tracked files are refused without a terminal, and named" {
+  setup_console
+  STUB_GIT_CHANGES=1 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone has staged, unstaged or untracked changes (git -C ${REPO} status --porcelain):  M tools/claude_console.py"* ]]
+}
+
+@test "an untracked file, such as a module the console tool would import, is refused and named" {
+  setup_console
+  STUB_GIT_UNTRACKED=1 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"untracked changes (git -C ${REPO} status --porcelain): ?? tools/json.py"* ]]
+  run grep -c '^new-session ' "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "more than ten changed files are named up to ten, with a count of the rest" {
+  setup_console
+  stub_script git "shift 2
+case \"\$*\" in
+  'rev-parse --abbrev-ref HEAD') echo main ;;
+  'rev-parse --verify --quiet refs/remotes/origin/main') echo 0123456789abcdef0123456789abcdef01234567 ;;
+  'status --porcelain') for n in 1 2 3 4 5 6 7 8 9 10 11 12; do echo \"?? f\${n}\"; done ;;
+  'rev-list --count HEAD..refs/remotes/origin/main') echo 0 ;;
+esac"
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"?? f1; ?? f2;"*"?? f10; and 2 more"* ]]
+  [[ "${output}" != *"?? f11"* ]]
+}
+
+@test "a clone behind origin/main is refused without a terminal" {
+  setup_console
+  STUB_GIT_BEHIND=3 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone is 3 commit(s) behind origin/main"* ]]
+}
+
+@test "a clone with no origin/main is refused without a terminal" {
+  setup_console
+  STUB_GIT_NO_ORIGIN=1 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"the clone has no origin/main to compare with"* ]]
+}
+
+@test "a folder Git cannot read is refused with exit 65" {
+  setup_console
+  STUB_GIT_NOT_REPO=1 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"is not a Git clone Git can read"* ]]
+}
+
+@test "every finding is named together" {
+  setup_console
+  STUB_GIT_BRANCH="agent/x" STUB_GIT_CHANGES=1 STUB_GIT_BEHIND=2 run_isolated "${SCRIPT}" --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"not main"* ]]
+  [[ "${output}" == *"staged, unstaged or untracked changes"* ]]
+  [[ "${output}" == *"2 commit(s) behind"* ]]
+}
+
+@test "--any-branch skips the check and builds the session" {
+  setup_console
+  STUB_GIT_BRANCH="agent/x" STUB_GIT_CHANGES=1 run_isolated "${SCRIPT}" --any-branch --no-attach -C "${REPO}" </dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"not main"* ]]
+  grep -q '^new-session ' "${TMUX_LOG}"
+}
+
+@test "an existing session is attached to without checking the clone" {
+  setup_console 0
+  STUB_GIT_BRANCH="agent/x" run_isolated "${SCRIPT}" -C "${REPO}" </dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"exists; attaching"* ]]
+}
+
+@test "a dry run does not check the clone" {
+  setup_console
+  STUB_GIT_BRANCH="agent/x" run_isolated "${SCRIPT}" --dry-run -C "${REPO}" </dev/null
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"not main"* ]]
+}
+
+@test "on a terminal, the clone question defaults to no: Enter refuses with exit 65" {
+  if ! command -v script >/dev/null 2>&1; then
+    skip "script (util-linux) is not installed"
+  fi
+  setup_console
+  stub stty "40 180"
+  run script -q -e -c "env PATH='${BIN}' STUB_GIT_BRANCH=agent/x '${BIN}/bash' '${SCRIPT}' --new --no-attach -C '${REPO}'" /dev/null <<<""
+  [ "${status}" -eq 65 ]
+  [[ "${output}" == *"Open the console on agent/x anyway? [y/N]"* ]]
+  run grep -c '^new-session ' "${TMUX_LOG}"
+  [ "${output}" = "0" ]
+}
+
+@test "on a terminal, y to the clone question builds the session" {
+  if ! command -v script >/dev/null 2>&1; then
+    skip "script (util-linux) is not installed"
+  fi
+  setup_console
+  stub stty "40 180"
+  run script -q -e -c "env PATH='${BIN}' STUB_GIT_BRANCH=agent/x '${BIN}/bash' '${SCRIPT}' --new --no-attach -C '${REPO}'" /dev/null <<<"y"
   [ "${status}" -eq 0 ]
   grep -q '^new-session ' "${TMUX_LOG}"
 }
