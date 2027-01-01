@@ -162,12 +162,13 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
     **Expected:** `Already up to date.` or a fast-forward, then up to five commits, numbered from 1 (the newest). Find the broken one, the commit Checks, step 2, found (usually `1`). Then enter its number, in a block of its own, not logged, since `read` waits for the answer and the next pasted line would become it; the prompt is `Number of the broken commit (1-5):`, and the answer is the number from the list, typed:
 
     ```bash
-    read -r -p 'Number of the broken commit (1-5): ' n && printf '%s\n' "${n}" >/dev/shm/rl-coredns-revert-n
+    read -r -p 'Number of the broken commit (1-5): ' n
     ```
 
-    **Expected:** no output. Then show the chosen commit, read-only, reading the number back from `/dev/shm`:
+    **Expected:** the prompt, then the shell prompt again. Then keep the number in memory (`/dev/shm/rl-coredns-revert-n`) and show the chosen commit, read-only, reading the number back from `/dev/shm`:
 
     ```bash
+    printf '%s\n' "${n}" >/dev/shm/rl-coredns-revert-n
     n="$(cat /dev/shm/rl-coredns-revert-n 2>/dev/null)"
     if [[ "${n}" =~ ^[1-5]$ ]]; then git -C ~/GitHub/russetleaf-gitops log -1 --skip=$((n - 1)) --format='%h %s' -- platform/coredns bootstrap/onprem/coredns.yaml; else echo "number: ${n:-NONE}, not 1 to 5"; fi
     ```
