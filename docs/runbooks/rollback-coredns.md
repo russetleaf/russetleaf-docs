@@ -135,6 +135,65 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
 
 Whatever the fix, never drain or restart a second node while CoreDNS is being repaired: see [Draining nodes](#draining-nodes).
 
+### GitHub CLI jobs in `rl-operator`
+
+> [!IMPORTANT]
+> **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in this runbook runs as the workstation account `rl-operator`, signed in for the job and signed out at its end, and production merges are made in the browser. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out, and the `gh api` call that reads the pull request template (the `Accept: application/vnd.github.raw+json` header) and `gh pr create --body-file -`.
+
+`rl-operator` cannot read the operator's home folder, so the clone, `git`, `kubectl`, `argocd` and `talosctl` stay in the operator's own terminal, and only values that are not secret, such as a branch name, are typed across into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs.
+
+1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    sudo -iu rl-operator
+    ```
+
+    **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name.
+
+2. **Check the terminal** (read-only):
+
+    ```bash
+    whoami
+    command -v gh
+    gh auth status 2>&1 | head -n 1
+    ```
+
+    **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in, an earlier job was not signed out: carry out steps 5 and 6 first.
+
+3. **Sign `gh` in as the operator,** with its minimum scopes, `repo`, `read:org` and `gist`, which this runbook's jobs need and no more:
+
+    ```bash
+    gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+    ```
+
+    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (check the button names on the screen). If GitHub asks to confirm access, choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login.
+
+4. **Check the sign-in;** the file's contents are never shown:
+
+    ```bash
+    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+    stat -c '%U %a %n' ~/.config/gh/hosts.yml
+    ```
+
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`.
+
+5. **Sign out** once the job is done; this revokes the token on GitHub:
+
+    ```bash
+    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    ```
+
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds.
+
+6. **Check that nothing is stored;** no token is shown:
+
+    ```bash
+    gh auth status 2>&1 | head -n 1
+    if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
+    ```
+
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
+
 ### Fix 1: revert in Git and sync (names still resolve)
 
 1. **Revert the change** in `russetleaf-gitops`, through a pull request as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)). First, read-only, the clone's state:
@@ -207,27 +266,54 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
 
     **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-coredns-<short-sha>`, and the remote branch deleted. Then go back to the list above, enter the right number, and create the revert again.
 
-    Then open the pull request from the repository's template; the block reads the short hash back from the branch's name:
+    Then open the pull request, from the `rl-operator` terminal ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)). First, in the operator's own terminal, read-only, the branch's name:
 
     ```bash
-    cd ~/GitHub/russetleaf-gitops
-    short="$(git branch --show-current | sed -n 's/^pm-revert-coredns-//p')"
-    [ -n "${short}" ] && gh pr create --title "Revert the CoreDNS change ${short} (emergency change)" --body-file .github/pull_request_template.md || echo "not on a pm-revert-coredns branch: stop"
+    git -C ~/GitHub/russetleaf-gitops branch --show-current
     ```
 
-    **Expected:** the pull request's address. Fill in the pull request's body on GitHub now (the Change section for an emergency change). Then wait for its checks and merge it; the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+    **Expected:** `pm-revert-coredns-<short-sha>`. Then open the `rl-operator` terminal and sign in, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). In that terminal, type the branch's name as shown, in a block of its own and not logged, since `read` waits for the answer:
 
     ```bash
-    cd ~/GitHub/russetleaf-gitops
+    read -r -p 'Branch of the revert: ' br && printf '%s\n' "${br}" > ~/rl-revert-branch
+    ```
+
+    **Expected:** no output. Then, in the same terminal, open the pull request with the body of the repository's template, read from GitHub, since `rl-operator` cannot read the operator's clone; the block creates nothing unless the branch typed is `pm-revert-coredns-` followed by seven hexadecimal characters:
+
+    ```bash
+    br="$(cat ~/rl-revert-branch 2>/dev/null)"
+    if printf '%s\n' "${br}" | grep -qxE 'pm-revert-coredns-[0-9a-f]{7}'; then
+      gh api repos/russetleaf/russetleaf-gitops/contents/.github/pull_request_template.md -H 'Accept: application/vnd.github.raw+json' \
+        | gh pr create -R russetleaf/russetleaf-gitops --base main --head "${br}" --title "Revert the CoreDNS change ${br#pm-revert-coredns-} (emergency change)" --body-file -
+    else
+      echo "branch: ${br:-NONE}, not a pm-revert-coredns branch: stop"
+    fi
+    ```
+
+    **Expected:** the pull request's address. Fill in the pull request's body on GitHub now (the Change section for an emergency change). Then, in the same terminal, wait for its checks:
+
+    ```bash
+    br="$(cat ~/rl-revert-branch)"
     for _ in $(seq 1 30); do
-      [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
+      [ -n "$(gh pr checks "${br}" -R russetleaf/russetleaf-gitops --json name --jq '.[].name' 2>/dev/null)" ] && break
       sleep 10
     done
-    gh pr checks --watch && gh pr merge --squash
-    git switch main && git pull --ff-only
+    gh pr checks "${br}" -R russetleaf/russetleaf-gitops --watch && gh pr view "${br}" -R russetleaf/russetleaf-gitops --json url --jq .url
     ```
 
-    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`; the merge; `Switched to branch 'main'`, then `main` fast-forwarded to the squashed revert. The merge is run without `--delete-branch`, since the repository deletes a merged branch on GitHub itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8) and `gh pr merge --delete-branch` would also switch to `main` and pull on its own ([merge.go](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/pr/merge/merge.go)); the local branch `pm-revert-coredns-…` stays and does no harm. If a check fails, nothing is merged: fix the cause before running the block again.
+    **Expected:** the checks appear within five minutes (the loop waits for them to register, since `gh pr checks` run at once may find none yet), then every check `pass`, then the pull request's address. If a check fails, do not merge: fix the cause before running the block again. The merge is a production change, so it is made in the browser ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md); [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): open that address, signed in on `https://github.com` as the operator's personal GitHub account; scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**, accept the default commit message, and click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**; the repository deletes the merged branch on GitHub itself (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8). Then, in the `rl-operator` terminal, remove the branch file and sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
+
+    ```bash
+    rm -f ~/rl-revert-branch
+    ```
+
+    **Expected:** no output. Then, in the operator's own terminal, bring `main` up to date; `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops switch main && git -C ~/GitHub/russetleaf-gitops pull --ff-only
+    ```
+
+    **Expected:** `Switched to branch 'main'`, then `main` fast-forwarded to the squashed revert; the local branch `pm-revert-coredns-…` stays and does no harm.
 
 2. **Sync CoreDNS by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 
@@ -518,6 +604,7 @@ Rehearsed quarterly, in a local Talos-in-Docker cluster, with the rollback drill
 - Argo CD: ["argocd app rollback Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_rollback/), checked 2026-12-27
 - Argo CD: ["Sync Options"](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/) (server-side apply with `--force-conflicts`), checked 2026-12-27
 - CoreDNS: ["reload"](https://coredns.io/plugins/reload/) (a 30-second check with 15 seconds of jitter; an invalid Corefile leaves the old configuration running; a failed listener breaks the health endpoint), checked 2026-12-27
+- GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**) and ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30; `gh api` with the `Accept: application/vnd.github.raw+json` header and `gh pr create --body-file -` are not yet checked (the verifier reads them before this runbook is used)
 - Kubernetes: ["kubectl diff"](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/) (`--force-conflicts`; exit status 1 when differences are found), checked 2026-12-27
 - Kubernetes: ["Server-Side Apply"](https://kubernetes.io/docs/reference/using-api/server-side-apply/) (shared ownership of fields set to the same value), checked 2026-12-27
 - Kubernetes: ["ConfigMaps"](https://kubernetes.io/docs/concepts/configuration/configmap/) (mounted ConfigMaps are updated automatically, after the kubelet's sync period and cache delay), checked 2026-12-27

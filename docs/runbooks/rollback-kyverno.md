@@ -79,6 +79,65 @@ nmcli connection show --active | grep rl-onprem-vpn
 
 The `argocd --core` commands read Argo CD's objects in the namespace of the current kubeconfig context, so they first set that namespace to `argocd`, as the [Cilium rollback runbook](rollback-cilium.md) does; this changes the kubeconfig's current context. Each block that sets it first notes the context's namespace as it was, once, in `/dev/shm/rl-kube-ns` (`default` when none is set), and the last block of the fix sets that namespace back.
 
+### GitHub CLI jobs in `rl-operator`
+
+> [!IMPORTANT]
+> **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so every `gh` command in this runbook runs as the workstation account `rl-operator`, signed in for the job and signed out at its end, and production merges are made in the browser. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out.
+
+`rl-operator` cannot read the operator's home folder, so the clone, `git`, `kubectl`, `argocd` and `bw` stay in the operator's own terminal, and only values that are not secret, such as a branch name or a Slack link, are typed across into the second terminal. That terminal is opened, signed in and signed out with these steps; nothing is stored between jobs.
+
+1. **Open a terminal as `rl-operator`,** in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    sudo -iu rl-operator
+    ```
+
+    **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name.
+
+2. **Check the terminal** (read-only):
+
+    ```bash
+    whoami
+    command -v gh
+    gh auth status 2>&1 | head -n 1
+    ```
+
+    **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in, an earlier job was not signed out: carry out steps 5 and 6 first.
+
+3. **Sign `gh` in as the operator,** with its minimum scopes, `repo`, `read:org` and `gist`, which this runbook's jobs need and no more:
+
+    ```bash
+    gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+    ```
+
+    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (check the button names on the screen). If GitHub asks to confirm access, choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login.
+
+4. **Check the sign-in;** the file's contents are never shown:
+
+    ```bash
+    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+    stat -c '%U %a %n' ~/.config/gh/hosts.yml
+    ```
+
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`.
+
+5. **Sign out** once the job is done; this revokes the token on GitHub:
+
+    ```bash
+    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    ```
+
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this step succeeds.
+
+6. **Check that nothing is stored;** no token is shown:
+
+    ```bash
+    gh auth status 2>&1 | head -n 1
+    if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
+    ```
+
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run step 5 again. Then type `exit`. **Expected:** the prompt returns to the operator's own account.
+
 ## Symptoms
 
 - Argo CD Applications failing to sync with messages that name a Kyverno policy and a Kyverno webhook: for the CEL policy types the webhook names start with the policy type, such as `vpol.validate.kyverno.svc-fail` (`ValidatingPolicy`), `ivpol.validate.kyverno.svc-fail` (`ImageValidatingPolicy`), `mpol.validate.kyverno.svc-fail` (`MutatingPolicy`) or `gpol.validate.kyverno.svc-fail` (`GeneratingPolicy`, the project's `namespace-quota`), sometimes with a further suffix when policies have different selectors (Kyverno `release-1.20`, `pkg/config/config.go` and `pkg/controllers/webhook/validating.go`), with `denied the request`, or a webhook timeout (`context deadline exceeded`).
@@ -182,19 +241,27 @@ kubectl get nodes
 
     **Expected:** `Switched to branch 'main'`, `Deleted branch pm-revert-kyverno-<short-sha>`, and the push's `- [deleted]` line.
 
-3. **The pull request,** as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), which "links the incident thread". First the thread's link, typed in (copied from Slack's **Copy link** on the thread's first message), in a block of its own and not logged, since `read` waits for the answer:
+3. **The pull request,** as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), which "links the incident thread", opened from the `rl-operator` terminal ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)). First, in the operator's own terminal, read-only, the branch's name:
 
     ```bash
-    read -r -p 'Link to the incident thread in #rl-critical: ' link && printf '%s\n' "${link}" > /dev/shm/rl-incident-link
+    git -C ~/GitHub/russetleaf-gitops branch --show-current
     ```
 
-    **Expected:** the prompt, then the shell prompt again. Then the body, written from the repository's template into a file in memory. The block holds a here-document, which ends only at an `EOF` at the very start of a line, so a hand-off copies it without this list's four-space indent:
+    **Expected:** `pm-revert-kyverno-<short-sha>`. Then open the `rl-operator` terminal and sign in, by steps 1 to 4 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator). In that terminal, type the branch's name as shown, and the thread's link (copied from Slack's **Copy link** on the thread's first message), in a block of its own and not logged, since `read` waits for the answers:
 
     ```bash
-    cd ~/GitHub/russetleaf-gitops
-    b=/dev/shm/rl-pr-body.md
-    bad="$(git branch --show-current | sed -n 's/^pm-revert-kyverno-//p')"
-    link="$(cat /dev/shm/rl-incident-link 2>/dev/null)"
+    read -r -p 'Branch of the revert: ' br && printf '%s\n' "${br}" > ~/rl-revert-branch
+    read -r -p 'Link to the incident thread in #rl-critical: ' link && printf '%s\n' "${link}" > ~/rl-incident-link
+    ```
+
+    **Expected:** the two prompts, then the shell prompt again. Then, in the same terminal, the body, written from the repository's template into a file in `rl-operator`'s home folder, which the operator's own account cannot reach. The block holds a here-document, which ends only at an `EOF` at the very start of a line, so a hand-off copies it without this list's four-space indent:
+
+    ```bash
+    b=~/rl-pr-body.md
+    br="$(cat ~/rl-revert-branch 2>/dev/null)"
+    printf '%s\n' "${br}" | grep -qxE 'pm-revert-kyverno-[0-9a-f]{7}' || br=""
+    bad="${br#pm-revert-kyverno-}"
+    link="$(cat ~/rl-incident-link 2>/dev/null)"
     cat > "${b}" <<'EOF'
     ## Summary
 
@@ -230,18 +297,30 @@ kubectl get nodes
     EOF
     case "${link}" in https://*[[:space:]]* | "") link="" ;; https://*) ;; *) link="" ;; esac
     [ -n "${link}" ] && L="${link}" python3 -I -c 'import os, sys; p = sys.argv[1]; s = open(p).read().replace("INCIDENT_LINK", os.environ["L"]); open(p, "w").write(s)' "${b}"
-    [ -n "${bad}" ] && [ -n "${link}" ] && gh pr create --title "Revert ${bad}: Kyverno refusing requests (emergency change)" --body-file "${b}" && rm -f "${b}" /dev/shm/rl-incident-link
+    [ -n "${bad}" ] && [ -n "${link}" ] && gh pr create -R russetleaf/russetleaf-gitops --base main --head "${br}" --title "Revert ${bad}: Kyverno refusing requests (emergency change)" --body-file "${b}" && rm -f "${b}" ~/rl-incident-link
     ```
 
-    **Expected:** the pull request's address; nothing if the branch is not a `pm-revert-kyverno-` branch, or the link was not saved or is not a single `https://` address with no spaces (then stop, check `git branch --show-current`, and run the `read` block again). The link goes into the body as plain text (Python's `str.replace`, not `sed`, so a `&` or `|` in a Slack link cannot change it); `read -r` takes one line, so the link cannot hold a newline. Then wait for its checks to register and pass, and merge it:
+    **Expected:** the pull request's address; nothing if the branch typed is not `pm-revert-kyverno-` followed by seven hexadecimal characters, or the link was not saved or is not a single `https://` address with no spaces (then stop, check the branch in the operator's own terminal, and run the `read` block again). The link goes into the body as plain text (Python's `str.replace`, not `sed`, so a `&` or `|` in a Slack link cannot change it); `read -r` takes one line, so neither answer can hold a newline. Then, in the same terminal, wait for its checks to register and pass:
 
     ```bash
-    cd ~/GitHub/russetleaf-gitops
-    for i in $(seq 1 30); do [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break; sleep 10; done
-    gh pr checks --watch && gh pr merge --squash && git switch main && git pull --ff-only
+    br="$(cat ~/rl-revert-branch)"
+    for i in $(seq 1 30); do [ -n "$(gh pr checks "${br}" -R russetleaf/russetleaf-gitops --json name --jq '.[].name' 2>/dev/null)" ] && break; sleep 10; done
+    gh pr checks "${br}" -R russetleaf/russetleaf-gitops --watch && gh pr view "${br}" -R russetleaf/russetleaf-gitops --json url --jq .url
     ```
 
-    **Expected:** every check `pass`; the merge; `main` fast-forwarded to the squashed revert (`git pull` asks for a touch). Argo CD syncs `kyverno-policies` (or `kyverno`) automatically.
+    **Expected:** every check `pass`, then the pull request's address. The merge is a production change, so it is made in the browser ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md); [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): open that address, signed in on `https://github.com` as the operator's personal GitHub account; scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**, accept the default commit message, and click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**. Then, in the `rl-operator` terminal, remove the branch file and sign out, by steps 5 and 6 of [GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator):
+
+    ```bash
+    rm -f ~/rl-revert-branch
+    ```
+
+    **Expected:** no output. Then, in the operator's own terminal, bring `main` up to date; `git pull` asks for a touch of the security key:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-gitops switch main && git -C ~/GitHub/russetleaf-gitops pull --ff-only
+    ```
+
+    **Expected:** `Switched to branch 'main'`, then `main` fast-forwarded to the squashed revert. Argo CD syncs `kyverno-policies` (or `kyverno`) automatically.
 
 4. **Check** the sync, within a few minutes of the merge:
 
@@ -397,6 +476,7 @@ Rehearsed quarterly, in a local cluster, with the rollback drills of the [exerci
 
 - Argo CD: ["argocd app set Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_set/) (`--sync-policy` "one of: manual (aliases of manual: none), automated", `--auto-prune`, `--self-heal`, `--core`), checked 2026-12-28
 - Argo CD: ["argocd app wait Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_wait/) (`--sync` "Wait for sync", `--health` "Wait for health", `--timeout`) and ["Getting Started"](https://argo-cd.readthedocs.io/en/stable/getting_started/) (the sample `argocd app get` output: `Sync Policy:        <none>`, `Sync Status:        OutOfSync from  (1ff8a67)`), checked 2026-12-28
+- GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**) and ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30
 - Google: ["Remove or ban users from a group"](https://knowledge.workspace.google.com/admin/groups/remove-or-ban-users-from-a-group) ("Point to the member and click **Remove**", "Click **Remove Members** to confirm"), checked 2026-12-28
 - kubelogin: ["Usage"](https://github.com/int128/kubelogin/blob/master/docs/usage.md) ("You can delete the token cache by the clean command"), checked 2026-12-28
 - Kubernetes: ["Dynamic Admission Control"](https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/#matching-requests-namespaceselector) ("If the object is a cluster scoped resource other than a Namespace, `namespaceSelector` has no effect."), checked 2026-12-28
