@@ -1,0 +1,102 @@
+{
+  "$comment": "This program is licensed under the terms of the GNU General Public License v3.0. The rl-verify findings document, rl-verify/v1 (docs/specs/phase-1/rl-verify.md, Output: the findings schema). Validated by tools/rl_verify/schema.py, which supports only the keywords this file uses.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rl-verify/v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "run_id", "started_at", "finished_at", "repo", "base", "head", "class", "tier",
+    "outcome", "skip_reason", "provider", "adapter", "model", "model_confirmed",
+    "model_answered", "model_family", "fallback", "tokens", "credits", "cost_usd",
+    "cost_source", "findings", "coverage", "notices"
+  ],
+  "properties": {
+    "schema": {"const": "rl-verify/v1"},
+    "run_id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "started_at": {"$ref": "#/$defs/utc_time"},
+    "finished_at": {"$ref": "#/$defs/utc_time"},
+    "repo": {"type": "string", "minLength": 1},
+    "base": {"type": "string", "minLength": 1},
+    "head": {"type": "string", "minLength": 1},
+    "class": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["production", "kind", "source", "reasons"],
+      "properties": {
+        "production": {"type": "boolean"},
+        "kind": {"enum": ["code", "spec", "procedure", "docs"]},
+        "source": {"enum": ["paths", "change-section", "caller", "none"]},
+        "reasons": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "tier": {"enum": ["small", "standard", "full"]},
+    "outcome": {
+      "enum": ["reviewed", "unconfirmed-model", "skipped-by-policy", "skipped-by-budget",
+               "failed", "partial"]
+    },
+    "skip_reason": {"type": ["string", "null"]},
+    "provider": {"type": "string"},
+    "adapter": {"type": "string"},
+    "model": {"type": "string"},
+    "model_confirmed": {"type": "boolean"},
+    "model_answered": {"type": ["string", "null"]},
+    "model_family": {"type": "string"},
+    "fallback": {"type": "boolean"},
+    "tokens": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["input", "cached_input", "output", "reasoning"],
+      "properties": {
+        "input": {"type": ["integer", "null"], "minimum": 0},
+        "cached_input": {"type": ["integer", "null"], "minimum": 0},
+        "output": {"type": ["integer", "null"], "minimum": 0},
+        "reasoning": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "credits": {"type": ["number", "null"], "minimum": 0},
+    "cost_usd": {"type": ["number", "null"], "minimum": 0},
+    "cost_source": {"enum": ["provider", "computed", "unknown"]},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files_not_reviewed", "chunks_failed"],
+      "properties": {
+        "files_not_reviewed": {"type": "array", "items": {"type": "string"}},
+        "chunks_failed": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "notices": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "utc_time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "file", "start_line", "end_line", "severity", "category", "claim",
+                   "quotes", "grounded"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^F[0-9]+$"},
+        "file": {"type": ["string", "null"]},
+        "start_line": {"type": ["integer", "null"], "minimum": 1},
+        "end_line": {"type": ["integer", "null"], "minimum": 1},
+        "severity": {"enum": ["critical", "high", "medium", "low", "info"]},
+        "category": {"enum": ["security", "correctness", "departure", "procedure", "style"]},
+        "claim": {"type": "string", "minLength": 1},
+        "quotes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "url"],
+            "properties": {
+              "text": {"type": "string"},
+              "url": {"type": ["string", "null"]}
+            }
+          }
+        },
+        "grounded": {"type": "boolean"}
+      }
+    }
+  }
+}

@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+# This program is licensed under the terms of the GNU General Public License v3.0.
+"""Shared helpers for the rl-verify tests: temporary Git repositories, policies and stubs.
+
+Everything is created in temporary folders; no provider, network or GitHub call is made, and
+the real home (the installed policy, the output folder) is never read or written.
+"""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+
+FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'rl_verify'
+SOURCE_PROMPTS = TOOLS / 'rl_verify' / 'prompts'
+PATHS_LIST = '/.github/\n/tools/\n/scripts/workstation/\n'
+# Git with no user or system configuration, so no signing key or hook of the operator's is used.
+GIT_ENV = {**os.environ, 'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
+           'GIT_AUTHOR_NAME': 'Test', 'GIT_AUTHOR_EMAIL': 'test@example.invalid',
+           'GIT_COMMITTER_NAME': 'Test', 'GIT_COMMITTER_EMAIL': 'test@example.invalid'}
+
+
+def git(repo, *args):
+    return subprocess.run(['git', '-C', str(repo), *args], check=True, capture_output=True,
+                          text=True, env=GIT_ENV, stdin=subprocess.DEVNULL).stdout.strip()
+
+
+def write_files(repo, files):
+    for name, text in files.items():
+        path = Path(repo) / name
+        if text is None:
+            path.unlink()
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+
+
+ORIGIN = 'git@github.com:russetleaf/russetleaf-docs.git'
+
+
+def make_repo(folder, base_files, head_files, origin=ORIGIN, paths_list=PATHS_LIST,
+              renames=()):
+    """Create a repository with a base commit and a head commit; return (repo, base, head)."""
+    repo = Path(folder) / 'clone'
+    repo.mkdir()
+    git(repo, 'init', '-q', '-b', 'main')
+    files = dict(base_files)
+    if paths_list is not None:
+        files['.github/merge-gate-paths.txt'] = paths_list
+    write_files(repo, files)
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '--no-gpg-sign', '-m', 'base')
+    base = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'switch', '-q', '-c', 'change')
+    for old, new in renames:
+        (repo / new).parent.mkdir(parents=True, exist_ok=True)
+        git(repo, 'mv', old, new)
+    write_files(repo, head_files)
+    git(repo, 'add', '-A')
+    git(repo, 'commit', '-q', '--no-gpg-sign', '-m', 'head')
+    head = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'remote', 'add', 'origin', origin)
+    return repo, base, head
+
+
+POLICY = """tier = "{tier}"
+owner = "russetleaf"
+repositories = ["russetleaf-docs", "russetleaf-gitops", "russetleaf-infra", "russetleaf-wordpress"]
+provider = "codex"
+fallback = {fallback}
+
+[providers.codex]
+adapter = "codex"
+vendor = "openai"
+model = "gpt-6.2-sol"
+model_family = "openai"
+evaluation = "{evaluation}"
+codex_home = "{codex_home}"
+
+[providers.local]
+adapter = "http"
+vendor = "local"
+model = "{local_model}"
+model_family = "open-weight"
+evaluation = "docs/security/ai-provider-evaluation.md"
+base_url = "http://127.0.0.1:8080/v1"
+max_diff_bytes = {max_diff_bytes}
+
+[providers.claude]
+adapter = "http"
+vendor = "anthropic"
+model = "claude-test"
+model_family = "anthropic"
+evaluation = "docs/security/ai-provider-evaluation.md"
+base_url = "https://api.example.invalid/v1"
+"""
+
+
+def write_policy(folder, tier='standard', fallback='["local"]', evaluation='record.md',
+                 codex_home=None, local_model='open-model-1', max_diff_bytes=60000):
+    """Write a test policy in `folder` and return its path; `codex_home` is created."""
+    folder = Path(folder)
+    home = Path(codex_home) if codex_home else folder / 'codex-home'
+    home.mkdir(parents=True, exist_ok=True)
+    path = folder / 'policy.toml'
+    path.write_text(POLICY.format(tier=tier, fallback=fallback, evaluation=evaluation,
+                                  codex_home=home, local_model=local_model,
+                                  max_diff_bytes=max_diff_bytes), encoding='utf-8')
+    return path
+
+
+class Completed:
+    def __init__(self, stdout='', stderr='', returncode=0):
+        self.stdout, self.stderr, self.returncode = stdout, stderr, returncode
+
+
+class Recorder:
+    """A stand-in for subprocess.run that records each call and answers from a fixture."""
+
+    def __init__(self, stdout='', stderr='', returncode=0, fixture=None):
+        if fixture is not None:
+            stdout = (FIXTURES / fixture).read_text(encoding='utf-8')
+        self.answer = Completed(stdout, stderr, returncode)
+        self.calls = []
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append((list(argv), kwargs))
+        return self.answer
+
+
+def no_scan(text):
+    """A secret scan that finds nothing, for tests that do not test the scan."""
+    return None
