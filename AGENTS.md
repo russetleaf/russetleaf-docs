@@ -66,9 +66,9 @@ Every decision put to the operator, in a chat, a spec's Decisions section or any
 1. **Decision N of M: <title>**, and **The problem:** what is being built and why a choice is needed.
 2. **The standard:** passages quoted word for word, each with its URL, read in this session (by the agent or the verifier), from the industry and security standards that apply (such as NIST SP 800-53, SP 800-190 and the Cybersecurity Framework, the CIS Controls and CIS Benchmarks, ISO/IEC 27001 and 27002, OWASP, the NSA and CISA hardening guidance, and the AWS Security Reference Architecture), alongside the vendor's own documentation, and how comparable production systems handle the question. A vendor's product documentation alone is not enough when an industry standard covers the question. "Common practice", "usually" or a claim from memory is never a standard. When no industry standard applies, write "No industry standard found" and name the sources searched; when the vendor has no guidance either, write "No vendor guidance found" and name the pages searched.
 3. **Options:** at least two, labeled A, B, C. Each gives what gets built, its cost (hours and money), its risk, the work it leaves for later, and any departure from a standard, the plan or an ADR, named, or "none".
-4. **Recommendation:** one option, and why, tied to the quoted standard.
+4. **Recommendation:** a heading naming one option, then **Why:** bullets tied to the quoted standard and **Why not the others:**, a line per option.
 
-Decisions are put one per reply, in the order the work needs them, each answerable on its own, and the answers are recorded in the spec. A recommendation is checked again when a fact behind it changes, and the brief says what changed. Enforced for Claude Code by `tools/claude_open_items_hook.py` (see its docstring).
+Write each brief from the [`decision-brief` skill](.agents/skills/decision-brief/SKILL.md)'s skeleton. Decisions are put one per reply, in the order the work needs them, each answerable on its own, and the answers are recorded in the spec. A recommendation is checked again when a fact behind it changes, and the brief says what changed. Enforced for Claude Code by `tools/claude_open_items_hook.py` (see its docstring).
 
 ## Always
 
