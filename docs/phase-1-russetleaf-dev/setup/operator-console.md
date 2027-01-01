@@ -1,6 +1,6 @@
 # Operator console
 
-This guide opens the operator's console: the `tmux` session `rl-console`, which keeps the conversation with Claude Code apart from the background work. Claude Code runs in one pane, where the operator types; four more panes show the conversation alone, the decisions and the pace, the background agents and the full open-items list, each from the session's transcript and the state files in `~/.local/state/russetleaf/`. The console was approved with the quiet-interface decisions 1, 2 and 4, answered on December 31, 2026.
+This guide opens `rl-console`, the operator console, the preferred way to run primary AI development, currently configured for Claude Code. It is a `tmux` session that keeps the conversation with Claude Code apart from the background work. Claude Code runs in one pane, where the operator types; four more panes show the conversation alone, the decisions and the pace, the background agents and the full open-items list, each from the session's transcript and the state files in `~/.local/state/russetleaf/`. The console was approved with the quiet-interface decisions 1, 2 and 4, answered on December 31, 2026.
 
 ## The layout
 
