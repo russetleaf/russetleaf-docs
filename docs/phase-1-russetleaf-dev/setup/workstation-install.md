@@ -151,7 +151,7 @@ The setup script (Part 6, step 6) installs the operator console's short command,
 
         **Expected:** a line that starts with `-` (a plain file), not `l` (a link). Move it aside with `mv ~/.local/bin/rl-console ~/.local/bin/rl-console.old`, run the setup script again, and repeat the check.
     - **Both print nothing:** the setup script did not finish: run it again and read its last error.
-2. **Check what the console needs,** once the [workstation YubiKey setup guide](workstation-yubikey.md) is done and Claude Code is signed in, in a terminal window maximized to at least 160 columns:
+2. **Check what the console needs,** once the [workstation YubiKey setup guide](workstation-yubikey.md) is done and Claude Code is signed in, in a maximized terminal window:
 
     ```bash
     claude auth status --text
@@ -161,20 +161,20 @@ The setup script (Part 6, step 6) installs the operator console's short command,
     tmux has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
     ```
 
-    **Expected:** the sign-in status naming the Claude Code account, with no error (`claude auth status` exits with code 1 when Claude Code is not signed in: sign in with `claude auth login` first); the clone's status as one line, `## main...origin/main`, with no `[ahead <n>]` or `[behind <n>]` after it and no file listed below it (if it says `behind`, run `git -C ~/GitHub/russetleaf-docs pull --ff-only` and repeat the check; if it names another branch, says `ahead` or lists files, the clone holds work that is not on `main`, possibly a coding agent's: do not open the console until that work is committed to its own branch or removed); two numbers, the terminal's rows then its columns, the columns at least `160` (if fewer, maximize the window and repeat the check); and `no rl-console session`.
+    **Expected:** the sign-in status naming the Claude Code account, with no error (`claude auth status` exits with code 1 when Claude Code is not signed in: sign in with `claude auth login` first); the clone's status as one line, `## main...origin/main`, with no `[ahead <n>]` or `[behind <n>]` after it and no file listed below it (if it says `behind`, run `git -C ~/GitHub/russetleaf-docs pull --ff-only` and repeat the check; if it names another branch, says `ahead` or lists files, the clone holds work that is not on `main`, possibly a coding agent's: do not open the console until that work is committed to its own branch or removed); two numbers, the terminal's rows then its columns: the console has no minimum size and builds its panes at whatever size the terminal has, and about `160` columns or more gives each pane the width the layout is planned for (at fewer, the panes are narrower and their lines wrap or are cut, and `Ctrl+b` then `z` fills the window with the active pane for reading at a large font, the same keys again putting it back); and `no rl-console session`.
 3. **Open the console** with a new Claude Code session (`--new` skips the question about resuming an earlier console's session):
 
     ```bash
     rl-console --new
     ```
 
-    **Expected:** the line `==> Building the tmux session rl-console`, then the `tmux` session with five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until Claude Code writes the session's transcript, then `== session <id> ==`. Pane 3 shows a `Pace:` line and a `Waiting approvals:` line at its top, then a `Decisions:` line and the ranked items. Pane 4 shows `Background work: no data yet` until Claude Code's first reply. Pane 5 shows the top of `open-items.md` with a status line at its bottom that starts `q quits · prefix+z zooms`.
+    **Expected:** the line `==> Building the tmux session rl-console`, then the `tmux` session, whose status line at the bottom names two windows, `work` (the current one) and `shell` (a spare shell), with the `work` window's five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until Claude Code writes the session's transcript, then `== session <id> ==`. Pane 3 shows a `Pace:` line and a `Waiting approvals:` line at its top, then a `Decisions:` line and the ranked items. Pane 4 shows `Background work: no data yet` until Claude Code's first reply. Pane 5 shows the top of `open-items.md` with a status line at its bottom that starts `q quits · prefix+z zooms`.
 4. **Check the renderer:** in pane 1, type `/tui` and press `Enter`.
 
     **Expected:** Claude Code prints `Current renderer: fullscreen. Usage: /tui <classic|fullscreen>`. If it names the classic renderer, see the operator console guide's [If something goes wrong](operator-console.md#if-something-goes-wrong).
 5. **Detach and attach again:** press `Ctrl+b`, then `d`.
 
-    **Expected:** the shell the console was opened from comes back, with the line `[detached (from session rl-console)]`. Attach again:
+    **Expected:** the shell the console was opened from comes back, with the line `Session rl-console built (Claude Code session <id>, new).` above the line `[detached (from session rl-console)]`. Attach again:
 
     ```bash
     rl-console
