@@ -139,40 +139,96 @@ The setup script (Part 6, step 6) installs the operator console's short command,
     - **`command -v rl-console` prints nothing while `readlink` prints the path:** `~/.local/bin` is not on the `PATH` of this shell. The setup script adds a line to `~/.bashrc` that puts `~/.local/bin` on the `PATH` of every new shell, so open a new terminal and repeat the check. If `rl-console` is still not found, check that the line is there:
 
         ```bash
-        grep -c 'local/bin' ~/.bashrc
+        grep -cF '"${HOME}/.local/bin:${PATH}"' ~/.bashrc
         ```
 
-        **Expected:** `1` or more. If it prints `0`, the setup script stopped before it set up the shell: run it again and read its last error.
+        **Expected:** `1` or more (the count of lines in `~/.bashrc` holding the setup script's `export PATH="${HOME}/.local/bin:${PATH}"`, matched as fixed text). If it prints `0`, the setup script stopped before it set up the shell: run it again, as in the last bullet.
     - **`readlink` prints nothing while `command -v rl-console` prints the path:** `~/.local/bin/rl-console` is a file that is not a link, which the setup script leaves as it is, with the warning `exists and is not a link; left as it is`. Inspect it:
 
         ```bash
         ls -l ~/.local/bin/rl-console
         ```
 
-        **Expected:** a line that starts with `-` (a plain file), not `l` (a link). Move it aside with `mv ~/.local/bin/rl-console ~/.local/bin/rl-console.old`, run the setup script again, and repeat the check.
-    - **Both print nothing:** the setup script did not finish: run it again and read its last error.
-2. **Check what the console needs,** once the [workstation YubiKey setup guide](workstation-yubikey.md) is done and Claude Code is signed in, in a maximized terminal window:
+        **Expected:** a line that starts with `-` (a plain file), not `l` (a link). Move it aside, so the setup script can put the link in its place:
+
+        ```bash
+        mv ~/.local/bin/rl-console ~/.local/bin/rl-console.old
+        ls -l ~/.local/bin/rl-console.old
+        ```
+
+        **Expected:** no output from `mv`, then a line for `rl-console.old` that starts with `-`. Then run the setup script again, as in the last bullet, and repeat this step's check.
+    - **Both print nothing:** the setup script did not finish. Run it again, in a block of its own, since it prompts: `sudo` in the script asks for a YubiKey touch (the key blinks; no PIN), then `[sudo] password for <user>`, the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`, unless its 15-minute timestamp is still valid:
+
+        ```bash
+        ~/GitHub/russetleaf-docs/scripts/workstation/setup-ubuntu.sh
+        ```
+
+        **Expected:** the script ends without an error, with a line `==> rl-console (<home>/.local/bin/rl-console -> <home>/GitHub/russetleaf-docs/scripts/workstation/rl-console.sh)` among its steps; if it stops with an error, read its last error and fix that first. Then open a new terminal and repeat this step's check.
+2. **Check the tools the console runs and the sign-in to Claude Code,** once the [workstation YubiKey setup guide](workstation-yubikey.md) is done:
 
     ```bash
+    command -v claude watch python3
     claude auth status --text
+    ```
+
+    **Expected:** three paths, one for each of `claude`, `watch` and `python3`; then the sign-in status naming the Claude Code account, with no error. `claude auth status` "Exits with code 0 if logged in, 1 if not" (Claude Code's CLI reference). Only when it reports that Claude Code is not signed in, sign in, in a block of its own, since it waits for a sign-in in the browser:
+
+    ```bash
+    claude auth login
+    ```
+
+    **Expected:** `claude auth login` signs in to the Anthropic account ("Sign in to your Anthropic account", the CLI reference): it opens Anthropic's sign-in page in the browser, in the `russetleaf` Firefox profile (Part 7), where the operator signs in with the Claude account that Claude Code uses; the CLI reference names neither the screens nor where that account's sign-in is kept, so check on the screen and confirm each screen with its main button. The terminal then reports the sign-in. Run this step's first block again; it shows the account.
+3. **Fetch the clone,** in a block of its own, since the fetch uses the SSH remote and asks for a touch of the YubiKey plugged in (the SSH key, no PIN; the terminal shows `Confirm user presence` and the key blinks), unless a connection to GitHub opened in the last 10 minutes is reused:
+
+    ```bash
     git -C ~/GitHub/russetleaf-docs fetch origin
+    ```
+
+    **Expected:** after the touch, no output, or lines that start `From github.com:russetleaf/russetleaf-docs` and name the branches that moved. If it fails because the key was not touched in time, run it again and touch the key when it blinks.
+4. **Check the clone and the console's files:**
+
+    ```bash
     git -C ~/GitHub/russetleaf-docs status --short --branch
+    test -f ~/GitHub/russetleaf-docs/tools/claude_console.py && echo "console tool found"
+    grep -q claude_tasks_hook.py ~/GitHub/russetleaf-docs/.claude/settings.json && echo "tasks hook installed"
+    ```
+
+    **Expected:** the status is one line, `## main...origin/main`, with no `[ahead <n>]` or `[behind <n>]` after it and no file listed below it, then `console tool found` and `tasks hook installed`. If `tasks hook installed` is missing, the clone does not have the quiet-interface hooks: the console still opens, but pane 4 shows `no data yet`. If the status names another branch, says `ahead` or lists files, the clone holds work that is not on `main`, possibly a coding agent's: do not open the console; find out whose work it is and have it committed to its own branch or removed, then repeat step 3 and this step. If it says `behind`, bring `main` up to date, in a block of its own, since the pull also asks for a touch of the YubiKey plugged in (the SSH key, no PIN; `Confirm user presence`), unless a connection to GitHub opened in the last 10 minutes is reused:
+
+    ```bash
+    git -C ~/GitHub/russetleaf-docs pull --ff-only
+    ```
+
+    **Expected:** after the touch, `Updating <commit>..<commit>` and `Fast-forward`, with the files changed. `Not possible to fast-forward, aborting.` means `main` has local commits: stop, as for `ahead`. Then repeat this step's check.
+5. **Check the terminal's size and that the session does not exist yet,** in a maximized terminal window:
+
+    ```bash
     stty size
     tmux has-session -t =rl-console 2>/dev/null && echo "rl-console exists" || echo "no rl-console session"
     ```
 
-    **Expected:** the sign-in status naming the Claude Code account, with no error (`claude auth status` exits with code 1 when Claude Code is not signed in: sign in with `claude auth login` first); the clone's status as one line, `## main...origin/main`, with no `[ahead <n>]` or `[behind <n>]` after it and no file listed below it (if it says `behind`, run `git -C ~/GitHub/russetleaf-docs pull --ff-only` and repeat the check; if it names another branch, says `ahead` or lists files, the clone holds work that is not on `main`, possibly a coding agent's: do not open the console until that work is committed to its own branch or removed); two numbers, the terminal's rows then its columns: the console has no minimum size and builds its panes at whatever size the terminal has, and about `160` columns or more gives each pane the width the layout is planned for (at fewer, the panes are narrower and their lines wrap or are cut, and `Ctrl+b` then `z` fills the window with the active pane for reading at a large font, the same keys again putting it back); and `no rl-console session`.
-3. **Open the console** with a new Claude Code session (`--new` skips the question about resuming an earlier console's session):
+    **Expected:** two numbers, the terminal's rows then its columns: the console has no minimum size and builds its panes at whatever size the terminal has, and about `160` columns or more gives each pane the width the layout is planned for (at fewer, the panes are narrower and their lines wrap or are cut, and `Ctrl+b` then `z` fills the window with the active pane for reading at a large font, the same keys again putting it back); then `no rl-console session`. If it says `rl-console exists`, step 7 attaches to it instead of building it.
+6. **Preview the `tmux` commands without running them:**
+
+    ```bash
+    rl-console --dry-run --no-attach
+    ```
+
+    **Expected:** a line `==> Building the tmux session rl-console`, then lines that each start with `tmux`: one `new-session` whose command ends with `claude --session-id <id> --settings \{\"viewMode\":\"focus\"\}`, the `set-option` lines for the window and the session, four `split-window`, one `set-option -p -t %items remain-on-exit on`, the title lines (`select-pane -T` and `set-option -p ... @rl_title`), one `new-window` named `shell`, one `select-window -t =rl-console:work` and one `select-pane -t %claude`; then the line `Session rl-console built (Claude Code session <id>, new).` Nothing is created, and no session ID is saved; a dry run asks no question.
+7. **Open the console** with a new Claude Code session (`--new` skips the question about resuming an earlier console's session):
 
     ```bash
     rl-console --new
     ```
 
     **Expected:** the line `==> Building the tmux session rl-console`, then the `tmux` session, whose status line at the bottom names two windows, `work` (the current one) and `shell` (a spare shell), with the `work` window's five panes and their titles on the top borders: `1 claude` and `2 conversation` on top, `3 decisions, approvals and pace`, `4 agents` and `5 open items` on the bottom. Pane 1 is active and shows Claude Code's prompt at the bottom of the pane. Pane 2 shows `no data yet: waiting for` and the transcript's path until Claude Code writes the session's transcript, then `== session <id> ==`. Pane 3 shows a `Pace:` line and a `Waiting approvals:` line at its top, then a `Decisions:` line and the ranked items. Pane 4 shows `Background work: no data yet` until Claude Code's first reply. Pane 5 shows the top of `open-items.md` with a status line at its bottom that starts `q quits · prefix+z zooms`.
-4. **Check the renderer:** in pane 1, type `/tui` and press `Enter`.
+8. **Check the renderer:** in pane 1, type `/tui` and press `Enter`.
 
     **Expected:** Claude Code prints `Current renderer: fullscreen. Usage: /tui <classic|fullscreen>`. If it names the classic renderer, see the operator console guide's [If something goes wrong](operator-console.md#if-something-goes-wrong).
-5. **Detach and attach again:** press `Ctrl+b`, then `d`.
+9. **Send a first message:** in pane 1, send a message that makes one tool call, such as *How many files does the tools folder hold?*
+
+    **Expected:** pane 1 shows the prompt, one summary line for the tool call and the reply (focus view); pane 2 shows `== session <id> ==`, then the message under a heading `── <time> operator` and the reply under `── <time> reply`, without the tool call.
+10. **Detach and attach again:** press `Ctrl+b`, then `d`.
 
     **Expected:** the shell the console was opened from comes back, with the line `Session rl-console built (Claude Code session <id>, new).` above the line `[detached (from session rl-console)]`. Attach again:
 
@@ -182,7 +238,7 @@ The setup script (Part 6, step 6) installs the operator console's short command,
 
     **Expected:** the line `Session rl-console exists; attaching.`, then the five panes as they were, with Claude Code still running in pane 1.
 
-The [operator console guide](operator-console.md) covers the rest of the first run (Part 3) and the console's daily use.
+These steps are the operator console guide's Parts 1 and 2, run with the short command. The [operator console guide](operator-console.md)'s Part 3 covers the rest of the first run, from zooming and scrolling the panes to ending the console and bringing it back, and its daily use.
 
 ## Checks
 
@@ -202,6 +258,7 @@ The [operator console guide](operator-console.md) covers the rest of the first r
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- Anthropic: ["CLI reference"](https://code.claude.com/docs/en/cli-reference) (`claude auth login` and `claude auth status`, Part 8), checked 2026-12-31
 - Dell: ["OptiPlex 9020 Mini Tower Owner's Manual"](https://dl.dell.com/topicspdf/optiplex-9020-desktop_owners-manual2_en-us.pdf) (System Setup with F2, the one-time boot menu with F12, **SATA Operation**), checked 2026-11-27
 - Dell: ["How to set an admin password in the BIOS"](https://www.dell.com/support/kbdoc/en-us/000219905/how-to-set-an-admin-password-in-the-bios) (what the administrator password protects; **Security** or **Passwords**, by model), checked 2026-11-27
 - Center for Internet Security: ["CIS Ubuntu Linux 24.04 LTS Benchmark"](https://www.cisecurity.org/benchmark/ubuntu_linux) (the screen-lock, firewall and boot recommendations), checked 2026-11-27
