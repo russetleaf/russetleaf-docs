@@ -80,9 +80,12 @@ nav:
       - Roll back a broken CoreDNS change: runbooks/rollback-coredns.md
       - Roll back Kyverno when it blocks deployments: runbooks/rollback-kyverno.md
       - Rollback drill on EKS: runbooks/rollback-drill-eks.md
+      - Run a chaos experiment: runbooks/chaos-experiment.md
       - Sign-in to the cluster is lost: runbooks/lost-access.md
   - Exercise program: exercises.md
   - Chaos experiments:
+      - Chaos experiments index: chaos/index.md
+      - Experiment card template: chaos/TEMPLATE.md
       - "Node disk fill": chaos/node-disk-fill.md
   - Security:
       - Security policy: security/policy.md
