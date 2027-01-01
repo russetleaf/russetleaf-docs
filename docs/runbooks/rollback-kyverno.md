@@ -185,12 +185,13 @@ kubectl get nodes
 3. **The pull request,** as an emergency change ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), which "links the incident thread". First the thread's link, typed in (copied from Slack's **Copy link** on the thread's first message), in a block of its own and not logged, since `read` waits for the answer:
 
     ```bash
-    read -r -p 'Link to the incident thread in #rl-critical: ' link && printf '%s\n' "${link}" > /dev/shm/rl-incident-link
+    read -r -p 'Link to the incident thread in #rl-critical: ' link
     ```
 
-    **Expected:** the prompt, then the shell prompt again. Then the body, written from the repository's template into a file in memory. The block holds a here-document, which ends only at an `EOF` at the very start of a line, so a hand-off copies it without this list's four-space indent:
+    **Expected:** the prompt, then the shell prompt again. Then the body, written from the repository's template into a file in memory, after its first line keeps the link in memory (`/dev/shm/rl-incident-link`) for the blocks that follow. The block holds a here-document, which ends only at an `EOF` at the very start of a line, so a hand-off copies it without this list's four-space indent:
 
     ```bash
+    printf '%s\n' "${link}" > /dev/shm/rl-incident-link
     cd ~/GitHub/russetleaf-gitops
     b=/dev/shm/rl-pr-body.md
     bad="$(git branch --show-current | sed -n 's/^pm-revert-kyverno-//p')"
@@ -353,12 +354,13 @@ Use this only in a declared incident whose severity is stated in its `#rl-critic
     - **The cause was a policy:** while the admission controller is at zero, Kyverno's policy webhook (`kyverno-policy-validating-webhook-cfg`, failing closed on the creation and update of policies) refuses any change to a policy, so the revert cannot update it yet; remove the bad policy by hand, which that webhook does not match (it covers creation and update, not deletion). Policy exceptions are never deleted here: an exception only allows requests, so deleting one makes Kyverno refuse more once it is back, and exceptions have their own fail-closed webhook (`kyverno-cel-exception-validating-webhook-cfg`), so a revert that changes an exception syncs once Kyverno is back. Type the policy's kind and name as Checks, step 3, showed them, in a block of its own and not logged, since `read` waits for the answer:
 
         ```bash
-        read -r -p 'Kind and name of the bad policy (for example: validatingpolicy require-labels): ' kind name && printf '%s %s\n' "${kind}" "${name}" > /dev/shm/rl-kyverno-bad-policy
+        read -r -p 'Kind and name of the bad policy (for example: validatingpolicy require-labels): ' kind name
         ```
 
-        **Expected:** the prompt, then the shell prompt again. Then delete it (Kyverno's CEL policy kinds are cluster-scoped, so `--all-namespaces` is not needed):
+        **Expected:** the prompt, then the shell prompt again. Then keep the answer in memory (`/dev/shm/rl-kyverno-bad-policy`) and delete the policy (Kyverno's CEL policy kinds are cluster-scoped, so `--all-namespaces` is not needed):
 
         ```bash
+        printf '%s %s\n' "${kind}" "${name}" > /dev/shm/rl-kyverno-bad-policy
         read -r kind name < /dev/shm/rl-kyverno-bad-policy
         case "${kind}" in
           validatingpolicy | imagevalidatingpolicy | mutatingpolicy | generatingpolicy)

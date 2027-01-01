@@ -225,7 +225,7 @@ unset BW_SESSION
     gh api user --jq '"login: \(.login), id: \(.id)"'
     ```
 
-    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`; then `login:` and the operator's own login, and `id:` and the operator's numeric account ID, the same as the `operator_github_id` of `envs/github/actions.tf` that [Part 4, step 1 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md) reads. If another login or ID is shown, `gh` is signed in as the wrong account: sign out (step 5) and stop. Not verified: the `Token scopes` line comes from `gh`'s source code, not its manual, and may differ for an expiring credential (see step 6). PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (its brief is on [pull request #1136](https://github.com/russetleaf/russetleaf-docs/pull/1136)).
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`, with the scopes asked for; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`; then `login:` and the operator's own login, and `id:` and the operator's numeric account ID, the same as the `operator_github_id` of `envs/github/actions.tf` that [Part 4, **Apply the variable**, step 1 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#apply-the-variable) reads. If another login or ID is shown, `gh` is signed in as the wrong account: sign out (step 5) and stop. Not verified: the `Token scopes` line comes from `gh`'s source code, not its manual, and may differ for an expiring credential (see step 6). PENDING: how `rl-operator`'s `gh` token is stored (keyring or plain file) and checked after sign-out is agent merge gate decision 23, pending the operator (its brief is on [pull request #1136](https://github.com/russetleaf/russetleaf-docs/pull/1136)).
 
 5. **Sign out** once the job is done (not logged); this revokes the token on GitHub. The login comes from `gh`'s own record of the sign-in, `gh auth status --json hosts` (each host's accounts, with their `login` and `active` fields), not from a call to the API:
 
@@ -1228,7 +1228,45 @@ Create a new webhook and replace the Bitwarden item, as in the [Slack and monito
 
 The URL has two copies in Secrets Manager, and a rotation updates both: `rl/org/slack/security-webhook` in russetleaf-shared-services, for `opentofu-drift` (steps 2 and 3), and, once [`russetleaf-infra` #189](https://github.com/russetleaf/russetleaf-infra/pull/189) is applied, `rl/onprem/crowdsec/slack-webhook` in russetleaf-onprem, for CrowdSec's Local API (step 4). The old URL is removed only after both hold the new one (step 5).
 
-1. **Replace the webhook in Slack and Bitwarden:** create a new webhook and save it in the item, as in the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security) (Part 5, steps 4 and 5), up to and including step 5's test message, which checks the item and that the new URL **works** ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)). Do not run that step's last block (the `gh api` calls and `gh secret set SLACK_WEBHOOK_URL`), so the `slack-security` environment keeps the old URL for now: the block runs `gh` in the operator's own account, which keeps no `gh` sign-in under decision 11 ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)), and the guide's Part 5 is not rewritten for decision 11 yet. **PENDING: how the value reaches `rl-operator` is agent merge gate decision 25 ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132), its "Decision 25 of 27"), pending the operator.** The webhook URL is a secret, never typed or pasted across; the environment's copy is replaced only once decision 25 is answered. When step 5 runs against that is pending the operator too (step 5). `opentofu-drift` reads the Secrets Manager copy of step 2 instead, which step 3 checks.
+1. **Replace the webhook in Slack and Bitwarden,** by the steps of the [Slack and monitoring setup guide](../phase-1-russetleaf-dev/setup/slack-and-monitoring.md#part-5-security-advisories-in-rl-security)'s Part 5, steps 4 and 5, given here for a replacement. First create the new webhook on `russetleaf-bot` (the operator must be a member of `#rl-security`, which is private): at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar, where **Activate Incoming Webhooks** is already on. Select **Add New Webhook** (some of Slack's pages call it **Add New Webhook to Workspace**), pick `#rl-security`, and select **Allow** (some of Slack's pages call it **Authorize**). **Expected:** a new URL under **Webhook URLs for Your Workspace**, with `rl-security` in its **Channel** column, beside the old one, which stays until step 5 (Slack's page does not document the list's order: the new URL is the one that differs from the item's note). The page's **Sample curl request to post to a channel** shows a webhook URL in full, so the page is never captured in a screenshot or shared. The URL is a secret (it posts to the channel without any other sign-in): in the Bitwarden app, with the app showing the project's account (the Workspace address, at the top right or bottom left, depending on the app's version), open the **Note** item `Slack russetleaf #rl-security - incoming webhook`, select **Edit**, replace the whole note with the new URL, and select **Save**. **Expected:** the item shows the new URL as its note. <!-- style: allow -->
+
+    Then, in a terminal, check the CLI, read-only, in the project's data folder:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", (if .status == "unlocked" then "Bitwarden unlocked" else "Bitwarden LOCKED" end)'
+    ```
+
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `Bitwarden unlocked`. On `project vault: NO`, stop: the data folder is not signed in to the project's account. Only if it prints `Bitwarden LOCKED`, unlock it in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)): the Bitwarden master password of the project's account, typed from memory. The block sets the data folder too, so both variables last in the terminal:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    export BW_SESSION="$(bw unlock --raw)"
+    ```
+
+    Then check the item ([check of a new Bitwarden item](../phase-1-russetleaf-dev/setup/account-sign-in.md#checking-a-new-bitwarden-item)):
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    n='Slack russetleaf #rl-security - incoming webhook'
+    bw sync
+    bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | "\(length) item(s) named \($n)", (.[] | "username: \(if (.login.username // "") == "" then "empty" else "set" end); password: \(if (.login.password // "") == "" then "empty" else "set" end); notes: \(if (.notes // "") == "" then "empty" else "set" end); fields: \([.fields[]?.name] | join(", "))")'
+    ```
+
+    Expected: `Syncing complete.`, then `1 item(s) named Slack russetleaf #rl-security - incoming webhook`, then `notes: set`. Anything else: fix the item before going on. Then check that the new URL **works**: one test message posted with the URL from the item, which is passed to `curl` on its standard input, so it is never on a command line:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    url="$(bw get notes 'Slack russetleaf #rl-security - incoming webhook')" && [ -n "${url}" ] \
+      && printf 'url = "%s"\n' "${url}" \
+        | curl -s -K - -X POST -H 'Content-type: application/json' --data '{"text":"[test] Webhook check (Slack setup guide, Part 5)"}'
+    echo
+    unset url
+    ```
+
+    Expected: `ok`, and the test message in `#rl-security`.
+
+    The guide's next block, which puts the URL in the `slack-security` environment with `gh`, is not part of this step, so the environment keeps the old URL for now: it runs `gh` in the operator's own account, which keeps no `gh` sign-in under decision 11 ([GitHub CLI jobs in `rl-operator`](#github-cli-jobs-in-rl-operator)), and the guide's Part 5 is not rewritten for decision 11 yet. **PENDING: how the value reaches `rl-operator` is agent merge gate decision 25 ([pull request #1132](https://github.com/russetleaf/russetleaf-docs/pull/1132), its "Decision 25 of 27"), pending the operator.** The webhook URL is a secret, never typed or pasted across; the environment's copy is replaced only once decision 25 is answered. When step 5 runs against that is pending the operator too (step 5). `opentofu-drift` reads the Secrets Manager copy of step 2 instead, which step 3 checks. The Bitwarden CLI stays unlocked for steps 2 and 4, which read the item, and is locked at the start of step 5.
 2. **Put the new URL in Secrets Manager** for `opentofu-drift`, piped from the item so it is never shown or on a command line. In the same terminal, with the Bitwarden CLI still unlocked, signed in to AWS: if `aws sts get-caller-identity --profile rl-shared-admin` fails, `aws sso login --sso-session russetleaf` opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and its password, both in the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a touch of a YubiKey, its MFA device, and then, if it appears, an approval screen for a client whose name begins with `botocore-client-`, where the operator selects its allow button; the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set, the one session the secret's key lets put a value:
 
     ```bash
@@ -1297,7 +1335,15 @@ The URL has two copies in Secrets Manager, and a rotation updates both: `rl/org/
     ```
 
     Expected: `Secret matches item`, then `ok`, and the test message in `#rl-security`. On `Secret DIFFERS`, run the write block again: the `ExternalSecret` has not yet read the new value.
-5. **Remove the old URL,** as in the guide's paragraph on a leaked webhook. **PENDING THE OPERATOR: when this step runs.** While the `slack-security` environment still holds the old URL (step 1, until decision 25 is answered), the two orders trade one exposure for another, and neither is chosen here: (a) wait, and remove the old URL only once the environment's copy is replaced, so every workflow that reads the environment keeps posting to `#rl-security`, while whoever holds the leaked URL can still post there until then; or (b) remove it now, which refuses the leaked URL at once, while every workflow that reads the environment cannot post its alerts to `#rl-security` until the copy is replaced. Until the operator chooses, stop at this step and ask the operator which order to follow; once decision 25 is answered and step 1 replaces the environment's copy, there is no gap and the step runs straight after step 4. A note keeps no history, so the old URL cannot be tried from the item; once it is removed, the **Incoming Webhooks** page lists only the new URL under **Webhook URLs for Your Workspace**, which shows the old one is refused. <!-- style: allow -->
+5. **Remove the old URL.** First lock the Bitwarden CLI in the terminal of steps 1, 2 and 4, whether step 4 ran or was skipped, since no later step reads the item, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+    bw lock
+    unset BW_SESSION
+    ```
+
+    Expected: `Your vault is locked.` Then remove the old URL on the **Incoming Webhooks** page of `russetleaf-bot` (at `https://api.slack.com/apps`, select `russetleaf-bot`, then **Incoming Webhooks** in the sidebar) with the trash icon at the end of its row under **Webhook URLs for Your Workspace**, once the order below is chosen. **PENDING THE OPERATOR: when this step runs.** While the `slack-security` environment still holds the old URL (step 1, until decision 25 is answered), the two orders trade one exposure for another, and neither is chosen here: (a) wait, and remove the old URL only once the environment's copy is replaced, so every workflow that reads the environment keeps posting to `#rl-security`, while whoever holds the leaked URL can still post there until then; or (b) remove it now, which refuses the leaked URL at once, while every workflow that reads the environment cannot post its alerts to `#rl-security` until the copy is replaced. Until the operator chooses, stop at this step and ask the operator which order to follow; once decision 25 is answered and step 1 replaces the environment's copy, there is no gap and the step runs straight after step 4. A note keeps no history, so the old URL cannot be tried from the item; once it is removed, the **Incoming Webhooks** page lists only the new URL under **Webhook URLs for Your Workspace**, which shows the old one is refused. <!-- style: allow -->
 
 ### SSH keys
 
