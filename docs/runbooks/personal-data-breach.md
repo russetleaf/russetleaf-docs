@@ -1,7 +1,7 @@
 # Runbook: a personal data breach
 
 > [!IMPORTANT]
-> Drafted on 2026-12-28, before the step 5.12 build. Its text was checked by the verifier on 2026-12-28; it is not yet rehearsed in a tabletop. Where the breach record is kept, and for how long, is pending the operator's decision ([step 5.12 spec](../specs/phase-1/5.12-compliance-and-privacy.md#pending-the-operator), decision 16). Where this runbook itself lives, in this repository and on the docs site or in `russetleaf-gitops` as [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md) places runbooks, is also pending the operator (the same spec, decision 20); the file and its `nav` entry stay here only until that answer, and move if the answer places it in `russetleaf-gitops`. This is the project's own procedure, not legal advice.
+> Drafted on 2026-12-28, before the step 5.12 build. Its text was checked by the verifier on 2026-12-28; it is not yet rehearsed in a tabletop. Where the breach record is kept, and for how long, is pending the operator's decision ([step 5.12 spec](../specs/phase-1/5.12-compliance-and-privacy.md#pending-the-operator), decision 16). Where this runbook itself lives, in this repository and on the docs site or in `russetleaf-gitops` as [ADR 1046](../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md) places runbooks, is also pending the operator (the same spec, decision 20); until that answer, the file stays here, left out of the docs site (`exclude_docs` in `mkdocs.yml`, no `nav` entry) and linked by its full GitHub URL, and it moves if the answer places it in `russetleaf-gitops`. This is the project's own procedure, not legal advice.
 
 ## Summary
 
