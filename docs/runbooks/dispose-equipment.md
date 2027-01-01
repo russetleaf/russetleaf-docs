@@ -29,7 +29,7 @@ NIST also says: "When possible, the purge sanitization method should be used ins
 | Device | What it holds | If disposed of without this runbook |
 |---|---|---|
 | A node | Talos's machine configuration (with the cluster's certificates and keys), etcd (every Kubernetes Secret), the database and volumes | The cluster's secrets and the site's data, if the key of the disk encryption is also recovered |
-| The workstation | The SSH and signing key handles, the Git and `gh` sessions, Bitwarden's local copy, downloads | Sessions and files usable to reach the project's accounts |
+| The workstation | The SSH and signing key handles, the Git sessions, a `gh` token in `rl-operator`'s home only while a by-hand job runs ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11), Bitwarden's local copy, downloads | Sessions and files usable to reach the project's accounts |
 | The router | The admin login, the WireGuard private keys and the network's configuration | Remote access to the server network until the keys are replaced |
 | A YubiKey | The FIDO2 credentials of every account it is registered with | A second factor for each account, if its PIN is known |
 | A USB stick | Whatever was copied to it, such as the encrypted `RL-KIT` | The encrypted data, open to offline attack |
@@ -198,15 +198,75 @@ These are read-only; nothing changes until Part 1.
     AWS_PROFILE=rl-onprem-admin python3 ../../tools/check_plan.py /dev/shm/onprem-plan.json; rm -f /dev/shm/onprem-plan.json
     ```
 
-    **Expected:** each of the eight names followed by `set`; `OpenTofu has been successfully initialized!`; in the saved plan (`/dev/shm/onprem-plan.txt`, read in the session), only the resources keyed by `rl-onprem-cp02` destroyed (its machine configuration and its apply) and the client configuration updated in place to the two remaining endpoints, nothing else; then `0 problem(s)`. Anything else: stop, delete the plan (`rm onprem.tfplan /dev/shm/onprem-plan.txt`), and bring it to the session. Otherwise push the branch and open the pull request from the repository's template; the push asks for a touch of the YubiKey plugged in:
+    **Expected:** each of the eight names followed by `set`; `OpenTofu has been successfully initialized!`; in the saved plan (`/dev/shm/onprem-plan.txt`, read in the session), only the resources keyed by `rl-onprem-cp02` destroyed (its machine configuration and its apply) and the client configuration updated in place to the two remaining endpoints, nothing else; then `0 problem(s)`. Anything else: stop, delete the plan (`rm onprem.tfplan /dev/shm/onprem-plan.txt`), and bring it to the session. Otherwise push the branch; the push asks for a touch of the YubiKey plugged in:
 
     ```bash
-    cd ~/GitHub/russetleaf-infra
-    git push -u origin pm-remove-rl-onprem-cp02
-    gh pr create --title "envs/onprem: remove rl-onprem-cp02, which leaves the project" --body-file .github/pull_request_template.md
+    git -C ~/GitHub/russetleaf-infra push -u origin pm-remove-rl-onprem-cp02
     ```
 
-    **Expected:** the push ending `set up to track 'origin/pm-remove-rl-onprem-cp02'`, then the pull request's address. Fill in its body on GitHub (the summary, and the Change section, since this is a production change), then merge it once its checks pass (`gh pr checks --watch && gh pr merge --squash`, from the clone). Then apply the saved plan, which matches the merged change, from `main`, in the same terminal:
+    **Expected:** the push ending `set up to track 'origin/pm-remove-rl-onprem-cp02'`.
+
+    > [!IMPORTANT]
+    > **Rewritten on 2026-12-31 and not yet run:** the operator's own account keeps no GitHub CLI sign-in ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11, answered D on 2026-12-30), so the pull request is opened and watched from a second terminal as the workstation account `rl-operator`, signed in for the job and signed out at its end, and merged in the browser. Before this runbook is used, the verifier checks `gh auth login --web` inside a `sudo -iu rl-operator` terminal (the one-time code, the browser that terminal cannot open, and where the token is kept), as [Part 7 of the agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#a-rare-gh-job-in-rl-operator) sets it out, and the `gh api` call that reads the pull request template (the `Accept: application/vnd.github.raw+json` header) and `gh pr create --body-file -`.
+
+    Keep the operator's own terminal open, with the saved plan and the credentials, for the apply below. `rl-operator` cannot read the operator's home folder, so it reads the pull request template from GitHub, and nothing but the branch's name, written in the commands, crosses between the terminals. Open the `rl-operator` terminal, in a new terminal window, in a block of its own and not logged, since `sudo` asks for the workstation login password (`[sudo] password for <user>:`), from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    sudo -iu rl-operator
+    ```
+
+    **Expected:** the password prompt, then the prompt changes to `rl-operator@` and the workstation's host name. Then, in that terminal, check it (read-only):
+
+    ```bash
+    whoami
+    command -v gh
+    gh auth status 2>&1 | head -n 1
+    ```
+
+    **Expected:** `rl-operator`; `/usr/bin/gh`; and `You are not logged into any GitHub hosts. To log in, run: gh auth login`. If `gh` reports a sign-in, an earlier job was not signed out: run the two sign-out blocks at the end of this step first. Then sign `gh` in as the operator, with its minimum scopes, `repo`, `read:org` and `gist`, which this job needs and no more:
+
+    ```bash
+    gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+    ```
+
+    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (check the button names on the screen). If GitHub asks to confirm access, choose the security key and touch the YubiKey (no PIN). **Expected:** `✓ Authentication complete.` and `✓ Logged in as` the operator's login. Then check the sign-in; the file's contents are never shown:
+
+    ```bash
+    gh auth status 2>&1 | grep -E 'Logged in|Token scopes'
+    stat -c '%U %a %n' ~/.config/gh/hosts.yml
+    ```
+
+    **Expected:** `Logged in to github.com account`, the operator's login and `(/home/rl-operator/.config/gh/hosts.yml)`; `rl-operator 600 /home/rl-operator/.config/gh/hosts.yml`. Then, in the same terminal, open the pull request with the body of the repository's template:
+
+    ```bash
+    gh api repos/russetleaf/russetleaf-infra/contents/.github/pull_request_template.md -H 'Accept: application/vnd.github.raw+json' \
+      | gh pr create -R russetleaf/russetleaf-infra --base main --head pm-remove-rl-onprem-cp02 --title "envs/onprem: remove rl-onprem-cp02, which leaves the project" --body-file -
+    ```
+
+    **Expected:** the pull request's address. Fill in its body on GitHub (the summary, and the Change section, since this is a production change). Then, in the same terminal, wait for its checks:
+
+    ```bash
+    for _ in $(seq 1 30); do
+      [ -n "$(gh pr checks pm-remove-rl-onprem-cp02 -R russetleaf/russetleaf-infra --json name --jq '.[].name' 2>/dev/null)" ] && break
+      sleep 10
+    done
+    gh pr checks pm-remove-rl-onprem-cp02 -R russetleaf/russetleaf-infra --watch && gh pr view pm-remove-rl-onprem-cp02 -R russetleaf/russetleaf-infra --json url --jq .url
+    ```
+
+    **Expected:** every check `pass`, then the pull request's address. If a check fails, do not merge: bring it to the session. The merge is a production change, so it is made in the browser ([ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md); [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)): open that address, signed in on `https://github.com` as the operator's personal GitHub account; scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**, accept the default commit message, and click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**. Then, in the `rl-operator` terminal, sign out; this revokes the token on GitHub:
+
+    ```bash
+    gh auth logout --hostname github.com --user "$(gh api user --jq .login)"
+    ```
+
+    **Expected:** `✓ Logged out of github.com account` and the operator's login. If the command exits with an error instead, the token was not revoked and is still stored: check the network and run the block again; never use `--no-revoke`, and do not type `exit` until this block succeeds. Then check that nothing is stored; no token is shown:
+
+    ```bash
+    gh auth status 2>&1 | head -n 1
+    if [ -f ~/.config/gh/hosts.yml ] && grep -q 'oauth_token' ~/.config/gh/hosts.yml; then echo "hosts.yml: token LEFT"; else echo "hosts.yml: no token"; fi
+    ```
+
+    **Expected:** `You are not logged into any GitHub hosts. To log in, run: gh auth login` and `hosts.yml: no token`. If a token is left, run the sign-out block again. Then type `exit` and close the window. **Expected:** the prompt returns to the operator's own account. Then apply the saved plan, which matches the merged change, from `main`, in the operator's own terminal, the one that made the plan:
 
     ```bash
     git -C ~/GitHub/russetleaf-infra switch main && git -C ~/GitHub/russetleaf-infra pull --ff-only
@@ -325,7 +385,7 @@ Before purging its drive (Part 3), on a second computer that already reaches the
         **Expected:** the web app returns to the login screen; after logging in again on the second computer, **Settings → Security → Devices** shows `rl-onprem-ws01` no longer recently active.
     - **Google Workspace:** in the Admin console, **Menu → Directory → Users**, select the operator's account, then **Security**; **Sign-in cookies → Reset**, then **Done**. The account is signed out of every device and browser; sign in again on the second computer. **Expected:** the workstation's browser is signed out.
     - **The personal Google Account:** **Security & sign-in**, then **Manage all devices** under "**Your devices**"; select the workstation and **Sign out**. **Expected:** the workstation is no longer listed as signed in.
-    - **GitHub:** **Settings → Sessions**; for the workstation's web session, select **See more**, then **Revoke session**. **Expected:** the session is gone from the list.
+    - **GitHub:** **Settings → Sessions**; for the workstation's web session, select **See more**, then **Revoke session**. **Expected:** the session is gone from the list. The workstation keeps no GitHub CLI token between jobs, since `rl-operator` signs out and revokes at the end of each ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 11); to check, **Settings → Applications → Authorized OAuth Apps**: if **GitHub CLI** is listed, a job's sign-out did not revoke its token, so select it, then **Revoke**. **Expected:** **GitHub CLI** is not listed.
     - **Slack:** at `https://my.slack.com/account`, select **Sign out all other sessions**. **Expected:** **Access Logs** (at the top right of the same page) shows no later activity from the workstation.
 4. **Archive its Bitwarden items** (`rl-onprem-ws01 - login`, `rl-onprem-ws01 - disk encryption`, `rl-onprem-ws01 - RussetLeaf Git signing key`, and any other `rl-onprem-ws01 - ...` item): in the web app, select each item's options menu, then **Archive** (the labels from the screen) (Bitwarden's item archiving, on paid plans from version 2026.2.1). Archiving keeps the items for the record, unlike deleting them. **Expected:** the items no longer appear in the vault's main list and appear under **Archive**.
 
@@ -533,6 +593,7 @@ For a drive that cannot be purged (Part 3), a failed drive that no longer accept
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**) and ["Authorizing OAuth apps"](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) (the device flow, `https://github.com/login/device`); GitHub CLI: ["gh auth login"](https://cli.github.com/manual/gh_auth_login) (`--web`, the minimum scopes) and ["gh auth logout"](https://cli.github.com/manual/gh_auth_logout) (revocation by default, `--no-revoke`), as the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#references) cites them, checked 2026-12-30; `gh api` with the `Accept: application/vnd.github.raw+json` header, `gh pr create --body-file -` and the **Authorized OAuth Apps** page are not yet checked (the verifier reads them before this runbook is used)
 - NIST: ["Guidelines for Media Sanitization (SP 800-88 Rev. 2)"](https://csrc.nist.gov/pubs/sp/800/88/r2/final) and its [PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-88r2.pdf), September 2025 (the glossary's Clear, Purge, Destroy and cryptographic erase; sections 3.1.2, 3.1.3, 4.5.1 and 4.6; Appendix C, the sample certificate of sanitization), checked 2026-12-28
 - Sidero Labs: ["Resetting a machine"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/lifecycle-management/resetting-a-machine), ["Scaling down"](https://docs.siderolabs.com/talos/v1.14/deploy-and-manage-workloads/scaling-down) and the [CLI reference](https://docs.siderolabs.com/talos/v1.14/reference/cli) (`reset`, `etcd members`, `etcd remove-member`), checked 2026-12-28
 - nvme-cli: ["nvme-sanitize"](https://raw.githubusercontent.com/linux-nvme/nvme-cli/v2.8/Documentation/nvme-sanitize.txt) (v2.8, Ubuntu 24.04's version), ["nvme-sanitize-log"](https://manpages.ubuntu.com/manpages/noble/man1/nvme-sanitize-log.1.html) (Ubuntu 24.04) and ["nvme-format"](https://raw.githubusercontent.com/linux-nvme/nvme-cli/master/Documentation/nvme-format.txt), checked 2026-12-28
