@@ -404,18 +404,18 @@ Answered by the operator on 2027-01-01: C, separate Plus account in the keyring.
 - The credential store can be the keyring.
 - The per-run figure under a sign-in is undocumented, hence the test run.
 
-### Recommendation: C, a separate ChatGPT account in the keyring
+### Recommendation: C, a separate ChatGPT account in the keyring, subject to a usage test
 
 **Why:**
 
-- IA-5 g asks for "Protecting authenticator content from unauthorized disclosure and modification;": the auth page offers the "OS-specific credential store" in place of the plaintext file, and the sign-in is made in the operator's own terminal, as the key would be under A.
-- GV.SC-06 asks for due diligence before the supplier relationship: C's cost is a flat, published $20 with no overage once credits and automatic reload are off, and the test run checks the one undocumented fact, the per-run token counts, before the pilot relies on it, with A as the fallback.
-- The stated fact that "Activity in ChatGPT and Codex counts toward your usage allowance.": a separate account keeps the verifier's use apart from the operator's, so the ledger's count is the whole of the account's use.
+- OpenAI's "Do not use this workflow for public or open-source repositories" sits under "Use ChatGPT-managed auth in CI/CD", so a workstation run is not that workflow; C avoids the case the vendor warns against.
+- IA-5 g asks that authenticator content be protected: C keeps the sign-in in the keyring, as decision 3 does for a key, and limits what a leak reaches to the verifier's own account.
+- It gives the lower cost per token the operator asked for, at a flat $20 with no overage, and the test run ensures the provider evaluation's decision 6 per-run figure exists before the pilot relies on it.
 
 **Why not the others:**
 
-- **A, the API with a key:** it is the fallback if the test run fails, but pays as used where the operator chose a flat plan.
-- **B, the operator's own Plus sign-in:** one allowance and one training setting would serve both the operator and the verifier, so neither the meter nor the setting would be the verifier's alone.
+- **A, the API key:** no departure, and still the fallback if C's test fails, but fewer reviews for the same $20.
+- **B, the operator's own sign-in:** exposes the operator's whole ChatGPT account and shares the operator's personal allowance, for the same $20 C spends on a separate account.
 
 #### As first put
 
@@ -468,24 +468,24 @@ Answered by the operator on 2027-01-01: A, local open-weight model on the workst
 
 **Options:**
 
-- **A: build the adapter now, with a local open-weight model on the workstation.** What gets built: the HTTP adapter with its base URL in `rl-verify`'s own policy, and one local open-weight model server used only by `rl-verify`, started for the fallback test and when Codex is down; the server and the model are chosen through the provider procedure like any provider. Cost: about 3 agent hours, plus about 1 for the evaluation; $0. Risk: a model server and its weights on the workstation, one more piece to keep updated. Work left: none. Departure: none.
-- **B: build the adapter now, with a mock server only.** What gets built: the adapter, tested against a mock that returns recorded answers. Cost: about 2 agent hours; $0. Risk: the fallback is never run against a real model. Work left: a model, chosen later. Departure: from the provider evaluation's decision 4, until a model is chosen.
-- **C: no adapter until a provider needs it.** What gets built: nothing now. Cost: saves about 3 agent hours. Risk: the fallback order has no first step. Work left: the adapter and a model. Departure: from the provider evaluation's decision 4, and decision 1's engine is not built.
+- **A: build the adapter now with a local open-weight model as its first provider.** What gets built: the HTTP adapter with its base URL in `rl-verify`'s own policy, and one local open-weight model server used only by `rl-verify`, started for the fallback test and when Codex is down; the server and the model are chosen through the provider procedure like any provider. Cost: about 3 agent hours, plus about 1 for the evaluation; $0; a few GB of disk. Risk: a small local model's reviews are weak, a stopgap rung marked with the model that answered; one more program on the workstation. Work left: nothing; a larger model or another vendor later is a URL change. Departure: none.
+- **B: a mock server only.** What gets built: the adapter, tested against a mock server. Cost: about 2 agent hours. Risk: the open-weight rung is missing until a model is chosen. Work left: choosing the model through the procedure. Departure: from the provider evaluation's decision 4 order until a model is chosen.
+- **C: no adapter until a provider needs it.** What gets built: nothing now. Cost: about 3 fewer agent hours. Risk: decision 1's engine not built, and the open-weight rung missing. Work left: the adapter, when a second provider is chosen. Departure: from the provider evaluation's decision 4 order.
 
 **What changed:** Phase 2 is removed from this decision on the operator's instruction of 2027-01-01 that `rl-verify` is separate from Phase 2; the first form asked how the adapter reaches a vendor before a Phase 2 gateway exists.
 
-### Recommendation: A, a local open-weight model on the workstation
+### Recommendation: A, the HTTP adapter with a local open-weight model
 
 **Why:**
 
-- GV-6.2-006 asks for policies "to test and manage risks related to rollover and fallback technologies": A gives the fallback order's first step a real model, tested in the build, once in the pilot and yearly.
-- GV-6.2-001 asks to "identify fallbacks" against over-reliance on a third party: a local model on the workstation depends on no supplier's service when Codex is down.
-- SR-6 asks that supplier risks be assessed: the server and the model go through the provider procedure like any provider.
+- GV-6.2-006 asks for procedures "to test and manage risks related to rollover and fallback technologies"; A is the only option that builds and tests the provider evaluation's decision 4 first fallback rung.
+- SR-6 asks that supply chain risks be assessed; A's local server and model go through the provider procedure like any provider.
+- It keeps `rl-verify`'s one endpoint under its own control, so a larger self-hosted model or another vendor later is a URL change, not a rebuild.
 
 **Why not the others:**
 
-- **B, a mock server only:** it tests the adapter's code but never a real fallback, and departs the provider evaluation's decision 4 until a model is chosen.
-- **C, no adapter yet:** it leaves the fallback order without its first step and decision 1's engine not built.
+- **B, a mock only:** saves about an hour but departs from the provider evaluation's decision 4 order until a model is chosen.
+- **C, no adapter:** departs from the same order and leaves decision 1's engine not built.
 
 #### As first put
 
