@@ -151,7 +151,7 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
     ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
     ```
 
-    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. Then bring `main` up to date and list the newest commits that touched CoreDNS; this changes nothing in the cluster or on GitHub. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. The clone may hold another session's work: commit it or set it aside first (the `status` check above), since the next blocks switch branches and pull. Then bring `main` up to date and list the newest commits that touched CoreDNS; this changes nothing in the cluster or on GitHub. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -187,12 +187,23 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
       git log -1 --oneline "${bad}"
       git switch -c "pm-revert-coredns-${bad:0:7}" &&
         git revert --no-edit "${bad}" &&
-        git push -u origin "pm-revert-coredns-${bad:0:7}"
+        git push -u origin "pm-revert-coredns-${bad:0:7}" &&
+        rm -f /dev/shm/rl-coredns-revert-n
     done
-    rm -f /dev/shm/rl-coredns-revert-n
     ```
 
-    **Expected:** the chosen commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop, and undo the branch (the push asks for a touch of the YubiKey):
+    **Expected:** the chosen commit's one-line summary; `Switched to a new branch 'pm-revert-coredns-<short-sha>'`; a commit whose message starts with `Revert`; the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. The number's file in `/dev/shm` is deleted only once the push succeeds. If the push fails (refused, or the SSH connection closed), the branch and its revert commit exist locally and the file is kept: push the existing branch again, which asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+
+    ```bash
+    cd ~/GitHub/russetleaf-gitops
+    br="$(git branch --show-current)"
+    case "${br}" in
+      pm-revert-coredns-*) git push -u origin "${br}" && rm -f /dev/shm/rl-coredns-revert-n ;;
+      *) echo "not on a pm-revert-coredns branch (${br}): stop" ;;
+    esac
+    ```
+
+    **Expected:** the push ending `set up to track 'origin/pm-revert-coredns-<short-sha>'`. If the summary is not the broken commit, stop, and undo the branch (the push asks for a touch of the YubiKey):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -220,7 +231,7 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
 
     **Expected:** one address, `https://github.com/russetleaf/russetleaf-gitops/compare/main...pm-revert-coredns-<short-sha>?quick_pull=1` (`quick_pull=1` opens the form directly, as GitHub's [using query parameters to create a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) shows). If it prints `not on a pm-revert-coredns branch`, stop: the revert was not created. Then, in the browser ([creating a pull request](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request), [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)):
 
-    1. **Open the form:** open the address the block printed, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (no PIN). The link the revert block's `git push` printed after `Create a pull request for 'pm-revert-coredns-<short-sha>' on GitHub by visiting:` (`https://github.com/russetleaf/russetleaf-gitops/pull/new/<branch>`) also opens the form, against the repository's default branch, `main`, and may be used instead; the address the block printed stays the main path, since it names `main` itself. **Expected:** the form to open a pull request, with the **base** branch `main` and the **compare** branch `pm-revert-coredns-<short-sha>` (the two branch menus GitHub's page names), a title field, and the description box holding the repository's template (GitHub: "project contributors will automatically see the template's contents in the pull request body").
+    1. **Open the form:** open the address the block printed, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, its sign-in page asks, in order, for **Username or email address** (the account's username, from the Bitwarden item `GitHub personal - operator login`) and **Password** (from the same item), then **Sign in**, then a touch of the YubiKey (no PIN). The link the revert block's `git push` printed after `Create a pull request for 'pm-revert-coredns-<short-sha>' on GitHub by visiting:` (`https://github.com/russetleaf/russetleaf-gitops/pull/new/<branch>`) also opens the form, against the repository's default branch, `main`, and may be used instead; the address the block printed stays the main path, since it names `main` itself. **Expected:** the form to open a pull request, with the **base** branch `main` and the **compare** branch `pm-revert-coredns-<short-sha>` (the two branch menus GitHub's page names), a title field, and the description box holding the repository's template (GitHub: "project contributors will automatically see the template's contents in the pull request body", [GitHub's page on creating a pull request template](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/creating-a-pull-request-template-for-your-repository)).
     2. **Type the title and the body:** in the title field, type `Revert the CoreDNS change <short-sha> (emergency change)`, with the short hash from the branch's name. In the description box, select all of the template's text and replace it with the body below, typed or copied from this page, with the short hash in place of `<short-sha>` and the incident thread's link in place of `<incident-thread-link>` (an emergency change links the incident thread, [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md); copy it with Slack's **Copy link** on the thread's first message in `#rl-critical`). The body holds no secret, and nothing else is added to it:
 
         ```text
@@ -260,9 +271,9 @@ Whatever the fix, never drain or restart a second node while CoreDNS is being re
         **Expected:** the title field holds the title, and the description box holds the body, with no `<short-sha>` or `<incident-thread-link>` left in it.
     3. **Create it:** click **Create pull request** (GitHub's documentation writes it Create Pull Request), not **Create draft pull request** in the button's drop-down (written Create Draft Pull Request there). **Expected:** the pull request's page opens, at `https://github.com/russetleaf/russetleaf-gitops/pull/<n>`, with the pull request open and its checks starting at the bottom of the page.
     4. **Wait for the checks:** on that page, scroll down to the bottom of the pull request and watch the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check. The `merge-gate` row (`merge-gate / merge-gate`) passes by itself, as the operator's own change ([agent merge gate spec](../specs/phase-1/agent-merge-gate.md), decision 8, answered A); no approval is needed, and GitHub does not let an author approve their own pull request. If it fails, check that the branch does not start with `agent/`, and see the [agent merge gate setup guide](../phase-1-russetleaf-dev/setup/agent-merge-gate.md#if-something-goes-wrong)'s troubleshooting. If another check fails, nothing is merged: fix the cause on the same branch, push it, and wait for the checks again.
-    5. **Merge it,** once every check is green, on the same page: scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**; type a commit message or accept the default message if prompted; if the account has more than one email address associated with it (only verified addresses appear in the list), click the email address drop-down menu and select the address to use as the Git author email address; then click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**, and the page also shows "Pull request successfully merged and closed". The repository setting **Automatically delete head branches** (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8) deletes the branch on merge unless a rule protects `pm-*` branches, and one does: the ruleset `agent-branches` (`russetleaf-infra`, `envs/github/rulesets.tf`) covers every branch but `agent/**` and the default branch, and restricts their creation, update and deletion, with the operator (the organization's owner) and the App `russetleaf-renovate` as its only bypass actors; GitHub's documentation does not say which actor the automatic deletion runs as, which the [agent push credential spec](../specs/phase-1/agent-push-credential.md)'s checks are still to settle. So if the page then offers **Delete branch**, click it (the operator bypasses the ruleset); **Expected:** the branch shown as deleted.
+    5. **Merge it,** once every check is green, on the same page: scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**; type a commit message or accept the default message if prompted; if the account has more than one email address associated with it (only verified addresses appear in the list), click the email address drop-down menu and select the address to use as the Git author email address; then click **Confirm squash and merge**. **Expected:** the pull request shows **Merged**, and the page also shows the text Pull request successfully merged and closed (an on-screen check, recorded from the screen, not GitHub's documented words). The repository setting **Automatically delete head branches** (`deleteBranchOnMerge`, set in the [GitHub organization setup guide](../phase-1-russetleaf-dev/setup/github-organization.md)'s Part 8) deletes the branch on merge unless a rule protects `pm-*` branches, and one does: the ruleset `agent-branches` (`russetleaf-infra`, `envs/github/rulesets.tf`) covers every branch but `agent/**/*` and the default branch, and restricts their creation, update and deletion, with the operator (the organization's owner) and the App `russetleaf-renovate` as its only bypass actors; GitHub's documentation does not say which actor the automatic deletion runs as, which the [agent push credential spec](../specs/phase-1/agent-push-credential.md)'s checks are still to settle. So if the page then offers **Delete branch**, click it (the operator bypasses the ruleset); **Expected:** the branch shown as deleted.
 
-    Then bring the clone's `main` up to date; `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+    Then bring the clone's `main` up to date. The clone may hold another session's work: commit it or set it aside first, since the block switches branches and pulls; `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -429,15 +440,21 @@ Talos's manifest controller creates an object only when it is missing and not li
     kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
     ```
 
-    Then lock Bitwarden and clear the variables, in a block of its own, not logged, since `unset` must act on the terminal itself:
+    Then lock Bitwarden, in a block of its own:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    bw lock; unset BW_SESSION CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+    bw lock
     ```
 
-    **Expected:** the Deployment `coredns` with Talos's settings (`2/2`, a soft anti-affinity), the ConfigMap present, two pods `Running` and `Ready` (they may share a node), then, from the second block, `Your vault is locked.`. Until the hand-back, sync nothing in `coredns` and run no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
-6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), then apply `envs/onprem` again with the inline manifests off, so `bootstrap_inline_manifests` takes its default, `false`. First run step 3's blocks again, in the same order, every time: step 5's second block always locks the vault and clears the provider variables, so they are gone even in the same terminal. Then plan, check and apply; the block first confirms the terminal is in `~/GitHub/russetleaf-infra/envs/onprem`, where step 3's `cd` left it, and that the provider variables are set:
+    Then clear the variables, in a block of its own, not logged, since `unset` must act on the terminal itself:
+
+    ```bash
+    unset BW_SESSION CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_account_id TF_VAR_cloudflare_zone_id TF_VAR_operator_email TF_VAR_google_oauth_client_id TF_VAR_google_oauth_client_secret TF_VAR_slack_onprem_alerts_webhook_url
+    ```
+
+    **Expected:** the Deployment `coredns` with Talos's settings (`2/2`, a soft anti-affinity), the ConfigMap present, two pods `Running` and `Ready` (they may share a node), then, from the second block, `Your vault is locked.`, and from the third, no output. Until the hand-back, sync nothing in `coredns` and run no `talosctl upgrade-k8s`, which re-applies every bootstrap manifest with forced ownership ("Talos forces ownership of all fields it applies, even if they have a different field manager"), Cilium's and Argo CD's included.
+6. **Hand back to Argo CD** once the broken change is reverted in Git (Fix 1, step 1): sync `coredns` (the block in Fix 2, step 4), then apply `envs/onprem` again with the inline manifests off, so `bootstrap_inline_manifests` takes its default, `false`. First run step 3's blocks again, in the same order, every time: step 5's second and third blocks always lock the vault and clear the provider variables, so they are gone even in the same terminal. Then plan, check and apply; the block first confirms the terminal is in `~/GitHub/russetleaf-infra/envs/onprem`, where step 3's `cd` left it, and that the provider variables are set:
 
     ```bash
     if [ "$(pwd)" = "${HOME}/GitHub/russetleaf-infra/envs/onprem" ] && [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${TF_VAR_state_passphrase:-}" ]; then
@@ -456,7 +473,7 @@ Talos's manifest controller creates an object only when it is missing and not li
     tofu apply -no-color coredns-handback.tfplan 2>&1 | grep -E '^Apply complete|Error'; rm coredns-handback.tfplan
     ```
 
-    **Expected:** an `Apply complete!` line with the same counts as the plan. Lock Bitwarden and clear the variables with step 5's second block. Then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed. The dry run targets the version the cluster already runs, read from `kubectl version` rather than written into the block, so it upgrades nothing and stays right after the next Kubernetes upgrade:
+    **Expected:** an `Apply complete!` line with the same counts as the plan. Lock Bitwarden and clear the variables with step 5's second and third blocks. Then remove every entry Talos added back, repeating until a dry run prunes nothing. The dry run's output holds the full objects, Secrets included, so it stays in memory and is never printed. The dry run targets the version the cluster already runs, read from `kubectl version` rather than written into the block, so it upgrades nothing and stays right after the next Kubernetes upgrade:
 
     ```bash
     k8s="$(kubectl version -o json | jq -r '.serverVersion.gitVersion')"; echo "Kubernetes ${k8s}"
@@ -561,7 +578,7 @@ Rehearsed quarterly, in a local Talos-in-Docker cluster, with the rollback drill
 - Argo CD: ["argocd app rollback Command Reference"](https://argo-cd.readthedocs.io/en/stable/user-guide/commands/argocd_app_rollback/), checked 2026-12-27
 - Argo CD: ["Sync Options"](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/) (server-side apply with `--force-conflicts`), checked 2026-12-27
 - CoreDNS: ["reload"](https://coredns.io/plugins/reload/) (a 30-second check with 15 seconds of jitter; an invalid Corefile leaves the old configuration running; a failed listener breaks the health endpoint), checked 2026-12-27
-- GitHub: ["About issue and pull request templates"](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/about-issue-and-pull-request-templates) (the template in the pull request's body), checked 2026-12-31
+- GitHub: ["Creating a pull request template for your repository"](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/creating-a-pull-request-template-for-your-repository) (the template in the pull request's body: "project contributors will automatically see the template's contents in the pull request body"), checked 2027-01-01
 - GitHub: ["Creating a pull request"](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request) (**base**, **compare**, **Create pull request**), checked 2026-12-31
 - GitHub: ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**), checked 2026-12-31
 - GitHub: ["Using query parameters to create a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) (the compare address with `quick_pull=1`), checked 2026-12-31
