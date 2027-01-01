@@ -3,7 +3,7 @@
 - **Issue:** none yet; opened with the build
 - **Plan:** outside the plan steps; project work the operator asked for on 2027-01-01, to replace the Kiro-only proposal the operator set aside the same day ("pilot waits for the new design")
 - **Tier / estimate:** project work (`pm`) / 12–18 agent hours for decision 1's option D (answered), with the other decisions' own estimates below
-- **Status:** Draft; decision 1 answered D on 2027-01-01, eleven decisions pending the operator. Nothing is built, bought or configured. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agents that wrote and corrected this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
+- **Status:** Draft; decisions 1 to 4 answered on 2027-01-01 (D, A, A and A), eight decisions pending the operator. Nothing is built, bought or configured. The quoted passages were read on 2027-01-01 with WebFetch (web pages) or `pdftotext` (the NIST PDFs) by the agents that wrote and corrected this spec. The provider table and the facts about each tool come from the research of 2027-01-01, `~/.local/state/russetleaf/research/verifier-provider-neutral-research.md` (outside the repository), and carry that research's URLs
 - **Dates:** started 2027-01-01
 
 ## Goal
@@ -136,6 +136,8 @@ A new provider is added only after it passes the AI provider evaluation procedur
 | Not production, `spec` | Skip | Run | Run |
 | Not production, `procedure` | Skip | Run | Run |
 | Not production, `docs` | Skip | Skip | Run |
+
+**The repository list** is defined by visibility (decision 4, answered A): the public repositories, `russetleaf-docs`, `russetleaf-gitops`, `russetleaf-infra` and `russetleaf-wordpress`. `russetleaf-llm-summarizer` joins the list when [Phase 2 step 1.1](../../phase-2-ai-mlops/plan.md#step-11-the-russetleaf-llm-summarizer-repo) makes it public, as that step says ("then **make it public**"); until then a run in it is refused, as a run in `russetleaf-agent-state`, `russetleaf-onprem-jobs` or any other clone is. Adding a private repository is a later brief ([I1-252](../../phase-1-russetleaf-dev/improvements.md#the-list)).
 
 A skip is recorded in the ledger like a run, with `outcome: skipped-by-policy` and the rule that matched, so the operator can see what the verifier did not read. The default tier is decision 7. NIST SP 800-218 leaves the choice to the organization: "Determine whether code review (a person looks directly at the code to find issues) and/or code analysis (tools are used to find issues in code, either in a fully automated way or in conjunction with a person) should be used, as defined by the organization." (PW.7.1, [NIST SP 800-218](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf)).
 
@@ -311,7 +313,7 @@ Answered by the operator on 2027-01-01: A, the GNOME keyring with a provider-sid
 
 ### Decision 4 of 12: which repositories `rl-verify` may send to a provider
 
-Pending the operator (category 1: what is sent to a third party). Estimate: the operator's 5 minutes; unblocks the policy's repository list.
+Answered by the operator on 2027-01-01: A, the four public repositories only. (Category 1: what is sent to a third party. It unblocks the policy's repository list, defined under The scope policy.)
 
 **The problem:** a provider receives unmerged diffs and, with `--pr`, pull request bodies. Four of the five working repositories are public, so their content becomes public once merged. `russetleaf-llm-summarizer` is private, and `russetleaf-agent-state` and `russetleaf-onprem-jobs` hold Internal information. This decision sets only which repositories `rl-verify` may send from. Whether a provider may train on what it receives, and how long it may keep it, are the provider evaluation's decisions 2 and 3 (pull request #1159), answered B (no training, checked quarterly) and A (30 days of retention at most), which every provider passes before `rl-verify` calls it; the passages below on training show why the repository list still matters, since those rules rest on a provider's terms and settings.
 
@@ -330,6 +332,8 @@ Pending the operator (category 1: what is sent to a third party). Estimate: the 
 - **A: the four public repositories only; never the private ones.** What gets built: the policy's repository list, which `rl-verify` checks before any run (a run in another clone is refused). Cost: included; $0. Risk: unmerged public content reaches the provider before it is public; the private repository gets no second verifier. Work left: B, as a later brief once a provider has passed the provider evaluation's decisions 2 and 3, as answered, and the pilot has shown the reviews' value. Departure: none.
 - **B: the public repositories and `russetleaf-llm-summarizer`; never `russetleaf-agent-state` or `russetleaf-onprem-jobs`.** What gets built: as A, with the private repository on the list. Cost: included; $0. Risk: Internal content of one repository at a supplier, under the provider evaluation's rules of no training, checked quarterly (its decision 2, B), and at most 30 days of retention (its decision 3, A), such as OpenAI's API, whose inputs are kept "for up to 30 days" (research section 2). Work left: the provider's configuration recorded, since the security policy's decision 1, answered A, sends Internal information only to a tool with a recorded configuration. Departure: none, once that configuration is recorded.
 - **C: every repository, the agent-state repository included.** What gets built: no repository list. Cost: $0. Risk: session state and Internal information at a third party; a prompt injection or a provider's change of terms reaches the project's working notes, not only code. Work left: none. Departure: from the security policy's handling of Internal information ("Not published; shared only with the services that need it"), since the agent-state repository holds no code a verifier needs.
+
+**What changed** when the brief was put on 2027-01-01: the AI provider evaluation procedure's decisions 2 (B, no training, checked quarterly) and 3 (A, 30 days of retention at most) and the security policy's decision 1 (A, Internal information goes only to a tool with a recorded configuration) are now answered, so the requirements this brief called pending exist, and B departs from nothing once a provider passes them. A was kept, to hold the pilot to content that becomes public on merge; B is the next brief after the pilot ([I1-252](../../phase-1-russetleaf-dev/improvements.md#the-list)).
 
 ### Recommendation: A, the four public repositories only
 
@@ -637,7 +641,7 @@ Written for decisions 1 to 12 answered as recommended, and the provider evaluati
 - [ ] A policy file edited in the clone changes nothing until the setup script installs it (decision 12).
 - [ ] Under the Kiro adapter, a read of a file outside the clone fails (decision 11).
 - [ ] At 80% of the verifier's share on the ledger's reading, a notice is written to `open-items.md`; at 90%, the next run is `skipped-by-budget`.
-- [ ] A run in a clone outside the policy's repository list is refused (decision 4).
+- [ ] A run in a clone outside the policy's repository list, the public repositories, is refused, `russetleaf-llm-summarizer` included while it is private (decision 4, A).
 - [ ] No adapter process has a GitHub token in its environment, and the provider key appears on no command line (checked with the test suite's process capture).
 - [ ] `rl-verify` has no code path that approves, merges or posts to GitHub under decision 9's option A.
 
