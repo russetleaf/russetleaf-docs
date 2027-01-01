@@ -81,7 +81,7 @@ A site's workload account has the site's own code (`russetleaf-onprem` is `onpre
 
 ## Bitwarden
 
-- **Items:** `<subject> - <purpose>`, the purpose in lower case except for proper nouns. The subject is a machine's or device's name (`rl-onprem-cp01`, `YubiKeys`), or, for an account, `<provider> <account>`, **always with the account**, as the provider writes its name: `personal` for the operator's own accounts, `russetleaf` for the project's own account, organization or workspace, or the account's exact name where the provider shows one (an AWS account, a GitLab project, a GitHub App). A retired account keeps `(retired)` after its name until it is deleted. A Slack channel's item adds the channel after the account.
+- **Items:** `<subject> - <purpose>`, the purpose in lower case except for proper nouns. The subject is a machine's or device's name (`rl-onprem-cp01`, `YubiKeys`), or, for an account, `<provider> <account>`, **always with the account**, as the provider writes its name: `personal` for the operator's own accounts, `russetleaf` for the project's own account, organization or workspace, or the account's exact name where the provider shows one (an AWS account, a GitLab project, a GitHub App), or, where the project holds more than one account at the provider, the project tool that holds it (`OpenAI rl-verify - login`) (decision log, 2027-01-01). A retired account keeps `(retired)` after its name until it is deleted. A Slack channel's item adds the channel after the account.
 
     | Kind | Example |
     |---|---|
