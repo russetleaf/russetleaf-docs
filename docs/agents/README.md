@@ -93,6 +93,7 @@ Generated from each skill's frontmatter by `tools/gen_agents_readme.py`:
 
 | Skill | Where | Used when |
 |---|---|---|
+| `decision-brief` | `.agents/skills/decision-brief/SKILL.md`, linked as `.claude/skills/decision-brief` | Use whenever putting a decision to the operator, in a chat reply, a spec's Decisions section or a ready brief in the scratch folder. Gives the fixed skeleton of a decision brief, from "Decision N of M" to the Recommendation heading with its Why and Why not the others parts, and a filled-in example. |
 | `handoff` | `.agents/skills/handoff/SKILL.md`, linked as `.claude/skills/handoff` | Use whenever giving the operator steps, commands, a hand-off or a clipboard copy in a chat session, that is, any step the operator is asked to carry out. Sets out how each step is written, copied to the clipboard, checked, logged and answered. |
 
 <!-- END GENERATED skills -->
@@ -113,7 +114,7 @@ Kept in `~/.local/state/russetleaf/`, outside the repos, by the Claude Code sess
 
 ## Decision briefs
 
-The full form of a decision brief lives in `AGENTS.md` itself, under "Decision briefs" in "Ask the operator first" ([`AGENTS.md`](https://github.com/russetleaf/russetleaf-docs/blob/main/AGENTS.md#decision-briefs)), so every session of every tool loads it; this page keeps no copy. For Claude Code, `tools/claude_open_items_hook.py` sends back a reply with a "Decision" heading that lacks a quoted passage with a URL, Options A and B, or a Recommendation (see its docstring).
+The full form of a decision brief lives in `AGENTS.md` itself, under "Decision briefs" in "Ask the operator first" ([`AGENTS.md`](https://github.com/russetleaf/russetleaf-docs/blob/main/AGENTS.md#decision-briefs)), so every session of every tool loads it; this page keeps no copy. The skeleton each brief is written from, with a filled-in example, is the `decision-brief` skill (`.agents/skills/decision-brief/SKILL.md`, linked as `.claude/skills/decision-brief`): a skill, because it is a procedure used only in the turns that put a decision to the operator, and tools other than Claude Code read `.agents/skills/` too, while the rule that every brief has the form stays in `AGENTS.md`. For Claude Code, `tools/claude_open_items_hook.py` sends back a reply with a "Decision" heading that lacks a quoted passage with a URL, Options A and B, a Recommendation heading naming one option, a **Why** label with a bullet, or a **Why not** line for each other option (see its docstring).
 
 ## The agent-state repository
 
@@ -145,6 +146,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Console steps follow the screen | [Documentation style guide](../standards/documentation.md#setup-guides) | None |
 | Copied one step at a time, the copy checked | `handoff` skill | `tools/claude_open_items_hook.py` |
 | Decision brief form | `AGENTS.md` (Ask the operator first, Decision briefs) | `tools/claude_open_items_hook.py` |
+| Decision brief skeleton: a Recommendation heading with Why and Why not the others | `decision-brief` skill | `tools/claude_open_items_hook.py` |
 | A departure stops before it is written as accepted | `AGENTS.md` (Ask the operator first, category 2) | None |
 | The agent-state repository's rules | This page ([The agent-state repository](#the-agent-state-repository)) | Its rulesets |
 | Never route around a refusal, including never building, encoding or disguising a path or command to get past a hook, a check or a refusal (brief 286, decision log, 2026-12-30) | `AGENTS.md` | None; the guard hook's wider read-only Markdown allowance (brief 286) removes the commonest refused read |
