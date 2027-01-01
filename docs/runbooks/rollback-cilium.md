@@ -69,17 +69,17 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
 
     ```bash
     git -C ~/GitHub/russetleaf-gitops branch --show-current
-    git -C ~/GitHub/russetleaf-gitops status --short --untracked-files=no
+    git -C ~/GitHub/russetleaf-gitops status --porcelain
     ssh-add -l | grep -c 'russetleaf git signing'
     ```
 
-    **Expected:** a branch name, no `status` output, and `1`: the commit-signing key is loaded in the SSH agent (commits are signed with the key file `~/.ssh/id_ed25519_russetleaf_git_signing` through `ssh-agent`, not with a YubiKey; [workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md), Part 1, step 5, which gives the key's comment, `<hostname> russetleaf git signing`). If `status` prints anything, someone has work in progress in the clone: stop and use a separate clone. If the count is `0`, load the key with the next block, on its own and not logged, since `ssh-add` prompts; the prompt is `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`, and the answer is the passphrase in the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
+    **Expected:** a branch name, no `status` output, and `1`: the commit-signing key is loaded in the SSH agent (commits are signed with the key file `~/.ssh/id_ed25519_russetleaf_git_signing` through `ssh-agent`, not with a YubiKey; [workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md), Part 1, step 5, which gives the key's comment, `<hostname> russetleaf git signing`). If `status` prints anything, someone has work in progress in the clone: change nothing, stop and reply `check` in the session. If the count is `0`, load the key with the next block, on its own and not logged, since `ssh-add` prompts; the prompt is `Enter passphrase for /home/<user>/.ssh/id_ed25519_russetleaf_git_signing:`, and the answer is the passphrase in the Bitwarden item `rl-onprem-ws01 - RussetLeaf Git signing key`:
 
     ```bash
     ssh-add ~/.ssh/id_ed25519_russetleaf_git_signing
     ```
 
-    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. The next blocks switch branches and pull, so they run only in a clone with no one else's work in it: if the `status` check above printed anything, stop and use a separate clone, as that check says. Then bring `main` up to date and list the newest commits that touched Cilium; this changes nothing in the cluster or on GitHub. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+    **Expected:** `Identity added: /home/<user>/.ssh/id_ed25519_russetleaf_git_signing (<hostname> russetleaf git signing)`. The next blocks switch branches and pull, so they run only in a clone with no one else's work in it: if the `status` check above printed anything, stop and reply `check` in the session, as that check says. Then bring `main` up to date and list the newest commits that touched Cilium; this changes nothing in the cluster or on GitHub. `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
     cd ~/GitHub/russetleaf-gitops
@@ -157,22 +157,24 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     esac
     ```
 
-    **Expected:** one address, `https://github.com/russetleaf/russetleaf-gitops/compare/main...pm-revert-cilium-<short-sha>?quick_pull=1` (`quick_pull=1` opens the form directly, as GitHub's [using query parameters to create a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) shows). If it prints `not on a pm-revert-cilium branch`, stop: the revert was not created. Then, in the browser ([creating a pull request](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request), [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)):
+    **Expected:** one address, `https://github.com/russetleaf/russetleaf-gitops/compare/main...pm-revert-cilium-<short-sha>?quick_pull=1` (`quick_pull=1` opens the form directly, as GitHub's [using query parameters to create a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) shows). If it prints `not on a pm-revert-cilium branch`, stop: the revert was not created.
+
+    Then, before the form is opened, the incident thread's link (an emergency change links the incident thread, [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), in this order, since copying the link replaces the clipboard: paste this block first, in a block of its own and not logged, since `read` waits for the answer; then, in Slack, hover over the thread's first message in `#rl-critical`, click the three dots icon, then **Copy link** ([Slack's help article "Forward messages in Slack"](https://slack.com/help/articles/203274767)); then paste the link at the prompt `Link to the incident thread in #rl-critical:` and press Enter:
+
+    ```bash
+    read -r -p 'Link to the incident thread in #rl-critical: ' link
+    ```
+
+    **Expected:** the prompt, then, after the link is pasted and Enter pressed, the shell prompt again. Then show the link in the same terminal, to copy from there once the body is in the description box:
+
+    ```bash
+    printf 'incident thread: %s\n' "${link}"
+    ```
+
+    **Expected:** `incident thread:` and one `https://` address; if it is empty, run the `read` block again. Then, in the browser ([creating a pull request](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request), [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)):
 
     1. **Open the form:** open the address the block printed, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, its sign-in page asks, in order, for **Username or email address** (the account's username, from the Bitwarden item `GitHub personal - operator login`) and **Password** (from the same item), then **Sign in**, then a touch of the YubiKey (no PIN). The link the revert block's `git push` printed after `Create a pull request for 'pm-revert-cilium-<short-sha>' on GitHub by visiting:` (`https://github.com/russetleaf/russetleaf-gitops/pull/new/<branch>`) also opens the form, against the repository's default branch, `main`, and may be used instead; the address the block printed stays the main path, since it names `main` itself. **Expected:** the form to open a pull request, with the **base** branch `main` and the **compare** branch `pm-revert-cilium-<short-sha>` (the two branch menus GitHub's page names), a title field, and the description box holding the repository's template (GitHub: "project contributors will automatically see the template's contents in the pull request body", [GitHub's page on creating a pull request template](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/creating-a-pull-request-template-for-your-repository)).
-    2. **Type the title and the body:** first the incident thread's link (an emergency change links the incident thread, [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md)), in this order, since copying the link replaces the clipboard: paste this block first, in a block of its own and not logged, since `read` waits for the answer; then, in Slack, hover over the thread's first message in `#rl-critical`, click the three dots icon, then **Copy link** ([Slack's help article on message links](https://slack.com/help/articles/203274767)); then paste the link at the prompt `Link to the incident thread in #rl-critical:` and press Enter:
-
-        ```bash
-        read -r -p 'Link to the incident thread in #rl-critical: ' link
-        ```
-
-        **Expected:** the prompt, then, after the link is pasted and Enter pressed, the shell prompt again. Then show the link in the same terminal, to copy from there once the body is in the description box:
-
-        ```bash
-        printf 'incident thread: %s\n' "${link}"
-        ```
-
-        **Expected:** `incident thread:` and one `https://` address; if it is empty, run the `read` block again. Then, in the title field, type `Revert the Cilium change <short-sha> (emergency change)`, with the short hash from the branch's name. In the description box, select all of the template's text and replace it with the body below, typed or copied from this page; then put the short hash in place of `<short-sha>`, and the link the terminal showed, copied from the terminal, in place of `<incident-thread-link>`. The body holds no secret, and nothing else is added to it:
+    2. **Type the title and the body:** in the title field, type `Revert the Cilium change <short-sha> (emergency change)`, with the short hash from the branch's name. In the description box, select all of the template's text and replace it with the body below, typed or copied from this page; then put the short hash in place of `<short-sha>`, and the link the terminal showed, copied from the terminal, in place of `<incident-thread-link>`. The body holds no secret, and nothing else is added to it:
 
         ```text
         ## Summary
@@ -226,7 +228,7 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
     fi
     ```
 
-    **Expected:** `pm-revert-cilium-<short-sha>` and no `status` output; then `Switched to branch 'main'`; `main` fast-forwarded; the newest commit is the squashed revert, whose subject is the pull request's title (GitHub usually adds ` (#<n>)`). The local branch `pm-revert-cilium-…` stays and does no harm. If it prints `the clone has changes: nothing switched or pulled`, someone has work in progress in the clone: stop and use a separate clone.
+    **Expected:** `pm-revert-cilium-<short-sha>` and no `status` output; then `Switched to branch 'main'` (or `Already on 'main'`, if the clone was already on `main`); `main` fast-forwarded; the newest commit is the squashed revert, whose subject is the pull request's title (GitHub usually adds ` (#<n>)`). The local branch `pm-revert-cilium-…` stays and does no harm. If it prints `the clone has changes: nothing switched or pulled`, someone has work in progress in the clone: change nothing, stop and reply `check` in the session.
 
 2. **Sync Cilium by hand** once the revert is on `main`, after refreshing so Argo CD sees it:
 
@@ -267,7 +269,7 @@ From the workstation, with the WireGuard tunnel up (`nmcli connection up rl-onpr
 
     **Expected:** `deployment.apps/cilium-operator rolled back`, then the rollout status reporting that the Deployment `cilium-operator` `successfully rolled out`.
 
-3. **Revert in Git:** run every block of Fix 1, step 1, in order (the read-only check of the clone, the signing key, the list of commits, the number, the summary, the revert, the pull request's address, the pull request opened and merged in the browser, and the update of `main`, with the undo block only if the summary is wrong), with the same **Expected**, so that Argo CD does not apply the broken change again. Until the merge, the `cilium` Application shows `OutOfSync`, which is expected.
+3. **Revert in Git:** run every block of Fix 1, step 1, in order (the read-only check of the clone, the signing key, the list of commits, the number, the summary, the revert, the pull request's address, the incident thread's link, the pull request opened and merged in the browser, and the update of `main`, with the undo block only if the summary is wrong), with the same **Expected**, so that Argo CD does not apply the broken change again. Until the merge, the `cilium` Application shows `OutOfSync`, which is expected.
 4. **Sync once Argo CD works again,** so the ConfigMaps match the reverted values too:
 
     ```bash
