@@ -200,6 +200,8 @@ With firmware 2.4.10, the names of IP address entries, IP groups and access-cont
 - **WireGuard connections:** `rl-<site>-vpn`, the profile file `~/.config/wireguard/rl-<site>-vpn.conf` (`rl-onprem-vpn`).
 - **Scripts** follow the [bash script standard](bash.md); **SSH keys** carry the year ([workstation YubiKey setup guide](../phase-1-russetleaf-dev/setup/workstation-yubikey.md)); **YubiKeys** are `yubikey-primary` and `yubikey-backup`.
 - **Second user accounts:** a workstation user account that holds one role apart from the operator's daily account is `rl-<role>`, named by the role, never the person, such as `rl-operator`, the account where the operator runs rare by-hand GitHub CLI jobs out of agents' reach, signed in only for each job; proposed with the [agent merge gate spec](../specs/phase-1/agent-merge-gate.md#decisions)'s decision 2 (answered A, 2026-12-30) and approved by the operator as that spec's decision 17 (answered A, 2026-12-30; decision log, 2026-12-30).
+- **Installed workstation commands:** `rl-<purpose>`, with no scope, since a workstation command belongs to no site and serves the whole organization, as `rl-agent-push`, `rl-agent-gh` and `rl-verify`; approved by the operator as the [`rl-verify` spec](../specs/phase-1/rl-verify.md#decisions)'s decision 10 (answered A, 2027-01-01; decision log, 2027-01-01).
+- **Keyring items** the project names in the GNOME keyring: `<service> <name> - <what it holds>`, as `GitHub russetleaf-agent-push - app private key`; an item a tool creates and names itself, such as the Codex sign-in, keeps the tool's name (the same decision).
 
 ## Documents and tracking
 
