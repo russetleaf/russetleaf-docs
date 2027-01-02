@@ -256,32 +256,33 @@ Boot the device from the Ubuntu Desktop USB stick (the boot menu's key is shown 
 
     **Expected:** each drive on one line; `TRAN` shows `nvme` for an NVMe drive and `sata` for a SATA drive. Match the serial number to the record, so only the right drive is erased. The live USB stick itself shows `usb`; never erase it.
 
-2. **An NVMe drive: check that it supports sanitize** (read-only), after installing `nvme-cli`; the live session may have no package lists, so they are fetched first:
+2. **An NVMe drive: check that it supports sanitize** (read-only), after installing `nvme-cli`; the live session may have no package lists, so they are fetched first. The steps are written for nvme-cli 2.16, Ubuntu 26.04's package; later versions drop the `-H` option from the `id-ctrl` and `sanitize-log` manual pages, so `nvme version` is checked first:
 
     ```bash
     sudo apt-get update
     sudo apt-get install --yes nvme-cli
-    sudo nvme id-ctrl /dev/nvme0 -H | grep -i -A4 'sanicap'
+    nvme version
+    sudo nvme id-ctrl /dev/nvme0 -H | grep -i -A7 'sanicap'
     ```
 
-    **Expected:** the package installs, and the `Sanitize Capabilities` lines show crypto erase or block erase as supported (this check's command and output are not yet confirmed against nvme-cli's documentation; record what the screen shows). If neither is supported, use step 3's format, and if that is refused too, **destroy** the drive (Part 7).
+    **Expected:** the package installs; `nvme version` prints `nvme version 2.16` (another version: record it, and if the commands below are refused or print other lines, bring them to the session); then the line `sanicap   : 0x...` followed by its bit lines, `[31:30]`, `[29:29]`, `[28:4]` (only when nonzero), `[3:3]`, `[2:2]` (overwrite), `[1:1]` and `[0:0]`. The drive supports a sanitize when `[0:0]` reads `Crypto Erase Sanitize Operation Supported` or `[1:1]` reads `Block Erase Sanitize Operation Supported` (each ends `Not Supported` otherwise). If neither is supported, use step 3's format, and if that is refused too, **destroy** the drive (Part 7).
 
-3. **An NVMe drive: sanitize it** with a cryptographic erase, on the controller device `/dev/nvme0`, then follow its progress:
+3. **An NVMe drive: sanitize it** with a cryptographic erase, on the controller device `/dev/nvme0`, then follow its progress. The sanitize command prints no warning and does not pause: it starts at once, so check the serial number from step 1 before running it:
 
     ```bash
     sudo nvme sanitize /dev/nvme0 --sanact=start-crypto-erase
     sudo nvme sanitize-log -H /dev/nvme0
     ```
 
-    Run `sudo nvme sanitize-log -H /dev/nvme0` again until the sanitize status is `0x1`, "The most recent sanitize operation completed successfully" (`0x2` means "A sanitize operation is currently in progress"; `0x3`, "The most recent sanitize operation failed"). **Expected:** status `0x1`.
+    **Expected:** the sanitize command returns without an error, and the log shows the sanitize status register (`SSTAT`), with the progress as `Sanitize Progress (SPROG)`. The status register's value covers several fields (bit 8 is `Global Data Erased`, so a success often reads `0x101`), so read its line `[2:0] : Sanitize Operation Status`, not the register's value. Run `sudo nvme sanitize-log -H /dev/nvme0` again while that line reads `0x2`, followed by `Sanitize in Progress.`. **Expected:** the line `[2:0] : Sanitize Operation Status  : 0x1`, followed by `Most Recent Sanitize Command Completed Successfully.` (`0x4`, followed by `Most Recent Sanitize Command (No-Deallocate After Sanitize) Completed Successfully.`, is a success too). If it reads `0x3`, followed by `Most Recent Sanitize Command Failed.`, run the block erase below.
 
-    If the drive refuses the crypto erase, run the same command with `--sanact=start-block-erase`. If it refuses both, use a format with secure erase, which first shows a warning and waits before it starts:
+    If the drive refuses the crypto erase, or the crypto erase fails, run the same command with `--sanact=start-block-erase`, and follow it with the same log. **Expected:** the same success line. If it refuses both, use a format with secure erase, which first shows a warning and waits before it starts:
 
     ```bash
     sudo nvme format /dev/nvme0n1 --ses=1
     ```
 
-    (`--ses=1` is "User Data Erase: All user data shall be erased".) **Expected:** after the warning's delay, a line reporting success.
+    (`--ses=1` is "User Data Erase: All user data shall be erased".) **Expected:** the warning `You have 10 seconds to press Ctrl-C to cancel this operation.`, then, after the delay, a line starting `Success formatting namespace:`.
 
 4. **A SATA drive** (only once the operator has answered decision 3 to accept the ATA security erase; until then, Part 7): never through a USB enclosure ("Do not attempt to do this through a USB interface!", the ATA Secure Erase page), only connected directly. Check the drive's security state first (read-only):
 
@@ -544,7 +545,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 
 - NIST: ["Guidelines for Media Sanitization (SP 800-88 Rev. 2)"](https://csrc.nist.gov/pubs/sp/800/88/r2/final) and its [PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-88r2.pdf), September 2025 (the glossary's Clear, Purge, Destroy and cryptographic erase; sections 3.1.2, 3.1.3, 4.5.1 and 4.6; Appendix C, the sample certificate of sanitization), checked 2026-12-28
 - Sidero Labs: ["Resetting a machine"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/lifecycle-management/resetting-a-machine), ["Scaling down"](https://docs.siderolabs.com/talos/v1.14/deploy-and-manage-workloads/scaling-down) and the [CLI reference](https://docs.siderolabs.com/talos/v1.14/reference/cli) (`reset`, `etcd members`, `etcd remove-member`), checked 2026-12-28
-- nvme-cli: ["nvme-sanitize"](https://raw.githubusercontent.com/linux-nvme/nvme-cli/v2.8/Documentation/nvme-sanitize.txt) (v2.8, Ubuntu 24.04's version), ["nvme-sanitize-log"](https://manpages.ubuntu.com/manpages/noble/man1/nvme-sanitize-log.1.html) (Ubuntu 24.04) and ["nvme-format"](https://raw.githubusercontent.com/linux-nvme/nvme-cli/master/Documentation/nvme-format.txt), checked 2026-12-28
+- nvme-cli 2.16, Ubuntu 26.04's package ([Launchpad: nvme-cli](https://launchpad.net/ubuntu/+source/nvme-cli)): ["nvme-sanitize"](https://raw.githubusercontent.com/linux-nvme/nvme-cli/v2.16/Documentation/nvme-sanitize.txt) (`--sanact=start-crypto-erase`, `start-block-erase`), ["nvme-format"](https://raw.githubusercontent.com/linux-nvme/nvme-cli/v2.16/Documentation/nvme-format.txt) (`--ses=1`, the 10-second warning and the success line), and the source files ["nvme-print-stdout.c"](https://raw.githubusercontent.com/linux-nvme/nvme-cli/v2.16/nvme-print-stdout.c) (the `id-ctrl -H` line `sanicap` and its bit lines) and ["nvme-print.c"](https://raw.githubusercontent.com/linux-nvme/nvme-cli/v2.16/nvme-print.c) (the `sanitize-log -H` status wordings), for Part 3, steps 2 and 3, checked 2027-01-02
 - `hdparm`: ["hdparm(8)"](https://man7.org/linux/man-pages/man8/hdparm.8.html) (`--security-set-pass`, `--security-erase`, `--security-erase-enhanced`, `--security-disable`, `--user-master`), checked 2026-12-28; the Linux kernel ATA wiki (archived): ["ATA Secure Erase"](https://archive.kernel.org/oldwiki/ata.wiki.kernel.org/index.php/ATA_Secure_Erase.html) (the `hdparm -I` security lines, the frozen state and suspend, the USB warning, and the password cleared after the erase), checked 2026-12-28; the `hdparm` 9.65 source, ["identify.c"](https://sources.debian.org/data/main/h/hdparm/9.65%2Bds-1/identify.c) (the `hdparm -I` line `SANITIZE feature set`), checked 2026-12-28
 - util-linux: ["lsblk(8)"](https://man7.org/linux/man-pages/man8/lsblk.8.html), ["blkid(8)"](https://man7.org/linux/man-pages/man8/blkid.8.html) and ["blockdev(8)"](https://man7.org/linux/man-pages/man8/blockdev.8.html), checked 2026-12-28
 - Ubuntu: ["Try Ubuntu Desktop"](https://ubuntu.com/desktop/docs/en/24.04/tutorial/try-ubuntu-desktop/), checked 2026-12-28
