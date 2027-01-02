@@ -1374,7 +1374,7 @@ The project has two budgets, each with its own ceiling ([ADR 1072](adr/1072-proj
 | Phase 3's always-on edge ([Phase 3 design](../phase-3-aws-russetleaf-dev/design.md#always-on-cost-for-awsrussetleafdev)) | Operating | ~$3–5 | ~$3–5 |
 | Phase 3's demo hours (20 at ~$0.90) | Operating | ~$18 | ~$18 |
 | Claude Pro, for maintenance and improvements | Operating | $0 | $20 |
-| OpenAI API for `rl-cross-review`, usage-based under the project's hard limit ([`rl-cross-review` spec](../specs/phase-1/rl-cross-review.md#the-openai-terms-decision), the OpenAI terms decision; $20 the starting figure, pending the operator) | Operating after the build | $0 | up to $20 |
+| OpenAI API for `rl-cross-review`, usage-based under the project's hard limit ([`rl-cross-review` spec](../specs/phase-1/rl-cross-review.md#the-openai-terms-decision), the OpenAI terms decision; $20 by its decision 22, reviewed after the pilot's first week) | Operating after the build | $0 | up to $20 |
 | **Operating total** (ceiling $85 during the build, $130 after it) | | **~$59–82** | **~$99–122** |
 | Claude Ultra, the coding agents' plan while it is sized for the build | Development | $200 | $0 |
 | OpenAI API for `rl-cross-review`, usage-based under the project's hard limit, within the $40 line for AI suppliers | Development during the build | up to $20 | $0 |

@@ -53,7 +53,7 @@ Sources: ["Managing projects in the API platform"](https://help.openai.com/en/ar
 
     Expected: the API platform opens signed in, and it asked for the security key. If the password is refused or the key is not asked for, the web sign-in itself was changed: the severity is SEV2; go to [Escalation](#escalation).
 
-2. **Delete every key of the project.** Select the project `rl-cross-review` in the organization settings, open **API Keys** (or <https://platform.openai.com/api-keys>, checking that it names `rl-cross-review`), record each key listed (its name, its creation date and its last use, if shown), and delete each one, confirming when asked. Then check the organization's other projects in the project selector: record any project or key the operator did not create, and delete its keys too.
+2. **Delete every key of the project.** Select the project `rl-cross-review` in the organization settings, open **API Keys** (or <https://platform.openai.com/api-keys>, checking that it names `rl-cross-review`), record each key listed (its name, its creation date and its last use, if shown), and delete each one, confirming when asked. The project's key is named `rl-cross-review-<YYYY>`, the year it was created, with a letter after a second key in the same year (`rl-cross-review-2027`, `rl-cross-review-2027b`; [naming standard](../standards/naming.md#agents-and-their-tools)); a key under any other name is one the operator did not create, recorded as such. Then check the organization's other projects in the project selector: record any project or key the operator did not create, and delete its keys too.
 
     Expected: **API Keys** of `rl-cross-review` lists no key. A run of `rl-cross-review` now fails for authentication.
 
@@ -116,7 +116,7 @@ Sources: [Spend limits](https://developers.openai.com/api/docs/guides/spend-limi
 
     Expected: `exit: 0`, then `rl-cross-review key items: 0`. `secret-tool search` prints an item's label and secret on standard output and its attributes on standard error (the tool's source, [`secret-tool.c`](https://raw.githubusercontent.com/GNOME/libsecret/0.21.4/tool/secret-tool.c)), so the count discards standard output and counts the `attribute.kind` lines: it prints a number, never the secret.
 
-2. **Create and store a new key:** carry out the [setup guide's Steps 19 and 20](../phase-1-russetleaf-dev/setup/rl-cross-review.md#part-7-the-project-its-hard-spend-limit-and-its-key), in the operator's own terminal.
+2. **Create and store a new key:** carry out the [setup guide's Steps 19 and 20](../phase-1-russetleaf-dev/setup/rl-cross-review.md#part-7-the-project-its-hard-spend-limit-and-its-key), in the operator's own terminal, naming the key with the current year and, if Part 1 deleted a key of the same year, the next letter (after `rl-cross-review-2027`, `rl-cross-review-2027b`).
 
     Expected: the results Step 20 gives: one item `OpenAI rl-cross-review - api key` with its two attributes, and an empty clipboard.
 
