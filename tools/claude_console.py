@@ -551,7 +551,10 @@ def task_lines(task, cols, state=None, ended=False, now=None, ansi=False):
     what = task.get('description') or task.get('name') or task.get('id') or ''
     mark = '>' if state is not None else '-'
     head = f'{mark} {kind} [{label}] ' if label else f'{mark} {kind} '
-    lines = [head + shorten(what, max(10, cols - len(head)))]
+    line = head + shorten(what, max(10, cols - len(head)))
+    # A long agent name (rl-agent-reviewer) can leave the description under 10 characters: the
+    # whole line is then cut to the pane
+    lines = [line if len(line) <= cols else shorten(line, cols)]
     if state is not None:
         reason = task.get('attention_reason')
         ended_at = stamp_seconds(task.get('ended_at')) if ended else None

@@ -264,11 +264,11 @@ class AgentsTest(ConsoleTest):
     def test_no_file_says_no_data(self):
         self.assertIn('no data yet', self.mod.agents_text(NOW, 80))
 
-    TASKS = [{'id': 'a1', 'type': 'subagent', 'agent_type': 'prep', 'status': 'running',
+    TASKS = [{'id': 'a1', 'type': 'subagent', 'agent_type': 'rl-agent-prep', 'status': 'running',
               'description': 'Build the console'},
              {'id': 'b2', 'type': 'shell', 'status': 'running', 'description': 'CI watch',
               'command': 'gh run watch'},
-             {'id': 'c3', 'type': 'subagent', 'agent_type': 'reviewer', 'status': 'completed',
+             {'id': 'c3', 'type': 'subagent', 'agent_type': 'rl-agent-reviewer', 'status': 'completed',
               'description': 'Review done'}]
 
     def save_stop(self, session, tasks, saved_at, event='Stop'):
@@ -293,8 +293,8 @@ class AgentsTest(ConsoleTest):
     def test_the_hooks_file_with_its_age(self):
         self.save_stop('11111111-aaaa', self.TASKS, NOW - 90)
         text = self.mod.agents_text(NOW, 80)
-        self.assertIn('Background work: 2 running (1 prep, 1 shell), listed 1 min ago', text)
-        self.assertIn('- subagent prep [running] Build the console', text)
+        self.assertIn('Background work: 2 running (1 rl-agent-prep, 1 shell), listed 1 min ago', text)
+        self.assertIn('- subagent rl-agent-prep [running] Build the console', text)
         self.assertIn('- shell [running] CI watch', text)
         self.assertNotIn('Review done', text)
         self.assertNotIn('Session ', text)
@@ -305,11 +305,11 @@ class AgentsTest(ConsoleTest):
         self.save_stop('22222222-bbbb', self.TASKS[1:2], NOW - 30, event='SubagentStop')
         text = self.mod.agents_text(NOW, 80)
         lines = text.splitlines()
-        self.assertEqual(lines[0], 'Background work: 2 running (1 prep, 1 shell), listed 30 s ago')
+        self.assertEqual(lines[0], 'Background work: 2 running (1 rl-agent-prep, 1 shell), listed 30 s ago')
         self.assertEqual(lines[1], 'Session 22222222: 1 running, listed 30 s ago')
         self.assertEqual(lines[2], '- shell [running] CI watch')
         self.assertEqual(lines[3], 'Session 11111111: 1 running, listed 10 min ago')
-        self.assertEqual(lines[4], '- subagent prep [running] Build the console')
+        self.assertEqual(lines[4], '- subagent rl-agent-prep [running] Build the console')
 
     def test_nothing_in_flight(self):
         self.save_stop('11111111-aaaa', [], NOW - 5)
@@ -342,9 +342,9 @@ class AgentsAttentionTest(ConsoleTest):
             entry['recent'] = recent
         return entry
 
-    RUNNING = {'id': 'a1', 'type': 'subagent', 'agent_type': 'prep', 'status': 'running',
+    RUNNING = {'id': 'a1', 'type': 'subagent', 'agent_type': 'rl-agent-prep', 'status': 'running',
                'description': 'Build the console', 'attention': None}
-    WAITING = {'id': 'b2', 'type': 'subagent', 'agent_type': 'prep', 'status': 'running',
+    WAITING = {'id': 'b2', 'type': 'subagent', 'agent_type': 'rl-agent-prep', 'status': 'running',
                'description': 'Push the branch', 'attention': 'needs_you',
                'attention_reason': 'push waits for the SSH connection'}
     FAILED = {'id': 'c3', 'type': 'shell', 'status': 'failed', 'description': 'CI watch',
@@ -353,30 +353,30 @@ class AgentsAttentionTest(ConsoleTest):
     def test_needs_you_first_then_error_then_running_with_reasons(self):
         self.save_v2({'11111111-aaaa': self.session([self.RUNNING, self.WAITING], recent=[self.FAILED])})
         lines = self.mod.agents_text(NOW, 80).splitlines()
-        self.assertEqual(lines[0], 'Background work: 1 running (1 prep), 1 needs you, 1 error, listed 1 min ago')
-        self.assertEqual(lines[1], '> subagent prep [NEEDS YOU] Push the branch')
+        self.assertEqual(lines[0], 'Background work: 1 running (1 rl-agent-prep), 1 needs you, 1 error, listed 1 min ago')
+        self.assertEqual(lines[1], '> subagent rl-agent-prep [NEEDS YOU] Push the branch')
         self.assertEqual(lines[2], '    push waits for the SSH connection')
         self.assertEqual(lines[3], '> shell [ERROR] CI watch')
         self.assertEqual(lines[4], '    exit code 1')
-        self.assertEqual(lines[5], '- subagent prep [running] Build the console')
+        self.assertEqual(lines[5], '- subagent rl-agent-prep [running] Build the console')
         self.assertEqual(len(lines), 6)
 
     def test_ansi_marks_needs_you_in_reverse_video_and_error_in_bold(self):
         self.save_v2({'11111111-aaaa': self.session([self.RUNNING, self.WAITING], recent=[self.FAILED])})
         lines = self.mod.agents_text(NOW, 80, ansi=True).splitlines()
-        self.assertEqual(lines[1], '\033[1;7m> subagent prep [NEEDS YOU] Push the branch\033[0m')
+        self.assertEqual(lines[1], '\033[1;7m> subagent rl-agent-prep [NEEDS YOU] Push the branch\033[0m')
         self.assertEqual(lines[2], '\033[1;7m    push waits for the SSH connection\033[0m')
         self.assertEqual(lines[3], '\033[1m> shell [ERROR] CI watch\033[0m')
-        self.assertEqual(lines[5], '- subagent prep [running] Build the console')
+        self.assertEqual(lines[5], '- subagent rl-agent-prep [running] Build the console')
         self.assertNotIn('\033', self.mod.agents_text(NOW, 80))
 
     def test_version_1_ignores_attention_and_recent(self):
         self.save_v2({'11111111-aaaa': self.session([self.RUNNING, self.WAITING], recent=[self.FAILED])},
                      version=1)
         lines = self.mod.agents_text(NOW, 80).splitlines()
-        self.assertEqual(lines[0], 'Background work: 2 running (2 prep), listed 1 min ago')
-        self.assertEqual(lines[1], '- subagent prep [running] Build the console')
-        self.assertEqual(lines[2], '- subagent prep [running] Push the branch')
+        self.assertEqual(lines[0], 'Background work: 2 running (2 rl-agent-prep), listed 1 min ago')
+        self.assertEqual(lines[1], '- subagent rl-agent-prep [running] Build the console')
+        self.assertEqual(lines[2], '- subagent rl-agent-prep [running] Push the branch')
         self.assertEqual(len(lines), 3)
 
     def test_a_file_without_a_version_reads_as_version_1(self):
@@ -385,7 +385,7 @@ class AgentsAttentionTest(ConsoleTest):
 
     def test_an_unknown_attention_value_shows_as_running(self):
         self.save_v2({'s': self.session([dict(self.RUNNING, attention='later')])})
-        self.assertIn('- subagent prep [running] Build the console', self.mod.agents_text(NOW, 80))
+        self.assertIn('- subagent rl-agent-prep [running] Build the console', self.mod.agents_text(NOW, 80))
 
     def test_recent_errors_older_than_an_hour_are_left_out(self):
         old = dict(self.FAILED, ended_at=NOW - 3700)
@@ -397,19 +397,19 @@ class AgentsAttentionTest(ConsoleTest):
         self.assertIn('    exit code 1; ended 10 min ago', text)
 
     def test_a_recent_task_with_no_attention_shows_as_finished(self):
-        done = {'id': 'e5', 'type': 'subagent', 'agent_type': 'reviewer', 'status': 'completed',
+        done = {'id': 'e5', 'type': 'subagent', 'agent_type': 'rl-agent-reviewer', 'status': 'completed',
                 'description': 'Review', 'attention': None}
         self.save_v2({'s': self.session([], recent=[done])})
         lines = self.mod.agents_text(NOW, 80).splitlines()
         self.assertEqual(lines[0], 'Background work: 0 running, listed 1 min ago')
-        self.assertEqual(lines[1], '- subagent reviewer [finished] Review')
+        self.assertEqual(lines[1], '- subagent rl-agent-reviewer [finished] Review')
 
     def test_a_recent_needs_you_entry_shows_as_on_a_task(self):
         stopped = dict(self.WAITING, id='f6', status='completed', ended_at=NOW - 120)
         self.save_v2({'s': self.session([self.RUNNING], recent=[self.FAILED, stopped])})
         lines = self.mod.agents_text(NOW, 80).splitlines()
-        self.assertEqual(lines[0], 'Background work: 1 running (1 prep), 1 needs you, 1 error, listed 1 min ago')
-        self.assertEqual(lines[1], '> subagent prep [NEEDS YOU] Push the branch')
+        self.assertEqual(lines[0], 'Background work: 1 running (1 rl-agent-prep), 1 needs you, 1 error, listed 1 min ago')
+        self.assertEqual(lines[1], '> subagent rl-agent-prep [NEEDS YOU] Push the branch')
         self.assertEqual(lines[2], '    push waits for the SSH connection; ended 2 min ago')
         self.assertEqual(lines[3], '> shell [ERROR] CI watch')
 
@@ -418,7 +418,7 @@ class AgentsAttentionTest(ConsoleTest):
                       '22222222-bbbb': self.session([self.WAITING], saved_at=NOW - 600)})
         lines = self.mod.agents_text(NOW, 80).splitlines()
         self.assertEqual(lines[1], 'Session 22222222: 1 running, listed 10 min ago')
-        self.assertEqual(lines[2], '> subagent prep [NEEDS YOU] Push the branch')
+        self.assertEqual(lines[2], '> subagent rl-agent-prep [NEEDS YOU] Push the branch')
         self.assertEqual(lines[4], 'Session 11111111: 1 running, listed 30 s ago')
 
     def test_lines_fit_the_pane_and_no_command_is_shown(self):
@@ -434,7 +434,7 @@ class AgentsAttentionTest(ConsoleTest):
         res = subprocess.run([sys.executable, str(TOOL), 'agents', '--ansi'], env=env, stdin=subprocess.DEVNULL,
                              capture_output=True, text=True, timeout=20, check=False)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn('\033[1;7m> subagent prep [NEEDS YOU]', res.stdout)
+        self.assertIn('\033[1;7m> subagent rl-agent-prep [NEEDS YOU]', res.stdout)
 
 
 class NotifyTest(ConsoleTest):
