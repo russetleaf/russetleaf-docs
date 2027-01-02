@@ -1073,7 +1073,7 @@ Costs are tracked from two angles that complement each other. The reasoning is r
 
 | Alert | Source | Fires when |
 |---|---|---|
-| Monthly budget thresholds | **AWS Budgets** → SNS → Amazon Q Developer | Spend passes set levels (for example, $50 for the Organization, from the management account; $20 and $40 for the demo stack) |
+| Monthly budget thresholds | **AWS Budgets** → SNS → Amazon Q Developer | Spend passes set levels (for example, $50 for the Organization, from the management account; and, as earlier example amounts now pending the operator, $20 and $40 for the demo stack, [Phase 3 step 0.1 spec](../specs/phase-3/0.1-long-lead-items-and-guardrails.md#decisions), decision 3) |
 | Unusual spend | **Cost Anomaly Detection** → SNS → Amazon Q Developer | AWS detects an unexpected cost pattern |
 | `NamespaceDailyCostSpike` (both) | **OpenCost metrics** → Prometheus → Alertmanager | A namespace's estimated daily cost jumps well above its recent average (for example, a runaway summarizer scaling out) |
 
