@@ -1,6 +1,6 @@
 # ADR 1072: Project budgets: an operating budget and a development budget
 
-- **Status:** Accepted (decisions 1 to 5); decision 6 pending the operator
+- **Status:** Accepted
 - **Date:** 2027-01-01
 - **Applies to:** both
 - **Phase:** 1 (outside a plan step: the operator's budget decisions of 2027-01-01). Phases 2 and 3 add their costs to the budget the classification rule below names, and each phase's closing step reviews the development budget (decision 5).
@@ -24,7 +24,7 @@ The standards read for the decision:
 
 ## Decision
 
-The operator answered decisions 1 to 5 on 2027-01-01 ([decision log](../plan.md#decision-log), 2027-01-01). The project has **two budgets, each with its own ceiling, its own controls and its own line in the monthly review, and one project total that adds them.**
+The operator answered decisions 1 to 6 on 2027-01-01 ([decision log](../plan.md#decision-log), 2027-01-01). The project has **two budgets, each with its own ceiling, its own controls and its own line in the monthly review, and one project total that adds them.**
 
 ### The classification rule
 
@@ -78,16 +78,16 @@ $240 a month: Claude Ultra's $200 plus the AI provider evaluation's $40 line for
 
 The development budget is reviewed at each phase's end, in the phase's closing step (Phase 1 [step 9.3](../plan.md#step-93-post-go-live-improvements), Phase 2 [step 5.3](../../phase-2-ai-mlops/plan.md#step-53-documentation), Phase 3 [step 5.3](../../phase-3-aws-russetleaf-dev/plan.md#step-53-documentation)): whether each development cost still has a build to serve, recorded in the decision log. It closes when the last planned phase closes: Claude Ultra moves down to Claude Pro ($20, operating), and `rl-verify`'s ChatGPT Plus ($20) moves to the operating budget. A phase that runs late keeps Ultra longer, by decision at its review. This ties the build tools to the project's lifecycle, as COST02-BP06 asks. Options B (a fixed end date, Phase 3's forecast finish on Fri, Apr 16, 2027) and C (no end, reviewed yearly with the supplier register) were not chosen.
 
-### Decision 6: the monthly cost review during the build (pending the operator)
+### Decision 6: the monthly cost review starts during the build (answered A)
 
-*Pending the operator.* The brief's recommendation is **A**: the monthly cost review starts now, in the monthly maintenance window, with both budgets, rather than after the build as the plan's "Ongoing operations (after the build)" table sets it. The other options are B (start it at go-live, the development budget reviewed only at phase ends) and C (a separate monthly cost reminder).
+The monthly cost review starts now, from January 2027, in the monthly maintenance window, against both budgets: the plan's "Review alerts and costs" row moves out of "Ongoing operations (after the build)" into the plan's [recurring tasks during the build](../plan.md#recurring-tasks-during-the-build), and the desktop reminder `rl-reminder-maintenance-window` names the cost review. The development budget's costs fall almost wholly during the build, so a review that started after it would never see them. COST01-BP03 asks to "Regularly review actual spend compared to your forecast, and adjust as needed to improve forecast precision." Options B (start it at go-live, the development budget reviewed only at phase ends) and C (a separate monthly cost reminder) were not chosen.
 
 ### Enforcement and review
 
 | Budget | Hard limits | Alerts | Review |
 |---|---|---|---|
 | Operating | Flat plans with no overage (GitHub Team, Google Workspace, the domain); after the build, Claude Pro with usage credits off and ChatGPT Plus with no credits bought and automatic reload off | `rl-org-budget` ($50, AWS only), the per-account AWS budgets and Cost Anomaly Detection, unchanged; Phase 2's Bedrock budget alert | Monthly: the AWS figures plus every other supplier's bill against the operating ceiling |
-| Development | Ultra is flat while its usage credits are off (the Claude Code evaluation's decision 2, pending the operator, [pull request #1164](https://github.com/russetleaf/russetleaf-docs/pull/1164)); `rl-verify`'s ChatGPT Plus pauses at its limit, with no credits bought and automatic reload off ([`rl-verify` spec](../../specs/phase-1/rl-verify.md#decisions), decision 8) | None automatic: no supplier offers one for a flat plan, so the hard limits are the control | Monthly, beside the operating line (when it starts is decision 6, pending); at each phase's closing step (decision 5) |
+| Development | Ultra is flat while its usage credits are off (the Claude Code evaluation's decision 2, pending the operator, [pull request #1164](https://github.com/russetleaf/russetleaf-docs/pull/1164)); `rl-verify`'s ChatGPT Plus pauses at its limit, with no credits bought and automatic reload off ([`rl-verify` spec](../../specs/phase-1/rl-verify.md#decisions), decision 8) | None automatic: no supplier offers one for a flat plan, so the hard limits are the control | Monthly, beside the operating line, from January 2027 (decision 6); at each phase's closing step (decision 5) |
 
 ## Alternatives considered
 
@@ -110,10 +110,6 @@ The development budget is reviewed at each phase's end, in the phase's closing s
 - A forecast passes its ceiling, as the project's precedent of 2026-12-29 raised the ceiling from $50 to $85 when "the corrected forecast passed $50 at its high end".
 - A new AI supplier or a higher Claude tier is proposed: the development ceiling is the test it is put against.
 - Phase 3's build applies its first stack: splitting AWS spend by budget (I1-256).
-
-## Open items
-
-- Decision 6, pending the operator: whether the monthly cost review starts during the build. Its answer replaces the placeholder above and sets the review's timing in the plan.
 
 ## References
 

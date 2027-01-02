@@ -3,4 +3,4 @@ Description=RussetLeaf reminder: the monthly maintenance window
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: maintenance window today 09:00-13:00" "Monthly window (ADR 1063): high-risk changes waiting for a window, the review of the month's changes, the risk review (plan, recurring tasks)."
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: maintenance window today 09:00-13:00" "Monthly window (ADR 1063): high-risk changes waiting for a window, the review of the month's changes, the risk review, the cost review against both budgets (plan, recurring tasks; ADR 1072)."
