@@ -5,6 +5,8 @@
 - **Applies to:** both
 - **Phase:** 1 (outside a plan step: the operator's budget decisions of 2027-01-01). Phases 2 and 3 add their costs to the budget the classification rule below names, and each phase's closing step reviews the development budget (decision 5).
 
+> **Update ([decision log](../plan.md#decision-log), 2027-01-01):** `rl-cross-review` no longer uses ChatGPT Plus: the operator answered the [`rl-cross-review` spec](../../specs/phase-1/rl-cross-review.md#the-openai-terms-decision)'s OpenAI terms decision B, the OpenAI API with a project key and a monthly hard spend limit. The line keeps its place and its classification below (development during the build, operating after it, within the $40 line for AI suppliers), but it is usage-based, counted at its hard limit, $20 as the starting figure pending the operator; where this ADR says "ChatGPT Plus ($20)" for `rl-cross-review`, read "the OpenAI API, up to its hard limit". The totals are unchanged while the limit is $20.
+
 ## Context
 
 [ADR 3006](../../phase-3-aws-russetleaf-dev/adr/3006-on-demand-demo-stack.md)'s Update of 2026-12-29 set "a **ceiling of $85 a month across all suppliers**" and said "Every recurring cost is counted", with Phase 3's demo hours as the variable that keeps the total under it. Two recurring costs were in no cost table, no total and under no ceiling:

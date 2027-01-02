@@ -310,7 +310,7 @@ Then turn on the **`WordPressPostsMissingSummaries`** alert (from the custom met
 
 Also write **an account of building Phase 2 with agents** (`docs/agentic-delivery-phase-2.md` in `russetleaf-docs`, and optionally an article): what agents did, the guardrails, the review findings, and actual hours compared with the estimates and with similar Phase 1 work, using the checklist's **Done by** and **Review findings** columns ([ADR 2004](adr/2004-agentic-ai-delivery.md)).
 
-Review the **development budget** at Phase 2's end ([ADR 1072](../phase-1-russetleaf-dev/adr/1072-project-budgets.md), decision 5): for each development cost (Claude Ultra, `rl-cross-review`'s ChatGPT Plus), whether a later planned phase still needs it, recorded in the decision log; if Phase 2 is the last planned phase, close the budget: Claude Ultra moves down to Claude Pro and ChatGPT Plus moves to the operating budget, and the operating ceiling becomes $130.
+Review the **development budget** at Phase 2's end ([ADR 1072](../phase-1-russetleaf-dev/adr/1072-project-budgets.md), decision 5): for each development cost (Claude Ultra, `rl-cross-review`'s OpenAI API spend), whether a later planned phase still needs it, recorded in the decision log; if Phase 2 is the last planned phase, close the budget: Claude Ultra moves down to Claude Pro and the OpenAI API spend moves to the operating budget, and the operating ceiling becomes $130.
 
 **Test:** every Phase 2 ADR's open items are resolved or moved to a later phase; the README shows the pipeline; the decision log has an entry for the development budget's review.
 
