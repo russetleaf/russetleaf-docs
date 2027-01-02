@@ -59,7 +59,7 @@ Claude, Anthropic's coding agent and models, has built the project since Phase 1
 **What is used:**
 
 - **Claude Code,** the CLI, on the operator's workstation, installed from Anthropic's signed apt repository by the setup script ("Claude Code publishes signed apt, dnf, and apk repositories."; [Advanced setup](https://code.claude.com/docs/en/setup#install-with-linux-package-managers)), with its subagents (the `prep`, `reviewer`, `scanner` and `verifier` agents in `.claude/agents/`) and its hooks (`tools/claude_*_hook.py`, configured in `.claude/settings.json`), as the [agent setup README](../../agents/README.md) lists them.
-- **The Anthropic account** that Claude Code signs in with, whose usage windows the pacing is built on (`CLAUDE.md`, "Pacing and usage"; `tools/claude_usage.py`). It is on Anthropic's **Ultra** plan, a consumer plan, at $200 a month, with its model-improvement (data-use) setting off, checked at each quarterly review: the recorded configuration of the [security policy](../../security/policy.md#decisions)'s decision 1, answered A by the operator on 2027-01-01. The price is still owed to the design's cost table and the overview's monthly total, an open item below.
+- **The Anthropic account** that Claude Code signs in with, whose usage windows the pacing is built on (`CLAUDE.md`, "Pacing and usage"; `tools/claude_usage.py`). It is on Anthropic's **Ultra** plan, a consumer plan, at $200 a month, with its model-improvement (data-use) setting off, checked at each quarterly review: the recorded configuration of the [security policy](../../security/policy.md#decisions)'s decision 1, answered A by the operator on 2027-01-01. The price is in the design's cost table and the overview's monthly total, in the development budget of [ADR 1072](https://github.com/russetleaf/russetleaf-docs/blob/main/docs/phase-1-russetleaf-dev/adr/1072-project-budgets.md), merged in [pull request #1174](https://github.com/russetleaf/russetleaf-docs/pull/1174) on 2027-01-01 ([improvement I1-249](../improvements.md#the-list), done).
 - **The Claude models** that Claude Code calls through Anthropic's API.
 - **In Phase 2:** the **Claude Code GitHub Action** in `russetleaf-llm-summarizer` and `russetleaf-gitops` ([Phase 2 plan](../../phase-2-ai-mlops/plan.md#step-11b-agent-workspace-and-guardrails), step 1.1b), and **Claude Haiku 5.5** on Amazon Bedrock as the summaries' main model, reached through AWS under AWS's terms ([Phase 2 design](../../phase-2-ai-mlops/design.md)).
 
@@ -106,11 +106,10 @@ Claude, Anthropic's coding agent and models, has built the project since Phase 1
 
 - A recorded exception gains a practical open-source replacement, or its terms change (for example, WPScan's free limit).
 - A switched tool falls behind: Opengrep stops tracking new language versions, Moto lacks an AWS feature the tests need, or Zensical stalls before Material for MkDocs' end of life.
-- For Claude: Anthropic's terms, its data-use policy or its usage limits change.
+- For Claude: Anthropic's terms, its data-use policy or its usage limits change (added 2027-01-01, pending the operator's confirmation).
 
 ## Open items
 
-- The Ultra plan's $200 a month is added to the design's cost table and the overview's monthly total by the budget restructure on the branch `agent/project-budgets` ([improvement I1-249](../improvements.md#the-list)); the plan and its setting are recorded above.
 - Whether an open-source harness (Aider, OpenCode or OpenHands, under [The Claude exception](#the-claude-exception)) run against a hosted model is a practical replacement for Claude Code, which would meet the first trigger under [When to revisit](#when-to-revisit), is for the operator to decide; this ADR does not judge it.
 - Phase 1 step 0.2: confirm the S3 offload plugin works against Moto's S3 endpoint (it replaces the LocalStack-or-MinIO choice).
 - Phase 1 step 5.1: Opengrep in CI, with the project's rules and any outside rule set whose license allows it.
