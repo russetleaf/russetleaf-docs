@@ -139,7 +139,7 @@ The OUs follow the Security Reference Architecture (SRA): its Security OU holds 
 
 ### Cost
 
-Accounts, SCPs, RCPs, declarative policies, Identity Center, tag policies and Access Analyzer's external-access findings are free. **Security Hub, Config and KMS** add roughly **$5–15/month**, depending mostly on how many resources Config records (it records every supported type, and daily recording of the demo stack's high-churn types keeps their churn in check). With `rl-onprem-cp03`'s electricity ([ADR 1020](adr/1020-three-node-ha-onprem-cluster.md)), the GitHub Team plan, the three Google Workspace licenses and the domain's renewal, the whole always-on cost is about **$38–59/month** (the security services are included in it, not added on top; see [On-premises component mapping and costs](#on-premises-component-mapping-and-costs)). With Phase 3's always-on edge (~$1) and about 20 demo hours a month (~$14), the total is about **$53–74/month**, so the demo hours are what keep it under the project's **$85 ceiling** across all suppliers ([ADR 3006](../phase-3-aws-russetleaf-dev/adr/3006-on-demand-demo-stack.md)'s Update of 2026-12-29).
+Accounts, SCPs, RCPs, declarative policies, Identity Center, tag policies and Access Analyzer's external-access findings are free. **Security Hub, Config and KMS** add roughly **$5–15/month**, depending mostly on how many resources Config records (it records every supported type, and daily recording of the demo stack's high-churn types keeps their churn in check). With `rl-onprem-cp03`'s electricity ([ADR 1020](adr/1020-three-node-ha-onprem-cluster.md)), the GitHub Team plan, the three Google Workspace licenses and the domain's renewal, the whole always-on cost is about **$38–59/month** (the security services are included in it, not added on top; see [On-premises component mapping and costs](#on-premises-component-mapping-and-costs)). With Phase 3's always-on edge (~$3–5) and about 20 demo hours a month (~$18), the operating total is about **$59–82/month**, so the demo hours are what keep it under the **operating budget's $85 ceiling** during the build; the build's tools are in the separate development budget ([ADR 1072](adr/1072-project-budgets.md); [Budgets](#budgets)).
 
 ## Security foundations
 
@@ -1324,7 +1324,7 @@ spec:
 
 ### On-premises component mapping and costs
 
-The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.russetleaf.dev column shows the Phase 3 equivalent of each component for comparison.
+The cost column is what russetleaf.dev costs to run 24/7 in Phase 1, all of it in the operating budget ([ADR 1072](adr/1072-project-budgets.md)). The aws.russetleaf.dev column shows the Phase 3 equivalent of each component for comparison. The build's tools are in the development budget, in the [Budgets](#budgets) table below.
 
 | Component | russetleaf.dev (on-premises, 24/7) | aws.russetleaf.dev (AWS, Phase 3) | Est. monthly cost (USD) |
 |---|---|---|---|
@@ -1359,6 +1359,25 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | AWS security services (SRA) | Security Hub, Config, KMS keys (organization-wide; GuardDuty and CloudTrail above) | Same organization | ~$5–15 |
 | Disaster recovery copies | Backup account: Object Lock buckets in `us-west-2`, replication, daily repo mirrors | Same (shared) | <$1 |
 | **Total (24/7)** | | | **~$38–$59 / month** |
+
+### Budgets
+
+The project has two budgets, each with its own ceiling ([ADR 1072](adr/1072-project-budgets.md)): the **operating budget**, for what keeps the delivered systems running, and the **development budget**, for what exists because the build steps are being done. A decision that adds a recurring cost names its budget. Monthly figures, before tax, with 20 demo hours:
+
+| Line | Budget | During the build | After the build |
+|---|---|---|---|
+| Phase 1 always on (the table above) | Operating | ~$38–59 | ~$38–59 |
+| Phase 3's always-on edge ([Phase 3 design](../phase-3-aws-russetleaf-dev/design.md#always-on-cost-for-awsrussetleafdev)) | Operating | ~$3–5 | ~$3–5 |
+| Phase 3's demo hours (20 at ~$0.90) | Operating | ~$18 | ~$18 |
+| Claude Pro, for maintenance and improvements | Operating | $0 | $20 |
+| OpenAI ChatGPT Plus for `rl-verify` ([`rl-verify` spec](../specs/phase-1/rl-verify.md#decisions), decision 5) | Operating after the build | $0 | $20 |
+| **Operating total** (ceiling $85 during the build, $130 after it) | | **~$59–82** | **~$99–122** |
+| Claude Ultra, the coding agents' plan while it is sized for the build | Development | $200 | $0 |
+| OpenAI ChatGPT Plus for `rl-verify`, within the $40 line for AI suppliers | Development during the build | $20 | $0 |
+| **Development total** (ceiling $240) | | **$220** | **$0** |
+| **Project total** | | **~$279–302** | **~$99–122** |
+
+The development budget is reviewed at each phase's closing step and closes with the last planned phase, when Claude Ultra moves down to Claude Pro and `rl-verify`'s ChatGPT Plus moves to the operating budget ([ADR 1072](adr/1072-project-budgets.md), decision 5). One-time purchases are decided in their own money brief, outside both ceilings.
 
 ## Engineering practices
 

@@ -80,7 +80,7 @@ High availability (HA) means a site keeps working when a single component (a nod
 - **A paid AWS Support plan** (Business Support+, about $200 a month for seven accounts): faster answers from AWS after the management account is lost, without a promise that the quota or the recovery itself is faster; rejected for its cost (above).
 - **A standby AWS Organization**, kept empty with its quota already raised: improvement I1-26 in the [improvements list](../improvements.md), deferred to Phase 3.
 - **Building HA on premises now:** needs a third node, more memory and replicated storage; not affordable with the current hardware, and recovery from Git plus backups is adequate for a small site with no paying users.
-- **Running aws.russetleaf.dev always-on with full HA:** about $586–748/month, far over the project's $85/month ceiling across all suppliers.
+- **Running aws.russetleaf.dev always-on with full HA:** about $586–748/month, far over the operating budget's $85/month ceiling during the build ([ADR 1072](1072-project-budgets.md)).
 - ~~**Removing the demo cut (three NAT Gateways) during demos:** adds cost for every demo hour, for resilience that a demo rarely needs; documented as "production would use three" instead.~~ Chosen on 2026-12-29 (Update above).
 
 ## Consequences
