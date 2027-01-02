@@ -336,3 +336,5 @@ ROCm(?:'s)?
 SSM(?:'s)?
 kubesec
 Astra
+[Cc]odex(?:'s)?
+Flatpak

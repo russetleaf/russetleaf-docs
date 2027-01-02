@@ -253,6 +253,22 @@ class Runs(RunCase):
         self.assertTrue(document['class']['production'])
         self.assertIn('/tools/', document['class']['reasons'][0])
 
+    def test_the_paths_list_comes_from_origin_main_not_the_merge_base(self):
+        """A branch started from an older main, whose list named nothing, is judged by the list
+        on origin/main as it stands now."""
+        repo, base, head = make_repo(self.folder, {'tools/x.py': 'x\n'}, {'tools/x.py': 'y\n'},
+                                     paths_list='/nothing/\n')
+        git = rl_verify_helpers.git
+        git(repo, 'switch', '-q', 'main')
+        (repo / '.github' / 'merge-gate-paths.txt').write_text('/tools/\n')
+        git(repo, 'commit', '-q', '--no-gpg-sign', '-am', 'tools on the list')
+        git(repo, 'update-ref', 'refs/remotes/origin/main', git(repo, 'rev-parse', 'HEAD'))
+        git(repo, 'switch', '-q', 'change')
+        self.assertEqual(git(repo, 'merge-base', 'origin/main', head), base)
+        code, document, _ = self.main(['--base', base, '--head', head, '--clone', str(repo)])
+        self.assertTrue(document['class']['production'])
+        self.assertIn('/tools/', document['class']['reasons'][0])
+
     def test_no_origin_main_is_production(self):
         repo, base, head = make_repo(self.folder, {'docs/a.md': 'a\n'}, {'docs/a.md': 'b\n'},
                                      main=False)

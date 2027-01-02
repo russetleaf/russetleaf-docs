@@ -3,8 +3,8 @@
 
 Production is the merge gate's own definition (merge-gate decision 6, option A), so the two can
 never disagree: a changed path, or a rename's old path, matching the repository's
-`.github/merge-gate-paths.txt` read from `origin/main`, or the head's merge base with it, never
-the caller's `--base` (engine.list_ref; `git show <commit>:<file>`), with
+`.github/merge-gate-paths.txt` read always at `origin/main`, never at the caller's `--base` or
+the head's merge base (engine.list_ref; `git show <commit>:<file>`), with
 `tools/check_merge_gate.py`'s matcher, or a filled Change section in the pull request's body by
 `change_section_filled()` of `tools/claude_guard_hook.py`, which the gate imports too. A missing
 or unreadable list fails closed: the change is classed production.

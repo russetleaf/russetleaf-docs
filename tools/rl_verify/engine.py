@@ -2,11 +2,12 @@
 """One run of `rl-verify`: from the change to the validated findings document.
 
 The steps (the spec's "The shape"): check the clone against the policy's repository list; read
-the change; classify it, with the merge gate's paths list read from `origin/main` (for a
-`--base`/`--head` change, from the merge base of the head with `origin/main`), never from the
-caller's `--base`, so a caller cannot choose an older list; decide from the tier whether it
-runs; scan the diff and the pull request body for secrets; build the prompt; call the main
-provider's adapter, then the fallback order when it fails; validate the answer; write the document; hand its ledger record to the ledger.
+the change; classify it, with the merge gate's paths list read always at `origin/main`, never
+at the caller's `--base` or the head's merge base, so neither a caller nor a branch started from
+an older `main` can choose an older list; decide from the tier whether it runs; scan the diff
+and the pull request body for secrets; build the prompt; call the main provider's adapter, then
+the fallback order when it fails; validate the answer; write the document; hand its ledger
+record to the ledger.
 
 The outcomes:
   - `skipped-by-policy`: the tier skips the class; `skip_reason` is the rule that matched;
@@ -48,7 +49,6 @@ FALLBACK_SAME_FAMILY = "Fallback run, writer's family (Claude)"
 UNCONFIRMED = ('The provider did not name the pinned model as the one that answered: each '
                'finding is handled as an ungrounded one is, listed and never acted on alone.')
 MAIN = 'origin/main'
-SHA = re.compile(r'[0-9a-f]{40}')
 URL = re.compile(r'^https?://\S+$')
 REPO_LINE = re.compile(r'^[^\s:]+:[1-9][0-9]*(?:-[1-9][0-9]*)?$')
 
@@ -92,14 +92,13 @@ def findings_from(answer):
             for number, item in enumerate(answer['findings'], start=1)]
 
 
-def list_ref(clone, change):
+def list_ref(clone):
     """Return (commit, None) for the merge gate's paths list, or (None, reason).
 
-    `origin/main`, or for a head commit its merge base with `origin/main`, as the merge gate
-    reads the list from the pull request's base branch; never the caller's `--base`."""
+    Always the commit of `origin/main`, as the merge gate reads the list from the pull
+    request's base branch as it stands; never the caller's `--base`, and never the head's merge
+    base with `origin/main`, which for a branch started long ago is an older list."""
     try:
-        if SHA.fullmatch(change.head):
-            return changes.git(clone, 'merge-base', MAIN, change.head).strip(), None
         return changes.git(clone, 'rev-parse', '--verify', f'{MAIN}^{{commit}}').strip(), None
     except changes.ChangeError as error:
         return None, f'{MAIN} could not be read for the paths list ({error})'
@@ -203,7 +202,7 @@ def run(clone, change, pol, repo, caller_class=None, prompts_dir=prompt.INSTALLE
     """Run one review and return (document, path written). Raises RunError before any call
     when the change or the class cannot be used."""
     started, run_id = now(), str(uuid.uuid4())
-    ref, patterns_error = list_ref(clone, change)
+    ref, patterns_error = list_ref(clone)
     patterns = None
     if ref is not None:
         patterns, patterns_error = classify.base_patterns(clone, ref)

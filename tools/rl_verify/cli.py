@@ -7,8 +7,8 @@ Usage:
   rl-verify --check-policy --docs-clone <dir>
 
   --base, --head  the change is `git diff <base>...<head>` in the clone, whose working tree must
-                  be clean. The merge gate's paths list is read from the merge base of the head
-                  with origin/main, never from --base.
+                  be clean. The merge gate's paths list is read at origin/main, never at --base
+                  or the head's merge base.
   --diff FILE     a unified diff instead; the document's `head` is the file's SHA-256, its
                   `base` the commit of origin/main, where the paths list is read from.
   --pr NUMBER     adds the pull request's body to the prompt as untrusted text, read with
