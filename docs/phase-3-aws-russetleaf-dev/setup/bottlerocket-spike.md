@@ -40,7 +40,7 @@ Have these ready:
     aws sso login --sso-session russetleaf
     ```
 
-    Expected: a browser opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). The terminal prints `Successfully logged into Start URL: https://russetleaf.awsapps.com/start`.
+    Expected: a browser opens the AWS access portal, `https://russetleaf.awsapps.com/start`, which asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (and its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button). The terminal prints `Successfully logged into Start URL: https://russetleaf.awsapps.com/start`.
 
 2. **Check the account, the branch, the quota, the Bottlerocket release, that nothing is left from an earlier run, and Bitwarden:**
 
