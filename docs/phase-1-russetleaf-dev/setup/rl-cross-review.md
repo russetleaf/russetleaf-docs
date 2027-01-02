@@ -38,7 +38,7 @@ env | grep -E '^(CODEX_API_KEY|OPENAI_API_KEY|CODEX_HOME)=' | cut -d= -f1 | grep
 echo "rl-cross-review key items: $(secret-tool search --all service rl-cross-review kind openai-api-key 2>&1 >/dev/null | grep -c '^attribute\.kind = openai-api-key$')"
 ```
 
-Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No such file or directory`, `ls: cannot access '/home/<user>/.local/share/rl-cross-review/codex': No such file or directory`, `no ~/.local/bin/codex`, `ls: cannot access '/usr/local/bin/codex': No such file or directory`, the line `/home/<user>/.local/bin`, `Secret Service: running`, `/usr/bin/bwrap`, `cosign: installed`, `no Codex variables set`, and `rl-cross-review key items: 0`. The last line discards `secret-tool`'s standard output, where an item's label and its `secret = ` line are printed, and counts only the `attribute.kind` lines, which `secret-tool` prints on standard error (its source, [`secret-tool.c` at 0.21.4](https://raw.githubusercontent.com/GNOME/libsecret/0.21.4/tool/secret-tool.c)).
+Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No such file or directory`, `ls: cannot access '/home/<user>/.local/share/rl-cross-review/codex': No such file or directory`, `no ~/.local/bin/codex`, `ls: cannot access '/usr/local/bin/codex': No such file or directory`, the line `/home/<user>/.local/bin`, `Secret Service: running`, `/usr/bin/bwrap`, `cosign: installed`, `no Codex variables set`, and `rl-cross-review key items: 0`. The last line discards `secret-tool`'s standard output, where an item's label and its `secret =` line are printed, and counts only the `attribute.kind` lines, which `secret-tool` prints on standard error (its source, [`secret-tool.c` at 0.21.4](https://raw.githubusercontent.com/GNOME/libsecret/0.21.4/tool/secret-tool.c)).
 
 - **If `rl-cross-review key items:` is above 0,** stop: a key is already stored, and Step 20 would replace it without notice ("If the attributes match an already existing item, it will be updated instead of creating a new item.", [`secret-tool` manual page](https://manpages.ubuntu.com/manpages/noble/man1/secret-tool.1.html)). Report it before going on.
 
@@ -267,6 +267,24 @@ ls "${d}"
 Expected: `Verified OK`, then a list that includes `verified` beside `codex-x86_64-unknown-linux-musl`. Keep the terminal open: the next block uses its `d` and `a`.
 
 - **If `cosign` prints an error instead of `Verified OK`** (such as `none of the expected identities matched what was in the certificate`, or `error verifying bundle`), the list has no `verified`. Stop and report the error, and do not run the next block: the download, the bundle or OpenAI's signing workflow differs from what this guide pins. Remove the download with `rm -rf "${d}"`.
+- **If it reports `cosign: command not found`,** nothing is installed. Run the setup script again, which installs `cosign`. First check that the `russetleaf-docs` clone is on `main` and current:
+
+    ```bash
+    cd ~/GitHub/russetleaf-docs
+    git branch --show-current
+    git pull --ff-only
+    ```
+
+    Expected: `main`, then `Already up to date.` or a list of updated files. If the branch is not `main`, stop and report it: another session may have work in progress in the clone.
+
+    Then run the script, in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    ~/GitHub/russetleaf-docs/scripts/workstation/setup-ubuntu.sh
+    ```
+
+    Expected: the script ends with no line starting `ERROR`, its last section is `Done` with `The workstation is set up.`, and the prompt returns. Then open a new terminal, check with `command -v cosign` that it prints a path, and repeat this step from the start.
+- **Screen may differ:** if `curl` reports `404`, the asset name has changed; check the [release page](https://github.com/openai/codex/releases/tag/rust-v0.180.0)'s **Assets** and stop.
 
 Then install the verified binary root-owned, in a block of its own, in the same terminal; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`. The `test` installs nothing unless the check above passed:
 
@@ -287,24 +305,6 @@ test -e ~/.codex && echo "~/.codex PRESENT" || echo "no ~/.codex"
 ```
 
 Expected: `root:root 755 /usr/local/bin/codex`, then `/usr/local/bin/codex`, then `codex-cli 0.180.0`, then `no ~/.codex` or `~/.codex PRESENT`. If `command -v codex` prints another path, another `codex` earlier on the `PATH` would run in the steps below in place of the verified one: stop and report it. `codex --version` runs without `CODEX_HOME` set, so it may create the default `~/.codex`; the line records which, for Step 23's check. It holds no sign-in, since Codex is never signed in.
-- **If it reports `cosign: command not found`,** nothing is installed. Run the setup script again, which installs `cosign`. First check that the `russetleaf-docs` clone is on `main` and current:
-
-    ```bash
-    cd ~/GitHub/russetleaf-docs
-    git branch --show-current
-    git pull --ff-only
-    ```
-
-    Expected: `main`, then `Already up to date.` or a list of updated files. If the branch is not `main`, stop and report it: another session may have work in progress in the clone.
-
-    Then run the script, in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`:
-
-    ```bash
-    ~/GitHub/russetleaf-docs/scripts/workstation/setup-ubuntu.sh
-    ```
-
-    Expected: the script ends with no line starting `ERROR`, its last section is `Done` with `The workstation is set up.`, and the prompt returns. Then open a new terminal, check with `command -v cosign` that it prints a path, and repeat this step from the start.
-- **Screen may differ:** if `curl` reports `404`, the asset name has changed; check the [release page](https://github.com/openai/codex/releases/tag/rust-v0.180.0)'s **Assets** and stop.
 
 **Step 22. Create the Codex home, with no stored sign-in.**
 
