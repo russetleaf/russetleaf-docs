@@ -13,7 +13,9 @@ set -Eeuo pipefail
 # Claude Code (from Anthropic's repository), mise and direnv with their shell hooks, the Bitwarden CLI and
 # desktop app, the GitHub CLI (with mise, and root-owned at /usr/bin/gh from GitHub's
 # repository), the workstation account rl-operator that holds the operator's gh
-# sign-in, Opengrep, the Python tools installed with uv, and
+# sign-in, bubblewrap with Ubuntu's AppArmor profile bwrap-userns-restrict loaded
+# (for rl-cross-review's confinement and Codex's sandbox), Opengrep, cosign (to check the
+# Codex CLI's Sigstore bundle), the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
 # reminders kept in reminders/ with rl-first-working-day, the check the budget-review
@@ -49,6 +51,7 @@ function init_script() {
     ufw dconf-cli
     clamav clamav-daemon clamdscan libnotify-bin wl-clipboard
     libsecret-tools python3-cryptography
+    bubblewrap apparmor-profiles apparmor-utils
   )
   readonly DOCKER_PACKAGES=(
     docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
@@ -63,6 +66,18 @@ function init_script() {
   # Pinned to a tested release; mise's aqua registry installs the 2.x release
   # files since 2026-12-28 (improvement I1-9, done)
   readonly OPENGREP_VERSION="2.2.0"
+  # cosign checks the Codex CLI's Sigstore bundle before it is installed (rl-cross-review spec,
+  # decision 17, answered C); the same version russetleaf-gitops pins in its .mise.toml.
+  # mise's aqua registry installs it and verifies the release's checksum.
+  readonly COSIGN_VERSION="3.1.7"
+  # Ubuntu's AppArmor profile for bubblewrap, from the apparmor-profiles package, which lets
+  # /usr/bin/bwrap create user namespaces while Ubuntu 24.04 restricts them for every other
+  # program (rl-cross-review spec, decision 18, answered A). The tests point the source at a test file.
+  readonly BWRAP_PROFILE_SOURCE="${RL_BWRAP_PROFILE_SOURCE:-/usr/share/apparmor/extra-profiles/bwrap-userns-restrict}"
+  readonly BWRAP_PROFILE="/etc/apparmor.d/bwrap-userns-restrict"
+  # AppArmor's kernel interface, absent where AppArmor is not running (as in the container
+  # fresh-ubuntu-test.sh uses); the tests point this at a test folder
+  readonly APPARMOR_FS="${RL_APPARMOR_FS:-/sys/kernel/security/apparmor}"
   # The primary-key fingerprints of the apt repositories' signing keys. A
   # downloaded key with any other fingerprint is removed, and the script stops.
   # Anthropic's, as published in its setup documentation (code.claude.com/docs/en/setup)
@@ -139,6 +154,7 @@ function init_script() {
   readonly ERR_UNSUPPORTED=69 # Not Ubuntu 24.04
   readonly ERR_CLAMD=70       # clamd.conf names no local socket
   readonly ERR_GH_PATH=71     # gh's package lacks /usr/bin/gh, or it is not root-owned or others can write to it
+  readonly ERR_NO_PROFILE=72  # The apparmor-profiles package has no bwrap-userns-restrict profile
   readonly ERR_CLAMAV_DB=75   # freshclam did not download the signatures in time
   readonly ERR_ROOT=77        # Run as root, or no home folder in the password database
   readonly ERR_CONFLICT=78    # Docker snap or conflicting packages installed
@@ -194,7 +210,8 @@ Sets up an Ubuntu 24.04 workstation for RussetLeaf: base packages, the firewall
 (ufw), a locked screen-lock policy, Docker Engine, kind's file-watch limits, no copies of printed documents kept by CUPS, mise and
 direnv, the Bitwarden CLI (bw) and desktop app (snap), the GitHub CLI (gh, also
 root-owned at /usr/bin/gh), the account rl-operator for the operator's gh sign-in,
-Opengrep, and the Python tools (with uv).
+bubblewrap with Ubuntu's AppArmor profile for it, Opengrep, cosign,
+and the Python tools (with uv).
 Run it as a normal user; it uses sudo where needed. Safe to run again.
 
 Available options:
@@ -211,6 +228,7 @@ Exit codes:
   70   ClamAV's clamd.conf names no local socket
   71   The gh package does not install /usr/bin/gh, or it is not owned by root,
        or others can write to it
+  72   The apparmor-profiles package has no bwrap-userns-restrict profile
   75   freshclam did not download ClamAV's signatures in time
   77   Run as root, or as a user with no home folder in the password database
   78   The Docker snap or a conflicting package is installed
@@ -663,6 +681,44 @@ function create_operator_account() {
 function install_opengrep() {
   log_step "Opengrep ${OPENGREP_VERSION}"
   mise use --global "opengrep@${OPENGREP_VERSION}"
+}
+
+########################################
+# Install cosign (Sigstore's signature verifier) globally with mise, which verifies the
+# release's checksum, so the rl-cross-review setup guide can check the Codex CLI's Sigstore
+# bundle before installing it
+# Globals:
+#   COSIGN_VERSION (read)
+# Arguments:
+#   None
+########################################
+function install_cosign() {
+  log_step "cosign ${COSIGN_VERSION}"
+  mise use --global "aqua:sigstore/cosign@${COSIGN_VERSION}"
+}
+
+########################################
+# Install and load Ubuntu's AppArmor profile bwrap-userns-restrict, as OpenAI's Codex
+# sandboxing page gives for Ubuntu 24.04, so bubblewrap can create the user namespaces
+# that Codex's sandbox and rl-cross-review's confinement need without turning the restriction
+# (kernel.apparmor_restrict_unprivileged_userns) off for every other program. Where
+# AppArmor is not running, the profile is installed but not loaded, with a warning.
+# Globals:
+#   APPARMOR_FS, BWRAP_PROFILE_SOURCE, BWRAP_PROFILE, ERR_NO_PROFILE (read)
+# Arguments:
+#   None
+########################################
+function load_bwrap_apparmor_profile() {
+  log_step "AppArmor profile for bubblewrap (bwrap-userns-restrict)"
+  if [[ ! -f "${BWRAP_PROFILE_SOURCE}" ]]; then
+    die "${ERR_NO_PROFILE}" "${BWRAP_PROFILE_SOURCE} not found; the apparmor-profiles package should install it"
+  fi
+  sudo install -m 0644 "${BWRAP_PROFILE_SOURCE}" "${BWRAP_PROFILE}"
+  if [[ ! -d "${APPARMOR_FS}" ]]; then
+    log_warn "AppArmor is not running (no ${APPARMOR_FS}): ${BWRAP_PROFILE} installed, not loaded"
+    return 0
+  fi
+  sudo apparmor_parser -r "${BWRAP_PROFILE}"
 }
 
 ########################################
@@ -1143,6 +1199,7 @@ function main() {
 
   preflight
   install_base_packages
+  load_bwrap_apparmor_profile
   set_firewall
   set_screen_lock
   set_power_no_idle_suspend
@@ -1161,6 +1218,7 @@ function main() {
   install_github_cli_system
   create_operator_account
   install_opengrep
+  install_cosign
   install_vale
   install_python_tools
   install_update_timers

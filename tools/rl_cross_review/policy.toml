@@ -1,0 +1,91 @@
+# This program is licensed under the terms of the GNU General Public License v3.0.
+#
+# The rl-cross-review scope policy (docs/specs/phase-1/rl-cross-review.md, "The scope policy").
+#
+# This is the source copy. rl-cross-review reads only the installed copy,
+# ~/.local/lib/rl-cross-review/policy.toml, which scripts/workstation/setup-ubuntu.sh installs
+# read-only (decision 12, answered B): a change here takes effect after it merges and the setup
+# script runs again. /tools/ is on this repository's merge-gate list, so a change of tier,
+# provider, fallback or model is a production change the operator approves.
+
+# Decision 7, answered A: the standard tier (production changes, code, specs and procedures;
+# documentation prose skipped).
+tier = "standard"
+
+# Decision 4, answered A: the four public repositories only. russetleaf-llm-summarizer joins
+# when Phase 2 step 1.1 makes it public; a run in any other clone is refused.
+owner = "russetleaf"
+repositories = [
+  "russetleaf-docs",
+  "russetleaf-gitops",
+  "russetleaf-infra",
+  "russetleaf-wordpress",
+]
+
+# The OpenAI terms decision, answered B on 2027-01-01 (it replaces decision 5's answer C): Codex on
+# the OpenAI API, with the key of a project used only by rl-cross-review, under the project's
+# monthly hard spend limit. The fallback order is the provider evaluation's decision 4, answered
+# B: the open-weight adapter first, then Claude (no Claude adapter is built yet), then review by
+# hand.
+provider = "codex"
+fallback = ["local"]
+
+[providers.codex]
+adapter = "codex"
+vendor = "openai"
+# Decision 14, answered A on 2027-01-01: GPT-6.2 Sol, the model the spec's figures rest on. A
+# run counts as this model only when Codex's own output names it (decision 15, answered A).
+model = "gpt-6.2-sol"
+model_family = "openai"
+# Empty until the OpenAI API passes the AI provider evaluation procedure (the spec's Tasks):
+# until then every run is refused.
+evaluation = ""
+# The project key, read from the GNOME keyring item "OpenAI rl-cross-review - api key" by these
+# attributes (decision 3, answered A) and set as CODEX_API_KEY for the one Codex run only.
+key_attributes = ["service", "rl-cross-review", "kind", "openai-api-key"]
+# The API's Standard prices for gpt-6.2-sol, in dollars per million tokens, read on 2027-01-01
+# from developers.openai.com/api/docs/pricing: the cost of each run is computed from its tokens.
+prices = { input = 2.00, cached_input = 0.10, output = 10.00 }
+# A Codex home used only by rl-cross-review, so no other Codex configuration or sign-in on the
+# workstation is read; it must hold no plaintext auth.json.
+codex_home = "~/.local/share/rl-cross-review/codex"
+# Decision 20, answered A on 2027-01-01: the only Codex binary the adapter runs, installed
+# root-owned (mode 0755) by the setup guide's Step 18 after its signature check; the adapter
+# refuses any other path, or a binary not owned by root or writable by its group or others.
+codex_bin = "/usr/local/bin/codex"
+# Decision 13, answered A on 2027-01-01: codex exec runs inside the bubblewrap confinement
+# (tools/rl_cross_review/confine.py). Empty until the confinement's check (RealCodexConfinement, run
+# with RL_CROSS_REVIEW_REQUIRE_BWRAP=1 once the AppArmor profile of decision 18 is loaded) passes on
+# the workstation and is recorded in the spec: until then the codex adapter refuses to run. Set
+# it to where the result is recorded.
+read_reach_checked = ""
+timeout_seconds = 900
+
+# The HTTP adapter's direct engine against the same API and key (decision 5's option A, which the
+# OpenAI terms decision's B carries): configured for the pilot's comparison of the engines, and
+# not in the fallback order, which stays the provider evaluation's decision 4.
+[providers.openai-direct]
+adapter = "http"
+vendor = "openai"
+model = "gpt-6.2-sol"
+model_family = "openai"
+evaluation = ""
+base_url = "https://api.openai.com/v1"
+key_attributes = ["service", "rl-cross-review", "kind", "openai-api-key"]
+prices = { input = 2.00, cached_input = 0.10, output = 10.00 }
+max_diff_bytes = 60000
+timeout_seconds = 600
+
+[providers.local]
+adapter = "http"
+vendor = "local"
+# Decision 6, answered A: the local open-weight model server, used only by rl-cross-review. The server
+# and the model are chosen through the AI provider evaluation procedure; until then this
+# fallback is passed over with a notice.
+model = ""
+model_family = "open-weight"
+evaluation = ""
+base_url = "http://127.0.0.1:8080/v1"
+# A diff larger than this is split file by file, one call per file.
+max_diff_bytes = 60000
+timeout_seconds = 600
