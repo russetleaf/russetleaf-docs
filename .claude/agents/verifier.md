@@ -1,5 +1,5 @@
 ---
-name: verifier
+name: rl-agent-verifier
 description: Checks a procedure (click paths, on-screen labels, commands, settings) against the vendor's current documentation before it is handed to the operator. Read-only. Use for every procedure the operator is to follow, as AGENTS.md requires.
 tools: Read, Grep, Glob, WebFetch, WebSearch
 omitClaudeMd: true

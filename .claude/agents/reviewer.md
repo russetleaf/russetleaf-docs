@@ -1,5 +1,5 @@
 ---
-name: reviewer
+name: rl-agent-reviewer
 description: Reviews a branch or pull request made by an agent (a prep branch, a spec, a fix) before the operator sees it, against AGENTS.md, the project's standards and the step's spec, and runs the repository's checks. Read-only. Use on every prep branch and every agent-made pull request, as AGENTS.md requires.
 tools: Read, Grep, Glob, Bash
 ---

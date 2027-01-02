@@ -30,7 +30,7 @@ The rules that protect RussetLeaf's systems and the information in them, and who
 |---|---|---|
 | Owner and operator | The operator | Every system and account; approving changes, this policy, accepted risks and exceptions; all work on hardware and accounts |
 | Supervised AI assistant | Claude, through Claude Code | Writing code and documents as the operator directs, within Claude Code's permission settings; never holding secrets or signing in to accounts ([ADR 2004](../phase-2-ai-mlops/adr/2004-agentic-ai-delivery.md)) |
-| Subagents | The `verifier` and `prep` agents | Checking procedures against vendors' documentation; preparing work in an isolated worktree for review ([`AGENTS.md`](https://github.com/russetleaf/russetleaf-docs/blob/main/AGENTS.md)) |
+| Subagents | The `rl-agent-verifier` and `rl-agent-prep` agents | Checking procedures against vendors' documentation; preparing work in an isolated worktree for review ([`AGENTS.md`](https://github.com/russetleaf/russetleaf-docs/blob/main/AGENTS.md)) |
 
 With one operator, no second person approves changes; the compensating controls are in [ADR 1063](../phase-1-russetleaf-dev/adr/1063-change-management.md).
 

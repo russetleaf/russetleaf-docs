@@ -36,7 +36,7 @@ check", "Writing each step"); checked on every reply:
   hand-back absorbed while a turn runs counts too, though it is recorded only as a
   queue-operation entry or a queued_command attachment (2026-12-30: two agents read as running
   for days without it); never an agent's
-  message while it works. Left out of the count: scanner runs (by the agent's type) and
+  message while it works. Left out of the count: scanner runs (by the agent's type, rl-agent-scanner) and
   watchers, merge waits and CI waits, by a launch description that starts with "Watch",
   "Wait", "Merge watch", "Merge wait", "CI watch" or "CI wait", in any form ("Watching",
   "Waits"); the same words elsewhere in a description ("Push and merge waiting branches")
@@ -620,7 +620,7 @@ AGENT_SUMMARY = re.compile(r'Task (a\w+) \(type: local_agent\) \(status: (\w+)\)
 AGENT_RESUMED = re.compile(r'"resumedAgentId":\s*"(\w+)"')
 AGENT_KEYS = ('agentId', 'task-notification', 'stopped task', 'resumedAgentId', 'agent-message',
               'local_agent', 'subagent_type')
-NOT_SUBSTANTIVE_TYPES = {'scanner'}
+NOT_SUBSTANTIVE_TYPES = {'rl-agent-scanner'}
 NOT_SUBSTANTIVE = re.compile(r'\s*(?:(?:merge|ci)\s+)?(?:watch(?:er|es|ing)?|wait(?:s|ing)?)\b',
                              re.IGNORECASE)
 
