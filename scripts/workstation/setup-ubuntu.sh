@@ -14,8 +14,8 @@ set -Eeuo pipefail
 # desktop app, the GitHub CLI (with mise, and root-owned at /usr/bin/gh from GitHub's
 # repository), the workstation account rl-operator that holds the operator's gh
 # sign-in, bubblewrap with Ubuntu's AppArmor profile bwrap-userns-restrict loaded
-# (for rl-verify's confinement and Codex's sandbox), xdg-dbus-proxy (which filters the
-# session bus rl-verify's confinement reaches), Opengrep, cosign (to check the
+# (for rl-cross-review's confinement and Codex's sandbox), xdg-dbus-proxy (which filters the
+# session bus rl-cross-review's confinement reaches), Opengrep, cosign (to check the
 # Codex CLI's Sigstore bundle), the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
@@ -66,13 +66,13 @@ function init_script() {
   # Pinned to a tested release; mise's aqua registry installs the 2.x release
   # files since 2026-12-28 (improvement I1-9, done)
   readonly OPENGREP_VERSION="2.2.0"
-  # cosign checks the Codex CLI's Sigstore bundle before it is installed (rl-verify spec,
+  # cosign checks the Codex CLI's Sigstore bundle before it is installed (rl-cross-review spec,
   # decision 17, answered C); the same version russetleaf-gitops pins in its .mise.toml.
   # mise's aqua registry installs it and verifies the release's checksum.
   readonly COSIGN_VERSION="3.1.7"
   # Ubuntu's AppArmor profile for bubblewrap, from the apparmor-profiles package, which lets
   # /usr/bin/bwrap create user namespaces while Ubuntu 24.04 restricts them for every other
-  # program (rl-verify spec, decision 18, answered A). The tests point the source at a test file.
+  # program (rl-cross-review spec, decision 18, answered A). The tests point the source at a test file.
   readonly BWRAP_PROFILE_SOURCE="${RL_BWRAP_PROFILE_SOURCE:-/usr/share/apparmor/extra-profiles/bwrap-userns-restrict}"
   readonly BWRAP_PROFILE="/etc/apparmor.d/bwrap-userns-restrict"
   # AppArmor's kernel interface, absent where AppArmor is not running (as in the container
@@ -683,7 +683,7 @@ function install_opengrep() {
 
 ########################################
 # Install cosign (Sigstore's signature verifier) globally with mise, which verifies the
-# release's checksum, so the rl-verify setup guide can check the Codex CLI's Sigstore
+# release's checksum, so the rl-cross-review setup guide can check the Codex CLI's Sigstore
 # bundle before installing it
 # Globals:
 #   COSIGN_VERSION (read)
@@ -698,7 +698,7 @@ function install_cosign() {
 ########################################
 # Install and load Ubuntu's AppArmor profile bwrap-userns-restrict, as OpenAI's Codex
 # sandboxing page gives for Ubuntu 24.04, so bubblewrap can create the user namespaces
-# that Codex's sandbox and rl-verify's confinement need without turning the restriction
+# that Codex's sandbox and rl-cross-review's confinement need without turning the restriction
 # (kernel.apparmor_restrict_unprivileged_userns) off for every other program. Where
 # AppArmor is not running, the profile is installed but not loaded, with a warning.
 # Globals:

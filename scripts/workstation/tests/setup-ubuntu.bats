@@ -660,7 +660,7 @@ exit 0'
   run ! grep -q 'apparmor_restrict_unprivileged_userns' "${BATS_TEST_TMPDIR}/sudo.log"
 }
 
-@test "xdg-dbus-proxy, which filters rl-verify's session bus, is installed from Ubuntu's archive" {
+@test "xdg-dbus-proxy, which filters rl-cross-review's session bus, is installed from Ubuntu's archive" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run
   run_isolated "${SETUP}"

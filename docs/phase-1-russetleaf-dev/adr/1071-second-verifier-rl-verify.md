@@ -3,7 +3,9 @@
 - **Status:** Accepted
 - **Date:** 2027-01-01
 - **Applies to:** both
-- **Phase:** 1 (outside a plan step: the [`rl-verify` spec](../../specs/phase-1/rl-verify.md), decisions 1 to 12, answered by the operator on 2027-01-01). It runs in the four public repositories, which serve both sites; a later phase's repository joins when it is public.
+- **Phase:** 1 (outside a plan step: the [`rl-verify` spec](../../specs/phase-1/rl-cross-review.md), decisions 1 to 12, answered by the operator on 2027-01-01). It runs in the four public repositories, which serve both sites; a later phase's repository joins when it is public.
+
+> **Update ([decision log](../plan.md#decision-log), 2027-01-01, the agent naming rule):** `rl-verify` is renamed **`rl-cross-review`**, a name that says what the tool is for and keeps it apart from the Claude `verifier` agent, under the operator's answer B to the agent naming brief: the defined agents take the prefix `rl-agent-`, and a tool the operator also runs is `rl-<purpose>`. The command and its installed copy, `tools/rl_cross_review/`, the findings form `rl-cross-review/v1`, the spec, the setup guide and the runbook, the account `russetleaf-cross-review-openai@russetleaf.dev` and the Bitwarden and keyring items (`OpenAI rl-cross-review - login`) follow; nothing under the old name had been installed or created. This ADR keeps its number and file name, and the text below keeps the name under which it was decided.
 
 ## Context
 
@@ -59,7 +61,7 @@ The operator's answers of 2027-01-01 to the spec's decisions 1 to 12:
 
 ## Open items
 
-- The follow-up brief of the spec's decision 15, if the test run finds nothing that names the model that answered: how Codex runs conform to NIST SP 800-53 AU-3's "Source of the event" ([`rl-verify` spec](../../specs/phase-1/rl-verify.md#decisions-13-to-18); decisions 13 to 18 were answered on 2027-01-01).
+- The follow-up brief of the spec's decision 15, if the test run finds nothing that names the model that answered: how Codex runs conform to NIST SP 800-53 AU-3's "Source of the event" ([`rl-verify` spec](../../specs/phase-1/rl-cross-review.md#decisions-13-to-18); decisions 13 to 18 were answered on 2027-01-01).
 - The confinement's check on the workstation (`RealCodexConfinement`, once the AppArmor profile of decision 18 is loaded), recorded in the spec and the policy's `read_reach_checked` before the `codex` adapter is used.
 - The ChatGPT Plus plan's record under the AI provider evaluation procedure, the test run of its token counts, and the pilot report (the spec's Tasks).
 

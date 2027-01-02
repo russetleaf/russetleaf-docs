@@ -416,7 +416,7 @@ Quotes verified 2026-12-30.
 
 ### Step 5.3: Documentation
 
-**Do:** add the aws.russetleaf.dev architecture diagram and the latest end-to-end verification record to the hub README; update the Phase 3 design wherever the build differed from it. Review the **development budget** at Phase 3's end ([ADR 1072](../phase-1-russetleaf-dev/adr/1072-project-budgets.md), decision 5): for each development cost (Claude Ultra, `rl-verify`'s ChatGPT Plus), whether a later planned phase still needs it, recorded in the decision log; if Phase 3 is the last planned phase, close the budget: Claude Ultra moves down to Claude Pro and ChatGPT Plus moves to the operating budget, and the operating ceiling becomes $130.
+**Do:** add the aws.russetleaf.dev architecture diagram and the latest end-to-end verification record to the hub README; update the Phase 3 design wherever the build differed from it. Review the **development budget** at Phase 3's end ([ADR 1072](../phase-1-russetleaf-dev/adr/1072-project-budgets.md), decision 5): for each development cost (Claude Ultra, `rl-cross-review`'s ChatGPT Plus), whether a later planned phase still needs it, recorded in the decision log; if Phase 3 is the last planned phase, close the budget: Claude Ultra moves down to Claude Pro and ChatGPT Plus moves to the operating budget, and the operating ceiling becomes $130.
 
 **Test:** the hub README explains both sites, with links to the verification record, reports and dashboards; the decision log has an entry for the development budget's review.
 
