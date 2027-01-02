@@ -32,7 +32,7 @@ A cost belongs to the **operating budget** if it would still be paid, at that am
 
 - **A new cost is classified by the decision that adds it,** and its decision-log row names its budget (`AGENTS.md`, "Recurring costs").
 - **A plan that serves both,** such as a plan sized for the build, is classified by the decision that adds it; the Claude plan's is decision 2 below.
-- **One-time purchases,** such as hardware, are decided in their own money brief and sit outside both monthly ceilings; they are recorded in the project's spending ledger, whose form and what of it is published are pending the operator (see Open items); a yearly charge, such as the domain's renewal, stays a recurring cost, shown monthly.
+- **One-time purchases,** such as hardware, are decided in their own money brief and sit outside both monthly ceilings; they are recorded in the project's private spending ledger and published only as one total per budget a month ([budget and spending](../../finance/index.md)); a yearly charge, such as the domain's renewal, stays a recurring cost, shown monthly.
 
 ### What belongs where
 
@@ -118,7 +118,7 @@ The monthly budget review starts now, against both budgets, on the **first worki
 ## Open items
 
 - **The Claude plan's usage credits:** decision 4's hard limit on Claude Ultra rests on its usage credits being off, which is the Claude Code evaluation's decision 2, pending the operator ([pull request #1164](https://github.com/russetleaf/russetleaf-docs/pull/1164)). Until it is answered, the development ceiling has no hard limit on that line beyond the monthly review.
-- **The spending ledger:** the history of what has been spent, the current month and the one-time purchases, with what of it is published, waits on the operator's answer to the brief on the ledger's publication; a later pull request adds it.
+- **The spending ledger (resolved 2027-01-01):** the operator answered the brief on the ledger's publication with B, monthly totals in public and the per-purchase ledger private ([decision log](../plan.md#decision-log), 2027-01-01). The ledger is a private Google Sheet, exported to the workstation, and `tools/finance_report.py` writes the public [spending](../../finance/spending.md) page from it ([budget and spending](../../finance/index.md); [spending ledger setup guide](../setup/spending-ledger.md)).
 
 ## References
 
