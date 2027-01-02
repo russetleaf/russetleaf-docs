@@ -93,6 +93,9 @@ nav:
       - Threat model: security/threat-model.md
       - Supplier register: security/suppliers.md
       - Cryptography inventory: security/cryptography.md
+  - Budget and spending:
+      - Budget and spending: finance/index.md
+      - Spending: finance/spending.md
   - Standards:
       - Agent setup: agents/README.md
       - Bash scripts: standards/bash.md
@@ -115,6 +118,7 @@ nav:
           - AWS management account: phase-1-russetleaf-dev/setup/aws-management-account.md
           - AWS Organization policy tests: phase-1-russetleaf-dev/setup/aws-policy-tests.md
           - Google Workspace on russetleaf.dev: phase-1-russetleaf-dev/setup/google-workspace.md
+          - Spending ledger: phase-1-russetleaf-dev/setup/spending-ledger.md
           - Two-factor sign-in for the project's accounts: phase-1-russetleaf-dev/setup/account-sign-in.md
           - GitHub organization: phase-1-russetleaf-dev/setup/github-organization.md
           - Agent push app and its key: phase-1-russetleaf-dev/setup/agent-push-app.md
