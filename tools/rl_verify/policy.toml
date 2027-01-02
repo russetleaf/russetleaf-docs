@@ -1,0 +1,62 @@
+# This program is licensed under the terms of the GNU General Public License v3.0.
+#
+# The rl-verify scope policy (docs/specs/phase-1/rl-verify.md, "The scope policy").
+#
+# This is the source copy. rl-verify reads only the installed copy,
+# ~/.local/lib/rl-verify/policy.toml, which scripts/workstation/setup-ubuntu.sh installs
+# read-only (decision 12, answered B): a change here takes effect after it merges and the setup
+# script runs again. /tools/ is on this repository's merge-gate list, so a change of tier,
+# provider, fallback or model is a production change the operator approves.
+
+# Decision 7, answered A: the standard tier (production changes, code, specs and procedures;
+# documentation prose skipped).
+tier = "standard"
+
+# Decision 4, answered A: the four public repositories only. russetleaf-llm-summarizer joins
+# when Phase 2 step 1.1 makes it public; a run in any other clone is refused.
+owner = "russetleaf"
+repositories = [
+  "russetleaf-docs",
+  "russetleaf-gitops",
+  "russetleaf-infra",
+  "russetleaf-wordpress",
+]
+
+# Decision 5, answered C: Codex on a ChatGPT Plus account used only by rl-verify. The fallback
+# order is the provider evaluation's decision 4, answered B: the open-weight adapter first, then
+# Claude (no Claude adapter is built yet), then review by hand.
+provider = "codex"
+fallback = ["local"]
+
+[providers.codex]
+adapter = "codex"
+vendor = "openai"
+# The model the spec names for the Plus plan (GPT-6.2 Sol); the pin is pending the operator.
+model = "gpt-6.2-sol"
+model_family = "openai"
+# Empty until the ChatGPT Plus plan passes the AI provider evaluation procedure (the spec's
+# Tasks): until then every run is refused.
+evaluation = ""
+# A Codex home used only by rl-verify, so its sign-in is kept apart from any other Codex
+# sign-in on the workstation; it must hold no plaintext auth.json.
+codex_home = "~/.local/share/rl-verify/codex"
+# Empty until the check of what the Codex read-only sandbox lets the model read is done and
+# recorded in the spec (the spec's Tasks), and the pending decision on how far those reads may
+# reach is answered: until then the codex adapter refuses to run. Set it to where the result is
+# recorded.
+read_reach_checked = ""
+timeout_seconds = 900
+
+[providers.local]
+adapter = "http"
+vendor = "local"
+# Decision 6, answered A: the local open-weight model server, used only by rl-verify. The server
+# and the model are chosen through the AI provider evaluation procedure; until then this
+# fallback is passed over with a notice.
+model = ""
+model_family = "open-weight"
+evaluation = ""
+base_url = "http://127.0.0.1:8080/v1"
+# A diff larger than this is split file by file, one call per file.
+max_diff_bytes = 60000
+timeout_seconds = 600
