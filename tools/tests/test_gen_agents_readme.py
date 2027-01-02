@@ -70,8 +70,9 @@ class Fixture:
         self.root = Path(folder)
         agents = self.root / '.claude' / 'agents'
         agents.mkdir(parents=True)
-        for name in ('rl-agent-verifier', 'rl-agent-prep'):
-            (agents / f'{name}.md').write_text(AGENT.format(name=name), encoding='utf-8')
+        for role in ('verifier', 'prep'):
+            (agents / f'{role}.md').write_text(AGENT.format(name=f'rl-agent-{role}'),
+                                               encoding='utf-8')
         (self.root / '.claude' / 'settings.json').write_text(json.dumps(SETTINGS),
                                                              encoding='utf-8')
         tools = self.root / 'tools'
@@ -155,7 +156,7 @@ class GenerateTest(unittest.TestCase):
 
     def test_check_fails_after_a_source_changes(self):
         self.fixture.run()
-        agent = self.fixture.root / '.claude' / 'agents' / 'rl-agent-prep.md'
+        agent = self.fixture.root / '.claude' / 'agents' / 'prep.md'
         agent.write_text(AGENT.format(name='rl-agent-prep').replace('Read, Bash', 'Read'),
                          encoding='utf-8')
         code, _, _ = self.fixture.run('--check')
