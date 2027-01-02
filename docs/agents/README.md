@@ -62,6 +62,16 @@ The four agents defined in `.claude/agents/` in `russetleaf-docs`, each named `r
 
 Claude Code's built-in `web-fetch` agent stands in for a missing web-fetch tool and only reads pages.
 
+## Keeping agent branches current
+
+Background agents' branches start with `agent/` (`AGENTS.md`, [naming standard](../standards/naming.md)), and each agent writes only its own branch: no agent merges `main` into, or otherwise writes, another agent's branch (brief 0a0r, answered C; decision log, 2027-01-02). An agent pull request that falls behind `main` is brought up to date this way:
+
+1. **Superseded pull requests are closed first,** by the operator.
+2. **Each merge batch handed to the operator names GitHub's Update branch click** for every pull request in that batch whose branch is behind `main`, and for no other: the merge form (the **Update branch** button itself, or **Update with merge commit** in its menu), never **Update with rebase**, since GitHub adds rebased commits without signature verification. GitHub makes the merge on its own servers, so no push is needed.
+3. **A pull request due to merge that conflicts with `main` is rebuilt,** by `rl-agent-prep` on a fresh branch of its own from `main`, and the old pull request is closed.
+
+When the clicks recur often enough to cost the operator real time, the question comes back as its own brief, with option B (widening `rl-agent-prep` to merge `origin/main` into finished agents' branches).
+
 ## Hooks
 
 Configured in `.claude/settings.json`; each module's docstring and its tests in `tools/tests/` describe exactly what it checks. In short: `tools/claude_guard_hook.py` enforces Git over SSH, the credential files, credential text on command lines and no merge of a production change; `tools/claude_open_items_hook.py` enforces the **Open items** section, the background count and pacing floor, the usage stop, a resume scheduled before a turn ends with nothing running, the hand-off copy and logging rules, the decision-brief form, the monthly budget review as the first open item from the month's first working day until the operator says it is done, and the listing of GitHub Actions runs waiting for a deployment approval (looked up with `rl-agent-gh` at most once per operator message); `tools/claude_usage.py` saves the usage figures, computes the even-flow pacing on the weekly limit (the budget per window, the measured exchange rate between the meters, the target line and the agent floor and ceiling) and the stops on readings, and shows them in the status bar; `tools/claude_presence.py`, which it imports, tells whether the operator is present, idle or away, from the working hours, the operator's "away", "away until HH:MM" and "back" commands and the idle time, and is the command those three run. The table is generated from `.claude/settings.json` and the first line of each module's docstring by `tools/gen_agents_readme.py`:
@@ -157,6 +167,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Every Bitwarden item is checked once it is saved | [Documentation style guide](../standards/documentation.md#setup-guides) | None |
 | Every password prompt is named exactly | [Documentation style guide](../standards/documentation.md#setup-guides) | None |
 | Fix related gaps in the same change | `AGENTS.md` | None |
+| Agent branches are kept current by the operator's Update branch clicks; no agent writes another agent's branch | This page ([Keeping agent branches current](#keeping-agent-branches-current)), `handoff` skill | None |
 | Never move Git off SSH with the security keys; never push outside the agent push credential's limits | `AGENTS.md` (Never) | `tools/claude_guard_hook.py`, the rulesets |
 | Lookups the agent can do are not handed over | `handoff` skill | None |
 | The monthly budget review comes first (from the month's first working day until the operator says it is done) | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/first_working_day.py` |
