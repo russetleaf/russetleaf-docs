@@ -45,10 +45,10 @@ The operator's answers of 2027-01-01 to the spec's decisions 1 to 12:
 
 ## Consequences
 
-- A second family reads the changes the tiers select, at a flat $20 a month while the pilot runs on the Plus plan, inside the AI provider evaluation's $40 monthly ceiling for AI suppliers; how the $20 sits under the project's $85 ceiling across all suppliers is pending the operator (the spec's decision 16).
+- A second family reads the changes the tiers select, at a flat $20 a month while the pilot runs on the Plus plan, inside the AI provider evaluation's $40 monthly ceiling for AI suppliers; the $20 is a development-budget cost within that budget's $240 ceiling during the build, moving to the operating budget after it (the spec's decision 16, settled by the ADR of the budget restructure, `1072-project-budgets.md`, on pull request #1174).
 - Changing provider is one line of the installed policy, a production change of `tools/rl_verify/policy.toml` the operator approves, and the setup script's rerun.
 - Nothing waits on OpenAI: a paused plan or an outage skips reviews, flagged and rerun first, and the Claude agents and the operator review as before.
-- New work and risk: a long-lived ChatGPT sign-in in the keyring, reachable by any program running as the operator's Unix user (risk R47, [threat model](../../security/threat-model.md) B7); a prompt injection in a public pull request that steers the model, whose read reach is the spec's pending decision 13; an exception in [ADR 1053](1053-open-source-tools-by-default.md) for the hosted plan and models; and the project's own code to keep, in `tools/rl_verify/` with its tests.
+- New work and risk: a long-lived ChatGPT sign-in in the keyring, reachable by any program running as the operator's Unix user (risk R47, [threat model](../../security/threat-model.md) B7); a prompt injection in a public pull request that steers the model, whose file reads are held inside a `bubblewrap` confinement by the spec's decision 13 (answered A), with the session bus still open for the keyring sign-in; an exception in [ADR 1053](1053-open-source-tools-by-default.md) for the hosted plan and models; and the project's own code to keep, in `tools/rl_verify/` with its tests.
 
 ## When to revisit
 
@@ -59,7 +59,8 @@ The operator's answers of 2027-01-01 to the spec's decisions 1 to 12:
 
 ## Open items
 
-- The spec's pending decisions 13 to 18 (the `codex` adapter's read reach, the model pinned, model confirmation, the budget figures, how the Codex binary is checked before install, and the AppArmor profile for `bubblewrap`), each a brief for the operator ([`rl-verify` spec](../../specs/phase-1/rl-verify.md#pending-decisions)).
+- The follow-up brief of the spec's decision 15, if the test run finds nothing that names the model that answered: how Codex runs conform to NIST SP 800-53 AU-3's "Source of the event" ([`rl-verify` spec](../../specs/phase-1/rl-verify.md#decisions-13-to-18); decisions 13 to 18 were answered on 2027-01-01).
+- The confinement's check on the workstation (`RealCodexConfinement`, once the AppArmor profile of decision 18 is loaded), recorded in the spec and the policy's `read_reach_checked` before the `codex` adapter is used.
 - The ChatGPT Plus plan's record under the AI provider evaluation procedure, the test run of its token counts, and the pilot report (the spec's Tasks).
 
 ## References
