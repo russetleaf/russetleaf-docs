@@ -419,7 +419,7 @@ ISP router ── powerline ── ER605 WAN (192.168.1.y) │ ER605 LAN (10.10.
 | [1066 Critical alerts on Slack free](adr/1066-critical-alerts-on-slack-free.md) | 0.1 | — | — |
 | [1067 Talos Secure Boot keys](adr/1067-talos-secure-boot-keys.md) | 2.2 | — | — |
 | [1068 Agent instruction layers and size budget](adr/1068-agent-instruction-layers.md) | 1.1 | — | — |
-| [1071 A second verifier of a different model family, as evidence only](adr/1071-second-verifier-rl-verify.md) | Outside the plan steps ([`rl-verify` spec](../specs/phase-1/rl-cross-review.md)) | — | — |
+| [1071 A second verifier of a different model family, as evidence only](adr/1071-second-verifier-rl-verify.md) | Outside the plan steps ([`rl-cross-review` spec](../specs/phase-1/rl-cross-review.md)) | — | — |
 | [1072 Project budgets: an operating budget and a development budget](adr/1072-project-budgets.md) | 1, 9.3 | 5.3 | 5.3 |
 | [2001 MLOps lifecycle](../phase-2-ai-mlops/adr/2001-mlops-lifecycle.md) | — | 4.4–4.10 | — |
 | [2002 Summary pipeline architecture](../phase-2-ai-mlops/adr/2002-summary-pipeline-architecture.md) | — | 2.1–2.5 | — |
