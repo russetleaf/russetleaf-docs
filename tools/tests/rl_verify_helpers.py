@@ -136,13 +136,32 @@ class Recorder:
         return self.answer
 
 
-def fake_programs(folder, environ, names=('codex', 'bwrap')):
-    """Write never-run stand-ins for the programs the codex adapter looks up on the PATH, and
-    return `environ` with the PATH set to their folder and a session bus socket path."""
+# A stand-in for xdg-dbus-proxy: it records its arguments next to itself, writes its ready byte
+# to its --fd, and stops when that pipe is closed, as the manual page says the real one does.
+FAKE_PROXY = """#!{python}
+import os, select, sys
+from pathlib import Path
+Path(sys.argv[0]).with_suffix('.args').write_text('\\n'.join(sys.argv[1:]))
+fd = int(next(arg for arg in sys.argv if arg.startswith('--fd='))[5:])
+os.write(fd, b'x')
+poller = select.poll()
+poller.register(fd, 0)
+poller.poll()
+"""
+
+
+def fake_programs(folder, environ, names=('codex', 'bwrap'), proxy=True):
+    """Write never-run stand-ins for the programs the codex adapter looks up on the PATH, and a
+    working stand-in for xdg-dbus-proxy, and return `environ` with the PATH set to their folder
+    and a session bus socket path."""
     folder.mkdir()
     for name in names:
         path = folder / name
         path.write_text('#!/bin/sh\nexit 99\n')
+        path.chmod(0o755)
+    if proxy:
+        path = folder / 'xdg-dbus-proxy'
+        path.write_text(FAKE_PROXY.format(python=sys.executable))
         path.chmod(0o755)
     return dict(environ, PATH=str(folder),
                 DBUS_SESSION_BUS_ADDRESS='unix:path=/run/user/1000/bus')

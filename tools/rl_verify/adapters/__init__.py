@@ -31,6 +31,7 @@ class Request:
     provider: object           # a policy.Provider
     answer_schema: str         # the path of schema/answer-v1.json
     run: Callable = subprocess.run          # replaced by the tests; never a real provider
+    popen: Callable = subprocess.Popen      # starts the codex adapter's bus filter
     transport: Optional[Callable] = None    # the HTTP adapter's transport, replaced by tests
     environ: Optional[dict] = None          # the caller's environment (default os.environ)
 

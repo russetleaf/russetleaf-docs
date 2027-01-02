@@ -20,7 +20,9 @@ The modules:
     `unconfirmed-model` rule, the local output and the ledger record's interface;
   - adapters/: `codex` and `http` (engine `direct`);
   - confine.py: the bubblewrap confinement that sees only one folder, which the `codex` adapter
-    runs `codex exec` in (decisions 11 and 13, both answered A).
+    runs `codex exec` in (decisions 11 and 13, both answered A);
+  - busproxy.py: xdg-dbus-proxy, which filters the session bus passed into that confinement to
+    the Secret Service, one proxy per run (decision 19, answered A).
 """
 
 SCHEMA_ID = 'rl-verify/v1'
