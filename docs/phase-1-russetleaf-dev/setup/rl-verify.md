@@ -41,7 +41,23 @@ Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No s
 - **If `~/.codex` or `~/.local/share/rl-verify/codex` exists, or `codex` is installed,** stop: an earlier sign-in may have left an `auth.json` ("If you use file-based storage, treat `~/.codex/auth.json` like a password: it contains access tokens.", [Authentication](https://learn.chatgpt.com/docs/auth)), and this sign-in must be kept apart from any other. Report it before going on.
 - **If the Secret Service is not running,** stop: the `keyring` store of Step 19 "fails if it is unavailable".
 - **If a variable name is printed,** stop: a `CODEX_HOME` or `CODEX_API_KEY` already set in the operator's shell would change which folder or credentials Codex uses (`CODEX_HOME` "Sets the root for Codex state, including config, auth, logs, sessions, skills, and standalone package metadata.", and `CODEX_API_KEY` "Provides an API key to a non-interactive Codex process.", [Environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables)). `OPENAI_API_KEY` is checked because the project's other tools may set it, not because that page lists it for Codex: an OpenAI key in the operator's shell is found and reported either way. This guide sets `CODEX_HOME` only as a prefix of each `codex` command, never in the shell.
-- **If it prints `cosign: not installed`,** run `scripts/workstation/setup-ubuntu.sh` again from the `russetleaf-docs` clone, which installs `cosign` for Step 18's signature check (and `bubblewrap` with its AppArmor profile, for Step 22), then open a new terminal and repeat this step.
+- **If it prints `cosign: not installed`,** run the setup script again, which installs `cosign` for Step 18's signature check (and `bubblewrap` with its AppArmor profile, for Step 22). First check that the `russetleaf-docs` clone is on `main` and current:
+
+    ```bash
+    cd ~/GitHub/russetleaf-docs
+    git branch --show-current
+    git pull --ff-only
+    ```
+
+    Expected: `main`, then `Already up to date.` or a list of updated files. If the branch is not `main`, stop and report it: another session may have work in progress in the clone.
+
+    Then run the script, in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    ~/GitHub/russetleaf-docs/scripts/workstation/setup-ubuntu.sh
+    ```
+
+    Expected: the script ends with no line starting `ERROR`, its last section is `Done` with `The workstation is set up.`, and the prompt returns. Then open a new terminal, so the shell finds `cosign`, and repeat this step: it prints `cosign: installed`.
 - **If it prints `bwrap: not installed`,** install `bubblewrap`, which OpenAI's page recommends for Codex's sandbox on Linux ("On **Linux and WSL2**, install `bubblewrap` with your package manager first:"; without it, "Codex falls back to a bundled helper", which "requires support for unprivileged user namespace creation", [Sandboxing](https://learn.chatgpt.com/codex/sandboxing)), in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`, and `apt` may then ask `Do you want to continue? [Y/n]`, answered `Y`:
 
     ```bash
@@ -217,7 +233,23 @@ test -e ~/.codex && echo "~/.codex PRESENT" || echo "no ~/.codex"
 Expected: `Verified OK`, then `/home/<user>/.local/bin/codex`, then `codex-cli 0.180.0`, then `no ~/.codex` or `~/.codex PRESENT`. `codex --version` runs without `CODEX_HOME` set, so it may create the default `~/.codex`; the line records which, for Step 21's check. It holds no sign-in, since no sign-in has happened yet.
 
 - **If `cosign` prints an error instead of `Verified OK`** (such as `none of the expected identities matched what was in the certificate`, or `error verifying bundle`), nothing is installed: `command -v codex` prints nothing and `codex --version` reports `command not found`. Stop and report the error: the download, the bundle or OpenAI's signing workflow differs from what this guide pins.
-- **If it reports `cosign: command not found`,** run `scripts/workstation/setup-ubuntu.sh` again from the `russetleaf-docs` clone, which installs it, and repeat the step.
+- **If it reports `cosign: command not found`,** nothing is installed. Run the setup script again, which installs `cosign`. First check that the `russetleaf-docs` clone is on `main` and current:
+
+    ```bash
+    cd ~/GitHub/russetleaf-docs
+    git branch --show-current
+    git pull --ff-only
+    ```
+
+    Expected: `main`, then `Already up to date.` or a list of updated files. If the branch is not `main`, stop and report it: another session may have work in progress in the clone.
+
+    Then run the script, in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`:
+
+    ```bash
+    ~/GitHub/russetleaf-docs/scripts/workstation/setup-ubuntu.sh
+    ```
+
+    Expected: the script ends with no line starting `ERROR`, its last section is `Done` with `The workstation is set up.`, and the prompt returns. Then open a new terminal, check with `command -v cosign` that it prints a path, and repeat this step from the start.
 - **Screen may differ:** if `curl` reports `404`, the asset name has changed; check the [release page](https://github.com/openai/codex/releases/tag/rust-v0.180.0)'s **Assets** and stop.
 
 **Step 19. Create the Codex home and keep the sign-in in the keyring.**
