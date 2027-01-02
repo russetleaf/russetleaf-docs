@@ -1111,7 +1111,8 @@ def list_agrees(run):
     "Scanner run:" time is not the run the line names, or its Independent work table has
     rows. A missing or unreadable list, or one without a "Scanner run:" line, never blocks."""
     try:
-        text = open(work_list_path(), encoding='utf-8').read()
+        with open(work_list_path(), encoding='utf-8') as handle:
+            text = handle.read()
     except (OSError, ValueError):
         return True
     found = SCANNER_RUN.search(text)
@@ -1127,7 +1128,8 @@ def list_agrees(run):
 def queued_tasks(path):
     """The rows of the scanner list's Independent work table, or None when it cannot be read."""
     try:
-        lines = open(path, encoding='utf-8').read().splitlines()
+        with open(path, encoding='utf-8') as handle:
+            lines = handle.read().splitlines()
     except OSError:
         return None
     rows, inside = [], False
