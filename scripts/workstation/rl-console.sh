@@ -72,6 +72,15 @@ set -Eeuo pipefail
 # Open items, background and Pace lines that pane 3 shows, needs RL_CONSOLE=1 and either flag
 # (quiet-interface decision 9, answered C on 2027-01-02; risk R48). A session resumed outside
 # this launcher has neither variable, so it keeps every line and check.
+#
+# Both builds, new or resumed, give pane 1's Claude Code the other four clones with --add-dir
+# (~/GitHub/russetleaf-gitops, -infra, -wordpress and -llm-summarizer), so the coordinator can
+# cd into one and merge a non-production pull request there with rl-agent-gh, which acts only
+# in the clone it runs in and refuses -R (the decision of 2027-01-02, "Coordinator reach to the
+# other four clones: A"). It adds folder reach only: files there follow the same permission
+# rules as the docs clone, and the wrapper, its one-repository tokens and the merge gate are
+# unchanged. Claude Code stops at startup on an --add-dir path that is not a directory, so a
+# clone that is missing is skipped with a warning.
 
 ########################################
 # Initialize constants, exit codes and global variables
@@ -113,6 +122,13 @@ function init_script() {
   # written as "-">/<session id>.jsonl
   readonly PROJECTS_DIR="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}/projects"
   readonly UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  # The other four clones, given to pane 1's Claude Code with --add-dir when they exist, so the
+  # coordinator can merge non-production pull requests there with rl-agent-gh, which acts only
+  # in the clone it runs in (the decision of 2027-01-02, "Coordinator reach to the other four
+  # clones: A")
+  readonly CLONE_DIR="${HOME}/GitHub"
+  readonly -a OTHER_CLONES=(russetleaf-gitops russetleaf-infra russetleaf-wordpress
+    russetleaf-llm-summarizer)
 
   # Exit codes (any other non-zero code is that of a failed command)
   readonly ERR_USAGE=64      # Invalid option or missing argument
@@ -210,6 +226,10 @@ and the last build's Claude Code session can still be resumed, asks whether to r
 clone is on main, with no staged, unstaged or untracked changes (git status --porcelain)
 and not behind its last-fetched origin/main; otherwise it names what it found and asks
 whether to open the console anyway (default no), and without a terminal it refuses.
+Claude Code is given the other four clones under ~/GitHub (russetleaf-gitops, -infra,
+-wordpress and -llm-summarizer) with --add-dir, so the coordinator can merge non-production
+pull requests there with rl-agent-gh, which acts only in the clone it runs in; a missing
+clone is skipped with a warning.
 
 Available options:
   -h|--help       Display help
@@ -638,7 +658,7 @@ function save_session_id() {
 ########################################
 function build_session() {
   local resume_id="${1:-}"
-  local session_id cols lines target claude bottom conversation agents items how pane
+  local session_id cols lines target claude bottom conversation agents items how pane clone
   local -a claude_cmd
 
   log_step "Building the tmux session ${SESSION}"
@@ -665,6 +685,15 @@ function build_session() {
   else
     claude_cmd+=(claude --session-id "${session_id}" --settings '{"viewMode":"focus"}')
   fi
+  # The other four clones, one --add-dir each, new or resumed; Claude Code stops at startup on a
+  # path that is not a directory, which would end the session, so a missing clone is skipped
+  for clone in "${OTHER_CLONES[@]}"; do
+    if [[ -d "${CLONE_DIR}/${clone}" ]]; then
+      claude_cmd+=(--add-dir "${CLONE_DIR}/${clone}")
+    else
+      log_warn "No clone at ${CLONE_DIR}/${clone}; Claude Code is started without it"
+    fi
+  done
   if [[ "${test_mode}" == "true" ]]; then
     # Kept last; nothing follows it
     claude_cmd+=(--disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor)

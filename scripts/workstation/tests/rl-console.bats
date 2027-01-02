@@ -16,16 +16,26 @@ SAVED_ID="0b6c1f6e-2d4a-4f3e-9a7b-5c8d9e0f1a2b"
 
 ########################################
 # Keep every test off the machine's state: the saved session ID and Claude Code's transcripts
-# are looked for under the test's own folder
+# are looked for under the test's own folder, and HOME is the test's own, holding the four
+# other clones that pane 1 is given with --add-dir
 # Globals:
 #   BATS_TEST_TMPDIR (read)
-#   XDG_STATE_HOME, CLAUDE_CONFIG_DIR (set and exported)
+#   XDG_STATE_HOME, CLAUDE_CONFIG_DIR, HOME (set and exported)
+#   ADD_DIRS (set: the --add-dir flags expected in pane 1's command)
 # Arguments:
 #   None
 ########################################
 function setup() {
+  local clone
+
   export XDG_STATE_HOME="${BATS_TEST_TMPDIR}/state"
   export CLAUDE_CONFIG_DIR="${BATS_TEST_TMPDIR}/claude"
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  ADD_DIRS=""
+  for clone in russetleaf-gitops russetleaf-infra russetleaf-wordpress russetleaf-llm-summarizer; do
+    mkdir -p "${HOME}/GitHub/${clone}"
+    ADD_DIRS+="${ADD_DIRS:+ }--add-dir ${HOME}/GitHub/${clone}"
+  done
 }
 
 ########################################
@@ -213,7 +223,7 @@ exit 0"
   [ "${status}" -eq 0 ]
   run cat "${TMUX_LOG}"
   [ "${lines[0]}" = "has-session -t =rl-console" ]
-  [[ "${lines[1]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"}" ]]
+  [[ "${lines[1]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"} ${ADD_DIRS}" ]]
   [ "${lines[2]}" = "set-option -g mode-keys vi" ]
   [ "${lines[3]}" = "set-option -g status-keys vi" ]
   [ "${lines[4]}" = "set-option -s set-clipboard off" ]
@@ -287,7 +297,7 @@ exit 0"
   [ "${status}" -eq 0 ]
   run grep '^new-session ' "${TMUX_LOG}"
   [ "${#lines[@]}" -eq 1 ]
-  [[ "${lines[0]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
+  [[ "${lines[0]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"} ${ADD_DIRS} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
   # The other panes and the hooks' settings are unchanged: only pane 1's command differs
   run grep -c -e disallowedTools -e CLAUDE_CODE_DISABLE_CRON -e RL_CONSOLE_TEST "${TMUX_LOG}"
   [ "${output}" = "1" ]
@@ -309,6 +319,27 @@ exit 0"
   run grep -e 'RL_CONSOLE=1' "${TMUX_LOG}"
   [ "${#lines[@]}" -eq 1 ]
   [[ "${lines[0]}" == "new-session "*" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --session-id "* ]]
+}
+
+@test "pane 1 is given the four other clones with --add-dir, and no other pane is" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -c -e '--add-dir' "${TMUX_LOG}"
+  [ "${output}" = "1" ]
+  run grep -F -e "${ADD_DIRS}" "${TMUX_LOG}"
+  [[ "${output}" == "new-session "* ]]
+}
+
+@test "a missing clone is skipped with a warning, and the others are still given" {
+  setup_console
+  rmdir "${HOME}/GitHub/russetleaf-infra"
+  run_isolated "${SCRIPT}" --test --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"warning: No clone at ${HOME}/GitHub/russetleaf-infra; Claude Code is started without it"* ]]
+  run grep '^new-session ' "${TMUX_LOG}"
+  [[ "${lines[0]}" == *" --add-dir ${HOME}/GitHub/russetleaf-gitops --add-dir ${HOME}/GitHub/russetleaf-wordpress --add-dir ${HOME}/GitHub/russetleaf-llm-summarizer --disallowedTools "* ]]
+  [[ "${lines[0]}" != *"russetleaf-infra"* ]]
 }
 
 @test "--test with --dry-run prints the restricted command" {
@@ -402,7 +433,7 @@ exit 0"
   [[ "${output}" == *"resuming the last console's Claude Code session"* ]]
   [[ "${output}" == *"(Claude Code session ${SAVED_ID}, resumed)"* ]]
   run grep '^new-session ' "${TMUX_LOG}"
-  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"}" ]]
+  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"} ${ADD_DIRS}" ]]
   [[ "${lines[0]}" != *"--session-id"* ]]
   grep -q -- " conversation --follow --repo ${REPO} --session ${SAVED_ID}$" "${TMUX_LOG}"
   [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${SAVED_ID}"$'\n'"test=0" ]
@@ -424,7 +455,7 @@ exit 0"
   run_isolated "${SCRIPT}" --resume --test --no-attach -C "${REPO}"
   [ "${status}" -eq 0 ]
   run grep '^new-session ' "${TMUX_LOG}"
-  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
+  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"} ${ADD_DIRS} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
 }
 
 @test "a build saves its session ID for the next build of its own kind only" {
