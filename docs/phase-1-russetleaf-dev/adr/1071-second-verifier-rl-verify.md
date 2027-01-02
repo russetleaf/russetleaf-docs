@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2027-01-01
 - **Applies to:** both
-- **Phase:** 1 (outside a plan step: the [`rl-verify` spec](../../specs/phase-1/rl-cross-review.md), decisions 1 to 12, answered by the operator on 2027-01-01). It runs in the four public repositories, which serve both sites; a later phase's repository joins when it is public.
+- **Phase:** 1 (outside a plan step: the [`rl-cross-review` spec](../../specs/phase-1/rl-cross-review.md), decisions 1 to 12, answered by the operator on 2027-01-01). It runs in the four public repositories, which serve both sites; a later phase's repository joins when it is public.
 
 > **Update ([decision log](../plan.md#decision-log), 2027-01-01, the agent naming rule):** `rl-verify` is renamed **`rl-cross-review`**, a name that says what the tool is for and keeps it apart from the Claude `rl-agent-verifier` agent, under the operator's answer B to the agent naming brief: the defined agents take the prefix `rl-agent-`, and a tool the operator also runs is `rl-<purpose>`. The command and its installed copy, `tools/rl_cross_review/`, the findings form `rl-cross-review/v1`, the spec, the setup guide and the runbook, the account `russetleaf-cross-review-openai@russetleaf.dev` and the Bitwarden and keyring items (`OpenAI rl-cross-review - login`) follow; nothing under the old name had been installed or created. This ADR keeps its number and file name, and the text below keeps the name under which it was decided.
 
@@ -34,7 +34,7 @@ The operator's answers of 2027-01-01 to the spec's decisions 1 to 12:
 | 9. Whether findings are published | A: local only, in `~/.local/state/russetleaf/verify/` and the agents' reports |
 | 10. Naming | A: installed workstation commands are named `rl-<purpose>` |
 | 11. The Kiro adapter's reach | A: a `bubblewrap` confinement that sees only the clone, if a Kiro month is chosen |
-| 12. Where the policy is read from | B: the installed copy only, `~/.local/lib/rl-verify/policy.toml` |
+| 12. Where the policy is read from | B: the installed copy only, `~/.local/lib/rl-cross-review/policy.toml` |
 
 **The class of a change is the merge gate's own:** a changed file on the repository's `.github/merge-gate-paths.txt`, read at `origin/main`, or a filled **Change** section, so the two can never disagree; a caller may raise the class, never lower it.
 
@@ -50,9 +50,9 @@ The operator's answers of 2027-01-01 to the spec's decisions 1 to 12:
 ## Consequences
 
 - A second family reads the changes the tiers select, at a flat $20 a month while the pilot runs on the Plus plan, inside the AI provider evaluation's $40 monthly ceiling for AI suppliers; the $20 is in the development budget, within its $240 ceiling, during the build and the operating budget after it (the spec's decision 16, settled by [ADR 1072](1072-project-budgets.md)).
-- Changing provider is one line of the installed policy, a production change of `tools/rl_verify/policy.toml` the operator approves, and the setup script's rerun.
+- Changing provider is one line of the installed policy, a production change of `tools/rl_cross_review/policy.toml` the operator approves, and the setup script's rerun.
 - Nothing waits on OpenAI: a paused plan or an outage skips reviews, flagged and rerun first, and the Claude agents and the operator review as before.
-- New work and risk: a long-lived ChatGPT sign-in in the keyring, reachable by any program running as the operator's Unix user (risk R47, [threat model](../../security/threat-model.md) B7); a prompt injection in a public pull request that steers the model, whose file reads are held inside a `bubblewrap` confinement by the spec's decision 13 (answered A). The session bus was first passed in for the keyring sign-in, filtered with `xdg-dbus-proxy` to the Secret Service (decision 19, answered A on 2027-01-01), since unfiltered it also reached the user's systemd manager, which could start a transient unit outside every namespace; once Codex took the API key for each run alone, the spec's decision 23 (answered A on 2027-01-02) passed no bus at all, so a process inside reaches neither the Secret Service's unlocked items nor the systemd manager; an exception in [ADR 1053](1053-open-source-tools-by-default.md) for the hosted plan and models; and the project's own code to keep, in `tools/rl_verify/` with its tests.
+- New work and risk: a long-lived ChatGPT sign-in in the keyring, reachable by any program running as the operator's Unix user (risk R47, [threat model](../../security/threat-model.md) B7); a prompt injection in a public pull request that steers the model, whose file reads are held inside a `bubblewrap` confinement by the spec's decision 13 (answered A). The session bus was first passed in for the keyring sign-in, filtered with `xdg-dbus-proxy` to the Secret Service (decision 19, answered A on 2027-01-01), since unfiltered it also reached the user's systemd manager, which could start a transient unit outside every namespace; once Codex took the API key for each run alone, the spec's decision 23 (answered A on 2027-01-02) passed no bus at all, so a process inside reaches neither the Secret Service's unlocked items nor the systemd manager; an exception in [ADR 1053](1053-open-source-tools-by-default.md) for the hosted plan and models; and the project's own code to keep, in `tools/rl_cross_review/` with its tests.
 
 ## When to revisit
 
@@ -63,7 +63,7 @@ The operator's answers of 2027-01-01 to the spec's decisions 1 to 12:
 
 ## Open items
 
-- The follow-up brief of the spec's decision 15, if the test run finds nothing that names the model that answered: how Codex runs conform to NIST SP 800-53 AU-3's "Source of the event" ([`rl-verify` spec](../../specs/phase-1/rl-cross-review.md#decisions-13-to-18); decisions 13 to 18 were answered on 2027-01-01).
+- The follow-up brief of the spec's decision 15, if the test run finds nothing that names the model that answered: how Codex runs conform to NIST SP 800-53 AU-3's "Source of the event" ([`rl-cross-review` spec](../../specs/phase-1/rl-cross-review.md#decisions-13-to-18); decisions 13 to 18 were answered on 2027-01-01).
 - The confinement's check on the workstation (`RealCodexConfinement`, once the AppArmor profile of decision 18 is loaded), recorded in the spec and the policy's `read_reach_checked` before the `codex` adapter is used.
 - The ChatGPT Plus plan's record under the AI provider evaluation procedure, the test run of its token counts, and the pilot report (the spec's Tasks).
 
