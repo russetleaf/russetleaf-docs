@@ -1,12 +1,14 @@
 # ADR 1014: Availability levels: on-premises environment without HA; AWS designed for HA but run as a demo
 
-- **Status:** Accepted; updated by [ADR 1020](1020-three-node-ha-onprem-cluster.md); the AWS management account's loss added 2026-12-20; the demo's NAT cut removed 2026-12-29
+- **Status:** Accepted; updated by [ADR 1020](1020-three-node-ha-onprem-cluster.md); the AWS management account's loss added 2026-12-20; the demo's NAT cut removed and the always-on cost updated 2026-12-29
 - **Date:** 2026-11-01
 - **Applies to:** both sites
 - **Phase:** 1 (the on-premises cluster). Later: Phase 3 adds aws.russetleaf.dev's availability while running.
 
 > **Update ([ADR 1020](1020-three-node-ha-onprem-cluster.md), 2026-11-01):** The on-premises environment now has **three control-plane nodes** with a virtual IP, replicated MariaDB with automatic failover, and spread workloads, so it **survives any single node failure** (recovery point: seconds; recovery time: about a minute). Power and internet remain single points of failure; a UPS is recommended. The "Future changes" items 1, 3 and 4 for the on-premises environment are now done; the table below describes the original two-node state.
 
+> **Update ([Phase 3 decision log](../../phase-3-aws-russetleaf-dev/plan.md#decision-log), 2026-12-29, later the same day):** WordPress runs on a dedicated Karpenter node pool ([Phase 3 step 1.4 spec](../../specs/phase-3/1.4-eks-cluster.md#decisions), decision 2: C), about three `large` spot nodes during a demo, which raises the demo hour to about $0.90 and the full design left running to about $586–748 a month (the [Phase 3 design](../../phase-3-aws-russetleaf-dev/design.md#estimated-monthly-aws-costs)'s cost table); future change 2 for AWS and the alternative "Running aws.russetleaf.dev always-on" below give the new figure. The availability levels are unchanged.
+>
 > **Update ([Phase 3 decision log](../../phase-3-aws-russetleaf-dev/plan.md#decision-log), 2026-12-29):** **the demo now runs the production NAT design.** The operator chose three zonal NAT gateways, one per availability zone, for the demo VPC ([Phase 3 step 1.3 spec](../../specs/phase-3/1.3-network.md#decisions), decision 1: B; the [step 0.2 spec](../../specs/phase-3/0.2-decisions.md#decisions)'s decision 4), so the single NAT Gateway is **no longer a demo cut**, and aws.russetleaf.dev has no deliberate cut to high availability while it runs: an availability zone's outage during a demo no longer cuts the other zones' internet egress. AWS's guidance is met: "To improve resiliency, create a NAT gateway in each Availability Zone, and configure your routing to ensure that resources use the NAT gateway in the same Availability Zone" ([NAT gateway basics](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html)). The two extra gateways and their addresses add about $0.10 to the demo hour, now about $0.80. The table's "Deliberate demo cuts" row, the decision's "one deliberate demo cut", future change 1 for AWS and the alternative "Removing the demo cut" are struck through below. Whether the production design documented here moves to a regional NAT gateway is decision 8 of the step 0.2 spec, pending the operator.
 
 > **Update ([decision log](../plan.md#decision-log), 2026-12-20):** **Losing the AWS management account for good** (risk R21 in the [risk register](../../security/risk-register.md)) loses every member account with it, and is now a recovery target of its own (below). The site is whole again within about an hour, since it serves from the cluster and its media are served from their copy in Cloudflare R2; the rebuild of the AWS side takes 1–3 days, up to 12 or more, and that time affects only the backups, the logs and the security accounts. The time is partly AWS's account quota for a new Organization, and partly the choice of AWS's free Basic support plan over a paid one, made for its cost.
@@ -70,7 +72,7 @@ High availability (HA) means a site keeps working when a single component (a nod
 **AWS (aws.russetleaf.dev):**
 
 1. ~~**Three NAT Gateways** (one per zone): about **+$65/month** if running 24/7.~~ **Done (2026-12-29, Update above):** the demo runs three, about $0.10 more per demo hour.
-2. **Always-on operation:** the full **~$515–575/month** in the Phase 3 design's cost table.
+2. **Always-on operation:** the full **~$586–748/month** in the Phase 3 design's cost table.
 3. **Multi-region disaster recovery:** cross-region copies of RDS snapshots and S3 data (backup-and-restore costs little more than storage), or a warm standby in a second region with **Route 53 failover** (roughly doubles the cost).
 
 ## Alternatives considered
@@ -78,7 +80,7 @@ High availability (HA) means a site keeps working when a single component (a nod
 - **A paid AWS Support plan** (Business Support+, about $200 a month for seven accounts): faster answers from AWS after the management account is lost, without a promise that the quota or the recovery itself is faster; rejected for its cost (above).
 - **A standby AWS Organization**, kept empty with its quota already raised: improvement I1-26 in the [improvements list](../improvements.md), deferred to Phase 3.
 - **Building HA on premises now:** needs a third node, more memory and replicated storage; not affordable with the current hardware, and recovery from Git plus backups is adequate for a small site with no paying users.
-- **Running aws.russetleaf.dev always-on with full HA:** about $515–575/month, far over the project's $85/month ceiling across all suppliers.
+- **Running aws.russetleaf.dev always-on with full HA:** about $586–748/month, far over the operating budget's $85/month ceiling during the build ([ADR 1072](1072-project-budgets.md)).
 - ~~**Removing the demo cut (three NAT Gateways) during demos:** adds cost for every demo hour, for resilience that a demo rarely needs; documented as "production would use three" instead.~~ Chosen on 2026-12-29 (Update above).
 
 ## Consequences

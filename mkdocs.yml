@@ -81,6 +81,7 @@ nav:
       - Roll back Kyverno when it blocks deployments: runbooks/rollback-kyverno.md
       - Rollback drill on EKS: runbooks/rollback-drill-eks.md
       - Sign-in to the cluster is lost: runbooks/lost-access.md
+      - The rl-verify sign-in may have leaked: runbooks/rl-verify-key-compromise.md
   - Exercise program: exercises.md
   - Chaos experiments:
       - "Node disk fill": chaos/node-disk-fill.md
@@ -119,6 +120,7 @@ nav:
           - GitHub organization: phase-1-russetleaf-dev/setup/github-organization.md
           - Agent push app and its key: phase-1-russetleaf-dev/setup/agent-push-app.md
           - Agent merge gate: phase-1-russetleaf-dev/setup/agent-merge-gate.md
+          - ChatGPT account for rl-verify: phase-1-russetleaf-dev/setup/rl-verify.md
           - GitLab group and repo mirrors: phase-1-russetleaf-dev/setup/gitlab-group.md
           - Renovate in every repo: phase-1-russetleaf-dev/setup/renovate.md
           - The promotion GitHub app: phase-1-russetleaf-dev/setup/github-promotion-app.md
@@ -202,6 +204,8 @@ nav:
           - "1066 Critical alerts through Slack's free plan, with a one-minute daily gap": phase-1-russetleaf-dev/adr/1066-critical-alerts-on-slack-free.md
           - "1067 Talos Secure Boot with images signed by Sidero Labs": phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md
           - "1068 Agent instruction layers and size budget": phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md
+          - "1071 A second verifier of a different model family, as evidence only": phase-1-russetleaf-dev/adr/1071-second-verifier-rl-verify.md
+          - "1072 Project budgets: an operating budget and a development budget": phase-1-russetleaf-dev/adr/1072-project-budgets.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md
@@ -304,6 +308,7 @@ nav:
       - "Phase 1 project work: Agent push credential": specs/phase-1/agent-push-credential.md
       - "Phase 1 project work: Agent merge gate": specs/phase-1/agent-merge-gate.md
       - "Phase 1 project work: The AGENTS.md restructure": specs/phase-1/agents-md-restructure.md
+      - "Phase 1 project work: rl-verify, a provider-neutral second verifier": specs/phase-1/rl-verify.md
       - "Phase 2 step 1.1: The russetleaf-llm-summarizer repo": specs/phase-2/1.1-summarizer-repo.md
       - "Phase 2 step 1.1b: Agent workspace and guardrails": specs/phase-2/1.1b-agent-workspace.md
       - "Phase 2 step 1.2: AWS resources for the AI pipeline": specs/phase-2/1.2-aws-ai-resources.md

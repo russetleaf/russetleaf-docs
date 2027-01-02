@@ -15,9 +15,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # The repository's modules are loaded first, so agent_gh reuses them (load_module()) rather than
 # its installed folder's, which these tests never read.
-import agent_push_token as apt  # noqa: E402
-import agent_push as ap  # noqa: E402
-import agent_gh as ag  # noqa: E402
+# agent_push_token.py signs with the `cryptography` package (Ubuntu's python3-cryptography), and
+# agent_push.py loads it on import. ci.yml installs it, so these tests run there; a job that does
+# not (such as the scheduled advisory feed) skips this module instead of failing on the import.
+try:
+    import agent_push_token as apt  # noqa: E402
+    import agent_push as ap  # noqa: E402
+    import agent_gh as ag  # noqa: E402
+except ModuleNotFoundError as error:
+    if error.name is None or error.name.split(".")[0] != "cryptography":
+        raise
+    HAVE_CRYPTOGRAPHY = False
+else:
+    HAVE_CRYPTOGRAPHY = True
+
+needs_cryptography = unittest.skipUnless(
+    HAVE_CRYPTOGRAPHY,
+    "the cryptography package (python3-cryptography) is not installed; "
+    "ci.yml installs it and runs these tests")
 
 ORIGIN = "git@github.com:russetleaf/russetleaf-docs.git"
 ALLOWED = ["core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates",
@@ -103,6 +118,7 @@ class SignalTokenApi(FakeTokenApi):
         super().revoke(token)
 
 
+@needs_cryptography
 class AgentGhTest(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
@@ -124,7 +140,8 @@ class AgentGhTest(unittest.TestCase):
         return path.read_text() if path.exists() else ""
 
     def test_each_command_asks_only_for_its_own_permissions(self):
-        cases = {("pr", "create", "--title", "t", "--body-file", "b"): {"pull_requests": "write"},
+        cases = {("pr", "create", "--title", "t", "--body-file", "b"): {"pull_requests": "write",
+                                                                        "contents": "read"},
                  ("pr", "edit", "12", "--add-label", "x"): {"pull_requests": "write"},
                  ("pr", "comment", "12", "--body-file", "b"): {"pull_requests": "write"},
                  ("pr", "checks", "12"): {"pull_requests": "read", "checks": "read",
@@ -153,6 +170,15 @@ class AgentGhTest(unittest.TestCase):
         for command in ("pr view", "pr list", "pr checks", "run list", "run view", "issue list"):
             with self.subTest(command=command):
                 self.assertEqual(set(ag.PERMISSIONS[command].values()), {"read"})
+
+    def test_pr_create_reads_contents_and_never_writes_them(self):
+        # Decided A, 2026-12-30: the base repository's default branch is read first, which
+        # a private repo files under Contents read.
+        self.assertEqual(ag.PERMISSIONS["pr create"], {"pull_requests": "write",
+                                                       "contents": "read"})
+        for command in ("pr edit", "pr comment"):
+            with self.subTest(command=command):
+                self.assertNotIn("contents", ag.PERMISSIONS[command])
 
     def test_each_run_logs_its_own_command(self):
         self.main(["run", "view", "123", "--log-failed"])
@@ -441,6 +467,7 @@ class AgentGhTest(unittest.TestCase):
         self.assertNotIn("brief 259 sub-decision", Path(apt.__file__).read_text())
 
 
+@needs_cryptography
 class MintPermissionsTest(unittest.TestCase):
     """agent_push_token.mint() with a caller's permission set (shared with rl-agent-push)."""
 

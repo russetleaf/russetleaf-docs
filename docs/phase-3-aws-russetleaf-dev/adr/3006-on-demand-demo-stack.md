@@ -5,6 +5,10 @@
 - **Applies to:** aws.russetleaf.dev, `russetleaf-infra/envs/aws-edge` and `envs/aws`, the demo workflows
 - **Phase:** 3
 
+> **Update ([ADR 1072](../../phase-1-russetleaf-dev/adr/1072-project-budgets.md), 2027-01-01):** the project has two budgets. The **$85 a month** of the Update of 2026-12-29 is now the **operating budget's ceiling** during the build, rising to $130 when the development budget closes with the last planned phase and the Pro-tier AI plans (Claude Pro and ChatGPT Plus) join the operating budget; it no longer covers all suppliers. The build's tools, Claude Ultra ($200) and `rl-verify`'s ChatGPT Plus ($20), are in the **development budget**, with a ceiling of $240. Every recurring cost is still counted, in one budget or the other, and Phase 3's always-on edge and demo hours are operating costs, so the demo hours remain the variable that keeps the operating total, about $59–82 a month with 20 demo hours, under its ceiling.
+
+> **Update ([Phase 3 decision log](../plan.md#decision-log), 2026-12-29, the last of the day):** WordPress runs on a dedicated Karpenter node pool ([step 1.4 spec](../../specs/phase-3/1.4-eks-cluster.md#decisions), decision 2: C), about three `large` spot nodes during a demo at about $0.031 an hour each (up to $0.077 on demand, for a `c6a.large`), which raises the demo hour to about **$0.90** and the project's month with Phase 3's edge and 20 demo hours to about $58–79 (with the cost report's ~$1 of Cost Explorer requests), still under the $85 ceiling; left running, the full design is about $586–748 a month. Step 2.3 measures the pool's cost with Infracost and OpenCost.
+>
 > **Update (2026-12-29, AWS WAF's pricing, found by the verifier):** from February 1, 2027, AWS WAF charges "$0.01 per hour per resource (about $7.30 per month)" and "$0.60 per 1 million requests", and "Web ACL, rule, rule group, capacity, body inspection, CAPTCHA, and Challenge charges are removed" ([AWS WAF Pricing](https://aws.amazon.com/waf/pricing/), read 2026-12-29); every group the demo stack's web ACL uses, the WordPress, PHP, SQL database and anonymous IP groups included, is a base protection, not premium ([ADR 3009](3009-edge-waf-on-cloudfront-free-plan.md)'s Update of the same day). The demo stack's WAF then costs $0.01 per demo hour plus its requests, about a cent less per demo hour than the web ACL and per-rule charges, so the figure of about **$0.80 per demo hour** stands at its rounding, and the always-on edge's WAF stays inside the Free plan at $0.
 >
 > **Update ([Phase 3 decision log](../plan.md#decision-log), 2026-12-29, later the same day):** the demo stack runs three zonal NAT gateways, one per availability zone ([step 1.3 spec](../../specs/phase-3/1.3-network.md#decisions), decision 1: B), which adds about $0.10 to the demo hour: about **$0.80 per demo hour**, and about $55–76 a month for the whole project with Phase 3's edge and 20 demo hours, still under the $85 ceiling.
@@ -17,7 +21,7 @@
 
 ## Context
 
-The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways, ALB, WAF) costs roughly $515–575 a month if left running: far too much for the project's budget, a ceiling of $85 a month across all suppliers (the Update of 2026-12-29). But aws.russetleaf.dev should still answer when the stack is down, and bringing it up should be one command, not an afternoon.
+The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways, ALB, WAF) costs roughly $586–748 a month if left running (the first Update above): far too much for the project's budget, a ceiling of $85 a month for the operating budget during the build (the Update of 2027-01-01). But aws.russetleaf.dev should still answer when the stack is down, and bringing it up should be one command, not an afternoon.
 
 ## Decision
 
@@ -25,18 +29,18 @@ The full AWS design (EKS, RDS Multi-AZ with RDS Proxy, ElastiCache, NAT Gateways
 - **CloudFront's error fallback** serves the **offline page** (status 503, pointing to russetleaf.dev) whenever the origin is unreachable, with short error caching and a 2-second origin timeout, so the switch between live and offline needs no DNS changes.
 - **`demo-up` and `demo-down` workflows** (GitHub Actions on the on-premises ARC runners): apply, wait for Argo CD and the site, run kube-bench, register with the Argo CD hub; and the reverse, with a final RDS snapshot and an Alertmanager silence. A **safety-net workflow** alerts when the stack has been up longer than its limit.
 - **Content between demos:** a final snapshot on destroy restored on the next `demo-up`; media lives in the always-on edge; an optional seed from russetleaf.dev's backups.
-- **Cost guardrails:** the russetleaf-aws account's budgets and anomaly detection, a per-demo cost report, and about $0.80 per demo hour (the first Update above).
+- **Cost guardrails:** the russetleaf-aws account's budgets and anomaly detection, a per-demo cost report, and about $0.90 per demo hour (the first Update above).
 
 ## Alternatives considered
 
-- **Always on:** the real production pattern, but about $515–575 a month.
+- **Always on:** the real production pattern, but about $586–748 a month.
 - **Route 53 failover routing** to the offline page: works, but needs health checks and DNS TTL waits; CloudFront's error fallback is instant and free.
 - **No AWS site; OpenTofu only (plan, Checkov and Infracost in CI, never applied):** costs nothing and still shows the design as reviewed code, but no live demo; a good interim step if Phase 3 is postponed.
 - **A smaller always-on AWS stack** (for example, a single small EKS node and no RDS): cheaper, but no longer the production design the site exists to run.
 
 ## Consequences
 
-- aws.russetleaf.dev always answers; the full design costs about $0.80 an hour only while demoing.
+- aws.russetleaf.dev always answers; the full design costs about $0.90 an hour only while demoing.
 - The demo workflows become the most exercised OpenTofu paths, so drift and teardown problems surface quickly.
 - Anything stored only in the demo stack (Prometheus data, OpenCost data) is lost at `demo-down`; durable data goes to the always-on buckets.
 

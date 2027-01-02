@@ -28,7 +28,7 @@ To add a record in Cloudflare: **Account home → russetleaf.dev → DNS → Rec
 
 ## Part 2: Require two-factor authentication
 
-1. Open `https://github.com/organizations/russetleaf/settings/profile`, the organization's settings (Profile picture → **Organizations** → **russetleaf** → **Settings**, under the organization name).
+1. Open `https://github.com/organizations/russetleaf/settings/profile`, the organization's settings (Profile picture → **Organizations** → **russetleaf** → **Settings**, under the organization name; on a narrow window, the **Settings** tab is under the **⋯** menu).
 2. In the **Security** section of the sidebar, select **Authentication security**.
 3. Under **Two-factor authentication**, select "Require two-factor authentication for everyone in your organization" and "Only allow secure two-factor methods", then **Save**. GitHub's next two steps, word for word: "If prompted, read the information about members and outside collaborators who will be removed from the organization." "To confirm the change, click **Confirm**."
 
@@ -100,7 +100,7 @@ Each repo gets one ruleset, named `main`, made with the GitHub CLI from the work
 - **The required check `merge-gate`,** from a workflow of that name in each repo, is required by a ruleset of its own, also named `merge-gate`, never by the `main` ruleset, with `integration_id` `15368` (GitHub Actions), so no other App or token can satisfy it; GitHub applies the most restrictive version of a rule across rulesets, so it adds to the `main` ruleset's required checks, and the `main` ruleset keeps no bypass actors.
 - **The operator's own production pull requests** pass `merge-gate` through the check itself, as pull requests the operator opened from a branch outside `agent/`, and the `merge-gate` ruleset has no bypass actor (decision 8, answered A).
 - **The approver:** the operator's numeric user ID in the organization Actions variable `MERGE_GATE_APPROVER` (decision 7, answered A). #202 creates it as an organization variable, which needs the organization permission **Variables** on the OpenTofu Apps of [Part 13](#part-13-the-opentofu-apps-step-24): read-only on `russetleaf-opentofu-read` and read and write on `russetleaf-opentofu` (decision 13, answered A on 2026-12-30), added to the existing Apps by the agent merge gate setup guide ([pull request #928](https://github.com/russetleaf/russetleaf-docs/pull/928)) before #202 is applied.
-- **Apply order:** the `merge-gate` ruleset is applied only after the operator's own account is signed out of `gh` (decision 2, answered A, and decision 11, answered D: approvals and merges in the browser, and the rare by-hand `gh` jobs in a second workstation account, proposed name `rl-operator`, the naming rule pending the operator) and the `agent-branches` ruleset is in force, and the check runs with `--operator-prs pass`; with no bypass, applying it first would block every production pull request the operator opens.
+- **Apply order:** the `merge-gate` ruleset is applied only after the operator's own account is signed out of `gh` (decision 2, answered A, and decision 11, answered D: approvals and merges in the browser, and the rare by-hand `gh` jobs in a second workstation account, `rl-operator`, named by decision 17, answered A) and the `agent-branches` ruleset is in force, and the check runs with `--operator-prs pass`; with no bypass, applying it first would block every production pull request the operator opens.
 - **The agents' App on `main-updates` (decision 5, answered A on 2026-12-30):** `exempt`, beside the operator and `russetleaf-renovate`, in the four public repositories only, so it merges a pull request there once every required check passes, `merge-gate` included.
 - **`russetleaf-llm-summarizer` (decision 9, answered A on 2026-12-30):** the rulesets `main` and `merge-gate` both, without the App's exemption on `main-updates`, and the App installed on it with the agent push credential's four rulesets.
 
@@ -154,7 +154,7 @@ A pull request still needs no approval in the `main` ruleset itself (`required_a
 
     **Expected:** `{"enforcement":"active","id":<number>,"name":"main"}`; an error such as `Name must be unique` means the repo already has the ruleset (step 2.4 manages it from then on).
 
-From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). `gh pr create --fill` ignores the template, so the body is written from a copy of it instead, in a fixed file in memory so each block finds it. The pattern, run in the repo's clone with the branch name, paths and message filled in:
+From then on, a change goes to a branch, is pushed, and is merged once its checks pass. The pull request's body starts from the repo's template, `.github/pull_request_template.md`: a summary, links to the issue and the spec, the **Change** section for production changes ([ADR 1063](../adr/1063-change-management.md)), and the checklist (documents updated, decisions recorded, deferred work recorded, checks passing). GitHub puts the template in the description box of the pull request form, so the body is filled in there. The operator keeps no `gh` sign-in for routine work, and opens and merges pull requests on `https://github.com` in the browser, behind the operator's security-key sign-in ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decisions 2 and 11, answered A and D). The pattern, run in the repo's clone with the repo, branch name, paths and message filled in:
 
 1. **Check the clone first** (read-only): the branch, uncommitted files, and whether the commit-signing key is loaded:
 
@@ -172,36 +172,42 @@ From then on, a change goes to a branch, is pushed, and is merged once its check
 
     **Expected:** `Identity added: <file> (<host> russetleaf git signing)`.
 
-2. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+2. **Commit and push.** The commit is signed with the commit-signing key through the SSH agent, with no prompt once the key is loaded ([workstation YubiKey setup guide](workstation-yubikey.md), Part 1, step 5); the push asks for a touch of the YubiKey plugged in (the SSH key, no PIN). Use a branch name that does not start with `agent/`: that prefix is kept for the coding agents' branches ([naming standard](../../standards/naming.md)):
 
     ```bash
     git switch -c <branch>
     git add <paths> && git commit -S -m "<message>"
     git push -u origin <branch>
-    cp .github/pull_request_template.md /dev/shm/rl-pr-body.md
     ```
 
     **Expected:** `Switched to a new branch '<branch>'`, the commit's summary line, and the push ending `set up to track 'origin/<branch>'`.
 
-3. **Write the body** in its own step, not logged, since `vim` takes over the terminal:
+3. **Print the address of the pull request form** (read-only), built from the repo's folder and the branch's name:
 
     ```bash
-    vim /dev/shm/rl-pr-body.md
+    repo="$(basename "$(git rev-parse --show-toplevel)")"
+    br="$(git branch --show-current)"
+    [ "${br}" != main ] && echo "https://github.com/russetleaf/${repo}/compare/main...${br}?quick_pull=1" || echo "on main: stop"
     ```
 
-4. **Open the pull request, wait for its checks and merge it;** the last line's `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
+    **Expected:** one address, `https://github.com/russetleaf/<repo>/compare/main...<branch>?quick_pull=1` (`quick_pull=1` opens the form directly, as GitHub's [using query parameters to create a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) shows). If it prints `on main: stop`, the branch of step 2 was not created: go back to step 2.
+
+4. **Open the pull request, wait for its checks and merge it,** in the browser ([creating a pull request](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request), [merging a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request)):
+
+    1. **Open the form:** open the address step 3 printed, signed in on `https://github.com` as the operator's personal GitHub account. If GitHub asks to sign in, it asks for the account's password, from the Bitwarden item `GitHub personal - operator login`, then a touch of the YubiKey (and its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it). **Expected:** the form to open a pull request, with the **base** branch `main` and the **compare** branch `<branch>` (the two branch menus GitHub's page names), a title field, and the description box holding the repo's template (GitHub: "project contributors will automatically see the template's contents in the pull request body").
+    2. **Type the title and fill in the body:** in the title field, type the commit's summary line from step 2. In the description box, fill in the template's sections in place: **Summary**; **Links** (the issue and the spec, or `none`); **Change**, filled in for a production change, or, for any other change, replaced by only the line `Not a production change`, with the reasons in **Summary**; and the **Checklist**, each item ticked (`[x]`) or left empty with the reason under it. Replace every `<!-- ... -->` comment of the template with the text, and add no secret. **Expected:** the title field holds the title, and the description box holds the filled sections, with no `<!--` left in it.
+    3. **Create it:** click **Create pull request** (GitHub's documentation writes it Create Pull Request), not **Create draft pull request** in the button's drop-down (written Create Draft Pull Request there). **Expected:** the pull request's page opens, at `https://github.com/russetleaf/<repo>/pull/<n>`, with the pull request open and its checks starting at the bottom of the page.
+    4. **Wait for the checks:** on that page, scroll down to the bottom of the pull request and watch the list of checks. **Expected:** within about five minutes every check is listed, then each shows a green check. Once the [agent merge gate](agent-merge-gate.md) is set up, its `merge-gate` row (`merge-gate / merge-gate` outside `russetleaf-docs`) passes by itself, as the operator's own change from a branch that does not start with `agent/` ([agent merge gate spec](../../specs/phase-1/agent-merge-gate.md), decision 8, answered A); no approval is needed, and GitHub does not let an author approve their own pull request. If a check fails, nothing is merged: fix the cause on the same branch, push it, and wait for the checks again.
+    5. **Merge it,** once every check is green, on the same page: scroll down to the bottom of the pull request; click the merge dropdown, select **Squash and merge**, click **Squash and merge**; type a commit message or accept the default message if prompted; if the account has more than one email address associated with it (only verified addresses appear in the list), click the email address drop-down menu and select the address to use as the Git author email address; then click **Confirm squash and merge**. **Expected:** the pull request shows **Merged** (an on-screen check: GitHub's page does not describe the screen after the merge). If the page then offers **Delete branch**, click it; **Expected:** the branch shown as deleted.
+
+5. **Bring the clone's `main` up to date;** `git pull` asks for a touch of the YubiKey plugged in (the SSH key, no PIN):
 
     ```bash
-    gh pr create --title "$(git log -1 --format=%s)" --body-file /dev/shm/rl-pr-body.md && rm -f /dev/shm/rl-pr-body.md
-    for _ in $(seq 1 30); do
-      [ -n "$(gh pr checks --json name --jq '.[].name' 2>/dev/null)" ] && break
-      sleep 10
-    done
-    gh pr checks --watch && gh pr merge --squash
     git switch main && git pull --ff-only
+    git log -1 --format='%h %s'
     ```
 
-    **Expected:** the pull request's address; the checks registering within five minutes, then every check `pass`; the merge; `main` fast-forwarded to the squashed commit. If a check fails, nothing is merged: fix the cause and push again.
+    **Expected:** `Switched to branch 'main'`; `main` fast-forwarded; the newest commit is the squashed change, whose subject is the pull request's title (GitHub usually adds `(#<n>)` after a space).
 
 ## Part 9: Limit the actions workflows can use
 
@@ -456,7 +462,7 @@ Each app's private key is its only credential, so it is kept in Bitwarden and in
 
     Expected, for each app: `1 item(s) named …`, `notes: set`, `App ID: set`, `Client ID: set`, `Installation ID: set`; a line with `"token":"minted"` and the app's permissions, sorted by name: `"actions":"read"`, `"administration":"read"` (`"write"` for `russetleaf-opentofu`), `"metadata":"read"`, `"organization_administration":"read"` (`"write"` for `russetleaf-opentofu`), and one entry for the organization's **Variables**, `"read"` (`"write"` for `russetleaf-opentofu`), whose key GitHub's reference for the token's `permissions` does not list (checked 2026-12-30), so it is read from the output; then `revoked: 204`. Anything else: keep the `.pem` files and fix the item or the app's permissions.
 8. **Delete the downloaded files** once both items check out: `shred -u ~/Downloads/russetleaf-opentofu*.private-key.pem`.
-9. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (no PIN), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button); the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
+9. **Put each key in Secrets Manager,** once `bootstrap/` has created the secrets `rl/org/github/opentofu-read-app` and `rl/org/github/opentofu-app` in Shared Services (step 2.4). First sign in to AWS, if `aws sts get-caller-identity --profile rl-shared-admin` fails: `aws sso login --sso-session russetleaf` opens the AWS access portal (its address is in the Bitwarden item `AWS Identity Center russetleaf - operator login`), where the portal asks, in the order it shows them, for the Identity Center user's name and then its password, both from the Bitwarden item `AWS Identity Center russetleaf - operator login`, then a YubiKey touch (and its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it), then approval on a screen for the client whose name begins with `botocore-client-` (select its allow button); the profile `rl-shared-admin` is russetleaf-shared-services with the `admin` permission set. Then, in one block, check the secrets exist, put each value (the two IDs and the key, as JSON read from the item and passed on standard input), and check that each stored key matches the item, printing only `match` or `differ`:
 
     ```bash
     for app in russetleaf-opentofu-read russetleaf-opentofu; do
@@ -504,7 +510,7 @@ The organization's members get **Read** on every repo by default ([ADR 1060](../
     Expected: two lines, the base permission (`read` once this part is done) and whether members can create repositories (`true` or `false`). Both fields are part of the organization's full details, which GitHub returns only to an owner: "To see the full details about an organization, the authenticated user must be an organization owner", and a personal access token (classic) or OAuth app token, which `gh` uses, needs "the admin:org scope to see the full details about an organization". If both lines are `null`, the signed-in account or its token lacks that access, and the check is made on the page in step 3 instead. If the first line is already `read`, the part is done: skip steps 2 to 5.
 
 2. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Organizations**, and click **russetleaf**.
-3. Under the organization name, click **Settings** (if the **Settings** tab is not shown, open the **More** menu, then click **Settings**). In the **Access** section of the sidebar, click **Member privileges**. Expected: the **Member privileges** page, with **Base permissions** near the top and its menu showing the current level.
+3. Under the organization name, click **Settings** (on a narrow window, the **Settings** tab is under the **⋯** menu). In the **Access** section of the sidebar, click **Member privileges**. Expected: the **Member privileges** page, with **Base permissions** near the top and its menu showing the current level.
 4. Under **Base permissions**, open the menu and click **Read**. GitHub asks to review the change: click **Change default permission to Read** (the button names the level chosen, as in "Change default permission to PERMISSION"). Expected: the **Base permissions** menu shows **Read**.
 5. **Check the change:** reload the page, and run the command of step 1 again. Expected: **Base permissions** still shows **Read** after the reload, and the command's first line is `read` (or `null`, for the reason in step 1, in which case the page is the check).
 
@@ -521,7 +527,7 @@ The organization is on the **GitHub Team** plan, one seat at $4 a month, because
     Expected: `free` before this part, `team` once it is done. The field is part of the organization's full details, which GitHub returns only to an owner with the `admin:org` scope (Part 14, step 1); if the command prints nothing or `null`, the plan is read on the page in step 3 instead. If it prints `team`, the part is done: skip steps 2 to 4.
 
 2. Go to `https://github.com`, click the profile picture in the upper-right corner, then **Organizations**, and click **russetleaf**.
-3. Under the organization name, click **Settings** (if the **Settings** tab is not shown, open the **More** menu, then click **Settings**). In the sidebar, click **Billing and licensing**, then **Licensing**. Expected: the **Licensing** page, with "Current GitHub Base plan" and an **Upgrade to Team** button next to it.
+3. Under the organization name, click **Settings** (on a narrow window, the **Settings** tab is under the **⋯** menu). In the sidebar, click **Billing and licensing**, then **Licensing**. Expected: the **Licensing** page, with "Current GitHub Base plan" and an **Upgrade to Team** button next to it.
 4. Click **Upgrade to Team**, enter the payment details if asked, keep one seat, and confirm the purchase with the final button on the page that follows (its label was not recorded on 2026-12-28; it is the one button that completes the purchase, beside the order's total of $4 a month). Expected: the **Licensing** page names the Team plan as the current plan.
 5. **Check the change:** run the command of step 1 again. Expected: `team`.
 
@@ -545,7 +551,7 @@ The `prowler` workflow in `russetleaf-infra` signs in to each member account wit
     aws sts get-caller-identity --profile rl-shared-admin --query Arn --output text | cut -d/ -f2
     ```
 
-    `aws sso login` opens the AWS access portal in the browser. The portal asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both read in the Bitwarden app from the item `AWS Identity Center russetleaf - operator login` (which also holds the portal's address), then for a YubiKey touch (no PIN), then for approval on a screen for the client whose name begins with `botocore-client-`. The approval button's label is not documented: select the one button on that screen that allows the access, and note its text here when this guide is next corrected. Expected: the browser says the request was approved, the command prints that it signed in successfully, and the check prints a role name beginning with `AWSReservedSSO_admin_`.
+    `aws sso login` opens the AWS access portal in the browser. The portal asks, in the order it shows them, for the IAM Identity Center user's name and then its password, both read in the Bitwarden app from the item `AWS Identity Center russetleaf - operator login` (which also holds the portal's address), then for a YubiKey touch (and its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it), then for approval on a screen for the client whose name begins with `botocore-client-`. The approval button's label is not documented: select the one button on that screen that allows the access, and note its text here when this guide is next corrected. Expected: the browser says the request was approved, the command prints that it signed in successfully, and the check prints a role name beginning with `AWSReservedSSO_admin_`.
 
 2. **Check first** (read-only): the GitHub CLI's sign-in, the state passphrase loaded for `bootstrap/`, the six audit roles in the output, each value of the expected form (only `ok` or `UNEXPECTED` is printed, never the ARN), and the audit secrets the repository already has (names only):
 
@@ -649,6 +655,7 @@ The organization's part of the step 1.1 test:
 
 The official pages these steps follow, each checked on the date shown. When a page has moved or changed, find the current one, update the step if needed, and change the date.
 
+- GitHub: ["Using query parameters to create a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/using-query-parameters-to-create-a-pull-request) (`quick_pull=1`), ["Creating a pull request"](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request) (the base and compare menus, **Create Pull Request**), ["Creating a pull request template for your repository"](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/creating-a-pull-request-template-for-your-repository) and ["Merging a pull request"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request) (**Squash and merge**, **Confirm squash and merge**), for Part 8's pattern, checked 2026-12-31
 - GitHub CLI: ["gh secret set"](https://cli.github.com/manual/gh_secret_set) (the value read from standard input) and ["gh secret list"](https://cli.github.com/manual/gh_secret_list); GitHub: ["Using secrets in GitHub Actions"](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets); OpenTofu: ["Command: output"](https://opentofu.org/docs/cli/commands/output/) ("If `NAME` is specified, only the output specified will be returned"); and the GitHub CLI's source, [`pkg/cmd/secret/set/set.go`](https://raw.githubusercontent.com/cli/cli/trunk/pkg/cmd/secret/set/set.go) (the confirmation printed only when the output is a terminal), for Part 16, checked 2026-12-29 by the verifier
 
 - GitHub: ["Upgrading your account's plan"](https://docs.github.com/en/billing/how-tos/manage-plan-and-licenses/upgrade-plan) and ["GitHub's plans"](https://docs.github.com/en/get-started/learning-about-github/githubs-plans), checked 2026-12-28; the real path went through **Licensing**, which the documentation did not name

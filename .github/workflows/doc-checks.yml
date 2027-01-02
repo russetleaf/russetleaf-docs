@@ -57,10 +57,21 @@ jobs:
           globs: |
             **/*.md
             !.standard/**
+      # The AGENTS.md restructure spec, decision 6, option A: a repo's AGENTS.md carries the pointer
+      # line and repeats no shared rule; russetleaf-docs' own AGENTS.md holds every rule the agent
+      # setup README lists. The list is read from the standard's docs/agents/README.md.
+      - name: AGENTS.md repeats no shared rule and points to the shared file
+        if: github.repository != 'russetleaf/russetleaf-docs'
+        run: python3 .standard/tools/check_agents_shared.py AGENTS.md
+      - name: AGENTS.md holds every shared rule the agent setup README lists
+        if: github.repository == 'russetleaf/russetleaf-docs'
+        run: python3 tools/check_agents_shared.py --source AGENTS.md
       - name: Check that ADR and document references are links
         run: python3 .standard/tools/check_doc_links.py
       - name: Check the writing style (no second person or contractions; sentence-case headings)
         run: python3 .standard/tools/check_doc_style.py
+      - name: Check the size of AGENTS.md against its 24 KiB budget (ADR 1068)
+        run: python3 .standard/tools/check_agents_size.py --fail
       - name: Install Vale (the same version as scripts/workstation/setup-ubuntu.sh)
         env:
           VALE_VERSION: "3.29.0"

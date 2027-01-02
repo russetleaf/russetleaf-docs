@@ -20,12 +20,12 @@ The start is decided: Phase 3 starts after the whole of Phase 1 and after Phase 
 
 | Milestone | Steps | Est. hours | Start | Target | Latest | Actual | Actual hours |
 |---|---|---|---|---|---|---|---|
-| **M1 aws.russetleaf.dev end to end** | 0.1–2.4, 3.1, 3.2, 5.1, 5.2, 5.3 | 76–126 | Tue, Mar 30, 2027 | Sun, Apr 11, 2027 | Wed, Apr 14, 2027 | | |
+| **M1 aws.russetleaf.dev end to end** | 0.1–2.4, 3.1, 3.2, 5.1, 5.2, 5.3 | 78–129 | Tue, Mar 30, 2027 | Sun, Apr 11, 2027 | Wed, Apr 14, 2027 | | |
 | **M2 Reviews and drills on EKS** | 2.5, 4.1, 4.2, 5.1b, 5.1c | 14–22 | Mon, Apr 12, 2027 | Tue, Apr 13, 2027 | Wed, Apr 14, 2027 | | |
 | **M3 Experiments and capacity data; Phase 3 complete** | 4.3, 4.4, 5.4, 5.5 | 16–25 | Wed, Apr 14, 2027 | Fri, Apr 16, 2027 | Fri, Apr 16, 2027 | | |
-| **Total** | | **106–173** | | | | | |
+| **Total** | | **108–176** | | | | | |
 
-The whole of Phase 3 is ~106–173 hours, with step 1.4's 2–3 hour Bottlerocket spike added on 2026-12-29 (the [step 0.2 spec](../specs/phase-3/0.2-decisions.md#decisions), decision 5: B), which moves M1's latest date by one day and no target date ([plan](plan.md#priorities-and-time-estimates)). **Est. hours** are the plan's raw ranges for the milestone's steps; with a factor of 1.0, the forecast hours are the same.
+The whole of Phase 3 is ~108–176 hours, with step 1.4's 2–3 hour Bottlerocket spike added on 2026-12-29 (the [step 0.2 spec](../specs/phase-3/0.2-decisions.md#decisions), decision 5: B), which moves M1's latest date by one day and no target date, and step 2.3's 2–3 more hours for WordPress's dedicated node pool, added the same day (the [step 1.4 spec](../specs/phase-3/1.4-eks-cluster.md#decisions), decision 2: C), which moves no milestone date: M1's target stays on its eleventh working day (about 10.7 days of 9⅔ hours) and its latest on its fourteenth (about 13.3 days) ([plan](plan.md#priorities-and-time-estimates)). **Est. hours** are the plan's raw ranges for the milestone's steps; with a factor of 1.0, the forecast hours are the same.
 
 What each milestone shows when it is done:
 
@@ -37,7 +37,7 @@ What each milestone shows when it is done:
 
 Anything that takes time outside the project's hours is started by the step that first makes it possible, not by the step that needs it, as the Phase 1 roadmap's [lead times](../phase-1-russetleaf-dev/roadmap.md#lead-times) describe. The rows moved here from the plan on 2026-12-29. Quotas are per account and per Region, so each applies to `russetleaf-aws` in `us-east-1`.
 
-Every **weekly progress review** recalculates each open row from that week's forecast: the wait is ready on its start step's forecast finish (or on the date it was requested) plus its lead time, and it must be ready by the forecast start of the step that needs it. A row that no longer fits is reported as late, with the days missing, and makes the review's status at least **at risk**. For the review to read them, "Starts in" and "Needed by" begin with the step (`Step 1.2, …`), and "Lead time" begins with a number of hours, days or weeks, the longest the wait is expected to take (an assumption where the provider gives none, and said so). The provisional forecast below puts step 0.1 on Tue, Mar 30, steps 1.2 and 1.3 on Wed, Mar 31, step 1.4 on Thu, Apr 1, step 2.3 on Tue, Apr 6, step 3.1 on Thu, Apr 8 and step 5.1 on Fri, Apr 9, 2027 (steps 3.1 and 5.1 one day later since about 2–3 hours moved from step 5.1 to step 1.3 on 2026-12-29, the [step 1.1 spec](../specs/phase-3/1.1-ci-roles.md#decisions)'s decision 2: C; no milestone date moves).
+Every **weekly progress review** recalculates each open row from that week's forecast: the wait is ready on its start step's forecast finish (or on the date it was requested) plus its lead time, and it must be ready by the forecast start of the step that needs it. A row that no longer fits is reported as late, with the days missing, and makes the review's status at least **at risk**. For the review to read them, "Starts in" and "Needed by" begin with the step (`Step 1.2, …`), and "Lead time" begins with a number of hours, days or weeks, the longest the wait is expected to take (an assumption where the provider gives none, and said so). The provisional forecast below puts step 0.1 on Tue, Mar 30, steps 1.2 and 1.3 on Wed, Mar 31, step 1.4 on Thu, Apr 1, step 2.3 on Tue, Apr 6, step 3.1 on Thu, Apr 8 and step 5.1 on Fri, Apr 9, 2027 (steps 3.1 and 5.1 one day later since about 2–3 hours moved from step 5.1 to step 1.3 on 2026-12-29, the [step 1.1 spec](../specs/phase-3/1.1-ci-roles.md#decisions)'s decision 2: C; no milestone date moves). Step 2.3's 2–3 more hours (the [step 1.4 spec](../specs/phase-3/1.4-eks-cluster.md#decisions)'s decision 2: C) leave these forecast dates as they are.
 
 | Item | Starts in | Needed by | Lead time | Status |
 |---|---|---|---|---|

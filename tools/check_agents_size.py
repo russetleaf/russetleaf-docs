@@ -6,9 +6,9 @@ The budget leaves room under Codex's `project_doc_max_bytes` (32 KiB by default)
 Codex stops adding instruction files, for nested AGENTS.md files and the user's own; it also keeps
 the file well under the 40,000 characters at which Claude Code warns about a large memory file.
 
-Prints each file's size in bytes. Over the budget it prints a warning and still exits 0, until
-the change that brings AGENTS.md under the budget turns the check into a failure with `--fail`
-(exit 1 over the budget). A file that does not exist is skipped.
+Prints each file's size in bytes. With `--fail`, which the pre-commit hook passes since AGENTS.md
+came under the budget (decision log, 2026-12-30), a file over the budget prints an error and exits
+1; without it, a warning and exit 0. A file that does not exist is skipped.
 
 Usage: tools/check_agents_size.py [--fail] [files...]
        (default: AGENTS.md at the top of the repo)

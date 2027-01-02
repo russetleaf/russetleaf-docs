@@ -1,0 +1,135 @@
+name: merge-gate
+
+# Required check (decision brief 259, option D; agent merge gate spec, Approach part (b)): a
+# production change (ADR 1063) cannot merge without an approving review by the operator of the
+# head commit the event names. tools/check_merge_gate.py decides, with the guard hook's own test
+# for a filled Change section.
+#
+# A reusable workflow: russetleaf-docs runs it on its own pull requests through the triggers
+# below, and each of the other four repositories calls it from a workflow of the same name with
+# the same triggers:
+#
+#   on:
+#     pull_request:
+#       types: [opened, synchronize, reopened, edited]
+#   permissions:
+#     contents: read
+#     pull-requests: read
+#   jobs:
+#     merge-gate:
+#       uses: russetleaf/russetleaf-docs/.github/workflows/merge-gate.yml@<commit>
+#
+# Where the tool comes from (merge-gate decisions 16 and 18, each answered B):
+#   - In the other four repositories, the tool is checked out from russetleaf-docs at the
+#     workflow's own commit, job.workflow_sha, so the tool and the workflow are one pinned,
+#     reviewed commit, as in bash-checks.yml and doc-checks.yml. In a called workflow,
+#     github.repository is the caller's, so the expression below takes this branch there.
+#   - In russetleaf-docs' own pull requests, job.workflow_sha would be the pull request's own
+#     commit, so a pull request that edits tools/check_merge_gate.py would judge itself. There the
+#     tool is checked out at the base branch's commit the event names,
+#     github.event.pull_request.base.sha, code already reviewed onto main (decision 18). A change
+#     to the tool's command line and to this workflow therefore lands in two pull requests: the
+#     tool accepts the new form first, then the workflow uses it.
+# Never github.workflow_sha, which in a reusable workflow names the caller's commit, and never a
+# branch. A caller cannot
+# choose the tool's version other than by its pin: the workflow takes no input for it, and a
+# gate fix reaches a repository when Renovate moves its pin. The caller's own
+# workflow file is under .github/, which is on each repository's merge-gate paths list, so a
+# change to it is a production change that needs the operator's approval.
+#
+# Limits, stated plainly:
+#   - This workflow file is NOT protected from the pull request it judges. On pull_request,
+#     GitHub runs the workflow file as it is in the pull request's merge ref, so a pull request
+#     that edits merge-gate.yml, merge-gate-rerun.yml or their callers can weaken or skip the
+#     gate for itself. The tool does not come from the pull request (decision 18): in russetleaf-docs
+#     it comes from the base branch's commit, and in the other four repositories from the
+#     caller's pinned russetleaf-docs commit. Until agents push only through the agent push App,
+#     whose rulesets refuse workflow files, a change to these files is held only by review.
+#   - The body is written by whoever opens the pull request, so the agent the gate holds can
+#     write "Not a production change". The production paths list, .github/merge-gate-paths.txt,
+#     closes this for the paths it lists (merge-gate decision 6, option A): the tool reads it
+#     itself through the API from the pull request's base branch, never from the head, and a
+#     missing or empty list fails closed. A production change in a path the list misses still
+#     passes on the body's word.
+#
+# The approver is the organization Actions variable MERGE_GATE_APPROVER, a numeric GitHub user
+# ID (merge-gate decision 7, answered A); when it is unset, a production change fails closed.
+#
+# --operator-prs pass: merge-gate decision 8, answered A, is on, since decision 2's account
+# (rl-operator) and the agent-branches ruleset are in force; a pull request the approver authored
+# from a branch outside agent/ passes as the operator's own change, and every other one is gated.
+#
+# A new push and an edit of the body each run the check again. A review does not start this
+# workflow: merge-gate-rerun.yml, on pull_request_review, re-runs this workflow's pull_request
+# runs of the reviewed head commit (I1-230, answered B on 2026-12-30; agent merge gate spec,
+# decisions 19 and 20), so only pull_request runs report the required check `merge-gate`, and
+# one approval clears the failed run from before it. A review run of this workflow used to
+# report a second `merge-gate` on the same commit, and GitHub kept the pull request blocked on
+# the failed one (pull request #1102). Each of the other four repositories has a caller of
+# merge-gate-rerun.yml too, beside this one.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  # No inputs: a caller cannot choose the tool's version, which is the workflow's own commit.
+  workflow_call:
+
+# Read only: the paths list from the base branch (contents), and the pull request, its files
+# and its reviews (pull-requests). No write permission is granted.
+permissions:
+  contents: read
+  pull-requests: read
+
+# One group per pull request, event and head commit (merge-gate decision 20, answered C plus E
+# by the operator on 2026-12-30): a newer run cancels an older run of the same event on the same
+# commit, so merge-gate-rerun.yml still re-runs this workflow's runs one at a time. A push no
+# longer cancels the running gate of the commit it replaces; that run finishes within
+# timeout-minutes and reports its row on the old commit, which no longer decides the merge.
+# The head commit is in the group so that a re-run of an older commit's run, started by a review
+# after a newer push, cannot cancel the newer commit's run. That holds only if a re-run keeps its
+# original event's payload, so its github.event.pull_request.head.sha is the commit it was first
+# run for: GitHub's "Re-running workflows and jobs" names only GITHUB_SHA and GITHUB_REF, and on
+# pull_request GITHUB_SHA is the merge ref's commit. Untested; checked on the first re-run of an
+# older commit's run after a newer push, from that re-run's HEAD_SHA log line. If a re-run takes
+# the newer payload, it joins the newer commit's group and cancels its run, which fails closed,
+# and the case comes back to the operator.
+concurrency:
+  group: merge-gate-${{ github.repository }}-${{ github.event.pull_request.number }}-${{ github.event_name }}-${{ github.event.pull_request.head.sha }}
+  cancel-in-progress: true
+
+jobs:
+  merge-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the gate's code from russetleaf-docs at a reviewed commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: russetleaf/russetleaf-docs
+          # Merge-gate decision 18, option B: the base branch's commit in russetleaf-docs;
+          # decision 16, option B: job.workflow_sha (never github.workflow_sha) elsewhere.
+          ref: ${{ github.repository == 'russetleaf/russetleaf-docs' && github.event.pull_request.base.sha || job.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            tools/check_merge_gate.py
+            tools/claude_guard_hook.py
+          sparse-checkout-cone-mode: false
+      - name: Read the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api "repos/${REPO}/pulls/${NUMBER}" >"${RUNNER_TEMP}/pull.json"
+      # The tool reads the paths list from the base branch, the changed files and every page of
+      # the reviews itself, through the API.
+      - name: A production change needs the operator's approval of the event's head commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_GATE_APPROVER: ${{ vars.MERGE_GATE_APPROVER }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          /usr/bin/python3 tools/check_merge_gate.py \
+            --repo "${REPO}" \
+            --pull "${RUNNER_TEMP}/pull.json" \
+            --head-sha "${HEAD_SHA}" \
+            --operator-prs pass

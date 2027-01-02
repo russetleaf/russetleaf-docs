@@ -16,7 +16,8 @@ set -Eeuo pipefail
 # sign-in, Opengrep, the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
-# reminders kept in reminders/, and rl-agent-push, the background agents' push
+# reminders kept in reminders/ with rl-first-working-day, the check the budget-review
+# reminder runs, in ~/.local/bin, and rl-agent-push, the background agents' push
 # command, in ~/.local/bin with its token module beside it, and rl-agent-gh, their
 # gh wrapper, with its modules in ~/.local/lib/rl-agent-gh. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
@@ -85,8 +86,8 @@ function init_script() {
   # gate spec, decision 2, answered A, which includes decision 4's control (i))
   readonly GH_SYSTEM_PATH="/usr/bin/gh"
   # The second workstation account that holds the operator's gh sign-in, out of the
-  # agents' reach (agent merge gate spec, decision 2, option A). PENDING the operator's
-  # approval of the naming rule rl-<role> (naming standard, the workstation)
+  # agents' reach (agent merge gate spec, decision 2, option A), named by the naming
+  # standard's rule rl-<role> (the workstation; decision 17, answered A)
   readonly OPERATOR_ACCOUNT="rl-operator"
   readonly OPERATOR_HOME="/home/${OPERATOR_ACCOUNT}"
   # The tests point this at a test folder, to check the screen-lock profile
@@ -632,7 +633,7 @@ function install_github_cli_system() {
 # only with `sudo -iu` from the operator's own account, and a home folder of mode
 # 0750, which the operator's own account, and every agent in it, cannot enter. A
 # rerun leaves an existing account as it is, and sets the home folder's mode again.
-# The name is PENDING the naming rule.
+# The name follows the naming standard's rule rl-<role> (decision 17, answered A).
 # Globals:
 #   OPERATOR_ACCOUNT, OPERATOR_HOME (read)
 # Arguments:
@@ -805,6 +806,24 @@ function install_reminders() {
   else
     log_warn "no systemd user manager here; the reminder timers are written but not enabled"
   fi
+}
+
+########################################
+# Install rl-first-working-day, the check the budget-review reminder's service runs as
+# its ExecCondition= (ADR 1072, decision 6): tools/first_working_day.py as
+# ~/.local/bin/rl-first-working-day (mode 0555), so the unit names one fixed path
+# (%h/.local/bin/rl-first-working-day) outside every clone. A rerun replaces it.
+# Globals:
+#   LOCAL_BIN_DIR, SCRIPT_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_first_working_day() {
+  local tools_dir="${SCRIPT_DIR}/../../tools"
+
+  log_step "rl-first-working-day (${LOCAL_BIN_DIR})"
+  mkdir -p "${LOCAL_BIN_DIR}"
+  install -m 0555 "${tools_dir}/first_working_day.py" "${LOCAL_BIN_DIR}/rl-first-working-day"
 }
 
 ########################################
@@ -1097,6 +1116,7 @@ function main() {
   install_vale
   install_python_tools
   install_update_timers
+  install_first_working_day
   install_reminders
   install_agent_push
   install_agent_gh
