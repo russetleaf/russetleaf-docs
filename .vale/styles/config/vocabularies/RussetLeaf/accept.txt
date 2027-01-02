@@ -334,6 +334,7 @@ Evidently's
 Radeon
 ROCm(?:'s)?
 SSM(?:'s)?
+AWS Well-Architected
 kubesec
 Astra
 [Cc]odex(?:'s)?
