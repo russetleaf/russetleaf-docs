@@ -6,7 +6,7 @@
 - **Related decisions:** [ADR 1016](../phase-1-russetleaf-dev/adr/1016-rollback-strategy.md), [ADR 1018](../phase-1-russetleaf-dev/adr/1018-disaster-recovery.md), [ADR 3007](../phase-3-aws-russetleaf-dev/adr/3007-rds-mariadb-with-rds-proxy.md), the [step 1.6 spec](../specs/phase-3/1.6-database-and-cache.md#decisions)'s decisions 1 (names) and 2 (end-to-end IAM), the [step 1.2 spec](../specs/phase-3/1.2-always-on-edge.md#decisions)'s decision 5 (the dumps in russetleaf-aws only)
 
 > [!WARNING]
-> **Draft until rehearsed.** Drafted on 2026-12-29 from the [step 5.1b spec](../specs/phase-3/5.1b-rollback-drill-on-eks.md), before `envs/aws`, the WordPress AWS overlay (step 3.1), the dump Job (step 5.1) and the demo's EKS cluster exist, and not yet run. Every command marked **Verifier** (the RDS, RDS Proxy, S3 and client commands) is checked by the verifier against AWS's and the tools' documentation before the drill, as `AGENTS.md` requires of any procedure. **Open points**, each settled before the drill: (1) how the broken image passes the cluster's image-signature policy, since images are signed only by `russetleaf-wordpress`'s build workflow on `main` (Part 1, step 1; pending the operator, in the spec); (2) under end-to-end IAM (decision 2, **A**, if the spike passes), the proxy's role may connect only to the original instance's resource ID, so the proxy cannot log in to the restored instance until that permission covers it (Part 2, step 7; pending the operator, in the spec); (3) the dump Job's image, service account and dump options, which step 5.1 sets (Part 4); (4) which instance "a fresh instance" in the plan means for the dump restore: Part 4 is written for the demo's own instance `rl-aws-wordpress`, which `demo-up` creates anew, but a second instance restored for the drill is the other reading (Part 4; a question pending the operator, in the spec); (5) how the object cache is flushed: the spec's `FLUSHALL` with Valkey's token, or `wp cache flush` in a WordPress pod as Part 2, step 8, and Part 4, step 5, are written (pending the operator, decision 3 in the spec). Until the first drill, the runbook's status in the [runbook index](../runbooks.md) is **Planned; drafted 2026-12-29**. Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
+> **Draft until rehearsed.** Drafted on 2026-12-29 from the [step 5.1b spec](../specs/phase-3/5.1b-rollback-drill-on-eks.md), before `envs/aws`, the WordPress AWS overlay (step 3.1), the dump Job (step 5.1) and the demo's EKS cluster exist, and not yet run. Every command marked **Verifier** (the RDS, RDS Proxy, S3 and client commands) is checked by the verifier against AWS's and the tools' documentation before the drill, as `AGENTS.md` requires of any procedure. **Open points**, each settled before the drill: (1) how the broken image passes the cluster's image-signature policy, since images are signed only by `russetleaf-wordpress`'s build workflow on `main` (Part 1, step 1; pending the operator, in the spec); (2) under end-to-end IAM (decision 2, **A**, if the spike passes), the proxy's role may connect only to the original instance's resource ID, so the proxy cannot log in to the restored instance until that permission covers it (Part 2, step 7; pending the operator, in the spec); (3) the dump Job's image, service account and dump options, which step 5.1 sets (Part 4), and with the image two points of Part 4, step 4, both pending the operator: (a) the client: the step is written for MariaDB's client `mariadb`, the client in every MariaDB image the project builds or tests today (Debian's `mariadb-client` in `rl-secret-rotation`, the `mariadb` image of the restore test), but AWS says that to verify the proxy's host name (`--ssl-mode` `VERIFY_IDENTITY`) with the `mysql` client "currently you must use the MySQL 8.0-compatible `mysql` command", so whether MariaDB's client with `--ssl-verify-server-cert` is used against that "must", or MySQL's client is, is for the operator; (b) the Amazon Trust Services root CA bundle that `--ssl-ca` names, as AWS instructs, and how it reaches the pod (built into the image, or mounted), since without `--ssl-ca` the verification rests on whatever trust store the image carries; (4) which instance "a fresh instance" in the plan means for the dump restore: Part 4 is written for the demo's own instance `rl-aws-wordpress`, which `demo-up` creates anew, but a second instance restored for the drill is the other reading (Part 4; a question pending the operator, in the spec); (5) how the object cache is flushed: the spec's `FLUSHALL` with Valkey's token, or `wp cache flush` in a WordPress pod as Part 2, step 8, and Part 4, step 5, are written (pending the operator, decision 3 in the spec). Until the first drill, the runbook's status in the [runbook index](../runbooks.md) is **Planned; drafted 2026-12-29**. Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
 
 ## Summary
 
@@ -175,7 +175,7 @@ Each part is timed: write the UTC time (`date -u +%H:%M:%S`) at the start and en
 
     **Expected:** `rl-aws-wordpress  rl-aws-wordpress  sg-<id>  <True or False>  arn:aws:kms:us-east-1:<account>:key/<id>` (the key of `alias/rl-aws-rds`, which the restored instance keeps).
 
-5. **Restore** to the noted time, into an instance named by the RDS naming rule with the `pitr` purpose and the date, single-AZ for the drill, tagged `Stack=demo` because it is outside OpenTofu (**Verifier**: every option of `restore-db-instance-to-point-in-time`, and whether `--enable-iam-database-authentication` is needed when the source has it):
+5. **Restore** to the noted time, into an instance named by the RDS naming rule with the `pitr` purpose and the date, single-AZ for the drill, tagged `Stack=demo` because it is outside OpenTofu (`--tags` replaces the tags the restored instance would otherwise take from the source, so it carries `Stack=demo` only) (**Verifier**: every option of `restore-db-instance-to-point-in-time`, and whether `--enable-iam-database-authentication` is needed when the source has it):
 
     ```bash
     t="$(cat /dev/shm/rl-drill-restore-time)"
@@ -208,7 +208,7 @@ Each part is timed: write the UTC time (`date -u +%H:%M:%S`) at the start and en
 
     **Expected:** `rl-aws-wordpress  AVAILABLE`, only.
 
-7. **Point the proxy at the restored instance:** remove the original from the proxy's default target group and register the restored one. Open point (2) applies here under end-to-end IAM: until it is answered, this step is run only if step 4 printed `False` for IAM database authentication (the proxy logs in with its secret, whose password the restored database still holds) (**Verifier**):
+7. **Point the proxy at the restored instance:** remove the original from the proxy's target group and register the restored one. AWS says that "Each proxy contains a target group"; the commands leave out `--target-group-name`, so they act on that group, and no AWS page states its name, so this runbook names none. Open point (2) applies here under end-to-end IAM: until it is answered, this step is run only if step 4 printed `False` for IAM database authentication (the proxy logs in with its secret, whose password the restored database still holds) (**Verifier**):
 
     ```bash
     target="$(cat /dev/shm/rl-drill-target)"
@@ -235,7 +235,7 @@ Each part is timed: write the UTC time (`date -u +%H:%M:%S`) at the start and en
     curl -sS -o /dev/null -w '%{http_code}\n' https://aws.russetleaf.dev/
     ```
 
-    **Expected:** `Error: Could not get 'rl_drill_marker' option. Does it exist?`; `200`. Note the time: the time from step 5 to here is Part 2's result.
+    **Expected:** `Error: Could not get 'rl_drill_marker' option. Does it exist?` (the message is in WP-CLI's source, [`Option_Command.php`](https://raw.githubusercontent.com/wp-cli/entity-command/main/src/Option_Command.php), not on the command's page); `200`. Note the time: the time from step 5 to here is Part 2's result.
 
 10. **Record the time** in the drill's notes (no command). **Expected:** the start of step 5 and the end of step 9 written down.
 
@@ -265,7 +265,7 @@ Each part is timed: write the UTC time (`date -u +%H:%M:%S`) at the start and en
     rm -f /dev/shm/rl-drill-target /dev/shm/rl-drill-restore-time
     ```
 
-    **Expected:** `deleting`; the wait returns with no output. The manual snapshot stays until the end of Part 4.
+    `--delete-automated-backups` is already the default; it is written out so the command states that the restored instance's automated backups go with it. **Expected:** `deleting`; the wait returns with no output. The manual snapshot stays until the end of Part 4.
 
 ### Part 3: The `schema-change` release takes the snapshot first
 
@@ -276,10 +276,10 @@ Each part is timed: write the UTC time (`date -u +%H:%M:%S`) at the start and en
 2. **The snapshot exists,** read-only (**Verifier**):
 
     ```bash
-    aws rds describe-db-snapshots --profile rl-aws-admin --region us-east-1 --db-instance-identifier rl-aws-wordpress --snapshot-type manual --query 'reverse(sort_by(DBSnapshots,&SnapshotCreateTime))[].[DBSnapshotIdentifier,SnapshotCreateTime,Status]' --output text
+    aws rds describe-db-snapshots --profile rl-aws-admin --region us-east-1 --db-instance-identifier rl-aws-wordpress --snapshot-type manual --no-paginate --query 'reverse(sort_by(DBSnapshots,&SnapshotCreateTime))[].[DBSnapshotIdentifier,SnapshotCreateTime,Status]' --output text
     ```
 
-    **Expected:** a snapshot taken by the dry run, newer than Part 2's, `available`, and created before the run's first changing step. Delete it as Part 4, step 7, deletes Part 2's.
+    With `--output text`, the AWS CLI runs the query "once on *each page* of the output", so a sort would order each page on its own; `--no-paginate` asks for one page, which is enough because the instance keeps only a few manual snapshots (the drill deletes its own). **Expected:** a snapshot taken by the dry run, newer than Part 2's, `available`, and created before the run's first changing step. Delete it as Part 4, step 7, deletes Part 2's.
 
 ### Part 4: Restore from the latest logical dump
 
@@ -331,7 +331,9 @@ Written for the reading that "a fresh instance" is the demo's own instance; whic
 
     **Expected:** `pod/db-restore-drill created`, then `condition met`.
 
-4. **Load the dump through the proxy,** streamed from the bucket to the pod, with an IAM token made inside the pod by its own role and passed in an environment variable, never on a command line (**Verifier**: `generate-db-auth-token`, the MariaDB client's `--enable-cleartext-plugin` and TLS options with RDS Proxy's ACM certificate, and `MYSQL_PWD`):
+4. **Load the dump through the proxy,** streamed from the bucket to the pod, with an IAM token made inside the pod by its own role and passed in an environment variable, never on a command line (**Verifier**: `generate-db-auth-token`, the client's TLS options with RDS Proxy's ACM certificate).
+
+    **Prerequisite:** the role of `<dump job service account>` holds `rds-db:connect` on the proxy's resource, not the instance's. AWS: "For IAM authentication through RDS Proxy, the `rds-db:connect` resource ARN must reference the proxy, not the underlying DB instance or cluster. Use the proxy resource ID, which is the last segment of `DBProxyArn` and begins with `prx-`." The resource is `arn:aws:rds-db:us-east-1:<account>:dbuser:prx-<id>/wordpress`, in the form of AWS's example, and step 5.1 grants it with the dump Job.
 
     ```bash
     b="$(cat /dev/shm/rl-drill-bucket)"; k="$(cat /dev/shm/rl-drill-dump-key)"
@@ -341,10 +343,17 @@ Written for the reading that "a fresh instance" is the demo's own instance; whic
       | kubectl -n wordpress exec -i db-restore-drill -- env PROXY="${proxy}" sh -c '
           MYSQL_PWD="$(aws rds generate-db-auth-token --hostname "${PROXY}" --port 3306 --username wordpress --region us-east-1)"
           export MYSQL_PWD
-          gunzip -c | mariadb --host="${PROXY}" --port=3306 --user=wordpress --ssl --ssl-verify-server-cert --enable-cleartext-plugin wordpress
+          gunzip -c | mariadb --host="${PROXY}" --port=3306 --user=wordpress --ssl --ssl-verify-server-cert --ssl-ca="<Amazon Trust Services root CA bundle>" --enable-cleartext-plugin wordpress
         '
     echo "started ${start}, finished $(date -u +%H:%M:%S)"
     ```
+
+    The options, as the client's documentation and AWS describe them:
+
+    - **The client is MariaDB's** `mariadb`, as in every MariaDB image the project builds or tests today; the dump Job's own image does not exist until step 5.1, and whether MariaDB's or MySQL's client is used is open point (3)(a).
+    - **`--enable-cleartext-plugin`** is, in MariaDB's client, an "Obsolete option. Exists only for MySQL compatibility." It stays so the line needs no change if open point (3)(a) chooses MySQL's `mysql` client, for which the option is not obsolete.
+    - **`--ssl-ca`** points to a file holding every root CA of Amazon Trust Services, as AWS instructs for a client that verifies the proxy's certificate: "specify the `--ssl-ca` option pointing to a CA in `.pem` format. For the `.pem` file to use, download all root CA PEMs from [Amazon Trust Services](https://www.amazontrust.com/repository/) and place them into a single `.pem` file." `<Amazon Trust Services root CA bundle>` is that file's path in the pod, filled in with open point (3)(b). `--ssl` and `--ssl-verify-server-cert` are the defaults of MariaDB's client from 10.10 and 11.4; they are written out so an older client also refuses an unverified connection.
+    - **`MYSQL_PWD`** is not on the client's page; MariaDB documents it on its [environment variables page](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/configuring-mariadb/mariadb-environment-variables) as the "Default password when connecting to `mysqld`", adding "It is strongly recommended to use a more secure method of sending the password to the server." The documented alternative, an option file with a `[client]` group read through `--defaults-extra-file` (which "Must be given as the first option"), needs a file the pod can write, and whether the dump Job's pod has one is set by step 5.1 (open point (3)). Until then the token stays in the environment of the one shell that runs the client, and never appears on a command line or in a file.
 
     **Expected:** no output from the load, then the start and end times. An error such as `Access denied` or `TLS/SSL error` stops the drill: the demo's database is unchanged if the load failed before its first statement; otherwise go back with Part 2's manual snapshot (Escalation).
 
@@ -358,7 +367,7 @@ Written for the reading that "a fresh instance" is the demo's own instance; whic
     curl -sS -o /dev/null -w '%{http_code}\n' https://aws.russetleaf.dev/
     ```
 
-    **Expected:** `Success: The cache was flushed.`; `Error: Could not get 'rl_drill_dump_marker' option. Does it exist?`; the same number of posts as in step 2; `200`. Then open `https://aws.russetleaf.dev/` in the browser: the home page and a post show their content and images. Note the time: from step 4's start to here is Part 4's result.
+    **Expected:** `Success: The cache was flushed.`; `Error: Could not get 'rl_drill_dump_marker' option. Does it exist?` (from WP-CLI's source, as in Part 2, step 9); the same number of posts as in step 2; `200`. Then open `https://aws.russetleaf.dev/` in the browser: the home page and a post show their content and images. Note the time: from step 4's start to here is Part 4's result.
 
 6. **Remove the client pod** and the drill's files:
 
@@ -407,14 +416,23 @@ This runbook is itself the drill: first at Phase 3 step 5.1b, then yearly with t
 
 ## For the verifier
 
-The pages each command marked **Verifier** is checked against before the drill; each moves to [References](#references), with the date it was checked, once the verifier has read it:
+What is still checked before the drill; each item moves to [References](#references), with the date it was checked, once the verifier has read its page. The verifier's check of 2027-01-02 read the AWS, MariaDB and WP-CLI pages now in References, and did not reach these:
 
-- AWS CLI: [`restore-db-instance-to-point-in-time`](https://docs.aws.amazon.com/cli/latest/reference/rds/restore-db-instance-to-point-in-time.html), [`create-db-snapshot`](https://docs.aws.amazon.com/cli/latest/reference/rds/create-db-snapshot.html), [`register-db-proxy-targets`](https://docs.aws.amazon.com/cli/latest/reference/rds/register-db-proxy-targets.html), [`deregister-db-proxy-targets`](https://docs.aws.amazon.com/cli/latest/reference/rds/deregister-db-proxy-targets.html), [`describe-db-proxy-targets`](https://docs.aws.amazon.com/cli/latest/reference/rds/describe-db-proxy-targets.html), [`generate-db-auth-token`](https://docs.aws.amazon.com/cli/latest/reference/rds/generate-db-auth-token.html), [`delete-db-instance`](https://docs.aws.amazon.com/cli/latest/reference/rds/delete-db-instance.html)
-- AWS: [Restoring a DB instance to a specified time](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html), [Using TLS/SSL with RDS Proxy](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy.howitworks.html#rds-proxy-security.tls), [Creating and using an IAM policy for IAM database access](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.IAMPolicy.html) (open point (2): the policy names the instance's resource ID)
-- WP-CLI: [`wp option`](https://developer.wordpress.org/cli/commands/option/)
+- Redis Object Cache: that `wp cache flush` empties the cache Valkey holds for the site, as the spec's `FLUSHALL` would (Part 2, step 8)
+- kubectl: `run` with `--overrides`, `wait`, `exec -i` and `delete` (Checks; Parts 1, 2 and 4)
+- Argo Rollouts: `kubectl argo rollouts get rollout` and the states it shows (Checks; Part 1)
+- cosign: `cosign verify` and its output, once open point (1) sets the identity (Part 1, step 1)
+- The rest of the commands not named in References, among them `describe-db-instances`, `describe-db-proxies`, `describe-db-snapshots`, `delete-db-snapshot`, the `aws rds wait` waiters, `aws s3 ls`, `aws s3 cp` and `aws s3api list-buckets`
 
 ## References
 
+- AWS CLI: [`restore-db-instance-to-point-in-time`](https://docs.aws.amazon.com/cli/latest/reference/rds/restore-db-instance-to-point-in-time.html) (`--tags` replaces the tags the restored instance would take from the source), [`create-db-snapshot`](https://docs.aws.amazon.com/cli/latest/reference/rds/create-db-snapshot.html), [`register-db-proxy-targets`](https://docs.aws.amazon.com/cli/latest/reference/rds/register-db-proxy-targets.html), [`deregister-db-proxy-targets`](https://docs.aws.amazon.com/cli/latest/reference/rds/deregister-db-proxy-targets.html), [`describe-db-proxy-targets`](https://docs.aws.amazon.com/cli/latest/reference/rds/describe-db-proxy-targets.html), [`generate-db-auth-token`](https://docs.aws.amazon.com/cli/latest/reference/rds/generate-db-auth-token.html), [`delete-db-instance`](https://docs.aws.amazon.com/cli/latest/reference/rds/delete-db-instance.html) (`--delete-automated-backups` is the default), checked 2027-01-02 by the verifier
+- AWS CLI: ["Filtering output in the AWS CLI"](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-filter.html#cli-usage-filter-client-side) ("If you specify `--output text`, the output is paginated *before* the `--query` filter is applied, and the AWS CLI runs the query once on *each page* of the output."), checked 2027-01-02
+- AWS: [Restoring a DB instance to a specified time](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PIT.html), [Creating and using an IAM policy for IAM database access](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAMDBAuth.IAMPolicy.html) (open point (2): the policy names the instance's resource ID), checked 2027-01-02 by the verifier
+- AWS: ["Using TLS/SSL with RDS Proxy"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy.howitworks.html#rds-proxy-security.tls) ("When using a client with `--ssl-mode` `VERIFY_CA` or `VERIFY_IDENTITY`, specify the `--ssl-ca` option pointing to a CA in `.pem` format."; "If you use the `mysql` client to connect with SSL mode `VERIFY_IDENTITY`, currently you must use the MySQL 8.0-compatible `mysql` command."), and the same page's overview ("Each proxy contains a target group."), checked 2027-01-02
+- AWS: ["Connecting to a database using IAM authentication"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy-connecting.html#rds-proxy-connecting-iam) ("For IAM authentication through RDS Proxy, the `rds-db:connect` resource ARN must reference the proxy, not the underlying DB instance or cluster."), checked 2027-01-02
 - AWS: ["Using SSL/TLS to encrypt a connection to a DB instance or cluster"](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) ("Amazon RDS Proxy uses certificates from the AWS Certificate Manager (ACM)."), checked 2026-12-29
 - Argo Rollouts: ["kubectl argo rollouts abort"](https://argo-rollouts.readthedocs.io/en/stable/generated/kubectl-argo-rollouts/kubectl-argo-rollouts_abort/) ("Note the 'spec.template' still represents the new rollout version."), checked 2026-12-28 (the [step 7.8 spec](../specs/phase-1/7.8-rollback-runbooks-and-drills.md)'s facts)
+- MariaDB: ["mariadb Command-Line Client"](https://mariadb.com/docs/server/clients-and-utilities/mariadb-client/mariadb-command-line-client) (`--enable-cleartext-plugin`: "Obsolete option. Exists only for MySQL compatibility."; `--ssl-ca`: "This option implies the `--ssl` option."; `MYSQL_PWD` not listed), and ["MariaDB Environment Variables"](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/configuring-mariadb/mariadb-environment-variables) (`MYSQL_PWD`: "Default password when connecting to `mysqld`."), checked 2027-01-02
+- WP-CLI: [`wp option`](https://developer.wordpress.org/cli/commands/option/) (checked 2027-01-02 by the verifier) and its source, [`Option_Command.php`](https://raw.githubusercontent.com/wp-cli/entity-command/main/src/Option_Command.php) (`WP_CLI::error( "Could not get '{$key}' option. Does it exist?" );`), checked 2027-01-02
 - WP-CLI: ["wp cache flush"](https://developer.wordpress.org/cli/commands/cache/flush/) ("Flushes the object cache."), checked 2026-12-28 (the step 7.8 spec's facts)
