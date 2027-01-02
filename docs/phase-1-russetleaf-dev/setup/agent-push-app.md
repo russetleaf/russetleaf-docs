@@ -14,7 +14,7 @@ The private key is the App's only credential: GitHub keeps only its public half,
 
 Have these ready:
 
-- **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), signed in on `https://github.com` in the browser, with a YubiKey. GitHub may ask to confirm access (its **sudo mode**) before creating the App or a key; GitHub's App pages do not say whether it does, so this is checked on the screen: choose the security key, touch the YubiKey (no PIN); if GitHub asks for the account's password instead, it is in the Bitwarden item `GitHub personal - operator login`.
+- **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), signed in on `https://github.com` in the browser, with a YubiKey. GitHub may ask to confirm access (its **sudo mode**) before creating the App or a key; GitHub's App pages do not say whether it does, so this is checked on the screen: choose the security key, touch the YubiKey, and enter its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it; if GitHub asks for the account's password instead, it is in the Bitwarden item `GitHub personal - operator login`.
 - **The GitHub CLI** signed in as the operator, with the `read:org` scope (or `admin:org`), to read the App's IDs and the organization's installations. Listing the installations needs an owner: "The authenticated user must be an organization owner to use this endpoint." GitHub's page also says that "OAuth app tokens and personal access tokens (classic) need the admin:read scope to use this endpoint" ([list app installations for an organization](https://docs.github.com/en/rest/orgs/orgs#list-app-installations-for-an-organization)); GitHub's list of scopes has no `admin:read`, and the `gh` token with `read:org` listed the installations on 2026-12-24 and 2026-12-29.
 - **`secret-tool`** (Ubuntu's `libsecret-tools`) and **`python3-cryptography`**, both installed by `scripts/workstation/setup-ubuntu.sh`. Part 1 checks for them.
 - **The shared clone of `russetleaf-docs`** at `~/GitHub/russetleaf-docs`, kept detached at an up-to-date `origin/main`, with `tools/agent_push_token.py`, which mints and revokes a token for the check in Part 5.
@@ -53,7 +53,7 @@ Read-only: the signed-in account owns the organization, the App does not exist y
 
     **Expected:** signed in as the operator's account, with `read:org` or `admin:org` among the token's scopes (if neither, run `gh auth refresh -s read:org`, which opens the browser for GitHub's device sign-in); `russetleaf role: admin`, which is an organization owner; `russetleaf-agent-push: does not exist` (on a missing App, `gh api` writes GitHub's `{"message":"Not Found",…,"status":"404"}` body to standard output and `gh: Not Found (HTTP 404)` to standard error, tried on 2026-12-29, so the command compares the slug rather than trusting the exit status); the installed Apps, without `russetleaf-agent-push` (`gh: Not Found (HTTP 404)` or `HTTP 403` instead means the signed-in account is not an owner of `russetleaf` or the token lacks `read:org`: sign in as the owner, or run `gh auth refresh -s read:org`, then run the step again); a path ending in `secret-tool`; `cryptography` and a version; and `tools/agent_push_token.py`. If the App already exists, go on with the first part it still lacks instead of creating it again. A private App owned by another account is also not found, so GitHub may still refuse the name in Part 2; App names are unique across GitHub.
 
-2. **Install the missing tools,** only if step 1 printed `secret-tool: NOT installed` or no `cryptography` version. `sudo` asks for a YubiKey touch (the key blinks; no PIN), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
+2. **Install the missing tools,** only if step 1 printed `secret-tool: NOT installed` or no `cryptography` version. `sudo` asks for a YubiKey touch (the key blinks; no PIN: the `sudo` registration does not ask for one), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
 
     ```bash
     sudo apt-get install -y libsecret-tools python3-cryptography
@@ -230,7 +230,7 @@ After the rulesets of [`russetleaf-infra` pull request #108](https://github.com/
     git -C ~/GitHub/russetleaf-docs push origin --delete agent/test-app
     ```
 
-    **Expected:** the worktree is removed, `Deleted branch agent/test-app`, and, after a YubiKey touch (no PIN) for the push over SSH, `- [deleted] agent/test-app`. The shared clone stays detached at `origin/main`, untouched.
+    **Expected:** the worktree is removed, `Deleted branch agent/test-app`, and, after a YubiKey touch (no PIN: the SSH key was created without `-O verify-required`) for the push over SSH, `- [deleted] agent/test-app`. The shared clone stays detached at `origin/main`, untouched.
 
 ## Checks
 

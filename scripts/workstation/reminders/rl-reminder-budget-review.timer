@@ -1,0 +1,9 @@
+[Unit]
+Description=RussetLeaf reminder: the monthly budget review, weekdays 1 to 7 of each month at 08:00 New York time (the service shows it from the first working day until the month's review is recorded)
+
+[Timer]
+OnCalendar=Mon..Fri *-*-01..07 08:00:00 America/New_York
+Persistent=true
+
+[Install]
+WantedBy=timers.target

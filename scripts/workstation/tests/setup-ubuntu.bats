@@ -339,6 +339,23 @@ exit 255"
   grep -qx -- "--user enable --now${timers}" "${BATS_TEST_TMPDIR}/systemctl.log"
 }
 
+@test "rl-first-working-day is installed read-only in ~/.local/bin for the budget-review reminder" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  local dir="${BATS_TEST_TMPDIR}/.local/bin"
+  cmp -s "${SCRIPTS_DIR}/../../tools/first_working_day.py" "${dir}/rl-first-working-day"
+  [ "$(stat -c %a "${dir}/rl-first-working-day")" = 555 ]
+  [ ! -L "${dir}/rl-first-working-day" ]
+}
+
+@test "the budget-review reminder fires on weekdays 1 to 7 and shows only on the first working day" {
+  local reminders="${SCRIPTS_DIR}/reminders"
+  grep -qx 'OnCalendar=Mon..Fri \*-\*-01..07 08:00:00 America/New_York' "${reminders}/rl-reminder-budget-review.timer"
+  grep -qx 'ExecCondition=%h/.local/bin/rl-first-working-day' "${reminders}/rl-reminder-budget-review.service"
+}
+
 @test "rl-agent-push is installed read-only in ~/.local/bin, with its token module beside it" {
   [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
   stub_full_run

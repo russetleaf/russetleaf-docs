@@ -124,7 +124,7 @@ Every Markdown file follows the [documentation style guide](docs/standards/docum
 - **References are links;** files that do not exist yet are plain paths.
 - **ADRs:** the next free number in the phase, from the [ADR template](docs/adr/0000-template.md), added to the [overview](docs/overview.md)'s index, the `nav` in `mkdocs.yml` and the plan's ADR table; an ADR that changes an earlier one adds an "Update" note to it.
 - **Plan format:** `### Step <n>: <title>` with **Do:** and **Test:** and a matching checklist row; a change of hours updates the tier totals and calendar figures in the plan, the [overview](docs/overview.md), [ADR 1037](docs/phase-1-russetleaf-dev/adr/1037-project-phases.md) and the roadmap's dates.
-- **Recurring costs:** a decision that changes one updates the design's cost table and the overview's monthly total in the same change, and the monthly review checks the total against every supplier's bill (decision log, 2026-12-29).
+- **Recurring costs:** a decision that changes one names its budget, operating or development ([ADR 1072](docs/phase-1-russetleaf-dev/adr/1072-project-budgets.md)), updates the design's cost table and the overview's monthly total in the same change, and the monthly review checks the total against every supplier's bill (decision log, 2026-12-29, 2027-01-01).
 - **Setup guides:** every procedure done by hand gets a guide in `docs/phase-<n>-<site>/setup/<topic>.md` before it is done, with full click paths checked against the provider's current documentation, linked from its plan step and the `nav`.
 - **Runbooks** are listed in the [runbook index](docs/runbooks.md), the only index ([ADR 1046](docs/phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)).
 
