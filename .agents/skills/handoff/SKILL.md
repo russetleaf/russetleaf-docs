@@ -51,7 +51,7 @@ A hand-off is any step the operator is asked to carry out in a chat session. It 
 9. **Lookups the agent can do are not handed over:** ask the operator only for what needs their hands, eyes or credentials (a machine's screen, a console behind a sign-in, a physical label).
 10. **Files are edited with `vim <path>`,** never another editor.
 11. **The clone is shared:** commit the agent's work before any step that switches branches or pulls, and check `git branch --show-current` with every commit.
-12. **Merges and approvals list every pull request:** a hand-off to merge or approve pull requests gives each pull request's full GitHub URL as a clickable link, in merge order, with its check state (decision log, 2026-12-30).
+12. **Merges and approvals list every pull request:** a hand-off to merge or approve pull requests gives each pull request's full GitHub URL as a clickable link, in merge order, with its check state (decision log, 2026-12-30). A merge batch names each pull request's **Update branch** click when its branch is behind `main`, in the merge form (the button, or **Update with merge commit**), never **Update with rebase**, and only for the pull requests in that batch ([agent setup README](https://github.com/russetleaf/russetleaf-docs/blob/main/docs/agents/README.md#keeping-agent-branches-current); decision log, 2027-01-02).
 
 ## OpenTofu plans for review
 
