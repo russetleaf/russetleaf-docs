@@ -5,7 +5,7 @@ The step-by-step procedure for the ChatGPT account that `rl-verify`, the project
 > [!NOTE]
 > The click paths in this guide are those the services showed when the procedure was last carried out. Providers change their consoles without notice, and their own documentation can lag behind the console. Before following a path, check the provider's current documentation, linked in each part; where the screen still differs, follow what it shows and fix this guide to match.
 
-The names come from the [naming standard](../../standards/naming.md#google-workspace): the account's email is the internal Google group `russetleaf-verify-openai@russetleaf.dev`, an internal group name like `russetleaf-platform-admin@russetleaf.dev`, and its sign-in is the Bitwarden item `OpenAI rl-verify - login`. The Codex CLI keeps this account's files in a Codex home folder of its own, `~/.local/share/rl-verify/codex`, never the default `~/.codex`, so this sign-in is kept apart from any other Codex sign-in on the workstation; every `codex` command in this guide sets `CODEX_HOME` to that folder on its own line, so no block depends on another.
+The names come from the [naming standard](../../standards/naming.md#google-workspace): the account's email is the internal Google group `russetleaf-verify-openai@russetleaf.dev`, an internal group name like `russetleaf-platform-admin@russetleaf.dev`, and its sign-in is the Bitwarden item `OpenAI rl-verify - login`. The Codex CLI keeps this account's files in a Codex home folder of its own, `~/.local/share/rl-verify/codex`, never the default `~/.codex`, so this sign-in is kept apart from any other Codex sign-in on the workstation; every `codex` command after Step 18's `codex --version` sets `CODEX_HOME` to that folder on its own line, so no block depends on another.
 
 ## Before starting
 
@@ -39,8 +39,8 @@ Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No s
 
 - **If `~/.codex` or `~/.local/share/rl-verify/codex` exists, or `codex` is installed,** stop: an earlier sign-in may have left an `auth.json` ("If you use file-based storage, treat `~/.codex/auth.json` like a password: it contains access tokens.", [Authentication](https://learn.chatgpt.com/docs/auth)), and this sign-in must be kept apart from any other. Report it before going on.
 - **If the Secret Service is not running,** stop: the `keyring` store of Step 19 "fails if it is unavailable".
-- **If a variable name is printed,** stop: a `CODEX_HOME`, `CODEX_API_KEY` or `OPENAI_API_KEY` already set in the operator's shell would change which credentials or folder Codex uses. This guide sets `CODEX_HOME` only as a prefix of each `codex` command, never in the shell.
-- **If it prints `bwrap: not installed`,** install `bubblewrap`, which OpenAI's page recommends for Codex's sandbox on Linux ("On **Linux and WSL2**, install `bubblewrap` with your package manager first."; without it, "Codex falls back to a bundled helper", which "requires support for unprivileged user namespace creation", [Sandboxing](https://learn.chatgpt.com/docs/sandboxing)), in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`, and `apt` may then ask `Do you want to continue? [Y/n]`, answered `Y`:
+- **If a variable name is printed,** stop: a `CODEX_HOME` or `CODEX_API_KEY` already set in the operator's shell would change which folder or credentials Codex uses (`CODEX_HOME` "Sets the root for Codex state, including config, auth, logs, sessions, skills, and standalone package metadata.", and `CODEX_API_KEY` "Provides an API key to a non-interactive Codex process.", [Environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables)). `OPENAI_API_KEY` is checked because the project's other tools may set it, not because that page lists it for Codex: an OpenAI key in the operator's shell is found and reported either way. This guide sets `CODEX_HOME` only as a prefix of each `codex` command, never in the shell.
+- **If it prints `bwrap: not installed`,** install `bubblewrap`, which OpenAI's page recommends for Codex's sandbox on Linux ("On **Linux and WSL2**, install `bubblewrap` with your package manager first:"; without it, "Codex falls back to a bundled helper", which "requires support for unprivileged user namespace creation", [Sandboxing](https://learn.chatgpt.com/docs/sandboxing)), in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`, and `apt` may then ask `Do you want to continue? [Y/n]`, answered `Y`:
 
     ```bash
     sudo apt install bubblewrap
@@ -188,7 +188,7 @@ Expected: the credit balance is 0, and automatic reload is off (no minimum balan
 
 ## Part 8: OpenAI's command-line client on the workstation
 
-Sources: [Codex CLI](https://learn.chatgpt.com/docs/cli); the [openai/codex repository](https://github.com/openai/codex) (Apache-2.0): "Each GitHub Release contains many executables"; for Linux x86_64, `codex-x86_64-unknown-linux-musl.tar.gz`, "so you likely want to rename it to `codex` after extracting it"; the [release `rust-v0.180.0`](https://github.com/openai/codex/releases/tag/rust-v0.180.0), published on 2026-12-23, whose assets include `codex-x86_64-unknown-linux-musl.tar.gz`; [Authentication, Credential storage](https://learn.chatgpt.com/docs/auth): `cli_auth_credentials_store`, one of `file | keyring | auto | ephemeral`; `keyring` "stores credentials in your operating system credential store and fails if it is unavailable"; `auto` "uses the OS credential store when available, otherwise falls back to `auth.json`"; [Configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference): "Control where the CLI stores cached credentials.", and Codex reads its settings "from the execution host's `$CODEX_HOME/config.toml` at startup".
+Sources: [Codex CLI](https://learn.chatgpt.com/docs/cli); the [openai/codex repository](https://github.com/openai/codex) (Apache-2.0): "Each GitHub Release contains many executables"; for Linux x86_64, `codex-x86_64-unknown-linux-musl.tar.gz`, "so you likely want to rename it to `codex` after extracting it"; the [release `rust-v0.180.0`](https://github.com/openai/codex/releases/tag/rust-v0.180.0), published on 2026-12-23, whose assets include `codex-x86_64-unknown-linux-musl.tar.gz`; [Authentication, Credential storage](https://learn.chatgpt.com/docs/auth): `cli_auth_credentials_store`, one of `file | keyring | auto | ephemeral`; `keyring` "stores credentials in your operating system credential store and fails if it is unavailable"; `auto` "uses the OS credential store when available, otherwise falls back to `auth.json`"; [Configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference): Codex reads its settings "from the execution host's `$CODEX_HOME/config.toml` at startup"; [Environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables), the `CODEX_HOME` row: "Sets the root for Codex state, including config, auth, logs, sessions, skills, and standalone package metadata." and "If you set it, the directory must already exist.", which is why Step 19 creates the folder before any command sets it.
 
 The workstation has no Node.js, so the npm package is not used; the release binary is installed into `~/.local/bin`. OpenAI's install script (`curl -fsSL https://chatgpt.com/codex/install.sh | sh`) is not used, since it runs unreviewed code as the operator. The download uses `curl`, not the GitHub CLI, since the operator's own account holds no GitHub CLI sign-in ([agent merge gate setup guide](agent-merge-gate.md)).
 
@@ -207,9 +207,10 @@ install -m 0755 "${d}/codex-x86_64-unknown-linux-musl" "${HOME}/.local/bin/codex
 rm -rf "${d}"
 command -v codex
 codex --version
+test -e ~/.codex && echo "~/.codex PRESENT" || echo "no ~/.codex"
 ```
 
-Expected: `/home/<user>/.local/bin/codex`, then `codex-cli 0.180.0`. **Screen may differ:** if `curl` reports `404`, the asset name has changed; check the [release page](https://github.com/openai/codex/releases/tag/rust-v0.180.0)'s **Assets** and stop.
+Expected: `/home/<user>/.local/bin/codex`, then `codex-cli 0.180.0`, then `no ~/.codex` or `~/.codex PRESENT`. `codex --version` runs without `CODEX_HOME` set, so it may create the default `~/.codex`; the line records which, for Step 21's check. It holds no sign-in, since no sign-in has happened yet. **Screen may differ:** if `curl` reports `404`, the asset name has changed; check the [release page](https://github.com/openai/codex/releases/tag/rust-v0.180.0)'s **Assets** and stop.
 
 **Step 19. Create the Codex home and keep the sign-in in the keyring.**
 
@@ -244,10 +245,14 @@ h="${HOME}/.local/share/rl-verify/codex"
 ls -la "${h}"
 test -e "${h}/auth.json" && echo "auth.json PRESENT" || echo "no auth.json"
 test -e "${HOME}/.codex" && echo "~/.codex PRESENT" || echo "no ~/.codex"
+test -e "${HOME}/.codex/auth.json" && echo "~/.codex/auth.json PRESENT" || echo "no ~/.codex/auth.json"
 CODEX_HOME="${h}" codex login status
+k="cli|$(printf '%s' "$(realpath -e "${h}")" | sha256sum | cut -c1-16)"
+n="$(secret-tool search --all service 'Codex Auth' username "${k}" 2>&1 >/dev/null | grep -c '^attribute\.username = ')"
+echo "Codex keyring entries for this Codex home: ${n}"
 ```
 
-Expected: `~/.local/share/rl-verify/codex` holds `config.toml` and may hold other files Codex creates (such as a log or `version.json`), but `no auth.json`, then `no ~/.codex`; `codex login status` prints `Logged in using ChatGPT`. If it prints `auth.json PRESENT`, stop and report it: sign out with `CODEX_HOME="${HOME}/.local/share/rl-verify/codex" codex logout` ("For stored authentication, run `codex logout` to clear the current credentials.", [Authentication](https://learn.chatgpt.com/docs/auth)), and check Step 19's file. If it prints `~/.codex PRESENT`, a `codex` command ran without the prefix: stop and report it. The keyring entry's value is never printed: no `secret-tool lookup` here, and no `secret-tool search` with its standard output shown, since both print the secret.
+Expected: `~/.local/share/rl-verify/codex` holds `config.toml` and may hold other files Codex creates (such as a log or `version.json`), but `no auth.json`; then the same `~/.codex` line Step 18 printed (`no ~/.codex`, or `~/.codex PRESENT` if Step 18 printed it, which `codex --version` leaves and which holds no sign-in), then `no ~/.codex/auth.json`; `codex login status` prints `Logged in using ChatGPT`; and `Codex keyring entries for this Codex home: 1`. The count names the keyring entry by the names Codex's source at `rust-v0.180.0` gives it, the service `Codex Auth` and the account `cli|` with the first 16 hexadecimal characters of the SHA-256 of the Codex home's full path ([`storage.rs`](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/login/src/auth/storage.rs)); it discards `secret-tool`'s standard output, where the secret is printed, and counts only the attribute lines on standard error. **Not documented:** the names come from the source, not the documentation; a count of 0 with `Logged in using ChatGPT` means they have changed: stop and report it. If it prints `auth.json PRESENT`, stop and report it: sign out with `CODEX_HOME="${HOME}/.local/share/rl-verify/codex" codex logout` ("For stored authentication, run `codex logout` to clear the current credentials.", [Authentication](https://learn.chatgpt.com/docs/auth)), and check Step 19's file. If it prints `~/.codex PRESENT` where Step 18 printed `no ~/.codex`, or `~/.codex/auth.json PRESENT`, a `codex` command ran without the prefix: stop and report it. The keyring entry's value is never printed: no `secret-tool lookup` here, and no `secret-tool search` with its standard output shown, since both print the secret.
 
 ## Part 10: One test run
 
@@ -268,7 +273,15 @@ cd && rm -rf "${d}"
 
 Expected:
 
-- No warning that `bwrap` is missing or that a user namespace cannot be created. If Ubuntu 24.04 warns that the user namespace cannot be created ("On Ubuntu 24.04, Codex may still warn that it can't create the needed user namespace after `bubblewrap` is installed.", [Sandboxing](https://learn.chatgpt.com/docs/sandboxing)), stop: whether to load the AppArmor profile `bwrap-userns-restrict` that OpenAI's page gives is pending the operator (the [`rl-verify` spec](../../specs/phase-1/rl-verify.md#pending-decisions), decision 18). Only once decision 18 is answered A, load it with the three commands below, each in a block of its own, in this order. The first `sudo` asks for a touch of the YubiKey, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`; a later `sudo` in the same terminal may ask for both again once its cached sign-in has expired, with the same touch and the same password; and `apt` may ask `Do you want to continue? [Y/n]`, answered `Y`:
+- No warning that `bwrap` is missing or that a user namespace cannot be created. If Ubuntu 24.04 warns that the user namespace cannot be created ("On Ubuntu 24.04, Codex may still warn that it can't create the needed user namespace after `bubblewrap` is installed.", [Sandboxing](https://learn.chatgpt.com/docs/sandboxing)), stop: whether to load the AppArmor profile `bwrap-userns-restrict` that OpenAI's page gives is pending the operator (the [`rl-verify` spec](../../specs/phase-1/rl-verify.md#pending-decisions), decision 18). Only once decision 18 is answered A, load it with the four commands below, each in a block of its own, in this order. The first `sudo` asks for a touch of the YubiKey, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`; a later `sudo` in the same terminal may ask for both again once its cached sign-in has expired, with the same touch and the same password. First, refresh the package lists:
+
+    ```bash
+    sudo apt update
+    ```
+
+    Expected: `Reading package lists... Done` and no error.
+
+    Then install the profiles; `sudo` may ask for the touch and the password as above, and `apt` may ask `Do you want to continue? [Y/n]`, answered `Y`:
 
     ```bash
     sudo apt install apparmor-profiles apparmor-utils
@@ -276,11 +289,15 @@ Expected:
 
     Expected: `apt` ends without an error, and the two packages are installed or already the newest version.
 
+    Then copy the profile; `sudo` may ask for the touch and the password as above:
+
     ```bash
     sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict
     ```
 
     Expected: no output, and the command returns to the prompt.
+
+    Then load it; `sudo` may ask for the touch and the password as above:
 
     ```bash
     sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
@@ -314,7 +331,7 @@ The two runs draw on the plan's allowance, not on credits (Step 17's balance is 
 - [ ] **Improve the model for everyone** is off after a reload.
 - [ ] **Settings → Billing** shows Plus at $20 a month.
 - [ ] **Settings → Usage** shows a credit balance of 0 and automatic reload off (or not offered).
-- [ ] `codex login status`, with `CODEX_HOME` set to `~/.local/share/rl-verify/codex`, prints `Logged in using ChatGPT`, and neither `~/.local/share/rl-verify/codex/auth.json` nor `~/.codex` exists.
+- [ ] `codex login status`, with `CODEX_HOME` set to `~/.local/share/rl-verify/codex`, prints `Logged in using ChatGPT`, the keyring holds one Codex entry for that home, and neither `~/.local/share/rl-verify/codex/auth.json` nor `~/.codex/auth.json` exists.
 - [ ] The test run ends with one `turn.completed` event whose `usage` has `input_tokens` and `output_tokens` above 0, and the requested model is recorded.
 
 ## If something goes wrong
@@ -348,6 +365,8 @@ The two runs draw on the plan's allowance, not on credits (Step 17's balance is 
 - OpenAI: ["Authentication"](https://learn.chatgpt.com/docs/auth) (credential storage, `codex login`, `codex logout`, `codex login status`), checked 2027-01-01
 - OpenAI: ["Codex CLI"](https://learn.chatgpt.com/docs/cli), checked 2027-01-01
 - OpenAI: ["Configuration reference"](https://learn.chatgpt.com/docs/config-file/config-reference) (`cli_auth_credentials_store`, `forced_login_method`, `$CODEX_HOME/config.toml`), checked 2027-01-01
+- OpenAI: ["Environment variables"](https://learn.chatgpt.com/docs/config-file/environment-variables) (`CODEX_HOME`, `CODEX_API_KEY`), checked 2027-01-01
+- OpenAI: ["Codex auth storage source"](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/login/src/auth/storage.rs) (the file `codex-rs/login/src/auth/storage.rs` at `rust-v0.180.0`; the keyring entry's service and account names), checked 2027-01-01
 - OpenAI: ["Non-interactive mode"](https://learn.chatgpt.com/docs/non-interactive-mode) (`codex exec --json`, the `turn.completed` event), checked 2027-01-01
 - OpenAI: ["Sandboxing"](https://learn.chatgpt.com/docs/sandboxing) (`bubblewrap` on Linux, the bundled helper, the Ubuntu 24.04 AppArmor profile), checked 2027-01-01
 - OpenAI: ["Codex exec events source"](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/exec/src/exec_events.rs) (the file `codex-rs/exec/src/exec_events.rs` at `rust-v0.180.0`; the five `usage` keys, no event naming the model), checked 2027-01-01

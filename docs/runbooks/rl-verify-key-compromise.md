@@ -75,19 +75,27 @@ Where Codex keeps the sign-in in the keyring comes from its source at `rust-v0.1
 
     ```bash
     h="${HOME}/.local/share/rl-verify/codex"
-    k="cli|$(printf '%s' "$(realpath "${h}")" | sha256sum | cut -c1-16)"
-    n="$(secret-tool search --all service 'Codex Auth' username "${k}" 2>&1 >/dev/null | grep -c '^attribute\.username = ')"
-    echo "Codex keyring entries for this Codex home: ${n}"
-    n="$(secret-tool search --all service 'Codex Auth' 2>&1 >/dev/null | grep -c '^attribute\.username = ')"
-    echo "Codex keyring entries for any Codex home: ${n}"
+    if test -d "${h}"; then
+      k="cli|$(printf '%s' "$(realpath -e "${h}")" | sha256sum | cut -c1-16)"
+      n="$(secret-tool search --all service 'Codex Auth' username "${k}" 2>&1 >/dev/null | grep -c '^attribute\.username = ')"
+      echo "Codex keyring entries for this Codex home: ${n}"
+      n="$(secret-tool search --all service 'Codex Auth' 2>&1 >/dev/null | grep -c '^attribute\.username = ')"
+      echo "Codex keyring entries for any Codex home: ${n}"
+    else
+      echo "STOP: ${h} does not exist"
+    fi
     ```
 
-    Expected: `Codex keyring entries for this Codex home: 0`, then `Codex keyring entries for any Codex home: 0`. If the first count is above 0, `codex logout` did not remove the entry: record it, remove the entry with the block below, which prints no secret ("All unlocked items that match the attributes will be removed.", [`secret-tool` manual page](https://manpages.ubuntu.com/manpages/noble/man1/secret-tool.1.html)), and run this check again:
+    Expected: `Codex keyring entries for this Codex home: 0`, then `Codex keyring entries for any Codex home: 0`. If it prints `STOP: ... does not exist`, stop and record it: the entry's name is built from the folder's full path, so without the folder the first count cannot be made; go to [Escalation](#escalation). If the first count is above 0, `codex logout` did not remove the entry: record it, remove the entry with the block below, which prints no secret ("All unlocked items that match the attributes will be removed.", [`secret-tool` manual page](https://manpages.ubuntu.com/manpages/noble/man1/secret-tool.1.html)), and run this check again:
 
     ```bash
     h="${HOME}/.local/share/rl-verify/codex"
-    k="cli|$(printf '%s' "$(realpath "${h}")" | sha256sum | cut -c1-16)"
-    secret-tool clear service 'Codex Auth' username "${k}"; echo "exit: $?"
+    if test -d "${h}"; then
+      k="cli|$(printf '%s' "$(realpath -e "${h}")" | sha256sum | cut -c1-16)"
+      secret-tool clear service 'Codex Auth' username "${k}"; echo "exit: $?"
+    else
+      echo "STOP: ${h} does not exist"
+    fi
     ```
 
     Expected: `exit: 0`, then both counts 0 when the check is run again. If only the second is above 0, another Codex home on the workstation is signed in: record it, since this sign-in was meant to be the only one (the setup guide's Step 1). **Not documented:** the service and attribute names come from Codex's source, not its documentation; if a later Codex version changes them, both counts show 0 even with an entry present, so the check is read again with the source of the installed version.
@@ -180,9 +188,12 @@ Sources: [Authentication](https://learn.chatgpt.com/docs/auth): "Run `codex logi
     h="${HOME}/.local/share/rl-verify/codex"
     test -e "${h}/auth.json" && echo "auth.json PRESENT" || echo "no auth.json"
     CODEX_HOME="${h}" codex login status
+    k="cli|$(printf '%s' "$(realpath -e "${h}")" | sha256sum | cut -c1-16)"
+    n="$(secret-tool search --all service 'Codex Auth' username "${k}" 2>&1 >/dev/null | grep -c '^attribute\.username = ')"
+    echo "Codex keyring entries for this Codex home: ${n}"
     ```
 
-    Expected: `no auth.json`, then `Logged in using ChatGPT`. The keyring entry's value is never printed: no `secret-tool lookup`, and no `secret-tool search` with its standard output shown, since both print the secret.
+    Expected: `no auth.json`, then `Logged in using ChatGPT`, then `Codex keyring entries for this Codex home: 1`. A count of 0 with `Logged in using ChatGPT` means the sign-in is not where Part 1's check looks (a changed keyring name in a later Codex version): stop and record it. The keyring entry's value is never printed: no `secret-tool lookup`, and no `secret-tool search` with its standard output shown, since both print the secret; the count discards standard output and keeps only the attribute lines on standard error.
 
 3. **Check that the new sign-in works:** carry out the [setup guide's test run](../phase-1-russetleaf-dev/setup/rl-verify.md#part-10-one-test-run) (Steps 22 and 23), in the operator's own terminal.
 
