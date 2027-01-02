@@ -189,6 +189,7 @@ function check_base_packages() {
   check_tool wl-copy required wl-copy --version
   check_tool clamdscan required clamdscan --version
   check_tool bwrap required bwrap --version
+  check_tool xdg-dbus-proxy required xdg-dbus-proxy --version
 }
 
 ########################################

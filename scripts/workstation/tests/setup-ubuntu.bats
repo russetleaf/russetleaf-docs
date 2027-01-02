@@ -8,7 +8,7 @@
 # repository key checks, the firewall, the netplan file modes, the print spool,
 # the screen lock, the power settings, ClamAV, the Bitwarden desktop step, the
 # root-owned GitHub CLI, the account rl-operator, the AppArmor profile for
-# bubblewrap and cosign's pinned version. They use an isolated
+# bubblewrap, xdg-dbus-proxy and cosign's pinned version. They use an isolated
 # PATH in which sudo, apt-get, snap and the other commands that change the
 # machine are stubs, and test files in place of the system files the script
 # reads, so a failing test cannot install anything. The installation itself is tested by fresh-ubuntu-test.sh, in
@@ -658,6 +658,14 @@ exit 0'
   [ "$(grep -n 'apparmor-profiles' "${BATS_TEST_TMPDIR}/sudo.log" | head -n 1 | cut -d: -f1)" -lt "$(grep -n 'apparmor_parser' "${BATS_TEST_TMPDIR}/sudo.log" | cut -d: -f1)" ]
   # the restriction itself is never turned off
   run ! grep -q 'apparmor_restrict_unprivileged_userns' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "xdg-dbus-proxy, which filters rl-verify's session bus, is installed from Ubuntu's archive" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -E -q '^DEBIAN_FRONTEND=noninteractive apt-get install .* xdg-dbus-proxy( |$)' "${BATS_TEST_TMPDIR}/sudo.log"
 }
 
 @test "without AppArmor running the bubblewrap profile is installed but not loaded" {

@@ -14,7 +14,8 @@ set -Eeuo pipefail
 # desktop app, the GitHub CLI (with mise, and root-owned at /usr/bin/gh from GitHub's
 # repository), the workstation account rl-operator that holds the operator's gh
 # sign-in, bubblewrap with Ubuntu's AppArmor profile bwrap-userns-restrict loaded
-# (for rl-verify's confinement and Codex's sandbox), Opengrep, cosign (to check the
+# (for rl-verify's confinement and Codex's sandbox), xdg-dbus-proxy (which filters the
+# session bus rl-verify's confinement reaches), Opengrep, cosign (to check the
 # Codex CLI's Sigstore bundle), the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
@@ -50,7 +51,7 @@ function init_script() {
     ufw dconf-cli
     clamav clamav-daemon clamdscan libnotify-bin wl-clipboard
     libsecret-tools python3-cryptography
-    bubblewrap apparmor-profiles apparmor-utils
+    bubblewrap apparmor-profiles apparmor-utils xdg-dbus-proxy
   )
   readonly DOCKER_PACKAGES=(
     docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
@@ -207,8 +208,8 @@ Sets up an Ubuntu 24.04 workstation for RussetLeaf: base packages, the firewall
 (ufw), a locked screen-lock policy, Docker Engine, kind's file-watch limits, no copies of printed documents kept by CUPS, mise and
 direnv, the Bitwarden CLI (bw) and desktop app (snap), the GitHub CLI (gh, also
 root-owned at /usr/bin/gh), the account rl-operator for the operator's gh sign-in,
-bubblewrap with Ubuntu's AppArmor profile for it, Opengrep, cosign, and the Python
-tools (with uv).
+bubblewrap with Ubuntu's AppArmor profile for it, xdg-dbus-proxy, Opengrep, cosign,
+and the Python tools (with uv).
 Run it as a normal user; it uses sudo where needed. Safe to run again.
 
 Available options:
