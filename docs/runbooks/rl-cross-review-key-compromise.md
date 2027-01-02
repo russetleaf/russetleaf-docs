@@ -13,7 +13,7 @@ The account is set up by the [`rl-cross-review` setup guide](../phase-1-russetle
 
 ## Symptoms
 
-- The project's usage page (<https://platform.openai.com/usage>, with the project `rl-cross-review` selected) shows spend or requests that `rl-cross-review`'s ledger (`~/.local/state/russetleaf/verify-usage.jsonl`) does not show, or runs fail with `project_spend_limit_exceeded` or `credit_balance_exhausted` far earlier in the month than the ledger's spend explains.
+- The project's usage page (<https://platform.openai.com/analytics/usage>, with the project `rl-cross-review` selected) shows spend or requests that `rl-cross-review`'s ledger (`~/.local/state/russetleaf/verify-usage.jsonl`) does not show, or runs fail with `project_spend_limit_exceeded` or `credit_balance_exhausted` far earlier in the month than the ledger's spend explains.
 - The billing overview shows a purchase of credits the operator did not make, automatic reload on, or a changed spend limit.
 - The key was seen outside the keyring: in a file, a shell history, a log, a session or a clipboard left uncleared.
 - A program other than the installed `rl-cross-review` read the keyring item `OpenAI rl-cross-review - api key`, or `~/.local/share/rl-cross-review/codex/auth.json` exists.
@@ -53,7 +53,7 @@ Sources: ["Managing projects in the API platform"](https://help.openai.com/en/ar
 
     Expected: the API platform opens signed in, and it asked for the security key. If the password is refused or the key is not asked for, the web sign-in itself was changed: the severity is SEV2; go to [Escalation](#escalation).
 
-2. **Delete every key of the project.** Select the project `rl-cross-review` in the project selector, open **Project settings → API Keys**, record each key listed (its name, its creation date and its last use, if shown), and delete each one, confirming when asked. Then check the organization's other projects in the project selector: record any project or key the operator did not create, and delete its keys too.
+2. **Delete every key of the project.** Select the project `rl-cross-review` in the organization settings, open **API Keys** (or <https://platform.openai.com/api-keys>, checking that it names `rl-cross-review`), record each key listed (its name, its creation date and its last use, if shown), and delete each one, confirming when asked. Then check the organization's other projects in the project selector: record any project or key the operator did not create, and delete its keys too.
 
     Expected: **API Keys** of `rl-cross-review` lists no key. A run of `rl-cross-review` now fails for authentication.
 
@@ -97,7 +97,7 @@ Sources: [Spend limits](https://developers.openai.com/api/docs/guides/spend-limi
 
     Expected: no setting that shares data with OpenAI is on, as the setup guide's Step 15 recorded. If one is, turn it off and record it: the content sent while it was on may have been shared.
 
-5. **Use against the ledger:** compare the project's spend and requests on <https://platform.openai.com/usage> (with `rl-cross-review` selected) with the runs `rl-cross-review` recorded:
+5. **Use against the ledger:** compare the project's spend and requests on <https://platform.openai.com/analytics/usage> (with `rl-cross-review` selected) with the runs `rl-cross-review` recorded:
 
     ```bash
     tail -n 20 "${HOME}/.local/state/russetleaf/verify-usage.jsonl" | jq -c '{started_at, outcome, repo, cost_usd}'
@@ -111,10 +111,10 @@ Sources: [Spend limits](https://developers.openai.com/api/docs/guides/spend-limi
 
     ```bash
     secret-tool clear service rl-cross-review kind openai-api-key; echo "exit: $?"
-    echo "rl-cross-review key items: $(secret-tool search --all service rl-cross-review kind openai-api-key 2>&1 >/dev/null | grep -c '^label = ')"
+    echo "rl-cross-review key items: $(secret-tool search --all service rl-cross-review kind openai-api-key 2>&1 >/dev/null | grep -c '^attribute\.kind = openai-api-key$')"
     ```
 
-    Expected: `exit: 0`, then `rl-cross-review key items: 0`. `secret-tool search` prints an item's secret on standard output and its attributes on standard error (the tool's source, [`secret-tool.c`](https://raw.githubusercontent.com/GNOME/libsecret/0.21.4/tool/secret-tool.c)), so the count discards standard output: it prints a number, never the secret.
+    Expected: `exit: 0`, then `rl-cross-review key items: 0`. `secret-tool search` prints an item's label and secret on standard output and its attributes on standard error (the tool's source, [`secret-tool.c`](https://raw.githubusercontent.com/GNOME/libsecret/0.21.4/tool/secret-tool.c)), so the count discards standard output and counts the `attribute.kind` lines: it prints a number, never the secret.
 
 2. **Create and store a new key:** carry out the [setup guide's Steps 19 and 20](../phase-1-russetleaf-dev/setup/rl-cross-review.md#part-7-the-project-its-hard-spend-limit-and-its-key), in the operator's own terminal.
 
