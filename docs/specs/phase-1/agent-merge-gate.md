@@ -688,7 +688,7 @@ Raised on 2026-12-31 while the [GitHub organization](../../phase-1-russetleaf-de
 - `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` (mode `0644`, read) both hold `auth required pam_u2f.so ... cue` above `@include common-auth`, so `sudo` and `sudo -i` ask for a touch of a YubiKey ("Please touch the device.") and then the workstation login password (`[sudo] password for <user>:`), as the [workstation YubiKey setup guide](../../phase-1-russetleaf-dev/setup/workstation-yubikey.md) says. The cue line is `pam_u2f`'s default, which is "Please touch the device." in release 1.1.0, the one Ubuntu 24.04 ships ([Launchpad, `pam-u2f` in noble](https://launchpad.net/ubuntu/noble/+source/pam-u2f); `#define DEFAULT_CUE "Please touch the device."`, [`util.h` at 1.1.0](https://raw.githubusercontent.com/Yubico/pam-u2f/pam_u2f-1.1.0/util.h)), and "Please touch the FIDO authenticator." from 1.4.0 ([`util.h` at 1.4.0](https://raw.githubusercontent.com/Yubico/pam-u2f/pam_u2f-1.4.0/util.h)), so a release upgrade that brings 1.4.0 or later changes the line the guides name.
 - `/etc/sudoers` is mode `0440`, owned by root, and was not read; `/etc/sudoers.d/` holds only `README`. So whether the main file sets `timestamp_timeout`, `timestamp_type`, `use_pty` or `logfile` is **unknown**. The installed package is `sudo` 1.9.15p5-3ubuntu5.24.04.6, and its `/usr/share/doc/sudo/OPTIONS` records the build options `--with-timeout=15` ("Allow 15 minutes before a user has to re-type their passord, versus the sudo usual default of 5"), `--with-tty-tickets` ("use a different ticket file for each tty") and `--with-logging=syslog`; `NEWS.Debian` records that "Defaults use_pty" was added to the default configuration. Unless `/etc/sudoers` overrides them, the cached credentials last 15 minutes, per terminal, `use_pty` is on, and `sudo` logs to syslog with no `logfile`. The operator can confirm with `sudo grep -E '^Defaults' /etc/sudoers` (not run here).
 
-### Decision 25 of 27: how a by-hand `gh` job in `rl-operator` receives a value that must not be shown
+### Decision 25 of 29: how a by-hand `gh` job in `rl-operator` receives a value that must not be shown
 
 Quotes read on 2026-12-31 with WebFetch.
 
@@ -715,9 +715,20 @@ Comparable production systems: no industry standard found on moving a value betw
 - **B: paste each value into GitHub's secret page in the browser.** What gets built: each step rewritten to copy the value to the clipboard (`wl-copy`), paste it into **Secret** and click **Add secret**, then clear the clipboard. Cost: about 1 agent hour; $0. Risk: the clipboard of the operator's session, which agents running as the same user can read with `wl-paste`, holds the private key and the account IDs while each is pasted. Work later: the threat model's B7 entry and the statement of applicability's 5.17 Authentication information row gain the clipboard path. Departure: from the guides' rule that the value is never copied, and from OWASP 8.3's intent where a clipboard manager keeps history.
 - **C: sign the Bitwarden CLI in inside `rl-operator`, and run the whole job there.** What gets built: a second Bitwarden CLI data folder in `rl-operator`'s home, signed in with the project account's API key and unlocked with the master password for each job; the ARNs still need the AWS session, so Part 16 would also need an AWS SSO sign-in in `rl-operator`. Cost: about 3 agent hours; $0; more of the operator's time at each job (two more sign-ins). Risk: a second standing copy of the vault's encrypted data on the workstation, and the API key, kept only in the break-glass kit, typed into a second account. Work later: the second data folder in the credential inventory and its rotation, the threat model's B7 entry, and the statement of applicability's 5.17 row. Departure: none named, but it widens where the vault's data lives.
 
-**Recommendation:** A, with `sudo -k` at the end of the job. It keeps the value off the screen, the clipboard and the command line, out of the environment, as OWASP 2.7 asks, and out of any log, as OWASP 8.3 asks; it grants nothing new, so the gate's boundary stays where decisions 2 and 11 put it, with `gh`'s token only in `rl-operator` and only for the job (AC-6, and CIS Controls Control 6's revoking of privileges when they are no longer needed); and `sudo -k` ends the cached-credential window as soon as the job is done, which narrows the "window of opportunity for unauthorized privileged sudo access" that the benchmark's 5.2.6 sets out to limit, below the 15 minutes it allows.
+#### Recommendation: A, pipe the value into `gh` run as `rl-operator`, with `sudo -k` at the end of the job
 
-### Decision 26 of 27: how a clone of `russetleaf-docs` reaches `rl-operator` for `plan_to_issues.py --apply`
+**Why:**
+
+- It keeps the value off the screen, the clipboard and the command line, out of the environment, as OWASP 2.7 asks, and out of any log, as OWASP 8.3 asks.
+- It grants nothing new, so the gate's boundary stays where decisions 2 and 11 put it, with `gh`'s token only in `rl-operator` and only for the job (AC-6, and CIS Controls Control 6's revoking of privileges when they are no longer needed).
+- `sudo -k` ends the cached-credential window as soon as the job is done, which narrows the "window of opportunity for unauthorized privileged sudo access" that the benchmark's 5.2.6 sets out to limit, below the 15 minutes it allows.
+
+**Why not the others:**
+
+- **B, paste each value into GitHub's secret page in the browser:** puts the private key and the account IDs on the clipboard of the operator's session, which agents running as the same user can read with `wl-paste`, against the guides' rule that the value is never copied.
+- **C, sign the Bitwarden CLI in inside `rl-operator`:** keeps a second standing copy of the vault's encrypted data on the workstation, types the break-glass API key into a second account and needs an AWS sign-in there too, for about 3 agent hours and two more sign-ins at each job.
+
+### Decision 26 of 29: how a clone of `russetleaf-docs` reaches `rl-operator` for `plan_to_issues.py --apply`
 
 Quotes read on 2026-12-31 with WebFetch.
 
@@ -740,9 +751,21 @@ Comparable production systems: no industry standard found on giving a second loc
 - **C: keep a standing clone in `rl-operator`'s home over HTTPS, fetched at each job.** What gets built: `git clone https://github.com/russetleaf/russetleaf-docs.git` once in `rl-operator`'s home, `git fetch` and a checkout of the ID from GitHub's page at each job. Cost: about 1.5 agent hours; $0. Risk: a standing copy in `rl-operator`, out of agents' reach; Git's hooks and configuration in it are `rl-operator`'s own. Work later: the threat model's B7 entry; the copy in the dispose-equipment runbook's workstation row. Departure: from the `AGENTS.md` rule above ("never an HTTPS remote"), though the remote is read-only and anonymous.
 - **D: an SSH clone in `rl-operator` with a security-key SSH key of its own.** What gets built: a new `ed25519-sk` key handle for each YubiKey in `rl-operator`'s `~/.ssh`, registered on the operator's GitHub account, and a standing clone fetched over SSH with a touch at each job. Cost: about 3 agent hours and about 20 minutes of the operator's time, with the verifier's check; $0. Risk: two more SSH keys on the operator's GitHub account, each able to push wherever the operator can, unless they are made read-only deploy keys on `russetleaf-docs` (a further choice). Work later: the keys in the credential inventory and the [workstation YubiKey setup guide](../../phase-1-russetleaf-dev/setup/workstation-yubikey.md), the threat model's B7 entry, and the statement of applicability's 8.5 Secure authentication row. Departure: none; a new credential, which is the operator's choice.
 
-**Recommendation:** A. It answers SI-7 with the commit's full ID read from GitHub's own page, which no process in the operator's account can change, and takes the copy from the source of record rather than from a clone agents can write; it adds no credential and no Git remote, so AC-6 and CIS Controls Control 6 are met with nothing new granted, and it does not depend on decision 25. B is the fallback if a download in `rl-operator` is not wanted.
+#### Recommendation: A, download the commit's archive anonymously at the full commit ID
 
-### Decision 27 of 27: how blocks run in the `rl-operator` terminal are logged and checked
+**Why:**
+
+- It answers SI-7 with the commit's full ID read from GitHub's own page, which no process in the operator's account can change, and takes the copy from the source of record rather than from a clone agents can write.
+- It adds no credential and no Git remote, so AC-6 and CIS Controls Control 6 are met with nothing new granted.
+- It does not depend on decision 25.
+
+**Why not the others:**
+
+- **B, pipe a Git bundle of the operator's clone:** the fallback if a download in `rl-operator` is not wanted; its content comes from a clone agents can write, and it depends on decision 25's `sudo` pipe and its cached-credential window.
+- **C, a standing clone over HTTPS:** departs from the `AGENTS.md` rule quoted above ("never an HTTPS remote"), though the remote is read-only and anonymous.
+- **D, an SSH clone with security-key SSH keys of its own:** adds two SSH keys to the operator's GitHub account, each able to push wherever the operator can unless a further choice makes them deploy keys, for about 3 agent hours and 20 minutes of the operator's time.
+
+### Decision 27 of 29: how blocks run in the `rl-operator` terminal are logged and checked
 
 Quotes read on 2026-12-31: the handoff skill from the repository, NIST SP 800-53 with WebFetch.
 
@@ -766,11 +789,20 @@ Comparable production systems: no industry standard found on logging an operator
 - **B: the blocks are not logged; the operator checks each one against its **Expected** on the screen and replies `next`, or writes out the line that differs (as written).** What gets built: written; each guide's step carries a note pending this decision. Cost: written; $0. Risk: the agent does not see the output, so it rests on the operator's reading of each **Expected**; a differing line written out by hand can leave out detail; nothing is kept after the session. Work later: none. Departure: from the skill's rule 5 (these blocks are not logged) and rule 6 (a value read at a prompt lasts into a later block), for the blocks run in the `rl-operator` terminal only; if chosen, it is recorded as a controlled deviation: the requirement that makes it necessary (the agent's account cannot read `rl-operator`'s home, and a log it can read would carry `rl-operator`'s output out of the boundary), that it is used only for blocks in the `rl-operator` terminal, and the controls that limit it (no block prints a secret, every block has its own **Expected**, read-only checks open and close each job, and the sign-out is checked).
 - **C: log to a file in `rl-operator`'s home, which the operator reads.** What gets built: the blocks wrapped with `tee ~/.local/state/russetleaf/handoff/step-<n>.log` inside `rl-operator`'s home; the operator shows the log in that terminal when the result differs, and the logs are deleted at the end of the job. Cost: about 1 agent hour; $0. Risk: the agent still cannot read the log, so the operator still copies or writes out what differs, which is what rule 5 sets out to avoid; a log left behind if the job stops early. Work later: the deletion check added to the job's last step. Departure: from rule 5's aim ("so that the agent reads its output instead of asking for a paste"), as B, with a log the agent cannot use.
 
-**Recommendation:** B. Rule 10 already lets the operator answer `next` when a result matched every **Expected**, and every block in the `rl-operator` terminal has one and prints no secret, so the operator's check on the screen does what rule 5's log does for the agent, without moving output across the boundary that decisions 2 and 11 set. A meets rule 5 only by keeping `sudo`'s cached record open for the whole job, which works against decision 25's `sudo -k` and the benchmark's 5.2.6; C keeps a log no one but the operator can read, so it adds a file to delete and no check. AU-3 does not call for a hand-off log, since the job's audit record is `sudo`'s and GitHub's.
+#### Recommendation: B, the blocks are not logged, and the operator checks each one on the screen
 
-The headings of decisions 25 to 28 keep the count of decisions when each was raised; with decision 29 there are 29.
+**Why:**
 
-### Decision 28 of 28: where the on-demand staging results artifact is downloaded
+- Rule 10 already lets the operator answer `next` when a result matched every **Expected**, and every block in the `rl-operator` terminal has one and prints no secret, so the operator's check on the screen does what rule 5's log does for the agent.
+- It moves no output across the boundary that decisions 2 and 11 set.
+- AU-3 does not call for a hand-off log, since the job's audit record is `sudo`'s and GitHub's.
+
+**Why not the others:**
+
+- **A, run the blocks from the operator's own terminal through `sudo`:** meets rule 5 only by keeping `sudo`'s cached record open for the whole job, which works against decision 25's `sudo -k` and the benchmark's 5.2.6.
+- **C, log to a file in `rl-operator`'s home:** keeps a log no one but the operator can read, so it adds a file to delete and no check.
+
+### Decision 28 of 29: where the on-demand staging results artifact is downloaded
 
 Quotes read on 2027-01-01 with WebFetch (NIST SP 800-88 Rev. 1 from its PDF, read as text); the machine's facts checked read-only the same day.
 
@@ -795,7 +827,20 @@ Pending the operator (category 1: a credential's handling and where data that ma
 - **B: the browser saves into `~/Downloads`, and the check block moves the file to `/dev/shm` at once (as written).** What gets built: nothing more; the step's pending note removed. Cost: about 0.25 agent hours (the wording); $0. Risk: if the artifact holds the secret, the zip is written to `~/Downloads` first, on a file system inside the LUKS volume, so it is encrypted at rest against anyone without the unlocked volume; `mv` to `/dev/shm` copies it and deletes the original, whose blocks stay on the encrypted disk until overwritten, readable only through the raw device while the volume is unlocked (root); any process of the operator's account, agents included, can read the file in the seconds between the download and the move, as it can read the extracted files in `/dev/shm` under every option. A count other than `0` sends the operator to the credential leak runbook, which replaces the secret, so a leftover copy holds a revoked value. Work later: the step names the full-disk encryption it relies on, so a build from scratch on other hardware has it too. Departure: none. SC-28(1) asks for "cryptographic mechanisms to prevent unauthorized disclosure and modification of the following information at rest", which the LUKS volume provides for every file on it and for the swap file; and at the disk's disposal MP-6's sanitization can be SP 800-88 Rev. 1's cryptographic erase, where "sanitization of the target data is reduced to sanitization of the encryption key(s)", provided the volume was encrypted before any sensitive data was stored on it (its sections 2.6.1 and 2.6.2), as for every other file on it.
 - **C: the browser saves straight into `/dev/shm`.** What gets built: the step has the operator choose where to save (Firefox's setting to ask where to save files, or its download dialog) and pick a folder in `/dev/shm`, and the check block reads it there; the move from `~/Downloads` removed. Cost: about 0.5 agent hours with the verifier's check; $0. Risk: no file written to persistent disk, if it works, though the pages of `/dev/shm` can still be swapped to the LUKS volume, as under every option; Firefox is a snap, and whether its confinement lets it write to `/dev/shm` is untested and not documented in a page read here, so the step needs a first try on the screen, and if Firefox refuses it falls back to B; changing Firefox's "ask where to save" setting affects every download in that profile. Work later: the fallback kept in the step. Departure: none.
 
-**Recommendation: B.** SC-28(1) asks for "cryptographic mechanisms to prevent unauthorized disclosure and modification of the following information at rest", and on this workstation every place the results can reach, `~/Downloads`, `/tmp` and the swap file behind `/dev/shm`, is on the one LUKS-encrypted volume (checked 2027-01-01), so a secret briefly written there is protected at rest, and SP 800-88 Rev. 1's cryptographic erase sanitizes it with the rest of the volume at disposal. SC-4's concern, transfer through shared resources, is the same under every option, since the check block runs in the operator's own account and agents run as that user. The secret is there only if the checks fail, and a failed check replaces it through the credential leak runbook, so a leftover copy holds a revoked value. A buys no reduction in disk exposure: `gh` writes the zip to a temporary file on the same volume unless `TMPDIR` is moved, and swap can write the pages of `/dev/shm` there in any case, while A costs a `repo`-scoped token and three pending decisions; C is cheap but rests on an untested snap confinement and removes only the downloaded file, not the swap path, so it is at most a later refinement. What changed since the brief was first written: `gh`'s temporary zip and the swap file on the LUKS volume remove A's one advantage, so the recommendation stays B, more strongly.
+**What changed:** since the brief was first written, `gh`'s temporary zip and the swap file on the LUKS volume remove A's one advantage, so the recommendation stays B, more strongly.
+
+#### Recommendation: B, the browser saves into `~/Downloads`, and the check block moves the file to `/dev/shm`
+
+**Why:**
+
+- SC-28(1) asks for "cryptographic mechanisms to prevent unauthorized disclosure and modification of the following information at rest", and on this workstation every place the results can reach, `~/Downloads`, `/tmp` and the swap file behind `/dev/shm`, is on the one LUKS-encrypted volume (checked 2027-01-01), so a secret briefly written there is protected at rest, and SP 800-88 Rev. 1's cryptographic erase sanitizes it with the rest of the volume at disposal.
+- SC-4's concern, transfer through shared resources, is the same under every option, since the check block runs in the operator's own account and agents run as that user.
+- The secret is there only if the checks fail, and a failed check replaces it through the credential leak runbook, so a leftover copy holds a revoked value.
+
+**Why not the others:**
+
+- **A, `gh run download -D` straight into `/dev/shm`:** buys no reduction in disk exposure, since `gh` writes the zip to a temporary file on the same volume unless `TMPDIR` is moved, and swap can write the pages of `/dev/shm` there in any case, while it costs a `repo`-scoped token and three pending decisions.
+- **C, the browser saves straight into `/dev/shm`:** cheap, but rests on an untested snap confinement and removes only the downloaded file, not the swap path, so it is at most a later refinement.
 
 ### Decision 29 of 29: when the leaked `#rl-security` webhook is removed while the `slack-security` environment still holds it
 
@@ -819,7 +864,20 @@ Pending the operator (category 1: a credential's revocation and what the alerts 
 - **B: remove the old URL at once, after step 4, and accept the advisory feed's lost posts until its copy is replaced.** What gets built: step 5 runs straight after step 4, with a line that the advisory feed's posts to `#rl-security` fail until decision 25 is answered and its copy replaced, and a **Deferred** row (or I1-245's) for the replacement. Cost: about 0.25 agent hours; $0. Risk: the security advisory feed cannot post until the environment's copy is replaced (Slack answers a removed webhook with `no_service`); a run with advisories to post then fails (`post()` raises `RuntimeError`), so GitHub emails the operator about the failed run, and a run with nothing to report succeeds; `--catch-up` posts the missed days once the copy is replaced, at most 7 days back, so the posts are delayed, not lost, if the copy is replaced within 7 days of step 5, and older days are skipped after that; `opentofu-drift` and CrowdSec already post through the new URL. Work later: the environment's copy set once decision 25 is answered, within 7 days of step 5, which bounds the wait for decision 25 under this option, and within I1-245's due date. Departure: none.
 - **C: remove the old URL at once, and replace the environment's copy in the browser by pasting the URL.** What gets built: step 5 runs after step 4, and the environment's secret is set on GitHub's secret page by copying the URL from Bitwarden to the clipboard, pasting it, and clearing the clipboard (decision 25's option B, for this fix only). Cost: about 0.5 agent hours with the verifier's check; $0; about 5 minutes of the operator's time. Risk: no gap in either direction, but the URL sits on the clipboard of the operator's session, which agents running as the same user can read with `wl-paste`, while it is pasted; a new copy of the secret is exposed to close an old one. Work later: the threat model's B7 entry gains the clipboard path. Departure: from the runbook's rule that the value is never copied, and it decides part of decision 25 ahead of it.
 
-**Recommendation: B.** SP 800-61r3 defines containment as "preventing the expansion of an incident" and warns that "The intentional delay can be dangerous"; removing the leaked URL at once is the containment, and matches the runbook's and [ADR 1046](../../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)'s "revoke first", which the same runbook already applies to the Slack bot token at the cost of its Slack posts. GitHub's guidance calls revocation "The most important remediation step" and puts the switch to a new secret first only to avoid downtime, which steps 1 to 4 already do for every copy they can reach. After steps 2 to 4 the only loss is the advisory feed's posts, and the feed's 7-day catch-up bounds that gap: the posts are delayed, not lost, if decision 25 is answered and the environment's copy replaced within 7 days, while A leaves a live credential to a security channel with no end date. C closes the gap but puts a fresh copy of the secret on a clipboard agents can read, and answers part of decision 25 before the operator has. What changed since the brief was first written: the feed's code shows its failed runs alert the operator and its catch-up recovers up to 7 days of posts, so the recommendation stays B, more strongly.
+**What changed:** since the brief was first written, the feed's code shows its failed runs alert the operator and its catch-up recovers up to 7 days of posts, so the recommendation stays B, more strongly.
+
+#### Recommendation: B, remove the old URL at once, after step 4
+
+**Why:**
+
+- SP 800-61r3 defines containment as "preventing the expansion of an incident" and warns that "The intentional delay can be dangerous"; removing the leaked URL at once is the containment, and matches the runbook's and [ADR 1046](../../phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)'s "revoke first", which the same runbook already applies to the Slack bot token at the cost of its Slack posts.
+- GitHub's guidance calls revocation "The most important remediation step" and puts the switch to a new secret first only to avoid downtime, which steps 1 to 4 already do for every copy they can reach.
+- After steps 2 to 4 the only loss is the advisory feed's posts, and the feed's 7-day catch-up bounds that gap: the posts are delayed, not lost, if decision 25 is answered and the environment's copy replaced within 7 days.
+
+**Why not the others:**
+
+- **A, wait until the environment's copy is replaced:** leaves a live credential to a security channel with no end date, against "revoke first".
+- **C, replace the environment's copy in the browser by pasting the URL:** closes the gap but puts a fresh copy of the secret on a clipboard agents can read, and answers part of decision 25 before the operator has.
 
 ## Tasks
 
