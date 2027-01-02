@@ -14,7 +14,7 @@ Once this guide is done, the operator keeps no `gh` sign-in for routine work (de
 
 Have these ready:
 
-- **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), signed in on `https://github.com` in the browser, with a YubiKey. GitHub may ask to confirm access (its **sudo mode**) before an App's settings are saved; GitHub's pages do not say whether it does, so this is checked on the screen: choose the security key, touch the YubiKey (no PIN); if GitHub asks for the account's password instead, it is in the Bitwarden item `GitHub personal - operator login`.
+- **The operator's personal GitHub account,** which owns the `russetleaf` organization ([GitHub organization setup guide](github-organization.md)), signed in on `https://github.com` in the browser, with a YubiKey. GitHub may ask to confirm access (its **sudo mode**) before an App's settings are saved; GitHub's pages do not say whether it does, so this is checked on the screen: choose the security key, touch the YubiKey, and enter its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it; if GitHub asks for the account's password instead, it is in the Bitwarden item `GitHub personal - operator login`.
 - **The GitHub CLI** signed in as the operator in the operator's own account, for Parts 1 to 6 only (Part 7 signs it out), with the `repo` scope, to read repository variables, and the `admin:org` scope, which Part 1, step 2 and steps 2 and 6 of Part 4's **Apply the variable** need to read the organization's plan and its Actions variable: "OAuth tokens and personal access tokens (classic) need the admin:org scope to use this endpoint." ([get an organization variable](https://docs.github.com/en/rest/actions/variables#get-an-organization-variable)). No step after Part 4 needs `admin:org`.
 - **The App `russetleaf-agent-push`,** created, installed and checked by Parts 1 to 7 of the [agent push App setup guide](agent-push-app.md).
 - **For Part 4:** the OpenTofu Apps `russetleaf-opentofu-read` and `russetleaf-opentofu`, created and installed by [Part 13 of the GitHub organization setup guide](github-organization.md#part-13-the-opentofu-apps-step-24); Part 4 gives them the organization permission **Variables** that the resource setting `MERGE_GATE_APPROVER` needs (decision 13, answered A).
@@ -273,7 +273,7 @@ GitHub CLI's pages: [`gh auth logout`](https://cli.github.com/manual/gh_auth_log
 
 Carry out steps 1 to 7 each time a by-hand `gh` job is needed; nothing is stored between jobs. While the job runs, a terminal opened with `sudo -iu` has no unlocked login keyring, so `gh` keeps the token in `~rl-operator/.config/gh/hosts.yml` (mode `0600`, in the `0750` home folder) until step 6 signs out and revokes it.
 
-1. **Open a terminal as `rl-operator`.** `sudo` asks for the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
+1. **Open a terminal as `rl-operator`.** `sudo` asks for a YubiKey touch (the key blinks; no PIN: the `sudo` registration does not ask for one), then the workstation login password, from the Bitwarden item `rl-onprem-ws01 - login`:
 
     ```bash
     sudo -iu rl-operator
@@ -297,7 +297,7 @@ Carry out steps 1 to 7 each time a by-hand `gh` job is needed; nothing is stored
     gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
     ```
 
-    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key and touch the YubiKey (no PIN). **Expected:** the terminal prints `✓ Authentication complete.` and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual).
+    `gh` prints a one-time code (eight characters with a hyphen in the middle) and asks to press Enter to open the browser; press Enter (a terminal opened with `sudo -iu` cannot open the browser, so `gh` may report that it failed, and keeps waiting). In the browser, signed in on `https://github.com` as the operator's personal GitHub account, open `https://github.com/login/device`, enter the code, and authorize **GitHub CLI** (GitHub's [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) names no buttons; check on the screen). If GitHub asks to confirm access (its **sudo mode**), choose the security key, touch the YubiKey, and enter its FIDO2 PIN, from the Bitwarden item `YubiKeys - PINs`, if the browser asks for it. **Expected:** the terminal prints `✓ Authentication complete.` and `✓ Logged in as` the operator's login (these lines are on screen; not in the manual).
 
 4. **Check the sign-in,** in the same terminal; the file's contents are never shown:
 
