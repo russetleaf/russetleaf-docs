@@ -70,7 +70,7 @@ class Fixture:
         self.root = Path(folder)
         agents = self.root / '.claude' / 'agents'
         agents.mkdir(parents=True)
-        for name in ('verifier', 'prep'):
+        for name in ('rl-agent-verifier', 'rl-agent-prep'):
             (agents / f'{name}.md').write_text(AGENT.format(name=name), encoding='utf-8')
         (self.root / '.claude' / 'settings.json').write_text(json.dumps(SETTINGS),
                                                              encoding='utf-8')
@@ -127,9 +127,9 @@ class GenerateTest(unittest.TestCase):
             self.assertIn(line, text)
         self.assertNotIn('stale agents', text)
         # Agents sorted by name, pipes escaped, tools listed.
-        self.assertLess(text.index('| `prep` |'), text.index('| `verifier` |'))
-        self.assertIn('Does prep things \\| with a pipe.', text)
-        self.assertIn('| `prep` | Read, Bash |', text)
+        self.assertLess(text.index('| `rl-agent-prep` |'), text.index('| `rl-agent-verifier` |'))
+        self.assertIn('Does rl-agent-prep things \\| with a pipe.', text)
+        self.assertIn('| `rl-agent-prep` | Read, Bash |', text)
         # Hooks in event order, matcher alternatives split, docstring first line, status line.
         self.assertLess(text.index('| `PreToolUse` |'), text.index('| `Stop` |'))
         self.assertIn('| `PreToolUse` | `Bash`, `Read` |', text)
@@ -155,8 +155,8 @@ class GenerateTest(unittest.TestCase):
 
     def test_check_fails_after_a_source_changes(self):
         self.fixture.run()
-        agent = self.fixture.root / '.claude' / 'agents' / 'prep.md'
-        agent.write_text(AGENT.format(name='prep').replace('Read, Bash', 'Read'),
+        agent = self.fixture.root / '.claude' / 'agents' / 'rl-agent-prep.md'
+        agent.write_text(AGENT.format(name='rl-agent-prep').replace('Read, Bash', 'Read'),
                          encoding='utf-8')
         code, _, _ = self.fixture.run('--check')
         self.assertEqual(code, 1)

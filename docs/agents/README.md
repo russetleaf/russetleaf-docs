@@ -45,7 +45,7 @@ Each rule lives in one layer, chosen by who needs it and when (`AGENTS.md`, "Sen
 
 ## Agents
 
-The four agents defined in `.claude/agents/` in `russetleaf-docs`. The `prep` agent writes, in its own worktree; the `reviewer`, `scanner` and `verifier` are read-only, and the reviewer's report is evidence, never an approval. The table is generated from each file's frontmatter by `tools/gen_agents_readme.py`, which pre-commit and CI run with `--check`, so it cannot drift from the files:
+The four agents defined in `.claude/agents/` in `russetleaf-docs`, each named `rl-agent-<role>` by the [naming standard](../standards/naming.md#agents-and-their-tools) (the name is the `name:` field, which Claude Code passes to the hooks as `agent_type`; the files keep the role's name, such as `prep.md`). The `rl-agent-prep` agent writes, in its own worktree; `rl-agent-reviewer`, `rl-agent-scanner` and `rl-agent-verifier` are read-only, and the reviewer's report is evidence, never an approval. The table is generated from each file's frontmatter by `tools/gen_agents_readme.py`, which pre-commit and CI run with `--check`, so it cannot drift from the files:
 
 <!-- BEGIN GENERATED agents: tools/gen_agents_readme.py; do not edit -->
 
@@ -58,7 +58,7 @@ The four agents defined in `.claude/agents/` in `russetleaf-docs`. The `prep` ag
 
 <!-- END GENERATED agents -->
 
-The `verifier` sets `omitClaudeMd: true`, so it starts without `CLAUDE.md` and the `AGENTS.md` it imports: it takes everything it needs from its task and its own prompt, which names the [documentation style guide](../standards/documentation.md#setup-guides) by path. A rule that must reach it goes into `.claude/agents/verifier.md` or the task. Its limits rest on its tool list, `permissions.deny` and the hooks, which also fire on its tool calls when it runs as a subagent.
+`rl-agent-verifier` sets `omitClaudeMd: true`, so it starts without `CLAUDE.md` and the `AGENTS.md` it imports: it takes everything it needs from its task and its own prompt, which names the [documentation style guide](../standards/documentation.md#setup-guides) by path. A rule that must reach it goes into `.claude/agents/verifier.md` or the task. Its limits rest on its tool list, `permissions.deny` and the hooks, which also fire on its tool calls when it runs as a subagent.
 
 Claude Code's built-in `web-fetch` agent stands in for a missing web-fetch tool and only reads pages.
 
