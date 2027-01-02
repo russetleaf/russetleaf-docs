@@ -42,8 +42,11 @@ class Refused(Exception):
 
 def find_file(netplan_dir=NETPLAN_DIR):
     """Return the one netplan file whose NetworkManager name is rl-onprem-vpn."""
-    found = [path for path in sorted(glob.glob(os.path.join(netplan_dir, "*.yaml")))
-             if re.search(rf'^[ ]+name: "?{NAME}"?$', open(path).read(), re.M)]
+    found = []
+    for path in sorted(glob.glob(os.path.join(netplan_dir, "*.yaml"))):
+        with open(path) as handle:
+            if re.search(rf'^[ ]+name: "?{NAME}"?$', handle.read(), re.M):
+                found.append(path)
     if len(found) != 1:
         raise Refused(f"{len(found)} netplan files named {NAME}, expected 1")
     return found[0]
