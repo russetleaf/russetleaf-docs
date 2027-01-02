@@ -225,7 +225,7 @@ Workflows in the organization's repos may use only the organization's own action
         DavidAnson/markdownlint-cli2-action@*, jdx/mise-action@*, kujov/gitlab-sync@*, ossf/scorecard-action@*, renovatebot/github-action@*
         ```
 
-    - Leave **Require actions to be pinned to a full-length commit SHA** cleared. The repos' own workflows already pin every action by commit (zizmor and Checkov check it), but two of the actions they use call others by tag (`actions/upload-pages-artifact` calls `actions/upload-artifact@v4`, and `kujov/gitlab-sync` calls `actions/checkout@v5`), which the setting could refuse ([improvements list](../improvements.md)).
+    - Leave **Require actions to be pinned to a full-length commit SHA** cleared. The repos' own workflows already pin every action by commit, which zizmor's [`unpinned-uses` audit](https://docs.zizmor.sh/audits/) checks (by default it requires every action to be pinned by SHA; Checkov scans the workflows for other problems and has no check for pins), but two of the actions they use call others by tag (`actions/upload-pages-artifact` calls `actions/upload-artifact@v4`, and `kujov/gitlab-sync` calls `actions/checkout@v5`), which the setting could refuse ([improvements list](../improvements.md)).
 5. Select **Save** under **Policies**.
 6. Under **Workflow permissions**, select **Read repository contents and packages permissions**, which gives the `GITHUB_TOKEN` only read access to the `contents` and `packages` permissions, and clear **Allow GitHub Actions to create and approve pull requests**. Select **Save** under **Workflow permissions**. Each workflow asks for any further permission it needs in its own `permissions:` block.
 
