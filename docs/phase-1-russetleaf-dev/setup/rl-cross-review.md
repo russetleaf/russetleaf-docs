@@ -29,6 +29,7 @@ command -v codex || echo "codex: not installed"
 ls -la ~/.codex 2>&1
 ls -la ~/.local/share/rl-cross-review/codex 2>&1
 ls -la ~/.local/bin | grep -E ' codex$' || echo "no ~/.local/bin/codex"
+ls -la /usr/local/bin/codex 2>&1
 echo "${PATH}" | tr ':' '\n' | grep -x "${HOME}/.local/bin" || echo "~/.local/bin NOT on PATH"
 busctl --user status org.freedesktop.secrets >/dev/null 2>&1 && echo "Secret Service: running" || echo "Secret Service: NOT running"
 command -v bwrap || echo "bwrap: not installed"
@@ -37,9 +38,9 @@ command -v xdg-dbus-proxy || echo "xdg-dbus-proxy: not installed"
 env | grep -E '^(CODEX_API_KEY|OPENAI_API_KEY|CODEX_HOME)=' | cut -d= -f1 | grep . || echo "no Codex variables set"
 ```
 
-Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No such file or directory`, `ls: cannot access '/home/<user>/.local/share/rl-cross-review/codex': No such file or directory`, `no ~/.local/bin/codex`, the line `/home/<user>/.local/bin`, `Secret Service: running`, `/usr/bin/bwrap`, `cosign: installed`, `/usr/bin/xdg-dbus-proxy`, and `no Codex variables set`.
+Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No such file or directory`, `ls: cannot access '/home/<user>/.local/share/rl-cross-review/codex': No such file or directory`, `no ~/.local/bin/codex`, `ls: cannot access '/usr/local/bin/codex': No such file or directory`, the line `/home/<user>/.local/bin`, `Secret Service: running`, `/usr/bin/bwrap`, `cosign: installed`, `/usr/bin/xdg-dbus-proxy`, and `no Codex variables set`.
 
-- **If `~/.codex` or `~/.local/share/rl-cross-review/codex` exists, or `codex` is installed,** stop: an earlier sign-in may have left an `auth.json` ("If you use file-based storage, treat `~/.codex/auth.json` like a password: it contains access tokens.", [Authentication](https://learn.chatgpt.com/docs/auth)), and this sign-in must be kept apart from any other. Report it before going on.
+- **If `~/.codex` or `~/.local/share/rl-cross-review/codex` exists, or `codex` is installed (at `/usr/local/bin/codex`, in `~/.local/bin` or anywhere on the `PATH`),** stop: an earlier sign-in may have left an `auth.json` ("If you use file-based storage, treat `~/.codex/auth.json` like a password: it contains access tokens.", [Authentication](https://learn.chatgpt.com/docs/auth)), and this sign-in must be kept apart from any other. Report it before going on.
 - **If the Secret Service is not running,** stop: the `keyring` store of Step 19 "fails if it is unavailable".
 - **If a variable name is printed,** stop: a `CODEX_HOME` or `CODEX_API_KEY` already set in the operator's shell would change which folder or credentials Codex uses (`CODEX_HOME` "Sets the root for Codex state, including config, auth, logs, sessions, skills, and standalone package metadata.", and `CODEX_API_KEY` "Provides an API key to a non-interactive Codex process.", [Environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables)). `OPENAI_API_KEY` is checked because the project's other tools may set it, not because that page lists it for Codex: an OpenAI key in the operator's shell is found and reported either way. This guide sets `CODEX_HOME` only as a prefix of each `codex` command, never in the shell.
 - **If it prints `cosign: not installed` or `xdg-dbus-proxy: not installed`,** run the setup script again, which installs `cosign` for Step 18's signature check, `xdg-dbus-proxy`, which `rl-cross-review` uses to filter the session bus it passes to Codex to the Secret Service (the [`rl-cross-review` spec](../../specs/phase-1/rl-cross-review.md#decisions-19-and-20), decision 19), and `bubblewrap` with its AppArmor profile, for Step 22. First check that the `russetleaf-docs` clone is on `main` and current:
@@ -209,7 +210,7 @@ Expected: the credit balance is 0, and automatic reload is off (no minimum balan
 
 Sources: [Codex CLI](https://learn.chatgpt.com/docs/cli); the [openai/codex repository](https://github.com/openai/codex) (Apache-2.0): "Each GitHub Release contains many executables"; for Linux x86_64, `codex-x86_64-unknown-linux-musl.tar.gz`, "so you likely want to rename it to `codex` after extracting it"; the [release `rust-v0.180.0`](https://github.com/openai/codex/releases/tag/rust-v0.180.0), published on 2026-12-23, whose assets include `codex-x86_64-unknown-linux-musl.tar.gz`; [Authentication, Credential storage](https://learn.chatgpt.com/docs/auth): `cli_auth_credentials_store`, one of `file | keyring | auto | ephemeral`; `keyring` "stores credentials in your operating system credential store and fails if it is unavailable"; `auto` "uses the OS credential store when available, otherwise falls back to `auth.json`"; [Configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference): Codex reads its settings "from the execution host's `$CODEX_HOME/config.toml` at startup"; [Environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables), the `CODEX_HOME` row: "Sets the root for Codex state, including config, auth, logs, sessions, skills, and standalone package metadata." and "If you set it, the directory must already exist.", which is why Step 19 creates the folder before any command sets it.
 
-The workstation has no Node.js, so the npm package is not used; the release binary is installed into `~/.local/bin`. OpenAI's install script (`curl -fsSL https://chatgpt.com/codex/install.sh | sh`) is not used, since it runs unreviewed code as the operator. The download uses `curl`, not the GitHub CLI, since the operator's own account holds no GitHub CLI sign-in ([agent merge gate setup guide](agent-merge-gate.md)).
+The workstation has no Node.js, so the npm package is not used; the release binary is installed root-owned at `/usr/local/bin/codex`, the only path `rl-cross-review`'s `codex` adapter runs, so that nothing running as the operator, a coding agent included, can replace it after its signature check (the [`rl-cross-review` spec](../../specs/phase-1/rl-cross-review.md#decisions-19-and-20), decision 20, answered A on 2027-01-01; the adapter refuses a binary at any other path, not owned by root, or writable by its group or others). OpenAI's install script (`curl -fsSL https://chatgpt.com/codex/install.sh | sh`) is not used, since it runs unreviewed code as the operator. The download uses `curl`, not the GitHub CLI, since the operator's own account holds no GitHub CLI sign-in ([agent merge gate setup guide](agent-merge-gate.md)).
 
 **The version is pinned** to `rust-v0.180.0`, the release whose source `rl-cross-review`'s `codex` adapter and this guide were read against (the JSON events and their `usage` counts, the loading of project instructions, and the keyring entry's names). Changing the version is a production change: the new release's sources are read again for those points, and the adapter, its tests and this guide are updated in the same pull request.
 
@@ -224,16 +225,33 @@ d="$(mktemp -d)"
 curl -fsSL -o "${d}/${a}.tar.gz" "https://github.com/openai/codex/releases/download/${v}/${a}.tar.gz"
 curl -fsSL -o "${d}/${a}.sigstore" "https://github.com/openai/codex/releases/download/${v}/${a}.sigstore"
 tar -xzf "${d}/${a}.tar.gz" -C "${d}" "${a}"
-cosign verify-blob --bundle "${d}/${a}.sigstore" --certificate-identity 'https://github.com/openai/codex/.github/workflows/rust-release.yml@refs/tags/rust-v0.180.0' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "${d}/${a}" && install -m 0755 "${d}/${a}" "${HOME}/.local/bin/codex"
+cosign verify-blob --bundle "${d}/${a}.sigstore" --certificate-identity 'https://github.com/openai/codex/.github/workflows/rust-release.yml@refs/tags/rust-v0.180.0' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "${d}/${a}" && touch "${d}/verified"
+ls "${d}"
+```
+
+Expected: `Verified OK`, then a list that includes `verified` beside `codex-x86_64-unknown-linux-musl`. Keep the terminal open: the next block uses its `d` and `a`.
+
+- **If `cosign` prints an error instead of `Verified OK`** (such as `none of the expected identities matched what was in the certificate`, or `error verifying bundle`), the list has no `verified`. Stop and report the error, and do not run the next block: the download, the bundle or OpenAI's signing workflow differs from what this guide pins. Remove the download with `rm -rf "${d}"`.
+
+Then install the verified binary root-owned, in a block of its own, in the same terminal; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`. The `test` installs nothing unless the check above passed:
+
+```bash
+test -e "${d}/verified" && sudo install -o root -g root -m 0755 "${d}/${a}" /usr/local/bin/codex
 rm -rf "${d}"
+```
+
+Expected: the prompt returns with no output after the password. If it returns at once with no `sudo` prompt, the check did not pass and nothing was installed: stop and report it.
+
+Then check the install, in the same terminal:
+
+```bash
+stat -c '%U:%G %a %n' /usr/local/bin/codex
 command -v codex
 codex --version
 test -e ~/.codex && echo "~/.codex PRESENT" || echo "no ~/.codex"
 ```
 
-Expected: `Verified OK`, then `/home/<user>/.local/bin/codex`, then `codex-cli 0.180.0`, then `no ~/.codex` or `~/.codex PRESENT`. `codex --version` runs without `CODEX_HOME` set, so it may create the default `~/.codex`; the line records which, for Step 21's check. It holds no sign-in, since no sign-in has happened yet.
-
-- **If `cosign` prints an error instead of `Verified OK`** (such as `none of the expected identities matched what was in the certificate`, or `error verifying bundle`), nothing is installed: `command -v codex` prints nothing and `codex --version` reports `command not found`. Stop and report the error: the download, the bundle or OpenAI's signing workflow differs from what this guide pins.
+Expected: `root:root 755 /usr/local/bin/codex`, then `/usr/local/bin/codex`, then `codex-cli 0.180.0`, then `no ~/.codex` or `~/.codex PRESENT`. If `command -v codex` prints another path, another `codex` earlier on the `PATH` would run in the steps below in place of the verified one: stop and report it. `codex --version` runs without `CODEX_HOME` set, so it may create the default `~/.codex`; the line records which, for Step 21's check. It holds no sign-in, since no sign-in has happened yet.
 - **If it reports `cosign: command not found`,** nothing is installed. Run the setup script again, which installs `cosign`. First check that the `russetleaf-docs` clone is on `main` and current:
 
     ```bash
@@ -283,6 +301,7 @@ Expected: the browser shows that the sign-in succeeded, and the terminal prints 
 
 ```bash
 h="${HOME}/.local/share/rl-cross-review/codex"
+stat -c '%U:%G %a %n' /usr/local/bin/codex
 ls -la "${h}"
 test -e "${h}/auth.json" && echo "auth.json PRESENT" || echo "no auth.json"
 test -e "${HOME}/.codex" && echo "~/.codex PRESENT" || echo "no ~/.codex"
@@ -293,7 +312,7 @@ n="$(secret-tool search --all service 'Codex Auth' username "${k}" 2>&1 >/dev/nu
 echo "Codex keyring entries for this Codex home: ${n}"
 ```
 
-Expected: `~/.local/share/rl-cross-review/codex` holds `config.toml` and may hold other files Codex creates (such as a log or `version.json`), but `no auth.json`; then the same `~/.codex` line Step 18 printed (`no ~/.codex`, or `~/.codex PRESENT` if Step 18 printed it, which `codex --version` leaves and which holds no sign-in), then `no ~/.codex/auth.json`; `codex login status` prints `Logged in using ChatGPT`; and `Codex keyring entries for this Codex home: 1`. The count names the keyring entry by the names Codex's source at `rust-v0.180.0` gives it, the service `Codex Auth` and the account `cli|` with the first 16 hexadecimal characters of the SHA-256 of the Codex home's full path ([`storage.rs`](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/login/src/auth/storage.rs)); it discards `secret-tool`'s standard output, where the secret is printed, and counts only the attribute lines on standard error. **Not documented:** the names come from the source, not the documentation; a count of 0 with `Logged in using ChatGPT` means they have changed: stop and report it. If it prints `auth.json PRESENT`, stop and report it: sign out with `CODEX_HOME="${HOME}/.local/share/rl-cross-review/codex" codex logout` ("For stored authentication, run `codex logout` to clear the current credentials.", [Authentication](https://learn.chatgpt.com/docs/auth)), and check Step 19's file. If it prints `~/.codex PRESENT` where Step 18 printed `no ~/.codex`, or `~/.codex/auth.json PRESENT`, a `codex` command ran without the prefix: stop and report it. The keyring entry's value is never printed: no `secret-tool lookup` here, and no `secret-tool search` with its standard output shown, since both print the secret.
+Expected: `root:root 755 /usr/local/bin/codex` (anything else, stop: the binary the adapter runs has changed since Step 18); then `~/.local/share/rl-cross-review/codex` holds `config.toml` and may hold other files Codex creates (such as a log or `version.json`), but `no auth.json`; then the same `~/.codex` line Step 18 printed (`no ~/.codex`, or `~/.codex PRESENT` if Step 18 printed it, which `codex --version` leaves and which holds no sign-in), then `no ~/.codex/auth.json`; `codex login status` prints `Logged in using ChatGPT`; and `Codex keyring entries for this Codex home: 1`. The count names the keyring entry by the names Codex's source at `rust-v0.180.0` gives it, the service `Codex Auth` and the account `cli|` with the first 16 hexadecimal characters of the SHA-256 of the Codex home's full path ([`storage.rs`](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/login/src/auth/storage.rs)); it discards `secret-tool`'s standard output, where the secret is printed, and counts only the attribute lines on standard error. **Not documented:** the names come from the source, not the documentation; a count of 0 with `Logged in using ChatGPT` means they have changed: stop and report it. If it prints `auth.json PRESENT`, stop and report it: sign out with `CODEX_HOME="${HOME}/.local/share/rl-cross-review/codex" codex logout` ("For stored authentication, run `codex logout` to clear the current credentials.", [Authentication](https://learn.chatgpt.com/docs/auth)), and check Step 19's file. If it prints `~/.codex PRESENT` where Step 18 printed `no ~/.codex`, or `~/.codex/auth.json PRESENT`, a `codex` command ran without the prefix: stop and report it. The keyring entry's value is never printed: no `secret-tool lookup` here, and no `secret-tool search` with its standard output shown, since both print the secret.
 
 ## Part 10: One test run
 
