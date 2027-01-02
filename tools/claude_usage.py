@@ -19,10 +19,24 @@ Two modes:
               seven-day use and reset, the pacing segment ("Pace 7d U27%/L45% ▼ · budget
               4.8%/window · rate 0.25 default · 5h C75% · agents 6-10 · present") and the
               stop segment ("stop 5h 90% · 7d 99.5%", or "stop at 70%" with the operator's
-              override).
+              override). A second line shows the work and the open items (the operator's answer
+              to quiet-interface decision 1, B, 2026-12-31; activity_line()): "agents 3 running
+              (2 prep, 1 reviewer) · decisions 11 · approvals waiting 1 · next: R46 rating",
+              from background-tasks.json (written by tools/claude_tasks_hook.py; its age is
+              added when 10 minutes or older), the count of ranked items in open-items.md's
+              Decisions section, waiting-runs.json (the Stop hook's last lookup) and the first
+              item's title; each part is left out when its file cannot be read, and the line
+              when all are. It reads small state files only. .claude/settings.json re-runs the
+              status line every 15 seconds (`refreshInterval`), so both lines stay current while
+              the session waits on agents.
   prompt      (UserPromptSubmit hook) Adds one line to Claude's context with the saved figures,
               how old they are, the pacing plan and the stop rule, and, when a stop is due,
-              the order to stop the agents and when to schedule their restart.
+              the order to stop the agents and when to schedule their restart. Nothing in the
+              console's test session (RL_CONSOLE_TEST=1, CONSOLE_TEST_ENV, set by
+              scripts/workstation/rl-console.sh --test), which runs no agents; see
+              tools/claude_open_items_hook.py. Pending the operator (quiet-interface
+              decision 6): the variable is not tied to the launcher, so any session that sets
+              it loses this line and its stop order.
 
 Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catch-up, answered
 2026-12-30; pace_plan()):
@@ -71,7 +85,8 @@ Figures older than 6 hours, a missing record and a window whose reset has passed
 the agents and set no floor. The Stop hook, tools/claude_open_items_hook.py, imports
 threshold_override(), should_stop(), restart_time(), restart_text(), pace_plan(),
 hold_lifts_at(), plan_text(), current_presence() and load_history() from here, so the hook,
-the status bar and the prompt line agree. Both modes always exit 0: a problem here never
+the status bar and the prompt line agree, and decisions_section(), decision_items() and
+item_key(), so both read open-items.md's ranked items the same way. Both modes always exit 0: a problem here never
 blocks the status line or a message.
 
 Usage (from .claude/settings.json):
@@ -81,6 +96,7 @@ Usage (from .claude/settings.json):
 import json
 import math
 import os
+import re
 import sys
 import time
 from datetime import datetime
@@ -130,6 +146,26 @@ HOLD_RECHECK = 30 * 60
 # A return less than RETURN_RESTART seconds after the stopped window's reset sets the restart.
 RETURN_RESTART = WINDOW / 2
 PRESENT = {'mode': 'present', 'return_at': None, 'why': 'present'}
+# The state files the status line's second line reads: the open items (their Decisions
+# section), the background tasks tools/claude_tasks_hook.py writes, and the waiting runs the
+# Stop hook saves.
+OPEN_ITEMS_FILE = 'open-items.md'
+TASKS_FILE = 'background-tasks.json'
+# Set to 1 by scripts/workstation/rl-console.sh --test for the console's own Claude Code session.
+CONSOLE_TEST_ENV = 'RL_CONSOLE_TEST'
+WAITING_FILE = 'waiting-runs.json'
+DECISIONS_SECTION = re.compile(r'^##\s+Decisions\b', re.IGNORECASE)
+NEXT_H2 = re.compile(r'^##\s')
+# A ranked item: a top-level list line ("- ", "3. ", "0a1. "), never an indented one.
+DECISION_ITEM = re.compile(r'^(?:[-*+]|\d+[a-z0-9]*[.)])\s+(\S.*)$')
+EMPHASIS = re.compile(r'\*\*|__|`')
+# A background-task list older than this is shown with its age.
+TASKS_AGE_SHOWN = 10 * 60
+# The `type` values of a background task that count as an agent, here and in the Stop hook
+# (tools/claude_open_items_hook.py imports it as AGENT_TYPES): `subagent` and `agent` from the
+# documentation (https://code.claude.com/docs/en/hooks#stop-input), and `local_agent`, the type
+# Claude Code gives a background agent in its task notices.
+AGENT_TASK_TYPES = frozenset({'subagent', 'agent', 'local_agent'})
 
 
 def threshold_override():
@@ -606,6 +642,101 @@ def prompt_context(record, limit, now, history=None, presence=None):
     return line
 
 
+def decisions_section(path=None):
+    """The Decisions section of ~/.local/state/russetleaf/open-items.md (the lines under its
+    "## Decisions" heading, up to the next "## " heading), or None when the file cannot be read
+    or has no such section."""
+    try:
+        lines = Path(path or STATE_DIR / OPEN_ITEMS_FILE).read_text(encoding='utf-8').splitlines()
+    except (OSError, ValueError):
+        return None
+    found, inside = [], False
+    for line in lines:
+        if DECISIONS_SECTION.match(line):
+            inside = True
+        elif inside and NEXT_H2.match(line):
+            break
+        elif inside:
+            found.append(line)
+    return '\n'.join(found) if inside else None
+
+
+def decision_items(section):
+    """The ranked items of a Decisions section: the text of each top-level list line, in order."""
+    return [found.group(1) for found in map(DECISION_ITEM.match, (section or '').splitlines()) if found]
+
+
+def item_key(text):
+    """An item's text without emphasis and with its spaces collapsed, at most 200 characters,
+    so that a change of markup alone is no change."""
+    return ' '.join(EMPHASIS.sub('', text).split())[:200]
+
+
+def item_title(text, limit=60):
+    """An item's title: its text up to the first " (", ": ", "; " or ". ", at most limit
+    characters."""
+    title = item_key(text)
+    cut = min((title.find(mark) for mark in (' (', ': ', '; ', '. ') if mark in title), default=len(title))
+    title = title[:cut].strip()
+    return title if len(title) <= limit else title[:limit - 1].rstrip() + '…'
+
+
+def read_state_json(name):
+    """A JSON file in the state folder, or None."""
+    try:
+        return json.loads((STATE_DIR / name).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def tasks_segment(now):
+    """The agents segment, "agents 3 running (2 prep, 1 reviewer)", from background-tasks.json
+    (tools/claude_tasks_hook.py; sessions saved within STALE_AFTER; tasks whose type is one of
+    AGENT_TASK_TYPES), with the list's age when it
+    is TASKS_AGE_SHOWN or older; '' when there is no list."""
+    data = read_state_json(TASKS_FILE)
+    sessions = data.get('sessions') if isinstance(data, dict) else None
+    if not isinstance(sessions, dict):
+        return ''
+    kinds, newest = {}, None
+    for session in sessions.values():
+        saved = session.get('saved_at') if isinstance(session, dict) else None
+        if not isinstance(saved, (int, float)) or now - saved > STALE_AFTER:
+            continue
+        newest = saved if newest is None else max(newest, saved)
+        for task in session.get('tasks') or []:
+            if isinstance(task, dict) and task.get('type') in AGENT_TASK_TYPES:
+                kind = str(task.get('agent_type') or 'agent')
+                kinds[kind] = kinds.get(kind, 0) + 1
+    if newest is None:
+        return ''
+    total = sum(kinds.values())
+    detail = ', '.join(f'{count} {kind}' for kind, count in sorted(kinds.items(), key=lambda pair: (-pair[1], pair[0])))
+    age = now - newest
+    notes = [part for part in (detail, f'{age / 60:.0f} min old' if age >= TASKS_AGE_SHOWN else '') if part]
+    return f'agents {total} running' + (f' ({"; ".join(notes)})' if notes else '')
+
+
+def activity_line(now):
+    """The status line's second line: the agents running, the count of ranked decisions, the
+    approvals waiting and the first item's title, each left out when its file cannot be read;
+    '' when none can."""
+    parts = []
+    segment = tasks_segment(now)
+    if segment:
+        parts.append(segment)
+    section = decisions_section()
+    items = decision_items(section)
+    if section is not None:
+        parts.append(f'decisions {len(items)}')
+    waiting = read_state_json(WAITING_FILE)
+    if isinstance(waiting, dict) and isinstance(waiting.get('runs'), list):
+        parts.append(f'approvals waiting {len(waiting["runs"])}')
+    if items:
+        parts.append(f'next: {item_title(items[0])}')
+    return ' · '.join(parts)
+
+
 def read_payload():
     try:
         payload = json.load(sys.stdin)
@@ -624,8 +755,13 @@ def main():
             record = save(payload, now) or load()
             print(status_line(record, threshold_override(), now,
                               presence=current_presence(now, payload.get('transcript_path'))))
+            second = activity_line(now)
+            if second:
+                print(second)
         elif mode == 'prompt':
             payload = read_payload()
+            if os.environ.get(CONSOLE_TEST_ENV) == '1':
+                return 0
             print(json.dumps({'hookSpecificOutput': {
                 'hookEventName': 'UserPromptSubmit',
                 'additionalContext': prompt_context(load(), threshold_override(), now,

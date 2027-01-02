@@ -521,5 +521,88 @@ class StopTest(unittest.TestCase):
             self.mod.presence_mod.presence = broken
 
 
+class ActivityLineTest(unittest.TestCase):
+    """The status line's second line (quiet-interface decision 1, B, 2026-12-31)."""
+
+    def setUp(self):
+        self.mod = load_module(tempfile.mkdtemp())
+        self.mod.STATE_DIR.mkdir(parents=True, exist_ok=True)
+
+    def write(self, name, text):
+        (self.mod.STATE_DIR / name).write_text(text, encoding='utf-8')
+
+    def tasks(self, saved=NOW - 60, tasks=None):
+        default = [{'id': 'a1', 'type': 'subagent', 'agent_type': 'prep'},
+                   {'id': 'a2', 'type': 'subagent', 'agent_type': 'prep'},
+                   {'id': 'a3', 'type': 'subagent', 'agent_type': 'reviewer'},
+                   {'id': 'b1', 'type': 'shell'}]
+        self.write('background-tasks.json', json.dumps(
+            {'version': 1, 'sessions': {'s1': {'saved_at': saved, 'tasks': default if tasks is None else tasks}}}))
+
+    def test_the_full_line(self):
+        self.tasks()
+        self.write('open-items.md', '# Open items\n\nNotes.\n\n## Decisions\n\n**Ranked:**\n\n'
+                   '1. **R46 rating** (security): about 3 minutes.\n    - nested, not an item\n'
+                   '0a1. Brief 300: answer.\n- Merge #12.\n\n## Hand-offs\n\n1. Not counted.\n')
+        self.write('waiting-runs.json', json.dumps({'key': 'k', 'runs': [{'id': 1}], 'warnings': []}))
+        self.assertEqual(self.mod.activity_line(NOW),
+                         'agents 3 running (2 prep, 1 reviewer) · decisions 3 · approvals waiting 1 · next: R46 rating')
+
+    def test_parts_left_out_when_their_files_are_missing(self):
+        self.assertEqual(self.mod.activity_line(NOW), '')
+        self.write('open-items.md', '# Open items\n\n## Decisions\n\nNone\n')
+        self.assertEqual(self.mod.activity_line(NOW), 'decisions 0')
+
+    def test_old_and_stale_task_lists(self):
+        self.tasks(saved=NOW - 25 * 60, tasks=[])
+        self.assertEqual(self.mod.tasks_segment(NOW), 'agents 0 running (25 min old)')
+        self.tasks(saved=NOW - 7 * HOUR)
+        self.assertEqual(self.mod.tasks_segment(NOW), '')
+        self.write('background-tasks.json', 'not json')
+        self.assertEqual(self.mod.tasks_segment(NOW), '')
+
+    def test_every_agent_task_type_counts(self):
+        tasks = [{'id': f'a{n}', 'type': kind, 'agent_type': 'prep'}
+                 for n, kind in enumerate(sorted(self.mod.AGENT_TASK_TYPES))]
+        self.tasks(tasks=tasks + [{'id': 'b1', 'type': 'shell'}, {'id': 'm1', 'type': 'monitor'}])
+        self.assertEqual(self.mod.tasks_segment(NOW), f'agents {len(tasks)} running ({len(tasks)} prep)')
+        self.tasks(tasks=[{'id': 'a1', 'type': 'local_agent'}])
+        self.assertEqual(self.mod.tasks_segment(NOW), 'agents 1 running (1 agent)')
+
+    def test_item_title_and_key(self):
+        self.assertEqual(self.mod.item_title("R46's rating and treatment (the job's actions): 3 min"),
+                         "R46's rating and treatment")
+        self.assertEqual(len(self.mod.item_title('x' * 100)), 60)
+        self.assertEqual(self.mod.item_key('**A**  `b`\tc'), 'A b c')
+
+
 if __name__ == '__main__':
     unittest.main()
+
+
+class ConsoleTestPromptTest(unittest.TestCase):
+    """The prompt line is left out of the console's test session (RL_CONSOLE_TEST=1)."""
+
+    def run_prompt(self, value):
+        import subprocess
+        import sys
+        env = dict(os.environ, XDG_STATE_HOME=tempfile.mkdtemp())
+        env.pop('RL_CONSOLE_TEST', None)
+        if value is not None:
+            env['RL_CONSOLE_TEST'] = value
+        return subprocess.run([sys.executable, SPEC.origin, 'prompt'], input='{}', capture_output=True,
+                              text=True, env=env, timeout=30, check=False)
+
+    def test_nothing_in_the_test_session(self):
+        done = self.run_prompt('1')
+        self.assertEqual((done.returncode, done.stdout), (0, ''))
+
+    def test_the_line_in_any_other_session(self):
+        for value in (None, '0', ''):
+            done = self.run_prompt(value)
+            self.assertEqual(done.returncode, 0, value)
+            self.assertIn('Usage:', json.loads(done.stdout)['hookSpecificOutput']['additionalContext'], value)
+
+    def test_the_name_matches_the_stop_hook(self):
+        module = load_module(tempfile.mkdtemp())
+        self.assertEqual(module.CONSOLE_TEST_ENV, 'RL_CONSOLE_TEST')
