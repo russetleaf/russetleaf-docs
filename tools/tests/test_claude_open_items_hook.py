@@ -135,6 +135,21 @@ def shell_note(task='bl0bjrrw5', status='completed'):
 # something else.
 WAKE = shell_launch('bwake0001')
 
+# The block's reason is one short line per problem; the full text goes to hook-reason.md
+# (quiet-interface decision 1, B, 2026-12-31). Most tests check the full text, so decide() gives
+# it as the reason, and the short lines as 'short'.
+REASON_PATH = Path(STATE_HOME) / 'russetleaf' / 'hook-reason.md'
+
+
+def decide(data, now=None):
+    """hook.decide(), with the full text the hook wrote to hook-reason.md as the reason."""
+    REASON_PATH.unlink(missing_ok=True)
+    result = hook.decide(data, now)
+    if result and 'reason' in result:
+        text = REASON_PATH.read_text(encoding='utf-8')
+        result = dict(result, short=result['reason'], reason=text.split('\n\n', 1)[1].rstrip('\n'))
+    return result
+
 
 class HeadingTest(unittest.TestCase):
     def test_headings_accepted(self):
@@ -158,65 +173,70 @@ class ActionItemsTest(unittest.TestCase):
     def test_one_to_three_items_accepted(self):
         for items in ['1. None', '1. Decision 5.6 decision 6 (unblocks 4 h).',
                       '1. Decision 5.6 decision 6.\n2. Decision 4.7 decision 11.\n3. Hand-off: step 4.3.']:
-            self.assertIsNone(hook.decide({'last_assistant_message': self.section(items)}), items)
+            self.assertIsNone(decide({'last_assistant_message': self.section(items)}), items)
 
     def test_nested_lines_do_not_count(self):
         items = '1. Decision 5.6 decision 6.\n    - unblocks the 5.6 build (6 h)\n    - and step 5.7'
         self.assertEqual(len(hook.action_items(self.section(items))), 1)
-        self.assertIsNone(hook.decide({'last_assistant_message': self.section(items)}))
+        self.assertIsNone(decide({'last_assistant_message': self.section(items)}))
 
     def test_four_items_refused(self):
         items = '\n'.join(f'{n}. item {n}' for n in range(1, 5))
-        result = hook.decide({'last_assistant_message': self.section(items)})
+        result = decide({'last_assistant_message': self.section(items)})
         self.assertIn('has 4 action items', result['reason'])
 
     def test_no_item_refused(self):
         reply = ('Done.\n\n## Open items\n\n- Independent background work: 10 running\n' + PACE + ''
                  + FULL + '\n')
-        result = hook.decide({'last_assistant_message': reply})
+        result = decide({'last_assistant_message': reply})
         self.assertIn('has 0 action items', result['reason'])
 
     def test_status_lines_are_not_items(self):
-        items = '1. None\n- **Next batch:** the 6.3 prep build.\n- No background work available: x'
+        items = '1. None\n- **Next batch:** the 6.3 prep build.\n- Waiting approvals: none'
         self.assertEqual(len(hook.action_items(self.section(items))), 1)
 
+    def test_the_no_work_line_is_gone(self):
+        # I1-161 as changed on 2027-01-02: the line is neither a status line nor a trailer.
+        self.assertEqual(len(hook.action_items(self.section('1. None\n- No background work available: x'))), 2)
+        self.assertIsNone(hook.one_line(ONE + '\n- No background work available: x\n'))
+
     def test_full_list_line_required(self):
-        result = hook.decide({'last_assistant_message': self.section('1. None', full='')})
+        result = decide({'last_assistant_message': self.section('1. None', full='')})
         self.assertEqual(result['reason'], hook.FULL_LIST_REASON)
 
     def test_full_list_as_plain_line_or_link_accepted(self):
         for full in ['Full list: `~/.local/state/russetleaf/open-items.md`',
                      '- Full list: [open-items.md](https://github.com/russetleaf/russetleaf-agent-state'
                      '/blob/main/open-items.md)']:
-            self.assertIsNone(hook.decide({'last_assistant_message': self.section('1. None', full)}), full)
+            self.assertIsNone(decide({'last_assistant_message': self.section('1. None', full)}), full)
 
     def test_pointer_to_the_file_allowed(self):
         full = '- The rest: see the full list in `~/.local/state/russetleaf/open-items.md`.'
-        self.assertIsNone(hook.decide({'last_assistant_message': self.section('1. None', full)}))
+        self.assertIsNone(decide({'last_assistant_message': self.section('1. None', full)}))
 
     def test_pointers_to_another_reply_refused(self):
         for pointer in ['1. The rest, as in my earlier reply.',
                         '1. Everything else: see the full list above.',
                         '1. The remaining items, as listed in my 5.6 reply.']:
-            result = hook.decide({'last_assistant_message': self.section(pointer)})
+            result = decide({'last_assistant_message': self.section(pointer)})
             self.assertIsNotNone(result, pointer)
             self.assertIn('only pointer allowed', result['reason'], pointer)
 
     def test_status_file_pointer_on_the_background_line_allowed(self):
         reply = ('Done.\n\n## Open items\n\n1. None\n- Independent background work: '
                  '10 running (see `~/.local/state/russetleaf/agents-status.md`)\n' + PACE + FULL + '\n')
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+        self.assertIsNone(decide({'last_assistant_message': reply}))
 
     def test_no_decisions_section_needed(self):
-        self.assertIsNone(hook.decide({'last_assistant_message': self.section('1. Hand-off: step 4.3.')}))
+        self.assertIsNone(decide({'last_assistant_message': self.section('1. Hand-off: step 4.3.')}))
 
 
 class BackgroundLineTest(unittest.TestCase):
     def test_line_required_in_open_items(self):
         reply = 'Done.\n\n## Open items\n\n- push'
-        self.assertEqual(hook.decide({'last_assistant_message': reply})['reason'],
+        self.assertEqual(decide({'last_assistant_message': reply})['reason'],
                          hook.BACKGROUND_REASON)
-        self.assertIsNone(hook.decide(
+        self.assertIsNone(decide(
             {'last_assistant_message': reply + '\n- Independent background work: 10 running\n' + PACE + '' + FULL}))
 
     def test_line_before_open_items_does_not_count(self):
@@ -224,7 +244,7 @@ class BackgroundLineTest(unittest.TestCase):
         self.assertFalse(hook.has_background_line(reply))
 
     def test_missing_list_reports_only_the_list(self):
-        self.assertEqual(hook.decide({'last_assistant_message': 'Done.'})['reason'], hook.REASON)
+        self.assertTrue(decide({'last_assistant_message': 'Done.'})['reason'].startswith(hook.REASON))
 
 
 class DecisionsHeadingTest(unittest.TestCase):
@@ -235,11 +255,11 @@ class DecisionsHeadingTest(unittest.TestCase):
 
 class DecideTest(unittest.TestCase):
     def test_last_assistant_message_used(self):
-        self.assertEqual(hook.decide({'last_assistant_message': 'Reply: next'})['decision'], 'block')
-        self.assertIsNone(hook.decide({'last_assistant_message': 'x\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + PACE + '' + FULL}))
+        self.assertEqual(decide({'last_assistant_message': 'Reply: next'})['decision'], 'block')
+        self.assertIsNone(decide({'last_assistant_message': 'x\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + PACE + '' + FULL}))
 
     def test_never_blocks_twice(self):
-        self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': 'x'}))
+        self.assertIsNone(decide({'stop_hook_active': True, 'last_assistant_message': 'x'}))
 
     def test_reply_read_from_transcript_after_last_prompt(self):
         path = transcript(TEN + [
@@ -251,16 +271,16 @@ class DecideTest(unittest.TestCase):
             entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'ok'}]),
             entry('assistant', [{'type': 'text', 'text': 'Done. Reply: next'}]),
         ])
-        self.assertEqual(hook.decide({'transcript_path': path})['decision'], 'block')
+        self.assertEqual(decide({'transcript_path': path})['decision'], 'block')
         path = transcript(TEN + [
             entry('user', 'prompt'),
             entry('assistant', [{'type': 'text', 'text': 'Done.\n\n## Open items\n\n- push\n- Independent background work: 10 running\n' + PACE + '' + FULL}]),
         ])
-        self.assertIsNone(hook.decide({'transcript_path': path}))
+        self.assertIsNone(decide({'transcript_path': path}))
 
     def test_unreadable_reply_lets_stop_through(self):
-        self.assertIsNone(hook.decide({'transcript_path': '/nonexistent/t.jsonl'}))
-        self.assertIsNone(hook.decide({}))
+        self.assertIsNone(decide({'transcript_path': '/nonexistent/t.jsonl'}))
+        self.assertIsNone(decide({}))
 
 
 END = '\n\n## Open items\n\n1. None\n- Independent background work: 10 running\n' + PACE + '' + FULL + '\n\nReply: **next**'
@@ -458,7 +478,7 @@ class ClipboardTest(unittest.TestCase):
             entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'pass'}]),
             entry('assistant', [{'type': 'text', 'text': MERGE + END}]),
         ])
-        reason = hook.decide({'transcript_path': path})['reason']
+        reason = decide({'transcript_path': path})['reason']
         self.assertIn(hook.COPY_REASON, reason)
         self.assertIn('not wrapped as a whole in the logging wrapper: `gh pr merge 497 --squash --admin`', reason)
 
@@ -567,7 +587,7 @@ class StepTest(unittest.TestCase):
             entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'ok'}]),
             entry('assistant', [{'type': 'text', 'text': STEP_BLOCK + END}]),
         ])
-        self.assertEqual(hook.decide({'transcript_path': path})['reason'], hook.COPY_REASON)
+        self.assertEqual(decide({'transcript_path': path})['reason'], hook.COPY_REASON)
         written, copied = (json.loads(c) for c in copy(STEP_TEXT))
         path = transcript(TEN + [
             entry('user', 'next'),
@@ -577,10 +597,10 @@ class StepTest(unittest.TestCase):
             entry('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'copied'}]),
             entry('assistant', [{'type': 'text', 'text': STEP_BLOCK + END}]),
         ])
-        self.assertIsNone(hook.decide({'transcript_path': path}))
+        self.assertIsNone(decide({'transcript_path': path}))
 
     def test_reasons_combined(self):
-        reason = hook.decide({'last_assistant_message': 'Run `ssh -T git@github.com`.'})['reason']
+        reason = decide({'last_assistant_message': 'Run `ssh -T git@github.com`.'})['reason']
         self.assertIn(hook.REASON, reason)
         self.assertIn(hook.SSH_REASON, reason)
 
@@ -666,7 +686,7 @@ class DecisionTest(unittest.TestCase):
 
     def test_decide_blocks_a_bad_brief(self):
         text = GOOD_BRIEF.replace(REC_PART, '')
-        result = hook.decide({'last_assistant_message': text})
+        result = decide({'last_assistant_message': text})
         self.assertEqual(result['decision'], 'block')
         self.assertIn('fixed form', result['reason'])
 
@@ -750,7 +770,7 @@ class RecommendationTest(unittest.TestCase):
 
     def test_decide_blocks_a_paragraph_recommendation(self):
         text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', 'I recommend A.')
-        result = hook.decide({'last_assistant_message': text})
+        result = decide({'last_assistant_message': text})
         self.assertEqual(result['decision'], 'block')
         self.assertIn(hook.TEMPLATE, result['reason'])
 
@@ -813,7 +833,7 @@ class TwoBriefsTest(unittest.TestCase):
 
     def test_decide_blocks_two_decisions(self):
         first = SECOND_BRIEF.replace('Decision 2 of 2', 'Decision 1 of 2')
-        result = hook.decide({'last_assistant_message': first + '\n' + SECOND_BRIEF + '\n' + OPEN_ITEMS})
+        result = decide({'last_assistant_message': first + '\n' + SECOND_BRIEF + '\n' + OPEN_ITEMS})
         self.assertEqual(result['decision'], 'block')
         self.assertIn('more than one decision', result['reason'])
 
@@ -834,7 +854,7 @@ class ReplyAnswerTest(unittest.TestCase):
     def test_answer_with_its_brief_accepted(self):
         for line in ['Reply: **4.7: A**', 'Reply: 4.7 decision 11: B', 'Reply: `4.7: C`']:
             self.assertEqual(hook.answer_problems(ANSWER_BRIEF + '\n' + line + '\n'), [], line)
-        self.assertIsNone(hook.decide({'last_assistant_message': ANSWER_BRIEF + '\nReply: **4.7: A**\n'}))
+        self.assertIsNone(decide({'last_assistant_message': ANSWER_BRIEF + '\nReply: **4.7: A**\n'}))
 
     def test_answer_without_any_brief_refused(self):
         reply = ('Done.\n\n## Open items\n\n- Decisions:\n    1. 5.6 decision 6: A recommended.\n'
@@ -843,7 +863,7 @@ class ReplyAnswerTest(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn('No heading containing "Decision" names step 5.6', problems[0])
         self.assertIn('may answer a decision only when the same message contains', problems[0])
-        result = hook.decide({'last_assistant_message': reply})
+        result = decide({'last_assistant_message': reply})
         self.assertEqual(result['decision'], 'block')
 
     def test_brief_for_another_step_refused(self):
@@ -904,32 +924,32 @@ class CountLineTest(unittest.TestCase):
 
     def test_any_count_accepted_without_usage_figures(self):
         for count in (0, 1, 5, 10, 12):
-            self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(count)}), count)
+            self.assertIsNone(decide({'last_assistant_message': floor_reply(count)}), count)
 
     def test_count_without_a_number_refused(self):
         reply = ('Done.\n\n## Open items\n\n1. None\n'
                  '- Independent background work: several running\n' + PACE + FULL + '\n')
-        result = hook.decide({'last_assistant_message': reply})
+        result = decide({'last_assistant_message': reply})
         self.assertIn('has no number', result['reason'])
 
     def test_bold_count_parsed(self):
         reply = ('Done.\n\n## Open items\n\n1. None\n'
                  '- Independent background work: **10** running\n' + PACE + FULL + '\n')
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+        self.assertIsNone(decide({'last_assistant_message': reply}))
 
     def test_pace_line_required(self):
-        result = hook.decide({'last_assistant_message': floor_reply(4, pace='')})
+        result = decide({'last_assistant_message': floor_reply(4, pace='')})
         self.assertEqual(result['decision'], 'block')
         self.assertIn('no "Pace:" line', result['reason'])
 
     def test_bold_pace_line_accepted_and_not_an_item(self):
         reply = floor_reply(4, pace='- **Pace:** five-hour 50% at 60% elapsed; none started.\n')
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}))
+        self.assertIsNone(decide({'last_assistant_message': reply}))
         self.assertEqual(len(hook.action_items(reply)), 1)
 
     def test_pace_line_outside_the_section_does_not_count(self):
         reply = 'Pace: five-hour 50%.\n\n' + floor_reply(4, pace='')
-        self.assertIn('no "Pace:" line', hook.decide({'last_assistant_message': reply})['reason'])
+        self.assertIn('no "Pace:" line', decide({'last_assistant_message': reply})['reason'])
 
 
 def launch(agent):
@@ -1042,18 +1062,18 @@ class RealCountTest(unittest.TestCase):
     def test_overstated_count_refused(self):
         path = transcript([entry('user', 'prompt')] + [launch(a) for a in AGENTS[:4]] +
                           [entry('assistant', [{'type': 'text', 'text': floor_reply(10)}])])
-        result = hook.decide({'transcript_path': path})
+        result = decide({'transcript_path': path})
         self.assertIn('transcript shows 4', result['reason'])
 
     def test_true_count_accepted(self):
         path = transcript([entry('user', 'prompt')] + [launch(a) for a in AGENTS[:10]] +
                           [entry('assistant', [{'type': 'text', 'text': floor_reply(10)}])])
-        self.assertIsNone(hook.decide({'transcript_path': path}))
+        self.assertIsNone(decide({'transcript_path': path}))
 
     def test_understated_count_accepted(self):
         path = transcript([entry('user', 'prompt')] + [launch(a) for a in AGENTS[:12]] +
                           [entry('assistant', [{'type': 'text', 'text': floor_reply(5)}])])
-        self.assertIsNone(hook.decide({'transcript_path': path}))
+        self.assertIsNone(decide({'transcript_path': path}))
 
 
 def tagged(content, origin=None, turn_origin=None, meta=None):
@@ -1081,34 +1101,50 @@ HOOK_FEEDBACK = tagged('Stop hook feedback:\nThe reply does not end with its Ope
 
 
 class AgentTurnTest(unittest.TestCase):
-    """No Open items section on a turn with no operator message since the last reply (2026-12-28)."""
+    """No text on a turn with no operator message since the last reply, except a usage stop or a
+    closed SSH connection (2026-12-28; quiet-interface decision 3, B, 2026-12-31)."""
 
     def decide(self, lines, reply):
-        return hook.decide({'transcript_path': transcript(TEN + lines), 'last_assistant_message': reply})
+        return decide({'transcript_path': transcript(TEN + lines), 'last_assistant_message': reply})
 
-    def test_notification_turn_accepts_empty_or_one_line_reply(self):
+    def test_notification_turn_accepts_only_an_empty_reply(self):
         lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         self.assertTrue(hook.agent_turn(transcript(lines)))
-        self.assertIsNone(self.decide(lines, 'Recorded.'))
-        self.assertIsNone(hook.decide({'transcript_path': transcript(TEN + lines)}))
+        self.assertIsNone(decide({'transcript_path': transcript(TEN + lines)}))
+        self.assertIsNone(self.decide(lines, ''))
+        result = self.decide(lines, 'Recorded.')
+        self.assertEqual(result['reason'], hook.QUIET_REASON)
+        self.assertEqual(result['short'], hook.QUIET_REASON.short + ' (full text: ' + hook.REASON_FILE_TEXT + ')')
 
-    def test_handback_turn_accepted(self):
-        self.assertIsNone(self.decide([OPERATOR, reply_entry('x' + END), HANDBACK], 'Merged.'))
+    def test_usage_stop_and_closed_ssh_lines_pass(self):
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE, WAKE[0], WAKE[1]]
+        for reply in ('The SSH connection has closed: pushes wait for `ssh -T git@github.com`.',
+                      'The usage limit is reached; agents stop at 19:21.',
+                      'Agents stopped at threshold: 4 agents; restart 19:21 New York.'):
+            self.assertEqual(hook.quiet_problems(reply), [], reply)
+        for reply in ('Nothing needs your hands yet. Three things are in progress.', 'Merged #12.',
+                      'Agents stopped at threshold: none.\nAlso merged #12.'):
+            self.assertEqual(hook.quiet_problems(reply), [hook.QUIET_REASON], reply)
+        self.assertIsNone(self.decide(lines, 'The usage limit is reached; agents stop at 19:21.'))
+
+    def test_handback_turn_refuses_text(self):
+        self.assertIsNotNone(self.decide([OPERATOR, reply_entry('x' + END), HANDBACK], 'Merged.'))
+        self.assertIsNone(self.decide([OPERATOR, reply_entry('x' + END), HANDBACK], ''))
 
     def test_several_agents_in_one_turn_accepted(self):
         lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE, HANDBACK, DONE_NOTE]
         self.assertIsNone(self.decide(lines, ''))
-        self.assertIsNone(self.decide(lines, 'Merged.'))
+        self.assertIsNotNone(self.decide(lines, 'Merged.'))
 
     def test_operator_turn_still_needs_open_items(self):
         result = self.decide([reply_entry('x' + END), OPERATOR], 'Done.')
-        self.assertEqual(result['reason'], hook.REASON)
+        self.assertTrue(result['reason'].startswith(hook.REASON))
 
     def test_operator_message_with_a_notification_is_an_operator_turn(self):
         for lines in ([reply_entry('x' + END), OPERATOR, DONE_NOTE],
                       [reply_entry('x' + END), DONE_NOTE, tagged('queued prompt', 'human', 'peer')]):
             self.assertFalse(hook.agent_turn(transcript(lines)))
-            self.assertEqual(self.decide(lines, 'Done.')['reason'], hook.REASON)
+            self.assertTrue(self.decide(lines, 'Done.')['reason'].startswith(hook.REASON))
 
     def test_operator_message_before_an_unfinished_reply_counts(self):
         # The operator's message, then a notice before any reply ended: still an operator turn.
@@ -1139,12 +1175,12 @@ class AgentTurnTest(unittest.TestCase):
     def test_unreadable_or_missing_transcript_is_an_operator_turn(self):
         self.assertFalse(hook.agent_turn('/nonexistent/t.jsonl'))
         self.assertFalse(hook.agent_turn(''))
-        self.assertEqual(hook.decide({'last_assistant_message': 'Done.'})['reason'], hook.REASON)
+        self.assertTrue(decide({'last_assistant_message': 'Done.'})['reason'].startswith(hook.REASON))
 
     def test_other_checks_still_apply_on_an_agent_turn(self):
         lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         result = self.decide(lines, 'Run ssh -T git@github.com now.')
-        self.assertEqual(result['reason'], hook.SSH_REASON)
+        self.assertEqual(result['reason'], hook.QUIET_REASON + '\n\n' + hook.SSH_REASON)
         result = self.decide(lines, GOOD_BRIEF.split('### Recommendation')[0])
         self.assertIn('a "Recommendation: <letter>', result['reason'])
 
@@ -1182,7 +1218,7 @@ class UsageStopTest(unittest.TestCase):
         data = {'last_assistant_message': reply}
         if lines is not None:
             data['transcript_path'] = transcript(lines)
-        return hook.decide(data, now=NOW)
+        return decide(data, now=NOW)
 
     def agent_lines(self, wake=True):
         """An agent-only turn; with wake, a background command running (so the resume check
@@ -1307,7 +1343,7 @@ class UsageStopTest(unittest.TestCase):
 
     def test_never_blocks_twice_in_a_row(self):
         self.save()
-        self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': ''}, now=NOW))
+        self.assertIsNone(decide({'stop_hook_active': True, 'last_assistant_message': ''}, now=NOW))
 
 
 # At NOW, the five-hour window (reset in 1 hour) is 80% elapsed; the seven-day window (reset in
@@ -1339,7 +1375,7 @@ class PaceTest(unittest.TestCase):
             'saved_at': saved}), encoding='utf-8')
 
     def decide(self, reply, lines):
-        return hook.decide({'last_assistant_message': reply, 'transcript_path': transcript(lines)}, now=NOW)
+        return decide({'last_assistant_message': reply, 'transcript_path': transcript(lines)}, now=NOW)
 
     def test_the_hook_uses_the_plan_of_claude_usage(self):
         record = {'five_hour_used_percentage': 10.0, 'five_hour_resets_at': RESET,
@@ -1384,20 +1420,16 @@ class PaceTest(unittest.TestCase):
         self.assertIn('behind the pace', self.decide(floor_reply(10), lines)['reason'])
         self.assertIsNone(self.decide(floor_reply(11), lines + [resumed]))
 
-    def test_behind_with_a_fresh_scanner_line_accepted(self):
+    def test_behind_with_a_fresh_empty_scanner_list_accepted(self):
+        # I1-161 as changed on 2027-01-02: rl-agent-scanner's list alone, with no line.
         self.save()
-        self.assertIsNone(self.decide(floor_reply(0, SCANNER_LINE), WAKE + [OPERATOR]))
+        self.addCleanup(work_list(0, run='2026-12-28 18:05').unlink, missing_ok=True)
+        self.assertIsNone(self.decide(floor_reply(0), WAKE + [OPERATOR]))
 
-    def test_no_work_line_without_the_scanner_time_refused(self):
+    def test_no_work_line_alone_is_no_escape(self):
         self.save()
-        for line in ('- No background work available: every queue is empty.\n',
-                     '- No background work available: the scanner found nothing.\n'):
-            result = self.decide(floor_reply(0, line), [OPERATOR])
-            self.assertIn('behind the pace', result['reason'], line)
-
-    def test_scanner_line_older_than_30_minutes_refused(self):
-        self.save()
-        for line in (OLD_SCANNER_LINE, '- No background work available: the scanner\'s run at 14:05 found nothing.\n'):
+        (Path(STATE_HOME) / 'russetleaf' / 'independent-work.md').unlink(missing_ok=True)
+        for line in (SCANNER_LINE, OLD_SCANNER_LINE, '- No background work available: every queue is empty.\n'):
             result = self.decide(floor_reply(0, line), [OPERATOR])
             self.assertIn('behind the pace', result['reason'], line)
 
@@ -1477,7 +1509,7 @@ class PaceFloorTest(unittest.TestCase):
             'saved_at': saved}), encoding='utf-8')
 
     def decide(self, reply, lines):
-        return hook.decide({'last_assistant_message': reply, 'transcript_path': transcript(lines)}, now=NOW)
+        return decide({'last_assistant_message': reply, 'transcript_path': transcript(lines)}, now=NOW)
 
     def running(self, n):
         return [launch(a) for a in FLOOR_AGENTS[:n]]
@@ -1504,7 +1536,7 @@ class PaceFloorTest(unittest.TestCase):
         self.assertIn('5 points behind', result['reason'])
         self.assertIn('floor of 11', result['reason'])
         self.assertIn('shows 2', result['reason'])
-        self.assertIn('start 9 agents from ~/.local/state/russetleaf/independent-work.md or run the scanner',
+        self.assertIn('start 9 agents from ~/.local/state/russetleaf/independent-work.md or run rl-agent-scanner',
                       result['reason'])
         self.assertNotIn('run the scanner first', result['reason'])
 
@@ -1521,44 +1553,101 @@ class PaceFloorTest(unittest.TestCase):
         for reply in ('Recorded.', ''):
             result = self.decide(reply, lines)
             self.assertIn('start 1 agents', result['reason'], reply)
-        self.assertIsNotNone(hook.decide({'transcript_path': transcript(lines)}, now=NOW))
+        self.assertIsNotNone(decide({'transcript_path': transcript(lines)}, now=NOW))
 
-    def test_agent_only_turn_with_the_floor_met_accepts_one_line(self):
+    def test_agent_only_turn_with_the_floor_met_accepts_no_text(self):
         self.save()
         lines = self.running(12) + [OPERATOR, reply_entry('x' + END), tagged(
             f'<task-notification>\n<task-id>{FLOOR_AGENTS[0]}</task-id>\n<status>completed</status>\n'
             '</task-notification>', 'task-notification', 'task_notification')]
-        self.assertIsNone(self.decide('Merged #12.', lines))
-        self.assertIsNone(hook.decide({'transcript_path': transcript(lines)}, now=NOW))
+        self.assertIsNone(self.decide('', lines))
+        self.assertIsNone(decide({'transcript_path': transcript(lines)}, now=NOW))
 
-    def test_agent_only_turn_with_a_fresh_no_work_line_accepted(self):
+    def test_agent_only_turn_escapes_on_the_scanner_list_alone(self):
+        # The turn holds no text (quiet-interface decision 3), so the scanner's fresh empty list
+        # is the escape; a stale or non-empty list is not.
         self.save()
         lines = WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
-        self.assertIsNone(self.decide(SCANNER_LINE.lstrip('- '), lines))
-        self.assertIsNotNone(self.decide(OLD_SCANNER_LINE.lstrip('- '), lines))
+        work_list(0, run='2026-12-28 18:05')
+        self.assertIsNone(self.decide('', lines))
+        work_list(0, run='2026-12-28 17:40')
+        self.assertIn('scanner list under 30 min old', self.decide('', lines)['short'])
+        work_list(3, run='2026-12-28 18:05')
+        self.assertIsNotNone(self.decide('', lines))
+        (self.dir / 'independent-work.md').unlink()
+        self.assertIsNotNone(self.decide('', lines))
+
+    def test_agent_only_turn_sends_back_a_fresh_no_work_line(self):
+        # Quiet-interface decision 5, A (2027-01-02): on an agent-only turn the escape is the
+        # scanner's list alone, and the I1-161 line is text like any other, even when fresh.
+        self.save()
+        lines = WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        self.assertEqual(hook.quiet_problems(SCANNER_LINE), [hook.QUIET_REASON])
+        # With no saved list there is no escape, and the fresh line gives none either.
+        (self.dir / 'independent-work.md').unlink(missing_ok=True)
+        result = self.decide(SCANNER_LINE, lines)
+        self.assertIn(hook.QUIET_REASON, result['reason'])
+        self.assertIn('start 11 agents', result['reason'])
+        # With the fresh empty list, the floor passes, but the line is still sent back as text;
+        # the empty reply passes.
+        work_list(0, run='2026-12-28 18:05')
+        self.assertEqual(self.decide(SCANNER_LINE, lines)['reason'], hook.QUIET_REASON)
+        self.assertIsNone(self.decide('', lines))
+
+    def test_the_list_is_the_escape_on_every_turn(self):
+        # I1-161 as changed on 2027-01-02 (the operator's answer C): the list alone, no line.
+        work_list(0, run='2026-12-28 18:05')
+        self.assertTrue(hook.escape_found(NOW))
+        (self.dir / 'independent-work.md').unlink()
+        self.assertFalse(hook.escape_found(NOW))
+
+    def test_agent_only_turn_refuses_a_stale_no_work_line(self):
+        # The floor unmet but the line's run 40 minutes old: no escape, and the line is text.
+        self.save()
+        lines = WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        (self.dir / 'independent-work.md').unlink(missing_ok=True)
+        result = self.decide(OLD_SCANNER_LINE, lines)
+        self.assertIn(hook.QUIET_REASON, result['reason'])
+        self.assertIn('start 11 agents', result['reason'])
+        for line in ('- No background work available: every queue is empty.\n',
+                     '- No background work available: the scanner found nothing.\n'):
+            self.assertIn(hook.QUIET_REASON, self.decide(line, lines)['reason'], line)
+
+    def test_agent_only_turn_refuses_the_no_work_line_with_the_floor_met(self):
+        # A fresh line, but the floor is met: no escape is needed, so the line is text.
+        self.save()
+        lines = self.running(12) + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        (self.dir / 'independent-work.md').unlink(missing_ok=True)
+        self.assertIsNone(self.decide('', lines))
+        self.assertEqual(self.decide(SCANNER_LINE, lines)['reason'], hook.QUIET_REASON)
+        self.save(seven=55.0)  # ahead of the line: a floor of 0
+        self.assertEqual(self.decide(SCANNER_LINE, lines)['reason'], hook.QUIET_REASON)
 
     def test_ahead_accepted(self):
         self.save(seven=55.0)
         self.assertIsNone(self.decide(floor_reply(0), WAKE + [OPERATOR]))
-        self.assertIsNone(self.decide('Merged.', WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]))
+        self.assertIsNone(self.decide('', WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]))
 
     def test_stale_or_missing_usage_never_blocks(self):
         agent_lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
-        self.assertIsNone(self.decide('Merged.', agent_lines))
+        self.assertIsNone(self.decide('', agent_lines))
         self.save(saved=NOW - 6 * 3600 - 1)
         self.assertIsNone(self.decide(floor_reply(0), [OPERATOR]))
-        self.assertIsNone(self.decide('Merged.', agent_lines))
+        self.assertIsNone(self.decide('', agent_lines))
         (self.dir / 'usage.json').write_text('not json', encoding='utf-8')
-        self.assertIsNone(self.decide('Merged.', agent_lines))
+        self.assertIsNone(self.decide('', agent_lines))
 
-    def test_fresh_no_work_line_accepted(self):
+    def test_fresh_empty_list_accepted_with_or_without_a_line(self):
+        # On an operator turn a leftover line is plain text: neither needed nor an escape.
         self.save()
+        work_list(0, run='2026-12-28 18:05')
+        self.assertIsNone(self.decide(floor_reply(2), self.running(2) + [OPERATOR]))
         self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
 
     def test_unreadable_transcript_never_blocks_the_floor(self):
         self.save()
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(0)}, now=NOW))
+        self.assertIsNone(decide({'last_assistant_message': floor_reply(0)}, now=NOW))
 
     def test_missing_work_list_says_run_the_scanner_first(self):
         self.save()
@@ -1584,38 +1673,29 @@ class PaceFloorTest(unittest.TestCase):
         work_list(0)
         self.assertEqual(hook.queued_tasks(self.dir / 'independent-work.md'), 0)
 
-    # I1-161: the no-work line must name the run that the scanner's saved list records, and
-    # that list must hold no independent work. SCANNER_LINE names 18:05 on 2026-12-28.
-    def test_no_work_line_matching_an_empty_list_accepted(self):
+    # I1-161 as changed on 2027-01-02: rl-agent-scanner's list must record a run less than 30
+    # minutes old and hold no independent work; NOW is 18:10 on 2026-12-28.
+    def test_list_for_a_stale_run_refused(self):
         self.save()
-        work_list(0, run='2026-12-28 18:05')
-        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
-
-    def test_no_work_line_for_a_stale_run_refused(self):
-        self.save()
-        work_list(0, run='2026-12-28 17:40')
-        result = self.decide(floor_reply(2, OLD_SCANNER_LINE), self.running(2) + [OPERATOR])
-        self.assertIn('behind the pace', result['reason'])
-
-    def test_no_work_line_for_another_run_than_the_list_refused(self):
-        self.save()
-        for run in ('2026-12-28 18:10', '2026-12-27 18:05'):
+        for run in ('2026-12-28 17:40', '2026-12-27 18:05'):
             work_list(0, run=run)
-            result = self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])
+            result = self.decide(floor_reply(2), self.running(2) + [OPERATOR])
             self.assertIn('behind the pace', result['reason'], run)
 
-    def test_no_work_line_refused_when_the_list_has_work(self):
+    def test_list_with_work_refused(self):
         self.save()
         work_list(3, run='2026-12-28 18:05')
         result = self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])
         self.assertIn('behind the pace', result['reason'])
 
-    def test_missing_or_unreadable_list_never_blocks_the_escape(self):
+    def test_missing_or_unreadable_list_gives_no_escape(self):
         self.save()
         (self.dir / 'independent-work.md').unlink(missing_ok=True)
-        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
+        self.assertIn('behind the pace',
+                      self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])['reason'])
         (self.dir / 'independent-work.md').write_text('no run line here\n', encoding='utf-8')
-        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
+        self.assertIn('behind the pace',
+                      self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])['reason'])
 
     def test_stop_due_skips_the_floor(self):
         # A window that calls for the stop orders the agents stopped; the floor never asks for more.
@@ -1673,7 +1753,7 @@ class WaitingApprovalsTest(unittest.TestCase):
         data = {'last_assistant_message': reply}
         if lines is not None:
             data['transcript_path'] = transcript(lines)
-        return hook.decide(data, now=NOW)
+        return decide(data, now=NOW)
 
     def test_unlisted_run_blocks_with_link_and_wait(self):
         log = self.fake()
@@ -1723,7 +1803,7 @@ class WaitingApprovalsTest(unittest.TestCase):
     def test_agent_only_turn_not_checked(self):
         log = self.fake()
         lines = [tagged('<task-notification>done</task-notification>', origin='task-notification')]
-        self.assertIsNone(self.decide('Noted.', lines))
+        self.assertIsNone(self.decide('', lines))
         self.assertFalse(os.path.exists(log))
 
     def test_failure_warns_and_never_blocks(self):
@@ -1824,7 +1904,7 @@ class WaitingOncePerPromptTest(unittest.TestCase):
         self.cache.unlink(missing_ok=True)
 
     def decide(self, path, now=NOW):
-        return hook.decide({'last_assistant_message': 'Done.', 'transcript_path': path}, now=now)
+        return decide({'last_assistant_message': 'Done.', 'transcript_path': path}, now=now)
 
     def lookups(self):
         return len(FakePopen.calls) // 2  # one call per clone, two clones
@@ -1893,8 +1973,8 @@ class WaitingOncePerPromptTest(unittest.TestCase):
         self.assertEqual(len(FakePopen.calls), 0)
 
     def test_no_transcript_looks_up_every_time_and_saves_nothing(self):
-        hook.decide({'last_assistant_message': 'Done.'}, now=NOW)
-        hook.decide({'last_assistant_message': 'Done.'}, now=NOW)
+        decide({'last_assistant_message': 'Done.'}, now=NOW)
+        decide({'last_assistant_message': 'Done.'}, now=NOW)
         self.assertEqual(self.lookups(), 2)
         self.assertFalse(self.cache.exists())
 
@@ -1933,7 +2013,7 @@ class ResumeScheduledTest(unittest.TestCase):
             'saved_at': saved}), encoding='utf-8')
 
     def decide(self, lines, reply=None):
-        return hook.decide({'last_assistant_message': floor_reply(0) if reply is None else reply,
+        return decide({'last_assistant_message': floor_reply(0) if reply is None else reply,
                             'transcript_path': transcript(lines)}, now=NOW)
 
     def blocked(self, lines, reply=None):
@@ -2051,14 +2131,30 @@ class ResumeScheduledTest(unittest.TestCase):
         self.save(five=5.0, seven=55.0)  # the week ahead: floor 0, ceiling 4, no hold
         self.assertIn('2026-12-28 18:50 New York or earlier', self.blocked([OPERATOR]))
 
-    def test_scanner_line_relaxes_the_deadline_to_60_minutes(self):
+    def test_scanner_list_relaxes_the_deadline_to_60_minutes(self):
         self.save(five=10.0, seven=45.0)
-        reply = floor_reply(0, SCANNER_LINE)
+        work_list(0, run='2026-12-28 18:05')
+        reply = floor_reply(0)
         reason = self.blocked([OPERATOR], reply)
         self.assertNotIn('behind the pace', reason)
         self.assertIn('2026-12-28 19:20 New York or earlier', reason)
         self.assertIn('a rescan within 60 minutes', reason)
         self.assertIsNone(self.decide(cron_create('15 19 28 12 *', when=NOW - 30) + [OPERATOR], reply))
+
+    def test_scanner_list_relaxes_the_deadline_on_an_agent_only_turn(self):
+        # The list alone is the escape on every turn (I1-161 as changed, 2027-01-02).
+        self.save(five=10.0, seven=45.0)
+        lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
+        work_list(0, run='2026-12-28 18:05')
+        reason = self.blocked(lines, '')
+        self.assertIn('2026-12-28 19:20 New York or earlier', reason)
+        self.assertIn('a rescan within 60 minutes', reason)
+        self.assertIsNone(self.decide(cron_create('15 19 28 12 *', when=NOW - 30) + lines, ''))
+        # Without the list, a fresh line relaxes nothing, on an operator turn either.
+        (self.dir / 'independent-work.md').unlink()
+        self.assertIn('2026-12-28 18:50 New York or earlier',
+                      self.blocked(cron_create('15 19 28 12 *', when=NOW - 30) + [OPERATOR],
+                                   floor_reply(0, SCANNER_LINE)))
 
     def test_suggested_minute_avoids_the_half_hour(self):
         self.assertEqual(hook.resume_minute(NOW + 600, NOW), NOW + 600 - 60)  # 18:30 becomes 18:29
@@ -2080,8 +2176,8 @@ class ResumeScheduledTest(unittest.TestCase):
 
     def test_unreadable_or_missing_transcript_never_blocks(self):
         self.save()
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(0)}, now=NOW))
-        self.assertIsNone(hook.decide({'last_assistant_message': floor_reply(0),
+        self.assertIsNone(decide({'last_assistant_message': floor_reply(0)}, now=NOW))
+        self.assertIsNone(decide({'last_assistant_message': floor_reply(0),
                                        'transcript_path': '/nonexistent/t.jsonl'}, now=NOW))
 
     def test_an_error_never_blocks(self):
@@ -2091,7 +2187,7 @@ class ResumeScheduledTest(unittest.TestCase):
 
     def test_never_blocks_twice_in_a_row(self):
         self.save()
-        self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': floor_reply(0),
+        self.assertIsNone(decide({'stop_hook_active': True, 'last_assistant_message': floor_reply(0),
                                        'transcript_path': transcript([OPERATOR])}, now=NOW))
 
     def test_stop_due_and_not_recorded_keeps_the_stop_rule(self):
@@ -2104,9 +2200,9 @@ class ResumeScheduledTest(unittest.TestCase):
         self.save()
         lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         for reply in ('Merged.', ''):
-            self.assertIn(RESUME, hook.decide({'last_assistant_message': reply,
+            self.assertIn(RESUME, decide({'last_assistant_message': reply,
                                                'transcript_path': transcript(lines)}, now=NOW)['reason'])
-        self.assertIn(RESUME, hook.decide({'transcript_path': transcript(lines)}, now=NOW)['reason'])
+        self.assertIn(RESUME, decide({'transcript_path': transcript(lines)}, now=NOW)['reason'])
 
     def test_unparseable_cron_passes(self):
         self.save()
@@ -2141,7 +2237,8 @@ class ResumeScheduledTest(unittest.TestCase):
             'five_hour_used_percentage': 95.0, 'five_hour_resets_at': NOW + 600,
             'seven_day_used_percentage': 52.0, 'seven_day_resets_at': SEVEN_RESET, 'saved_at': NOW - 60}),
             encoding='utf-8')
-        reply = floor_reply(0, SCANNER_LINE + '- Agents stopped at threshold: none running.\n')
+        work_list(0, run='2026-12-28 18:05')
+        reply = floor_reply(0, '- Agents stopped at threshold: none running.\n')
         reason = self.blocked([OPERATOR], reply)
         self.assertIn('2026-12-28 18:36 New York or earlier', reason)
         self.assertNotIn('rescan', reason)
@@ -2319,36 +2416,36 @@ class BudgetReviewTest(unittest.TestCase):
 
     def test_not_due_before_the_first_working_day(self):
         reply = self.section('1. Decision 5.6 decision 6.')
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 2)))
+        self.assertIsNone(decide({'last_assistant_message': reply}, now=self.at(1, 2)))
 
     def test_due_and_not_first_is_sent_back(self):
         reply = self.section('1. Decision 5.6 decision 6.\n2. Monthly budget review (January 2027)')
-        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        result = decide({'last_assistant_message': reply}, now=self.at(1, 4))
         self.assertEqual(result['decision'], 'block')
         self.assertIn('Monthly budget review (January 2027)', result['reason'])
         self.assertIn("reply's Open items", result['reason'])
 
     def test_due_and_first_passes(self):
         reply = self.section('1. Monthly budget review (January 2027): the two budgets.\n2. Decision 5.6.')
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 4)))
+        self.assertIsNone(decide({'last_assistant_message': reply}, now=self.at(1, 4)))
 
     def test_other_wording_is_sent_back(self):
         reply = self.section('1. Budget review for January 2027')
-        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        result = decide({'last_assistant_message': reply}, now=self.at(1, 4))
         self.assertEqual(result['decision'], 'block')
         self.assertIn('recorded done only when the operator says so', result['reason'])
         self.assertNotIn('--record-done', result['reason'])
 
     def test_wrong_month_is_sent_back(self):
         reply = self.section('1. Monthly budget review (December 2026)')
-        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 5))
+        result = decide({'last_assistant_message': reply}, now=self.at(1, 5))
         self.assertEqual(result['decision'], 'block')
 
     def test_recorded_month_ends_the_rule(self):
         self.write('budget-review-done', '2027-01\n')
         reply = self.section('1. Decision 5.6 decision 6.')
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 20)))
-        result = hook.decide({'last_assistant_message': reply}, now=self.at(2, 1))
+        self.assertIsNone(decide({'last_assistant_message': reply}, now=self.at(1, 20)))
+        result = decide({'last_assistant_message': reply}, now=self.at(2, 1))
         self.assertEqual(result['decision'], 'block')
         self.assertIn('February 2027', result['reason'])
 
@@ -2356,16 +2453,646 @@ class BudgetReviewTest(unittest.TestCase):
         self.write('open-items.md', '# Open items\n\n## Decisions\n\n1. Decision 5.6 decision 6.\n'
                                     '2. Monthly budget review (January 2027)\n\n## Open items\n')
         reply = self.section('1. Monthly budget review (January 2027)')
-        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        result = decide({'last_assistant_message': reply}, now=self.at(1, 4))
         self.assertEqual(result['decision'], 'block')
         self.assertIn('open-items.md', result['reason'])
         self.write('open-items.md', '# Open items\n\n## Decisions\n\n1. Monthly budget review (January '
                                     '2027)\n2. Decision 5.6 decision 6.\n')
-        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 4)))
+        self.assertIsNone(decide({'last_assistant_message': reply}, now=self.at(1, 4)))
 
     def test_agent_only_turn_is_not_asked(self):
         self.assertEqual(hook.budget_problems(self.section('1. None'), self.at(1, 2), None), [])
 
+    def test_the_one_line_names_it_as_next(self):
+        line = ('Done.\n\nOpen items: 3 decisions, 0 approvals waiting - next: {first}\n'
+                'Full list: [open-items.md](https://github.com/russetleaf/russetleaf-agent-state/blob/main/'
+                'open-items.md)')
+        self.assertEqual(hook.budget_problems(line.format(first='Monthly budget review (January 2027)'),
+                                              self.at(1, 4), None), [])
+        problems = hook.budget_problems(line.format(first='R46 rating'), self.at(1, 4), None)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("reply's Open items", problems[0].short)
+
     def test_missing_module_fails_open(self):
         with mock.patch.object(hook, 'first_working_day', None):
             self.assertIsNone(hook.budget_review_due(self.at(1, 4)))
+
+
+# Quiet-interface decisions 1 to 3 (the operator's answers, 2026-12-31).
+ONE = ('Done.\n\nOpen items: 3 decisions, 0 approvals waiting - next: R46 rating\n'
+       'Full list: [open-items.md](https://github.com/russetleaf/russetleaf-agent-state/blob/main/open-items.md)')
+STATE = Path(STATE_HOME) / 'russetleaf'
+
+
+def save_usage(five=10.0, seven=45.0):
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / 'usage.json').write_text(json.dumps({
+        'five_hour_used_percentage': five, 'five_hour_resets_at': RESET, 'seven_day_used_percentage': seven,
+        'seven_day_resets_at': SEVEN_RESET, 'saved_at': NOW - 60}), encoding='utf-8')
+
+
+def clear_state(*names):
+    for name in names:
+        (STATE / name).unlink(missing_ok=True)
+
+
+class ShortReasonTest(unittest.TestCase):
+    """Every reason goes back as one line with its figures; the full text goes to hook-reason.md."""
+
+    def tearDown(self):
+        clear_state('usage.json', 'independent-work.md')
+
+    def test_every_fixed_reason_has_a_one_line_short_form(self):
+        reasons = [value for value in vars(hook).values() if isinstance(value, hook.Reason)]
+        self.assertGreater(len(reasons), 10)
+        for reason in reasons:
+            self.assertTrue(reason.short and '\n' not in reason.short, reason.short)
+            self.assertLess(len(reason.short), len(reason), reason.short)
+
+    def test_block_gives_one_line_each_and_writes_the_full_text(self):
+        result = hook.block([hook.SSH_REASON, hook.NEXT_REASON], NOW)
+        self.assertEqual(result['reason'].split('\n'), [
+            hook.SSH_REASON.short, hook.NEXT_REASON.short + ' (full text: ~/.local/state/russetleaf/hook-reason.md)'])
+        text = REASON_PATH.read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('# Stop hook reasons, 2026-12-28 18:20 New York\n\n'))
+        self.assertIn(hook.SSH_REASON + '\n\n' + hook.NEXT_REASON, text)
+        self.assertIsNone(hook.block([], NOW))
+
+    def test_floor_short_line_has_the_figures_and_the_order(self):
+        save_usage()
+        work_list(12)
+        lines = [launch(a) for a in FLOOR_AGENTS[:2]] + [OPERATOR]
+        result = decide({'last_assistant_message': floor_reply(2), 'transcript_path': transcript(lines)}, now=NOW)
+        self.assertEqual(result['short'].split(' (full text')[0],
+                         'Pace: floor 11, running 2 - start 9 from independent-work.md (scanner list 1 min old, '
+                         '12 queued); escape: ' + hook.ESCAPE_LIST + '.')
+        self.assertIn('floor of 11 substantive agents running', result['reason'])
+
+
+CONSOLE_ID = '11111111-2222-3333-4444-555555555555'
+
+
+class ConsoleSessionTest(unittest.TestCase):
+    """Inside rl-console, replies carry no Open items, background or Pace line; outside it, the
+    one line stands (quiet-interface decision 2, changed by the operator on 2027-01-02)."""
+
+    NAMES = ('console-session', 'open-items-last.json', 'open-items.md', 'usage.json',
+             'independent-work.md', 'budget-review-done')
+
+    def setUp(self):
+        STATE.mkdir(parents=True, exist_ok=True)
+        clear_state(*self.NAMES)
+        self.path = transcript(TEN + [OPERATOR])
+
+    def tearDown(self):
+        clear_state(*self.NAMES)
+
+    def console(self, session=CONSOLE_ID, test=0):
+        (STATE / 'console-session').write_text(f'{session}\ntest={test}\n', encoding='utf-8')
+
+    def decide(self, reply, session=CONSOLE_ID, lines=None):
+        data = {'last_assistant_message': reply, 'transcript_path': transcript(lines) if lines else self.path,
+                'session_id': session}
+        return decide(data, now=NOW)
+
+    def test_console_session_is_read_from_the_file(self):
+        self.assertFalse(hook.console_session({'session_id': CONSOLE_ID}))
+        self.console()
+        self.assertTrue(hook.console_session({'session_id': CONSOLE_ID}))
+        self.assertFalse(hook.console_session({'session_id': 'another'}))
+        self.assertFalse(hook.console_session({}))
+        self.console(test=1)
+        self.assertTrue(hook.console_session({'session_id': CONSOLE_ID}))
+
+    def test_a_console_reply_needs_no_open_items(self):
+        self.console()
+        self.assertIsNone(self.decide('Done.'))
+
+    def test_a_reply_outside_the_console_keeps_the_open_items(self):
+        self.console()
+        result = self.decide('Done.', session='another')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Open items', result['short'])
+        (STATE / 'console-session').unlink()
+        self.assertEqual(self.decide('Done.')['decision'], 'block')
+
+    def test_an_unreadable_console_file_keeps_the_open_items(self):
+        """A console-session file that exists but cannot be read fails closed: the session is
+        not the console's, so the Open items line is still asked for."""
+        path = STATE / 'console-session'
+        path.write_bytes(CONSOLE_ID.encode() + b'\n\xff\xfe test=0\n\xff')
+        self.assertFalse(hook.console_session({'session_id': CONSOLE_ID}))
+        self.assertIn('Open items', self.decide('Done.')['short'])
+        if os.geteuid() == 0:
+            return  # root reads a file of mode 000, so the permission case cannot be tested
+        self.console()
+        path.chmod(0)  # tearDown removes it; unlinking needs only the folder's permissions
+        self.assertFalse(hook.console_session({'session_id': CONSOLE_ID}))
+        result = self.decide('Done.')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Open items', result['short'])
+
+    def test_the_floor_still_holds_in_the_console(self):
+        self.console()
+        save_usage()
+        result = self.decide('Done.', lines=[launch(a) for a in FLOOR_AGENTS[:2]] + [OPERATOR])
+        self.assertIn('behind the pace', result['reason'])
+        work_list(0, run='2026-12-28 18:05')
+        self.assertIsNone(self.decide('Done.', lines=[launch(a) for a in FLOOR_AGENTS[:2]] + [OPERATOR]))
+
+    def test_the_brief_form_still_holds_in_the_console(self):
+        self.console()
+        result = self.decide(GOOD_BRIEF.replace(REC_PART, ''))
+        self.assertIn('fixed form', result['reason'])
+
+    def test_budget_review_checks_only_the_file_in_the_console(self):
+        self.console()
+        from datetime import datetime
+        when = datetime(2027, 1, 4, 9, tzinfo=__import__('first_working_day').ZONE).timestamp()
+        with mock.patch.object(hook, 'budget_review_due', REAL_BUDGET_REVIEW_DUE):
+            self.assertEqual(hook.budget_problems('Done.', when, None, in_reply=False), [])
+            decisions = '## Decisions\n\n1. Decision 5.6.\n2. Monthly budget review (January 2027)\n'
+            problems = hook.budget_problems('Done.', when, decisions, in_reply=False)
+            self.assertEqual(len(problems), 1)
+            self.assertIn('open-items.md', problems[0])
+            self.assertNotIn("of the reply's Open items", problems[0].short)
+
+
+class OneLineTest(unittest.TestCase):
+    """One Open items line on every reply; the full section on a sitting's first reply and when
+    the first three items, the waiting runs or the floor changed (decision 2, B)."""
+
+    NAMES = ('open-items-last.json', 'open-items.md', 'presence-override', 'waiting-runs.json')
+
+    def setUp(self):
+        STATE.mkdir(parents=True, exist_ok=True)
+        self.path = transcript(TEN + [OPERATOR])
+        clear_state(*self.NAMES)
+
+    def tearDown(self):
+        clear_state(*self.NAMES)
+
+    def decide(self, reply, now=NOW, path=None):
+        return decide({'last_assistant_message': reply, 'transcript_path': path or self.path}, now=now)
+
+    def items(self, first):
+        (STATE / 'open-items.md').write_text(
+            f'# Open items\n\n## Decisions\n\n1. {first}\n2. Brief 300.\n3. Merge #12.\n4. Later.\n',
+            encoding='utf-8')
+
+    def saved(self):
+        return json.loads((STATE / 'open-items-last.json').read_text(encoding='utf-8'))
+
+    def test_the_line_is_not_a_full_section(self):
+        self.assertFalse(hook.has_open_items(ONE))
+        self.assertIsNotNone(hook.one_line(ONE))
+        self.assertIsNone(hook.one_line(ONE + '\n\nMore prose after it.'))
+        self.assertIsNotNone(hook.one_line(ONE + '\n\nReply: **next**'))
+        self.assertIsNotNone(hook.one_line('- **Open items:** 0 decisions, 1 approval waiting \u2014 next: none\n'))
+
+    def test_first_reply_of_a_sitting_needs_the_full_section(self):
+        result = self.decide(ONE)
+        self.assertIn('the full section is due (the first reply of a sitting)', result['short'])
+        self.assertTrue(result['reason'].startswith(hook.REASON))
+
+    def test_the_line_passes_after_a_full_section_in_the_same_sitting(self):
+        self.items('R46 rating.')
+        self.assertIsNone(self.decide(floor_reply(10)))
+        self.assertEqual(self.saved()['state']['items'], ['R46 rating.', 'Brief 300.', 'Merge #12.'])
+        self.assertIsNone(self.decide(ONE, now=NOW + 60))
+        self.assertIsNone(self.decide(floor_reply(10), now=NOW + 120))  # a full section always passes
+        self.assertEqual(self.decide('Done.', now=NOW + 180)['reason'], hook.LINE_REASON)
+        self.assertEqual(self.decide(ONE.split('\nFull list')[0], now=NOW + 240)['reason'], hook.LINE_LINK_REASON)
+
+    def test_a_gap_of_30_minutes_starts_a_sitting(self):
+        self.assertIsNone(self.decide(floor_reply(10)))
+        self.assertIsNone(self.decide(ONE, now=NOW + 29 * 60))
+        result = self.decide(ONE, now=NOW + 29 * 60 + hook.SITTING_GAP)
+        self.assertIn('first reply of a sitting', result['short'])
+
+    def test_the_gap_is_measured_to_the_operator_message(self):
+        # The operator wrote 2 minutes after the reply; the turn then ran 40 minutes.
+        self.assertIsNone(self.decide(floor_reply(10)))
+        path = transcript(TEN + [prompt('next', stamp=iso(NOW + 120))])
+        (STATE / 'open-items-last.json').write_text(json.dumps(dict(self.saved(), path=path)), encoding='utf-8')
+        self.assertIsNone(self.decide(ONE, now=NOW + 40 * 60, path=path))
+
+    def test_an_away_or_back_command_starts_a_sitting(self):
+        self.assertIsNone(self.decide(floor_reply(10)))
+        (STATE / 'presence-override').write_text(json.dumps(
+            {'mode': 'back', 'until': None, 'set_at': NOW + 30}), encoding='utf-8')
+        self.assertIn('first reply of a sitting', self.decide(ONE, now=NOW + 60)['short'])
+
+    def test_a_changed_first_item_needs_the_full_section(self):
+        self.items('R46 rating.')
+        self.assertIsNone(self.decide(floor_reply(10)))
+        self.items('**R46 rating.**')  # markup alone is no change
+        self.assertIsNone(self.decide(ONE, now=NOW + 60))
+        self.items('Brief 301.')
+        self.assertIn('the first three items changed', self.decide(ONE, now=NOW + 120)['short'])
+
+    def test_another_transcript_is_another_sitting(self):
+        self.assertIsNone(self.decide(floor_reply(10)))
+        self.assertIn('first reply of a sitting', self.decide(ONE, path=transcript(TEN + [OPERATOR]))['short'])
+
+    def test_a_reply_written_again_after_a_block_is_saved(self):
+        path = transcript(TEN + [prompt('go', uuid='u-9')])
+        self.assertIsNotNone(self.decide('Done.', path=path))  # blocked; the lookup is saved for u-9
+        self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': floor_reply(10),
+                                       'transcript_path': path}, now=NOW + 30))
+        self.assertIsNone(self.decide(ONE, now=NOW + 60, path=path))
+
+    def test_a_one_line_bounce_at_a_sittings_start_keeps_the_full_section_due(self):
+        path = transcript(TEN + [prompt('go', uuid='u-9')])
+        self.assertIsNone(self.decide(floor_reply(10), path=path))
+        later = NOW + hook.SITTING_GAP + 60  # a new sitting
+        self.assertIn('first reply of a sitting', self.decide(ONE, now=later, path=path)['short'])
+        # Written again with only the one line: never checked twice, and the sitting stays due.
+        self.assertIsNone(hook.decide({'stop_hook_active': True, 'last_assistant_message': ONE,
+                                       'transcript_path': path}, now=later + 30))
+        self.assertTrue(self.saved()['sitting_due'])
+        self.assertIn('first reply of a sitting', self.decide(ONE, now=later + 60, path=path)['short'])
+        self.assertIsNone(self.decide(floor_reply(10), now=later + 90, path=path))
+        self.assertFalse(self.saved()['sitting_due'])
+        self.assertIsNone(self.decide(ONE, now=later + 120, path=path))
+
+
+class InputArraysTest(unittest.TestCase):
+    """The running work from the Stop input's background_tasks and session_crons, the transcript
+    as the fallback (https://code.claude.com/docs/en/hooks#stop-input)."""
+
+    def tearDown(self):
+        clear_state('usage.json', 'independent-work.md')
+
+    @staticmethod
+    def agents(n, kind='rl-agent-prep'):
+        return [{'id': f'a{k}', 'type': 'subagent', 'status': 'running', 'description': f'Build {k}',
+                 'agent_type': kind} for k in range(n)]
+
+    def test_substantive_agents_from_the_input(self):
+        tasks = self.agents(2) + [
+            {'id': 's1', 'type': 'subagent', 'status': 'running', 'description': 'Scan', 'agent_type': 'rl-agent-scanner'},
+            {'id': 'w1', 'type': 'subagent', 'status': 'running', 'description': 'Watch CI', 'agent_type': 'x'},
+            {'id': 'd1', 'type': 'subagent', 'status': 'completed', 'description': 'Done', 'agent_type': 'rl-agent-prep'},
+            {'id': 'b1', 'type': 'shell', 'status': 'running', 'description': 'sleep', 'command': 'sleep 9'}]
+        data = {'background_tasks': tasks}
+        self.assertEqual(hook.input_agents(data), {'a0', 'a1'})
+        self.assertEqual(hook.input_agents(data, every=True), {'a0', 'a1', 's1', 'w1'})
+        self.assertIsNone(hook.input_agents({}))
+
+    def test_the_floor_reads_the_input_over_the_transcript(self):
+        save_usage()
+        lines = [launch(a) for a in FLOOR_AGENTS[:11]] + [OPERATOR]
+        data = {'last_assistant_message': floor_reply(2), 'transcript_path': transcript(lines),
+                'background_tasks': self.agents(2), 'session_crons': []}
+        self.assertIn('running 2', decide(data, now=NOW)['short'])
+        data.update(background_tasks=self.agents(11), transcript_path=transcript(WAKE + [OPERATOR]),
+                    last_assistant_message=floor_reply(11))
+        self.assertIsNone(decide(data, now=NOW))
+
+    def test_the_count_line_is_checked_against_the_input(self):
+        data = {'last_assistant_message': floor_reply(10), 'transcript_path': transcript(TEN + [OPERATOR]),
+                'background_tasks': self.agents(4), 'session_crons': []}
+        self.assertIn('the session shows 4 running', decide(data)['short'])
+
+    def resume(self, tasks, crons, lines=None):
+        save_usage(five=15.0, seven=52.0)  # the pace holds; the deadline is 18:47:30 New York
+        return decide({'last_assistant_message': floor_reply(0), 'transcript_path': transcript(lines or [OPERATOR]),
+                       'background_tasks': tasks, 'session_crons': crons}, now=NOW)
+
+    def test_wake_sources_from_the_input(self):
+        self.assertIn(RESUME, self.resume([], [], WAKE + [OPERATOR])['reason'])  # the input wins
+        shell = [{'id': 'b1', 'type': 'shell', 'status': 'running', 'description': 'wait'}]
+        self.assertIsNone(self.resume(shell, []))
+        one_shot = [{'id': 'c1', 'schedule': '47 18 28 12 *', 'recurring': False, 'prompt': 'Pace check'}]
+        self.assertIsNone(self.resume([], one_shot))
+        late = [{'id': 'c2', 'schedule': '50 19 28 12 *', 'recurring': False, 'prompt': 'Pace check'}]
+        self.assertIn('Wake: nothing wakes the session by 2026-12-28 18:47', self.resume([], late)['short'])
+        overdue = [{'id': 'c3', 'schedule': '0 18 28 12 *', 'recurring': False, 'prompt': 'Pace check'}]
+        self.assertIsNone(self.resume([], overdue))  # due already: it fires as the turn ends
+        recurring = [{'id': 'c4', 'schedule': '*/10 * * * *', 'recurring': True, 'prompt': 'tick'}]
+        self.assertIsNone(self.resume([], recurring))
+        self.assertIsNone(self.resume([], [{'id': 'c5', 'schedule': 'not a cron', 'recurring': False}]))
+
+    def test_without_the_arrays_the_transcript_is_read(self):
+        save_usage(five=15.0, seven=52.0)
+        data = {'last_assistant_message': floor_reply(0), 'transcript_path': transcript(WAKE + [OPERATOR])}
+        self.assertIsNone(decide(data, now=NOW))
+        self.assertIsNone(hook.input_wake({'background_tasks': []}, NOW))
+
+    def test_unrecognized_types_fall_back_to_the_transcript(self):
+        # The documented values are not yet confirmed from a real input: a list naming no agent
+        # type, or an empty list while the transcript shows agents, gives the transcript's count.
+        path = transcript([launch(a) for a in FLOOR_AGENTS[:3]] + [OPERATOR])
+        for tasks in ([{'id': 'x1', 'type': 'task', 'status': 'running', 'agent_type': 'rl-agent-prep'}], []):
+            self.assertIsNone(hook.input_agents({'background_tasks': tasks}))
+            self.assertEqual(len(hook.agents_now({'background_tasks': tasks}, path)), 3, tasks)
+        for kind in ('subagent', 'agent', 'local_agent'):
+            tasks = [{'id': 'k1', 'type': kind, 'status': 'running', 'agent_type': 'rl-agent-prep', 'description': 'Build'}]
+            self.assertEqual(hook.agents_now({'background_tasks': tasks}, path), {'k1'}, kind)
+        # Only finished agents listed: the type is recognized, so the input's empty count stands.
+        done = [{'id': 'k2', 'type': 'subagent', 'status': 'completed', 'agent_type': 'rl-agent-prep'}]
+        self.assertEqual(hook.agents_now({'background_tasks': done}, path), set())
+        # An empty list with no agent in the transcript: 0 either way.
+        self.assertEqual(hook.agents_now({'background_tasks': []}, transcript([OPERATOR])), set())
+
+    def test_agent_types_are_the_status_lines(self):
+        # One list for both: the status line's agent count and the hook's.
+        self.assertIs(hook.AGENT_TYPES, hook.usage.AGENT_TASK_TYPES)
+        self.assertIn('local_agent', hook.AGENT_TYPES)
+
+    def test_wake_adds_the_transcript_agents_when_the_list_names_none(self):
+        path = transcript([launch(FLOOR_AGENTS[0]), OPERATOR])
+        running, _ = hook.input_wake({'background_tasks': [], 'session_crons': []}, NOW, path)
+        self.assertEqual(running, {FLOOR_AGENTS[0]})
+        tasks = [{'id': 'k1', 'type': 'subagent', 'status': 'completed'}]
+        running, _ = hook.input_wake({'background_tasks': tasks, 'session_crons': []}, NOW, path)
+        self.assertEqual(running, set())
+
+    def test_a_one_shot_without_a_day_or_month_never_fires_in_the_past(self):
+        # NOW is 2026-12-28 18:20 New York. A daily schedule read from 7 days back would always
+        # find a match already due; with no creation time its next match after now is taken.
+        daily = {'id': 'c6', 'schedule': '30 9 * * *', 'recurring': False}
+        self.assertEqual(hook.cron_fire(daily, NOW), NOW + 15 * 3600 + 10 * 60)  # 09:30 tomorrow
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='40 18 * * *'), NOW), NOW + 20 * 60)
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='30 9 * 12 *'), NOW), NOW + 15 * 3600 + 10 * 60)
+        # A pinned day and month still reads its single fire time from the past: due, so now.
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='0 18 28 12 *'), NOW), NOW)
+        # A creation time wins: the first match after it, or now once that has passed.
+        self.assertEqual(hook.cron_fire(daily, NOW, created=NOW - 86400), NOW)  # 09:30 today, due
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='50 19 * * *'), NOW, created=NOW - 86400),
+                         NOW)  # 19:50 yesterday, so now
+        self.assertEqual(hook.cron_fire(dict(daily, schedule='50 19 * * *'), NOW, created=NOW - 3600),
+                         NOW + 90 * 60)  # 19:50 today
+        self.assertIsNone(hook.cron_fire(dict(daily, schedule='not a cron'), NOW))
+        self.assertIn('Wake: nothing wakes the session by 2026-12-28 18:47', self.resume([], [daily])['short'])
+
+    def test_a_one_shot_reads_its_creation_time_from_the_transcript(self):
+        late = [{'id': 'j7', 'schedule': '50 19 * * *', 'recurring': False, 'prompt': 'Pace check: resume'}]
+        self.assertIn('Wake: nothing wakes', self.resume([], late)['short'])  # 19:50 today
+        made = cron_create('50 19 * * *', job='j7', when=NOW - 86400 + 3600)  # 19:20 yesterday
+        self.assertIsNone(self.resume([], late, made + [OPERATOR]))  # 19:50 yesterday: due, fires now
+
+    def test_schedule_wakeup_counts_on_the_input_path(self):
+        # A ScheduleWakeup is no session cron: the transcript's pending one is a wake source.
+        self.assertIsNone(self.resume([], [], wakeup(1200, NOW - 60) + [OPERATOR]))
+        self.assertIn(RESUME, self.resume([], [], wakeup(1200, NOW - 60, stop=True) + [OPERATOR])['reason'])
+        self.assertIn(RESUME, self.resume([], [], wakeup(3600, NOW - 60) + [OPERATOR])['reason'])  # 19:19, too late
+
+    def test_each_stop_writes_a_sample_without_prompts_or_commands(self):
+        sample = STATE / 'stop-input-sample.json'
+        sample.unlink(missing_ok=True)
+        tasks = self.agents(1) + [{'id': 'b1', 'type': 'shell', 'status': 'running', 'description': 'secret words',
+                                   'command': 'cat secret'}]
+        crons = [{'id': 'c1', 'schedule': '47 18 28 12 *', 'recurring': False, 'prompt': 'Pace check: x'}]
+        hook.decide({'stop_hook_active': True, 'background_tasks': tasks, 'session_crons': crons}, now=NOW)
+        saved = json.loads(sample.read_text(encoding='utf-8'))
+        self.assertEqual(saved['background_tasks'], [
+            {'id': 'a0', 'type': 'subagent', 'status': 'running', 'agent_type': 'rl-agent-prep'},
+            {'id': 'b1', 'type': 'shell', 'status': 'running'}])
+        self.assertEqual(saved['session_crons'], [{'id': 'c1', 'schedule': '47 18 28 12 *', 'recurring': False}])
+        self.assertEqual((saved['saved_at'], saved['agent_count_from']), (NOW, 'background_tasks'))
+        self.assertNotIn('secret', sample.read_text(encoding='utf-8'))
+        self.assertNotIn('Pace check', sample.read_text(encoding='utf-8'))
+        hook.decide({'stop_hook_active': True}, now=NOW)
+        saved = json.loads(sample.read_text(encoding='utf-8'))
+        self.assertEqual((saved['background_tasks'], saved['session_crons'], saved['agent_count_from']),
+                         (None, None, 'transcript'))
+        sample.unlink()
+
+
+class StaleRunTest(unittest.TestCase):
+    """A run named as waiting that no longer waits is refused (2026-12-31: an approved apply run
+    was listed for about 40 minutes)."""
+
+    setUp = WaitingApprovalsTest.setUp
+    tearDown = WaitingApprovalsTest.tearDown
+    fake = WaitingApprovalsTest.fake
+    reply = WaitingApprovalsTest.reply
+    decide = WaitingApprovalsTest.decide
+
+    def test_a_run_no_longer_waiting_is_refused(self):
+        self.fake(infra='[]')
+        result = self.decide(self.reply(f'- Waiting approvals: russetleaf-infra apply run {INFRA_URL} (waiting 1 h)\n'))
+        self.assertTrue(result['short'].startswith(f'Run {INFRA_RUN} is not in the waiting list at 18:20: remove '
+                                                   'it from the reply and from open-items.md.'), result['short'])
+        self.assertIn('not in the waiting list the hook\'s lookup of russetleaf-infra gave at 18:20 New York',
+                      result['reason'])
+        self.assertIn('approved, rejected or finished before then, or never waited', result['reason'])
+
+    def test_as_an_action_item_too_and_after_the_one_line(self):
+        self.fake(infra='[]')
+        reply = self.reply().replace('1. None', f'1. Approve russetleaf-infra apply run {INFRA_URL}.')
+        self.assertIn(f'Run {INFRA_RUN} is not in the waiting list', self.decide(reply)['short'])
+        self.assertEqual(hook.listed_runs(ONE + f'\nWaiting approvals: {INFRA_URL}'),
+                         [('russetleaf-infra', str(INFRA_RUN))])
+
+    def test_a_run_in_a_repo_without_a_clone_is_not_refused(self):
+        # Clones of russetleaf-docs and russetleaf-infra only: a gitops run cannot be checked.
+        self.fake(infra='[]')
+        gitops = 'https://github.com/russetleaf/russetleaf-gitops/actions/runs/777'
+        result = self.decide(self.reply(f'- Waiting approvals: {gitops}\n- Waiting approvals: {INFRA_URL}\n'))
+        self.assertIn(f'Run {INFRA_RUN} is not in the waiting list', result['short'])
+        self.assertNotIn('Run 777', result['short'])
+        self.assertIsNone(self.decide(self.reply(f'- Waiting approvals: {gitops}\n')))
+
+    def test_a_repo_whose_lookup_failed_is_not_checked(self):
+        # The infra lookup fails; the docs lookup answers: an infra run is not refused.
+        self.fake(infra='not json')
+        result = self.decide(self.reply(f'- Waiting approvals: {INFRA_URL}\n'))
+        self.assertNotIn('decision', result)
+        self.assertIn('russetleaf-infra: rl-agent-gh gave no JSON list', result['systemMessage'])
+        docs = 'https://github.com/russetleaf/russetleaf-docs/actions/runs/555'
+        result = self.decide(self.reply(f'- Waiting approvals: {docs}\n'))
+        self.assertIn('Run 555 is not in the waiting list', result['short'])
+
+    def test_a_reused_lookup_refuses_only_runs_known_before_it(self):
+        # The lookup ran at the operator's prompt (NOW); a tick an hour later reuses it. A run
+        # first named in the transcript after the lookup may have started waiting since: no
+        # refusal. One named before it is refused.
+        self.fake(infra='[]')
+        other = 'https://github.com/russetleaf/russetleaf-infra/actions/runs/888'
+        first = [prompt('go', uuid='u-1'), stamped('assistant', [{'type': 'text', 'text': f'Seen {INFRA_URL}'}],
+                                                    when=NOW - 600)]
+        path = transcript(first)
+        self.assertIsNotNone(decide({'last_assistant_message': 'Done.', 'transcript_path': path}, now=NOW))
+        later = first + [reply_entry('Done.'), TICK,
+                         stamped('user', [{'type': 'tool_result', 'tool_use_id': 't', 'content': other}],
+                                 when=NOW + 3000)]
+        Path(path).write_text('\n'.join(later) + '\n', encoding='utf-8')
+        self.assertIsNone(decide({'last_assistant_message': self.reply(f'- Waiting approvals: {other}\n'),
+                                  'transcript_path': path}, now=NOW + 3600))
+        result = decide({'last_assistant_message': self.reply(f'- Waiting approvals: {INFRA_URL}\n'),
+                         'transcript_path': path}, now=NOW + 3600)
+        self.assertIn(f'Run {INFRA_RUN} is not in the waiting list at 18:20', result['short'])
+        Path(hook.state_path(hook.WAITING_CACHE)).unlink(missing_ok=True)
+
+    def test_a_run_link_elsewhere_passes(self):
+        self.fake(infra='[]')
+        self.assertIsNone(self.decide(f'Apply run {INFRA_URL} finished.\n\n' + self.reply()))
+
+    def test_a_run_still_waiting_passes(self):
+        self.fake()
+        self.assertIsNone(self.decide(self.reply(f'- Waiting approvals: {INFRA_URL} (waiting 19 h)\n')))
+
+    def test_fails_open_when_the_lookup_cannot_run(self):
+        self.fake(infra='[]', extra='exit 1\n')
+        result = self.decide(self.reply(f'- Waiting approvals: {INFRA_URL}\n'))
+        self.assertNotIn('decision', result)
+        self.assertIn('rl-agent-gh exited 1', result['systemMessage'])
+
+    def test_the_one_line_count_below_the_runs_is_refused(self):
+        self.fake()
+        (self.state / 'open-items.md').write_text(f'# Open items\n\n## Decisions\n\n1. Approve {INFRA_URL}\n',
+                                                  encoding='utf-8')
+        line = ONE  # "0 approvals waiting" while one run waits
+        with mock.patch.object(hook, 'full_due', return_value=''):
+            result = self.decide(line)
+            self.assertIn('Open items: 0 approvals waiting written, 1 runs wait - write 1.', result['short'])
+            self.assertIsNone(self.decide(line.replace('0 approvals waiting', '1 approval waiting')))
+
+
+class ConsoleTestSessionTest(unittest.TestCase):
+    """RL_CONSOLE_TEST=1: the console's test session gets the safety checks only (first run of the
+    console, 2026-12-31)."""
+
+    def setUp(self):
+        self.dir = Path(STATE_HOME) / 'russetleaf'
+        self.dir.mkdir(parents=True, exist_ok=True)
+        # A window over its stop: the coordinator would be sent the usage stop on any reply.
+        (self.dir / 'usage.json').write_text(json.dumps({
+            'five_hour_used_percentage': 95.0, 'five_hour_resets_at': RESET,
+            'seven_day_used_percentage': 40.0, 'seven_day_resets_at': RESET + 86400,
+            'saved_at': NOW - 60}), encoding='utf-8')
+        for name in ('open-items-last.json', 'stop-input-sample.json'):
+            (self.dir / name).unlink(missing_ok=True)
+        # All three conditions of decision 6, B: the variable, the ID and test=1.
+        self.console_file(f'{CONSOLE_ID}\ntest=1\n')
+        patcher = mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: '1'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        (self.dir / 'usage.json').unlink(missing_ok=True)
+        (self.dir / 'console-session').unlink(missing_ok=True)
+
+    def console_file(self, text):
+        (self.dir / 'console-session').write_text(text, encoding='utf-8')
+
+    def decide(self, reply, lines=(), session=CONSOLE_ID):
+        """hook.decide() in the test session, which writes no hook-reason.md: the reason is the
+        full text, given as 'short' too; a normal session goes through the module's decide()."""
+        path = transcript([entry('user', 'how do I copy out of tmux?')] + list(lines))
+        data = {'transcript_path': path, 'last_assistant_message': reply,
+                'background_tasks': [], 'session_crons': [], 'session_id': session}
+        if not hook.console_test_session(data):
+            return decide(data, now=NOW)
+        REASON_PATH.unlink(missing_ok=True)
+        result = hook.decide(data, now=NOW)
+        self.assertFalse(REASON_PATH.exists(), 'the test session wrote hook-reason.md')
+        return dict(result, short=result['reason']) if result else result
+
+    def test_a_block_writes_no_reason_file_and_carries_the_full_text(self):
+        result = self.decide(MERGE)
+        self.assertEqual(result['decision'], 'block')
+        self.assertNotIn(hook.REASON_FILE_TEXT, result['reason'])
+        self.assertIn(hook.COPY_REASON, result['reason'])
+
+    def test_the_name_is_fixed_for_the_launcher(self):
+        self.assertEqual(hook.CONSOLE_TEST_ENV, 'RL_CONSOLE_TEST')
+
+    def test_a_plain_reply_passes_without_open_items_pace_or_usage_stop(self):
+        self.assertIsNone(self.decide('Select with the mouse while holding Shift.'))
+        self.assertFalse((self.dir / 'open-items-last.json').exists())
+        self.assertFalse((self.dir / 'stop-input-sample.json').exists())
+
+    def test_an_empty_reply_and_a_bounce_pass(self):
+        self.assertIsNone(self.decide(''))
+        self.assertIsNone(decide({'stop_hook_active': True, 'last_assistant_message': 'x'}, now=NOW))
+
+    def test_the_same_reply_is_sent_back_in_a_normal_session(self):
+        with mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: ''}):
+            result = self.decide('Select with the mouse while holding Shift.')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Usage stop', result['short'])
+
+    def test_only_the_value_1_marks_the_test_session(self):
+        data = {'session_id': CONSOLE_ID}
+        for value in ('0', 'true', 'yes', ' 1'):
+            with mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: value}):
+                self.assertFalse(hook.console_test_session(data), value)
+                self.assertIsNone(hook.console_test_state(data), value)
+        self.assertTrue(hook.console_test_session(data))
+
+    # Quiet-interface decision 6, B (2027-01-02): the exemption is tied to the launcher.
+    def assert_ignored(self):
+        result = self.decide('Select with the mouse while holding Shift.')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Usage stop', result['short'])
+        self.assertEqual(result['systemMessage'].split('\n')[0], hook.CONSOLE_TEST_IGNORED)
+
+    def test_all_three_holding_gives_the_exemption(self):
+        self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'exempt')
+        self.assertIsNone(self.decide('Select with the mouse while holding Shift.'))
+
+    def test_the_variable_alone_is_ignored(self):
+        (self.dir / 'console-session').unlink()
+        self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'ignored')
+        self.assert_ignored()
+
+    def test_an_id_mismatch_is_ignored(self):
+        self.console_file('99999999-2222-3333-4444-555555555555\ntest=1\n')
+        self.assert_ignored()
+
+    def test_test_0_is_ignored(self):
+        self.console_file(f'{CONSOLE_ID}\ntest=0\n')
+        self.assert_ignored()
+        self.console_file(f'{CONSOLE_ID}\n')
+        self.assert_ignored()
+
+    def test_no_session_id_is_ignored(self):
+        self.assertEqual(hook.console_test_state({}), 'ignored')
+
+    def test_an_unreadable_file_is_ignored(self):
+        """A console-session file that exists but cannot be read fails closed: every check
+        applies, as when the file is missing."""
+        path = self.dir / 'console-session'
+        path.write_bytes(CONSOLE_ID.encode() + b'\ntest=1\n\xff\xfe')
+        self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'ignored')
+        self.assert_ignored()
+        if os.geteuid() == 0:
+            return  # root reads a file of mode 000, so the permission case cannot be tested
+        self.console_file(f'{CONSOLE_ID}\ntest=1\n')
+        path.chmod(0)  # tearDown removes it; unlinking needs only the folder's permissions
+        self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'ignored')
+        self.assert_ignored()
+
+    def test_without_the_usage_module_the_variable_is_ignored(self):
+        with mock.patch.object(hook, 'usage', None):
+            self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'ignored')
+
+    def test_no_variable_adds_no_line(self):
+        with mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: ''}):
+            result = self.decide('Select with the mouse while holding Shift.')
+        self.assertNotIn('systemMessage', result)
+
+    def test_an_uncopied_block_is_still_sent_back(self):
+        result = self.decide(MERGE)
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn(hook.COPY_REASON, result['reason'])
+        self.assertNotIn('Usage stop', result['short'])
+        self.assertNotIn('Open items', result['short'])
+
+    def test_a_decision_brief_out_of_form_is_still_sent_back(self):
+        result = self.decide('**Decision 1 of 2: the terminal**\n\nPick one.')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Decision brief', result['short'])
+
+    def test_a_reply_line_answering_a_decision_is_still_checked(self):
+        result = self.decide('Done.\n\nReply: 4.7: C')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('answers decision 4.7', result['reason'])
+
+    def test_no_waiting_runs_lookup(self):
+        with mock.patch.object(hook, 'start_lookup', side_effect=AssertionError('lookup started')):
+            self.assertIsNone(self.decide('Plain answer.'))

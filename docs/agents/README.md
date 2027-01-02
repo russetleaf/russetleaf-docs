@@ -74,7 +74,7 @@ When the clicks recur often enough to cost the operator real time, the question 
 
 ## Hooks
 
-Configured in `.claude/settings.json`; each module's docstring and its tests in `tools/tests/` describe exactly what it checks. In short: `tools/claude_guard_hook.py` enforces Git over SSH, the credential files, credential text on command lines and no merge of a production change; `tools/claude_open_items_hook.py` enforces the **Open items** section, the background count and pacing floor, the usage stop, a resume scheduled before a turn ends with nothing running, the hand-off copy and logging rules, the decision-brief form, the monthly budget review as the first open item from the month's first working day until the operator says it is done, and the listing of GitHub Actions runs waiting for a deployment approval (looked up with `rl-agent-gh` at most once per operator message); `tools/claude_usage.py` saves the usage figures, computes the even-flow pacing on the weekly limit (the budget per window, the measured exchange rate between the meters, the target line and the agent floor and ceiling) and the stops on readings, and shows them in the status bar; `tools/claude_presence.py`, which it imports, tells whether the operator is present, idle or away, from the working hours, the operator's "away", "away until HH:MM" and "back" commands and the idle time, and is the command those three run. The table is generated from `.claude/settings.json` and the first line of each module's docstring by `tools/gen_agents_readme.py`:
+Configured in `.claude/settings.json`; each module's docstring and its tests in `tools/tests/` describe exactly what it checks. In short: `tools/claude_guard_hook.py` enforces Git over SSH, the credential files, credential text on command lines and no merge of a production change; `tools/claude_open_items_hook.py` enforces the one **Open items** line on every reply to the operator outside `rl-console` and the full section when it is due (inside `rl-console`, none, since pane 3 shows them), no text on agent-only turns, the background count and pacing floor, the usage stop, a resume scheduled before a turn ends with nothing running, the hand-off copy and logging rules, the decision-brief form, the monthly budget review as the first open item from the month's first working day until the operator says it is done, and the listing of GitHub Actions runs waiting for a deployment approval, and only those (looked up with `rl-agent-gh` at most once per operator message); it reads the running work from Claude Code's `background_tasks` and `session_crons` when the Stop input holds them, and sends each reason back as one line, with the full text in `hook-reason.md`; `tools/claude_tasks_hook.py` writes the running background work to `background-tasks.json` and the **Running** section of `agents-status.md` at each stop, and marks each agent that waits on a permission prompt or was refused by auto mode ("needs you") or ended with an error, from the permission and failure hooks; `tools/claude_usage.py` saves the usage figures, computes the even-flow pacing on the weekly limit (the budget per window, the measured exchange rate between the meters, the target line and the agent floor and ceiling) and the stops on readings, and shows them in the status bar, with a second line for the agents running, the decisions and approvals waiting and the next item, re-run every 15 seconds; `tools/claude_presence.py`, which it imports, tells whether the operator is present, idle or away, from the working hours, the operator's "away", "away until HH:MM" and "back" commands and the idle time, and is the command those three run. The table is generated from `.claude/settings.json` and the first line of each module's docstring by `tools/gen_agents_readme.py`:
 
 <!-- BEGIN GENERATED hooks: tools/gen_agents_readme.py; do not edit -->
 
@@ -89,8 +89,15 @@ Configured in `.claude/settings.json`; each module's docstring and its tests in 
 | `PostToolUse` | `Write`, `Edit` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_bash_hook.py"` | Claude Code PostToolUse hook: check a shell file right after Claude writes or edits it. |
 | `PostToolUse` | `Write`, `Edit` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_doc_hook.py"` | Claude Code PostToolUse hook: check a Markdown file right after Claude writes or edits it. |
 | `PostToolUse` | `*` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py" busy` | Claude Code hook: record when Claude is working, for the Timewarrior idle job. |
+| `PostToolUse` | `*` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py"` | Claude Code stop and permission hook: write the session's background work, and what needs the operator, to state files. |
 | `Stop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_activity_hook.py" done` | Claude Code hook: record when Claude is working, for the Timewarrior idle job. |
 | `Stop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_open_items_hook.py"` | Claude Code Stop hook: send a reply back if it breaks the reply and hand-off rules. |
+| `Stop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py"` | Claude Code stop and permission hook: write the session's background work, and what needs the operator, to state files. |
+| `SubagentStop` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py"` | Claude Code stop and permission hook: write the session's background work, and what needs the operator, to state files. |
+| `PermissionDenied` | `*` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py"` | Claude Code stop and permission hook: write the session's background work, and what needs the operator, to state files. |
+| `PermissionRequest` | `*` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py"` | Claude Code stop and permission hook: write the session's background work, and what needs the operator, to state files. |
+| `PostToolUseFailure` | `*` | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py"` | Claude Code stop and permission hook: write the session's background work, and what needs the operator, to state files. |
+| `StopFailure` | All | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_tasks_hook.py"` | Claude Code stop and permission hook: write the session's background work, and what needs the operator, to state files. |
 | `statusLine` | None | `python3 "$CLAUDE_PROJECT_DIR/tools/claude_usage.py" statusline` | Claude Code status line and hook: record the subscription's usage so the coding agent can act on it. |
 
 <!-- END GENERATED hooks -->
@@ -114,14 +121,20 @@ Kept in `~/.local/state/russetleaf/`, outside the repos, by the Claude Code sess
 
 | File | Holds |
 |---|---|
-| `agents-status.md` | The agents running, queued and finished |
+| `agents-status.md` | The agents running (its **Running** section, written by `tools/claude_tasks_hook.py`), queued and finished |
+| `background-tasks.json` | The background tasks in flight per session, written by `tools/claude_tasks_hook.py` and read by the status line and the console; version 2 adds each task's attention ("needs you" or an error) and the tasks that ended needing attention in the last 60 minutes |
 | `budget-review-done` | The last month whose budget review the operator said was done (`YYYY-MM`), written by `rl-first-working-day --record-done` ([ADR 1072](../phase-1-russetleaf-dev/adr/1072-project-budgets.md), decision 6) |
 | `handoff/step-<n>.log` | The output of each copied hand-off block, deleted at the end of the session |
+| `hook-reason.md` | The full text of the open-items hook's latest reasons, each sent back as one line |
 | `independent-work.md` | The scanner's latest list, with the time of its run |
+| `needs-you/<agent id>.json` | One file per agent waiting on a permission prompt or refused by auto mode, written and removed by `tools/claude_tasks_hook.py` only |
 | `open-items.md` | Every open item and the ranked **Decisions** section; copied to `russetleaf-agent-state` |
+| `open-items-last.json` | What the last reply to the operator's Open items showed, and when, for the one-line rule, and whether a sitting's full section is still due |
 | `presence.toml`, `presence-override` | The operator's working hours in New York time (written with defaults when missing, for the operator to set), and the latest "away", "away until HH:MM" or "back" command |
 | `resume.md` | The resume point after a usage stop; copied to `russetleaf-agent-state` |
+| `stop-input-sample.json` | The last Stop input's `background_tasks` and `session_crons` (identifier, type, status, agent type, schedule and recurrence only, never a prompt or command), written by the open-items hook so the real field values can be checked against the documented ones |
 | `usage.json`, `usage-history.json`, `usage-threshold` | The usage figures, the last 24 hours of samples (at most one a minute, for the exchange rate and the integral) and the operator's threshold override |
+| `waiting-runs.json` | The open-items hook's latest lookup of runs waiting for an approval, keyed to the operator's message |
 
 ## Decision briefs
 
@@ -174,7 +187,8 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Merge a non-production pull request; never a production change | `AGENTS.md` | `tools/claude_guard_hook.py` (defense in depth; the complete control is the merge gate of decision brief 259, option D, in progress), the `main` rulesets |
 | No agent finishes with a background shell running | `CLAUDE.md` | None |
 | Nothing ends with no way back (a resume scheduled before a turn ends with no agent, command or monitor running) | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/claude_usage.py` |
-| Open items section | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
+| Open items: one line on every reply, the full section when it is due | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
+| Hook reasons are one line each | `CLAUDE.md` | `tools/claude_open_items_hook.py` |
 | The operator's presence sets the room kept | `CLAUDE.md` | `tools/claude_presence.py`, `tools/claude_usage.py`, `tools/claude_open_items_hook.py` |
 | Other repos' `AGENTS.md` repeat no shared rule and carry the pointer line | This page ([Shared rules for the other repos](#shared-rules-for-the-other-repos)) | `tools/check_agents_shared.py` (pre-commit and the `doc-checks` workflow for `russetleaf-docs`'s own file; the `doc-checks` workflow for the other repos, from the commit of the standard each one pins) |
 | Readable in a terminal | `handoff` skill | None |
