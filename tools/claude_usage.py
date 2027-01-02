@@ -32,11 +32,13 @@ Two modes:
   prompt      (UserPromptSubmit hook) Adds one line to Claude's context with the saved figures,
               how old they are, the pacing plan and the stop rule, and, when a stop is due,
               the order to stop the agents and when to schedule their restart. Nothing in the
-              console's test session (RL_CONSOLE_TEST=1, CONSOLE_TEST_ENV, set by
-              scripts/workstation/rl-console.sh --test), which runs no agents; see
-              tools/claude_open_items_hook.py. Pending the operator (quiet-interface
-              decision 6): the variable is not tied to the launcher, so any session that sets
-              it loses this line and its stop order.
+              console's test session, which runs no agents, and only when all three hold
+              (console_test_state(), quiet-interface decision 6, B, 2027-01-02):
+              RL_CONSOLE_TEST=1 (CONSOLE_TEST_ENV, set by scripts/workstation/rl-console.sh
+              --test), the input's session_id equal to the first line of
+              ~/.local/state/russetleaf/console-session, and that file's second line "test=1".
+              With the variable alone, the line is added as usual, after one line saying the
+              variable was ignored; see tools/claude_open_items_hook.py.
 
 Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catch-up, answered
 2026-12-30; pace_plan()):
@@ -153,6 +155,10 @@ OPEN_ITEMS_FILE = 'open-items.md'
 TASKS_FILE = 'background-tasks.json'
 # Set to 1 by scripts/workstation/rl-console.sh --test for the console's own Claude Code session.
 CONSOLE_TEST_ENV = 'RL_CONSOLE_TEST'
+# The session rl-console started in pane 1: its ID, then "test=1" or "test=0" (rl-console.sh).
+CONSOLE_SESSION_FILE = 'console-session'
+CONSOLE_TEST_IGNORED = ('RL_CONSOLE_TEST=1 was ignored: this session is not the one rl-console started '
+                        'with --test (~/.local/state/russetleaf/console-session), so every check applies.')
 WAITING_FILE = 'waiting-runs.json'
 DECISIONS_SECTION = re.compile(r'^##\s+Decisions\b', re.IGNORECASE)
 NEXT_H2 = re.compile(r'^##\s')
@@ -737,6 +743,42 @@ def activity_line(now):
     return ' · '.join(parts)
 
 
+def console_session_record():
+    """(session ID, flag) from STATE_DIR/console-session, the flag being its second line
+    ("test=1" or "test=0", "" when absent); (None, None) when the file is missing, unreadable or
+    empty. Shared by this module's prompt hook and tools/claude_open_items_hook.py."""
+    try:
+        with open(STATE_DIR / CONSOLE_SESSION_FILE, encoding='utf-8') as handle:
+            lines = handle.read().splitlines()
+    except (OSError, ValueError):
+        return None, None
+    session = lines[0].strip() if lines else ''
+    if not session:
+        return None, None
+    return session, (lines[1].strip() if len(lines) > 1 else '')
+
+
+def is_console_session(session_id):
+    """True when session_id is the session rl-console started in pane 1 (either build)."""
+    session, _ = console_session_record()
+    return bool(session) and isinstance(session_id, str) and session_id.strip() == session
+
+
+def console_test_state(session_id):
+    """The console test session's exemption (quiet-interface decision 6, B, 2027-01-02): None
+    when RL_CONSOLE_TEST is not exactly "1"; 'exempt' when it is, session_id equals the first
+    line of console-session and its second line is "test=1"; otherwise 'ignored', and the
+    session gets every check (the caller says the variable was ignored, CONSOLE_TEST_IGNORED).
+    A missing or unreadable file is 'ignored'. Defense in depth: an agent that can write the
+    state folder can still write the file."""
+    if os.environ.get(CONSOLE_TEST_ENV) != '1':
+        return None
+    session, flag = console_session_record()
+    if session and isinstance(session_id, str) and session_id.strip() == session and flag == 'test=1':
+        return 'exempt'
+    return 'ignored'
+
+
 def read_payload():
     try:
         payload = json.load(sys.stdin)
@@ -760,12 +802,15 @@ def main():
                 print(second)
         elif mode == 'prompt':
             payload = read_payload()
-            if os.environ.get(CONSOLE_TEST_ENV) == '1':
+            test = console_test_state(payload.get('session_id'))
+            if test == 'exempt':
                 return 0
+            context = prompt_context(load(), threshold_override(), now,
+                                     presence=current_presence(now, payload.get('transcript_path')))
+            if test == 'ignored':
+                context = CONSOLE_TEST_IGNORED + '\n' + context
             print(json.dumps({'hookSpecificOutput': {
-                'hookEventName': 'UserPromptSubmit',
-                'additionalContext': prompt_context(load(), threshold_override(), now,
-                                                    presence=current_presence(now, payload.get('transcript_path')))}}))
+                'hookEventName': 'UserPromptSubmit', 'additionalContext': context}}))
     except OSError:
         pass
     return 0

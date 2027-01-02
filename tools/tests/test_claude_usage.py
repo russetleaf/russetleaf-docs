@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location(
     'claude_usage', Path(__file__).resolve().parents[1] / 'claude_usage.py')
@@ -581,21 +582,50 @@ if __name__ == '__main__':
 
 
 class ConsoleTestPromptTest(unittest.TestCase):
-    """The prompt line is left out of the console's test session (RL_CONSOLE_TEST=1)."""
+    """The prompt line is left out of the console's test session only when RL_CONSOLE_TEST=1,
+    the session ID matches console-session and its second line is test=1 (quiet-interface
+    decision 6, B, 2027-01-02)."""
 
-    def run_prompt(self, value):
+    SESSION = '11111111-2222-3333-4444-555555555555'
+
+    def run_prompt(self, value, file=None, session=SESSION):
         import subprocess
         import sys
-        env = dict(os.environ, XDG_STATE_HOME=tempfile.mkdtemp())
+        home = tempfile.mkdtemp()
+        if file is not None:
+            folder = os.path.join(home, 'russetleaf')
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, 'console-session'), 'w', encoding='utf-8') as handle:
+                handle.write(file)
+        env = dict(os.environ, XDG_STATE_HOME=home)
         env.pop('RL_CONSOLE_TEST', None)
         if value is not None:
             env['RL_CONSOLE_TEST'] = value
-        return subprocess.run([sys.executable, SPEC.origin, 'prompt'], input='{}', capture_output=True,
-                              text=True, env=env, timeout=30, check=False)
+        return subprocess.run([sys.executable, SPEC.origin, 'prompt'], input=json.dumps({'session_id': session}),
+                              capture_output=True, text=True, env=env, timeout=30, check=False)
 
     def test_nothing_in_the_test_session(self):
-        done = self.run_prompt('1')
+        done = self.run_prompt('1', file=f'{self.SESSION}\ntest=1\n')
         self.assertEqual((done.returncode, done.stdout), (0, ''))
+
+    def test_the_variable_alone_is_ignored(self):
+        for file in (None, f'{self.SESSION}\ntest=0\n', 'another-session\ntest=1\n', f'{self.SESSION}\n'):
+            done = self.run_prompt('1', file=file)
+            context = json.loads(done.stdout)['hookSpecificOutput']['additionalContext']
+            self.assertTrue(context.startswith('RL_CONSOLE_TEST=1 was ignored'), file)
+            self.assertIn('Usage:', context, file)
+
+    def test_state_is_shared_with_the_stop_hook(self):
+        module = load_module(tempfile.mkdtemp())
+        with mock.patch.dict(os.environ, {'RL_CONSOLE_TEST': '1'}):
+            self.assertEqual(module.console_test_state(self.SESSION), 'ignored')
+            module.STATE_DIR.mkdir(parents=True, exist_ok=True)
+            (module.STATE_DIR / 'console-session').write_text(f'{self.SESSION}\ntest=1\n', encoding='utf-8')
+            self.assertEqual(module.console_test_state(self.SESSION), 'exempt')
+            self.assertEqual(module.console_test_state('other'), 'ignored')
+            self.assertTrue(module.is_console_session(self.SESSION))
+        with mock.patch.dict(os.environ, {'RL_CONSOLE_TEST': ''}):
+            self.assertIsNone(module.console_test_state(self.SESSION))
 
     def test_the_line_in_any_other_session(self):
         for value in (None, '0', ''):

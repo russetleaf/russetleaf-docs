@@ -2950,20 +2950,26 @@ class ConsoleTestSessionTest(unittest.TestCase):
             'saved_at': NOW - 60}), encoding='utf-8')
         for name in ('open-items-last.json', 'stop-input-sample.json'):
             (self.dir / name).unlink(missing_ok=True)
+        # All three conditions of decision 6, B: the variable, the ID and test=1.
+        self.console_file(f'{CONSOLE_ID}\ntest=1\n')
         patcher = mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: '1'})
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def tearDown(self):
         (self.dir / 'usage.json').unlink(missing_ok=True)
+        (self.dir / 'console-session').unlink(missing_ok=True)
 
-    def decide(self, reply, lines=()):
+    def console_file(self, text):
+        (self.dir / 'console-session').write_text(text, encoding='utf-8')
+
+    def decide(self, reply, lines=(), session=CONSOLE_ID):
         """hook.decide() in the test session, which writes no hook-reason.md: the reason is the
         full text, given as 'short' too; a normal session goes through the module's decide()."""
         path = transcript([entry('user', 'how do I copy out of tmux?')] + list(lines))
         data = {'transcript_path': path, 'last_assistant_message': reply,
-                'background_tasks': [], 'session_crons': []}
-        if not hook.console_test_session():
+                'background_tasks': [], 'session_crons': [], 'session_id': session}
+        if not hook.console_test_session(data):
             return decide(data, now=NOW)
         REASON_PATH.unlink(missing_ok=True)
         result = hook.decide(data, now=NOW)
@@ -2995,10 +3001,50 @@ class ConsoleTestSessionTest(unittest.TestCase):
         self.assertIn('Usage stop', result['short'])
 
     def test_only_the_value_1_marks_the_test_session(self):
+        data = {'session_id': CONSOLE_ID}
         for value in ('0', 'true', 'yes', ' 1'):
             with mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: value}):
-                self.assertFalse(hook.console_test_session(), value)
-        self.assertTrue(hook.console_test_session())
+                self.assertFalse(hook.console_test_session(data), value)
+                self.assertIsNone(hook.console_test_state(data), value)
+        self.assertTrue(hook.console_test_session(data))
+
+    # Quiet-interface decision 6, B (2027-01-02): the exemption is tied to the launcher.
+    def assert_ignored(self):
+        result = self.decide('Select with the mouse while holding Shift.')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Usage stop', result['short'])
+        self.assertEqual(result['systemMessage'].split('\n')[0], hook.CONSOLE_TEST_IGNORED)
+
+    def test_all_three_holding_gives_the_exemption(self):
+        self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'exempt')
+        self.assertIsNone(self.decide('Select with the mouse while holding Shift.'))
+
+    def test_the_variable_alone_is_ignored(self):
+        (self.dir / 'console-session').unlink()
+        self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'ignored')
+        self.assert_ignored()
+
+    def test_an_id_mismatch_is_ignored(self):
+        self.console_file('99999999-2222-3333-4444-555555555555\ntest=1\n')
+        self.assert_ignored()
+
+    def test_test_0_is_ignored(self):
+        self.console_file(f'{CONSOLE_ID}\ntest=0\n')
+        self.assert_ignored()
+        self.console_file(f'{CONSOLE_ID}\n')
+        self.assert_ignored()
+
+    def test_no_session_id_is_ignored(self):
+        self.assertEqual(hook.console_test_state({}), 'ignored')
+
+    def test_without_the_usage_module_the_variable_is_ignored(self):
+        with mock.patch.object(hook, 'usage', None):
+            self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'ignored')
+
+    def test_no_variable_adds_no_line(self):
+        with mock.patch.dict(os.environ, {hook.CONSOLE_TEST_ENV: ''}):
+            result = self.decide('Select with the mouse while holding Shift.')
+        self.assertNotIn('systemMessage', result)
 
     def test_an_uncopied_block_is_still_sent_back(self):
         result = self.decide(MERGE)

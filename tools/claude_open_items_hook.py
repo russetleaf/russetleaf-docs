@@ -363,14 +363,16 @@ the guard hook (tools/claude_guard_hook.py) and every other check are unchanged,
 cannot set it for a session already running, since a hook inherits the environment of the
 Claude Code process, not of the agent's commands.
 
-PENDING THE OPERATOR (review of pull request #1129, 2026-12-31; quiet-interface decision 6):
-the variable is not tied to the launcher. Set in any normal session (an `env` block of any
-settings file, a --settings flag, or the operator's shell), it turns off the usage stop, the
-resume check, the agent floor and the Open items checks, and tools/claude_usage.py drops its
-usage line; the test session's real protection is the launcher's --disallowedTools, which this
-hook does not check. Whether to keep it, tie it to the launcher, narrow it or remove it is a
-security decision (a control that can be turned off) reserved to the operator; until it is
-answered, the exemption is built as described above and is not accepted.
+Tied to the launcher (quiet-interface decision 6, B, 2027-01-02): the exemption applies only
+when all three hold (claude_usage.console_test_state(), shared with the usage prompt hook):
+RL_CONSOLE_TEST is exactly "1", the input's session_id equals the first line of
+~/.local/state/russetleaf/console-session, and that file's second line is "test=1", which
+scripts/workstation/rl-console.sh writes for the session it started with --test. With the
+variable alone (an ID that does not match, "test=0", a missing or unreadable file, or the
+claude_usage module missing), the session gets every check, and the hook adds one line saying
+the variable was ignored (CONSOLE_TEST_IGNORED, as the block's systemMessage). This is defense
+in depth, as NIST SP 800-53 AC-6(1) and CM-5 ask of an exemption bound to a role: an agent
+that can write the state folder can still write console-session.
 
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
@@ -481,8 +483,9 @@ SITTING_GAP = getattr(presence_mod, 'IDLE_AFTER', 30 * 60)
 REASON_FILE = 'hook-reason.md'
 # Set to 1 by scripts/workstation/rl-console.sh --test for the console's own Claude Code session.
 CONSOLE_TEST_ENV = 'RL_CONSOLE_TEST'
-# The session rl-console started in pane 1, written by scripts/workstation/rl-console.sh.
-CONSOLE_SESSION_FILE = 'console-session'
+# The line added when RL_CONSOLE_TEST=1 is set but the exemption does not apply (decision 6, B).
+CONSOLE_TEST_IGNORED = ('RL_CONSOLE_TEST=1 was ignored: this session is not the one rl-console started '
+                        'with --test (~/.local/state/russetleaf/console-session), so every check applies.')
 REASON_FILE_TEXT = '~/.local/state/russetleaf/' + REASON_FILE
 # On an agent-only turn, the only text allowed: a line about a usage stop or a closed SSH
 # connection (quiet-interface decision 3, B, 2026-12-31). The floor's "No background work
@@ -2953,34 +2956,38 @@ def finish_lookup(lookup):
     return box.get('result', ([], [f'the lookup did not finish within {WAITING_TIMEOUT + 1} s'], None))
 
 
-def console_test_session():
-    """True when the session is the console's test session: CONSOLE_TEST_ENV is exactly "1"."""
-    return os.environ.get(CONSOLE_TEST_ENV) == '1'
+def console_test_state(data):
+    """The console test session's exemption for this input (claude_usage.console_test_state()):
+    None when RL_CONSOLE_TEST is not exactly "1", 'exempt' when all three conditions hold, else
+    'ignored'. Without the claude_usage module a set variable is 'ignored' (fails closed)."""
+    if os.environ.get(CONSOLE_TEST_ENV) != '1':
+        return None
+    if usage is None:
+        return 'ignored'
+    return usage.console_test_state(data.get('session_id'))
+
+
+def console_test_session(data=None):
+    """True when the session is the console's test session and the exemption applies."""
+    return console_test_state(data or {}) == 'exempt'
 
 
 def console_session(data):
     """True when the Stop input's session_id is the session rl-console started in pane 1: the
-    first line of ~/.local/state/russetleaf/console-session (CONSOLE_SESSION_FILE), which
-    scripts/workstation/rl-console.sh writes, with "test=1" or "test=0" on its second line.
-    Either build counts, since both show pane 3. A missing or unreadable file, or no
-    session_id, is not a console session. This only drops the reply's status lines; unlike
-    RL_CONSOLE_TEST (pending quiet-interface decision 6), it skips no safety check."""
-    session = data.get('session_id')
-    if not (isinstance(session, str) and session.strip()):
-        return False
-    try:
-        with open(state_path(CONSOLE_SESSION_FILE), encoding='utf-8') as handle:
-            first = handle.readline().strip()
-    except (OSError, ValueError):
-        return False
-    return bool(first) and first == session.strip()
+    first line of ~/.local/state/russetleaf/console-session (claude_usage.is_console_session(),
+    the same reader as the exemption's), which scripts/workstation/rl-console.sh writes, with
+    "test=1" or "test=0" on its second line. Either build counts, since both show pane 3. A
+    missing or unreadable file, or no session_id, is not a console session. This only drops the
+    reply's status lines and skips no safety check."""
+    return usage is not None and usage.is_console_session(data.get('session_id'))
 
 
 def decide(data, now=None):
     """The hook's output for its input: None to let the stop through, or a block."""
     now = time.time() if now is None else now
     path = data.get('transcript_path') or ''
-    test = console_test_session()
+    test_state = console_test_state(data)
+    test = test_state == 'exempt'
     if not test:
         save_input_sample(data, now)
     if data.get('stop_hook_active'):
@@ -3044,8 +3051,11 @@ def decide(data, now=None):
     result = block(problems, now) or {}
     if state is not None and not problems and path:
         save_copy(path, now, state)
-    if warnings:
-        result['systemMessage'] = WAITING_WARNING.format(causes='; '.join(warnings))
+    notes = [WAITING_WARNING.format(causes='; '.join(warnings))] if warnings else []
+    if test_state == 'ignored':
+        notes.insert(0, CONSOLE_TEST_IGNORED)
+    if notes:
+        result['systemMessage'] = '\n'.join(notes)
     return result or None
 
 
