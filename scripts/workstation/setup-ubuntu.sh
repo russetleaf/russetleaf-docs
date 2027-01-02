@@ -16,7 +16,8 @@ set -Eeuo pipefail
 # sign-in, Opengrep, the Python tools installed with uv, and
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
-# reminders kept in reminders/, and rl-agent-push, the background agents' push
+# reminders kept in reminders/ with rl-first-working-day, the check the budget-review
+# reminder runs, in ~/.local/bin, and rl-agent-push, the background agents' push
 # command, in ~/.local/bin with its token module beside it, and rl-agent-gh, their
 # gh wrapper, with its modules in ~/.local/lib/rl-agent-gh. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
@@ -808,6 +809,24 @@ function install_reminders() {
 }
 
 ########################################
+# Install rl-first-working-day, the check the budget-review reminder's service runs as
+# its ExecCondition= (ADR 1072, decision 6): tools/first_working_day.py as
+# ~/.local/bin/rl-first-working-day (mode 0555), so the unit names one fixed path
+# (%h/.local/bin/rl-first-working-day) outside every clone. A rerun replaces it.
+# Globals:
+#   LOCAL_BIN_DIR, SCRIPT_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_first_working_day() {
+  local tools_dir="${SCRIPT_DIR}/../../tools"
+
+  log_step "rl-first-working-day (${LOCAL_BIN_DIR})"
+  mkdir -p "${LOCAL_BIN_DIR}"
+  install -m 0555 "${tools_dir}/first_working_day.py" "${LOCAL_BIN_DIR}/rl-first-working-day"
+}
+
+########################################
 # Install rl-agent-push, the background agents' one push route (agent push
 # credential spec, decision 5 A and item 4): tools/agent_push.py as
 # ~/.local/bin/rl-agent-push (mode 0555), outside every clone, so an agent runs
@@ -1097,6 +1116,7 @@ function main() {
   install_vale
   install_python_tools
   install_update_timers
+  install_first_working_day
   install_reminders
   install_agent_push
   install_agent_gh

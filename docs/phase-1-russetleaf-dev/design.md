@@ -1080,7 +1080,7 @@ The OpenCost alerts are `PrometheusRule`s in `platform/opencost/`, labeled `team
 | Report | How | Where |
 |---|---|---|
 | **Weekly allocation summary** (on-premises) | A scheduled GitHub Actions workflow on the in-cluster runners queries OpenCost's API (last 7 days, grouped by namespace) | Top namespaces and their costs posted to `#rl-costs` |
-| **Monthly review** | AWS Budgets, Cost Explorer (by `Site`), OpenCost dashboards, Bedrock spend, and every other supplier's bill against the two budgets ([Budgets](#budgets)) | Phase 1's [recurring tasks during the build](plan.md#recurring-tasks-during-the-build), from January 2027, in the monthly maintenance window |
+| **Monthly review** | AWS Budgets, Cost Explorer (by `Site`), OpenCost dashboards, Bedrock spend, and every other supplier's bill against the two budgets ([Budgets](#budgets)) | Phase 1's [recurring tasks during the build](plan.md#recurring-tasks-during-the-build), on the first working day of each month |
 
 ### Cost allocation tags must be activated
 

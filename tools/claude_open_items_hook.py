@@ -76,6 +76,21 @@ check", "Writing each step"); checked on every reply:
   2026-12-29 and 2026-12-30). Missing, unreadable or stale figures (saved more than 6 hours
   ago), a missing seven-day figure, and a transcript that cannot be read, never block, and a
   window whose reset has passed is left out.
+- **The monthly budget review comes first:** the budgets are reviewed on the first working
+  day of each month, and the review is always the first open item until it is done (the
+  operator's rule, decision log, 2027-01-01; ADR 1072, decision 6). On an operator turn whose
+  Open items section passes the checks above, from the month's first working day in New York
+  time (tools/first_working_day.py: Monday to Friday, not an observed New Year's Day,
+  Independence Day or Labor Day, the only federal holidays that fall in days 1 to 7) until
+  ~/.local/state/russetleaf/budget-review-done holds that month as YYYY-MM (written by
+  `rl-first-working-day --record-done`), the first action item must name "budget review" and
+  the month ("January 2027"), and so must the first list line of the Decisions section of
+  ~/.local/state/russetleaf/open-items.md when that file has one; the reply is sent back
+  naming which is missing. A month whose review was never recorded stops being due when the
+  next month starts, before its first working day. Fail-safe: a missing module or any error in
+  the check never blocks, and an unreadable open-items.md skips the file's part. Not checked:
+  that the review was actually done when the file is written; an agent can write the file, as
+  it can edit the hook.
 - **The full list in its file:** the section is found by its last heading anywhere in the
   reply; only list lines may follow it; the only pointer allowed is to `open-items.md`: a
   line that points to another reply ("the rest", "as in my earlier reply") instead of
@@ -284,6 +299,11 @@ try:
     import claude_usage as usage
 except ImportError:  # The usage check fails open without its module.
     usage = None
+
+try:
+    import first_working_day
+except ImportError:  # The budget review check fails open without its module.
+    first_working_day = None
 
 # The heading may be Markdown (## Open items), bold (**Open items**) or plain, with a colon.
 HEADING = re.compile(r'^\s*(#{1,6}\s*)?(\*\*|__)?open items\b', re.IGNORECASE | re.MULTILINE)
@@ -1985,6 +2005,58 @@ WAITING_WARNING = (
 )
 DECISIONS_SECTION = re.compile(r'^##\s+Decisions\b', re.IGNORECASE)
 NEXT_H2 = re.compile(r'^##\s')
+BUDGET_REVIEW = re.compile(r'\bbudget review\b', re.IGNORECASE)
+LIST_ITEM = re.compile(r'^([-*+]|\d+[.)])\s+\S')
+BUDGET_REASON = (
+    'The monthly budget review ({month}) is due and is not the first item {where}. The operator\'s '
+    'rule (decision log, 2027-01-01; ADR 1072, decision 6): the budgets are reviewed on the first '
+    'working day of each month, and until the month\'s review is recorded as done, "Monthly budget '
+    'review ({month})" is the first item of open-items.md\'s Decisions section and so the first of '
+    'the reply\'s Open items. Put it first now. Once the operator has done the review, record it with '
+    '`~/.local/bin/rl-first-working-day --record-done`, which writes the month to '
+    '~/.local/state/russetleaf/budget-review-done.'
+)
+
+
+def budget_review_due(now):
+    """The label of the month whose budget review is due at Unix time `now` ("January 2027"), or
+    None when none is due or the check cannot run (it fails open)."""
+    if first_working_day is None:
+        return None
+    try:
+        return first_working_day.review_due(now)
+    except Exception:  # noqa: BLE001 - the budget check never blocks on its own error
+        return None
+
+
+def first_list_item(text):
+    """The first top-level list line of `text`, or None."""
+    for line in text.splitlines():
+        if LIST_ITEM.match(line):
+            return line
+    return None
+
+
+def budget_problems(reply, now, decisions):
+    """The reason the due budget review is not the first Open item of the reply, or not the first
+    item of open-items.md's Decisions section (decisions None skips the file), if any."""
+    month = budget_review_due(now)
+    if month is None:
+        return []
+
+    def names_review(line):
+        return bool(line) and bool(BUDGET_REVIEW.search(line)) and month in line
+
+    items = action_items(reply)
+    where = []
+    if not items or not names_review(items[0]):
+        where.append('of the reply\'s Open items')
+    if decisions is not None and not names_review(first_list_item(decisions)):
+        where.append('of the Decisions section of ~/.local/state/russetleaf/open-items.md (rewrite '
+                     'and push it)')
+    if not where:
+        return []
+    return [BUDGET_REASON.format(month=month, where=' or '.join(where))]
 
 
 def waited_text(seconds):
@@ -2232,7 +2304,8 @@ def decide(data, now=None):
     elif has_pointer(reply):
         problems = [POINTER_REASON]
     else:
-        problems = count_problems(reply, running_agents(path) if path else None)
+        problems = budget_problems(reply, now, open_items_decisions())
+        problems += count_problems(reply, running_agents(path) if path else None)
         problems += pace_problems(reply, path, now, presence)
     warnings = []
     if lookup is not None:
