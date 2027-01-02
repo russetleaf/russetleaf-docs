@@ -1,7 +1,7 @@
 # Runbook: sign-in to the cluster is lost
 
 > [!WARNING]
-> **Drafted on 2026-12-28, as a preparation of step 4.7, and not yet rehearsed or checked by the verifier.** The commands come from Kubernetes', Talos's, Grafana's and Bitwarden's documentation and from the step 4.7 build in `russetleaf-gitops` and `russetleaf-infra`, but none has been run against the cluster for this runbook. Its first rehearsal is step 4.7's acceptance test, with Dex scaled to zero; until then it is not relied on. Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
+> **Drafted on 2026-12-28, as a preparation of step 4.7, and not yet rehearsed.** The verifier checked its commands on 2027-01-02 against the vendors' pages (`talosctl` v1.14, `kubectl` v1.37, the Bitwarden CLI, Grafana, `curl`, `nmcli`, `mktemp` and `shred`) and found none to correct. Still open, and recorded here at the first rehearsal: the layout of `kubectl auth whoami`'s output and the admin user's exact name (Fix 2), the output of the External Secrets `kubectl get` (Fix 2) and Grafana's message after the password reset (Fix 4). None of the commands has been run against the cluster for this runbook. Its first rehearsal is step 4.7's acceptance test, with Dex scaled to zero; until then it is not relied on. Tools change their commands without notice: where a command's output differs, follow what the tool shows and fix this runbook to match.
 
 - **Alert:** none (a runbook for a situation); `KubeBreakGlassAdminUsed` fires when the admin kubeconfig is used, and `TalosAdminRoleUsed` when the `os:admin` talosconfig is
 - **Severity:** set by the incident it serves (see [Impact](#impact))
@@ -40,7 +40,7 @@ Commands run from the workstation with the WireGuard tunnel up (`nmcli connectio
     talosctl -n 10.10.0.11 -e 10.10.0.11 logs kubelet --tail 1 >/dev/null && echo "Talos API answers (os:reader)"
     ```
 
-    **Expected,** when Dex and Access are up: `discovery 200`, `keys 200` and `Talos API answers (os:reader)`. Whether `os:reader` may read the kubelet's log is not documented (Talos's RBAC page says only that it "grants access to 'safe' methods"); the first rehearsal records the result here. A `502` or `530` points to Dex or the tunnel; a timeout to Cloudflare. Then read Cloudflare's status page (`https://www.cloudflarestatus.com`) and Google Workspace's (`https://www.google.com/appsstatus`).
+    **Expected,** when Dex and Access are up: `discovery 200`, `keys 200` and `Talos API answers (os:reader)`. `os:reader` may read the kubelet's log: Talos's [RBAC page](https://docs.siderolabs.com/talos/v1.14/security/rbac) lists no methods, but Talos v1.14.8's role table grants `/machine.MachineService/Logs`, the method `talosctl logs` calls, to `os:reader` ([`machined.go`, line 89](https://github.com/siderolabs/talos/blob/v1.14.8/internal/app/machined/pkg/system/services/machined.go#L89); [step 4.7 spec](../specs/phase-1/4.7-cluster-access.md#context)); the first rehearsal confirms it on the cluster. A `502` or `530` points to Dex or the tunnel; a timeout to Cloudflare. Then read Cloudflare's status page (`https://www.cloudflarestatus.com`) and Google Workspace's (`https://www.google.com/appsstatus`).
 3. **Dex's state,** with the daily `os:reader` talosconfig, which needs no sign-in: `talosctl` cannot read Kubernetes objects, so a look at Dex's pods needs either a token still valid (`kubectl -n dex get pods,externalsecrets`, which the operator role may read) or break-glass (Fix 2).
 
 ## Likely causes
@@ -59,6 +59,8 @@ Commands run from the workstation with the WireGuard tunnel up (`nmcli connectio
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
     [ "$(bw status | jq -r .status)" = unlocked ] && echo "Bitwarden unlocked" || echo "Bitwarden LOCKED"
     ```
+
+    The `export` names a folder, not a file: Bitwarden's [CLI help page](https://bitwarden.com/help/cli/) (under "Log in to multiple accounts") describes the variable as "pointing to the location of a bw configuration file", but its own examples, and the CLI's source ([`service-container.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/service-container/service-container.ts), read on `main` on 2027-01-02), use it as the folder that holds that file, in place of the default `~/.config/Bitwarden CLI`.
 
     Only if it prints `Bitwarden LOCKED`, unlock it, in a block of its own (`bw unlock` asks for `Master password`: the Bitwarden master password of the project's account, typed from memory):
 
@@ -80,7 +82,7 @@ Commands run from the workstation with the WireGuard tunnel up (`nmcli connectio
 
     **Expected:** `Kubeconfig read`, then the admin identity and the group `system:masters` (the layout of `kubectl auth whoami`'s output, and the admin user's exact name, are not documented; the first rehearsal records them here); `KubeBreakGlassAdminUsed` fires within a few minutes, and is acknowledged in the thread. If Bitwarden is unreachable, the kit's printed and encrypted copies serve instead (the [break-glass kit setup guide](../phase-1-russetleaf-dev/setup/break-glass-kit.md)). The `export` lasts only in this terminal; run the commands the fix needs here, such as:
     - Dex: `kubectl -n dex get pods,externalsecrets`, `kubectl -n dex logs deployment/dex --tail 50`, and `kubectl -n dex rollout restart deployment/dex`;
-    - External Secrets: `kubectl -n external-secrets get clustersecretstore external-secrets-aws` (its key is replaced by the credential leak runbook's fix for it).
+    - External Secrets: `kubectl -n external-secrets get clustersecretstore external-secrets-aws` (its output is not checked against External Secrets' documentation; the first rehearsal records it here); its key is replaced by the credential leak runbook's fix for it.
 3. **Use the `os:admin` talosconfig** (risk high, command), only for a change to the nodes (the API server's authentication config, a reboot): in the same terminal,
 
     ```bash
@@ -91,7 +93,7 @@ Commands run from the workstation with the WireGuard tunnel up (`nmcli connectio
     ```
 
     **Expected:** `Talosconfig read`, then the client's and the node's Talos versions; `TalosAdminRoleUsed` fires in `#rl-security` within about five minutes, naming `rl-onprem-cp01` and the workstation's address, and is acknowledged in the thread. If it does not fire, check `TalosLogsMissing` and the Talos alert's runbook (`TalosAdminRoleUsed.md` in `russetleaf-gitops`).
-4. **Reach Grafana without Dex** (risk medium, reversible, Git change): a pull request to `russetleaf-gitops` that sets `disable_login_form: false` under `grafana.grafana.ini.auth` in `platform/monitoring/overlays/onprem/values.yaml`; once Argo CD has synced it and Grafana has restarted, open `https://monitoring.russetleaf.dev/login?disableAutoLogin=true` (auto-login would still send the browser to Dex) and sign in as `admin` with the password from the Bitwarden item `rl-onprem - Grafana admin login`. If Grafana refuses it because its database holds another password, reset it from the Secret with the break-glass kubeconfig of Fix 2:
+4. **Reach Grafana without Dex** (risk medium, reversible, Git change): a pull request to `russetleaf-gitops` that sets `disable_login_form: false` under `grafana.grafana.ini.auth` in `platform/monitoring/overlays/onprem/values.yaml` (checked on 2027-01-02 against the pinned chart `kube-prometheus-stack` 96.7.0, which passes its `grafana` values to the Grafana chart 15.4.0, whose [`_config.tpl`](https://github.com/grafana-community/helm-charts/blob/grafana-15.4.0/charts/grafana/templates/_config.tpl) writes each map under `grafana.ini` as a section of `grafana.ini`, here `[auth]`); once Argo CD has synced it and Grafana has restarted, open `https://monitoring.russetleaf.dev/login?disableAutoLogin=true` (auto-login would still send the browser to Dex) and sign in as `admin` with the password from the Bitwarden item `rl-onprem - Grafana admin login`. If Grafana refuses it because its database holds another password, reset it from the Secret with the break-glass kubeconfig of Fix 2:
 
     ```bash
     kubectl -n monitoring get secret monitoring-grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d \
