@@ -13,8 +13,9 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import rl_cross_review_helpers
-from rl_cross_review_helpers import (FIXTURES, SOURCE_PROMPTS, TOOLS, Recorder, fake_programs,
-                               make_repo, no_scan, write_policy)
+from rl_cross_review_helpers import (FIXTURES, SOURCE_PROMPTS, TOOLS, Recorder,
+                                     codex_installed_at, fake_programs, make_repo, no_scan,
+                                     write_policy)
 from rl_cross_review import cli, engine
 
 ANSWER = {'findings': [{'file': 'tools/x.py', 'start_line': 1, 'end_line': 1,
@@ -46,6 +47,7 @@ class RunCase(unittest.TestCase):
         self.out = self.folder / 'verify'
         self.ledger = Ledger()
         self.environ = fake_programs(self.folder / 'bin', ENVIRON)
+        codex_installed_at(self, self.folder / 'bin' / 'codex')
 
     def tearDown(self):
         self.tmp.cleanup()

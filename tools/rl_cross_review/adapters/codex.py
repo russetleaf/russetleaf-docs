@@ -54,7 +54,8 @@ What the read-only sandbox lets the model read is not on the pages read, so `cod
 inside the project's bubblewrap confinement (confine.py; the spec's decision 13, answered A on
 2027-01-01): the empty temporary folder is the working folder `/work`, the home is a new empty
 `/home/rl-cross-review`, and only these are mounted, each read-only: the Codex binary (at
-CODEX_INSIDE), the answer schema (at SCHEMA_INSIDE), the Codex home at its own full path, and
+CODEX_INSIDE; only the root-owned /usr/local/bin/codex, which neither its group nor others can
+write, by the spec's decision 20, answered A on 2027-01-01), the answer schema (at SCHEMA_INSIDE), the Codex home at its own full path, and
 the filtered session bus's socket at the real socket's path. The Codex home keeps its path because Codex names its
 keyring entry from it: the account is `cli|` and the first 16 hexadecimal characters of the
 SHA-256 of the home's full path (codex-rs/login/src/auth/storage.rs, rust-v0.180.0), so a
@@ -95,6 +96,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 from pathlib import Path
@@ -104,6 +106,10 @@ from . import AdapterError, Result, child_env, computed_cost, read_key
 
 # Where the Codex binary and the answer schema are mounted inside the confinement.
 CODEX_INSIDE = '/opt/rl-cross-review/codex'
+# Decision 20, answered A: the only Codex binary the adapter runs, installed root-owned by the
+# setup guide's Step 18 after its signature check; the tests point these at a stand-in.
+CODEX_PATH = '/usr/local/bin/codex'
+ROOT_UID = 0
 SCHEMA_INSIDE = '/opt/rl-cross-review/answer-v1.json'
 
 USAGE_LIMIT = re.compile(r'usage limit|hit your limit|quota|limit.{0,40}reset', re.I)
@@ -159,6 +165,28 @@ def find_program(name, environ):
     return Path(found).resolve()
 
 
+def find_codex(settings):
+    """Return the real path of the Codex binary at CODEX_PATH if the policy names that path and
+    it is a root-owned executable file that neither its group nor others can write, as
+    rl-agent-gh checks its own gh binary, or refuse the run (decision 20, A)."""
+    named = settings.get('codex_bin', CODEX_PATH)
+    if named != CODEX_PATH:
+        raise AdapterError(f'the policy names codex_bin {named}; the codex adapter runs only '
+                           f'{CODEX_PATH}, installed root-owned by the setup guide '
+                           '(decision 20, A)')
+    real = os.path.realpath(CODEX_PATH)
+    try:
+        info = os.stat(real)
+    except OSError:
+        raise AdapterError(f'codex is not installed at {CODEX_PATH}') from None
+    if not stat.S_ISREG(info.st_mode) or not os.access(real, os.X_OK):
+        raise AdapterError(f'codex is not installed at {CODEX_PATH}')
+    if info.st_uid != ROOT_UID or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        raise AdapterError(f'{real} is not owned by root, or its group or others can write it; '
+                           'the codex adapter runs only a root-owned binary (decision 20, A)')
+    return Path(real)
+
+
 def bus_socket(environ):
     """Return the session bus's socket path from DBUS_SESSION_BUS_ADDRESS, or refuse the run:
     the keyring sign-in needs the bus, and only a socket path can be mounted."""
@@ -176,8 +204,7 @@ def bus_socket(environ):
 def confined(request, workdir, home, environ, bus):
     """Return the bubblewrap command that runs `codex exec` with only `workdir` visible, and the
     filtered bus's socket `bus` mounted where the session bus's socket is."""
-    binds = [(find_program(request.provider.settings.get('codex_bin', 'codex'), environ),
-              CODEX_INSIDE),
+    binds = [(find_codex(request.provider.settings), CODEX_INSIDE),
              (Path(request.answer_schema).resolve(), SCHEMA_INSIDE),
              (home, home),
              (bus, bus_socket(environ))]

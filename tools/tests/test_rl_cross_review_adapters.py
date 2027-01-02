@@ -11,9 +11,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
-from rl_cross_review_helpers import FIXTURES, Recorder, fake_programs
+from rl_cross_review_helpers import FIXTURES, Recorder, codex_installed_at, fake_programs
 from rl_cross_review import adapters, busproxy, confine, policy, prompt, schema
 from rl_cross_review.adapters import codex, http
 
@@ -83,6 +84,7 @@ class Codex(unittest.TestCase):
         self.home.mkdir()
         self.bin = Path(self.tmp.name) / 'bin'
         self.environ = fake_programs(self.bin, ENVIRON)
+        codex_installed_at(self, self.bin / 'codex')
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -197,8 +199,44 @@ class Codex(unittest.TestCase):
 
     def test_no_codex_binary_refuses_the_run(self):
         (self.bin / 'codex').unlink()
-        with self.assertRaisesRegex(adapters.AdapterError, 'codex is not on the PATH'):
+        with self.assertRaisesRegex(adapters.AdapterError, 'codex is not installed at'):
             self.call('codex-reviewed.jsonl')
+
+    def test_only_the_root_owned_binary_runs(self):
+        """Decision 20, A: the adapter runs only the binary at its one path, owned by root and
+        not writable by its group or others."""
+        with self.assertRaisesRegex(adapters.AdapterError, 'runs only'):
+            self.call('codex-reviewed.jsonl', codex_bin=str(Path.home() / '.local/bin/codex'))
+        binary = self.bin / 'codex'
+        binary.chmod(0o775)
+        with self.assertRaisesRegex(adapters.AdapterError, 'group or others can write'):
+            self.call('codex-reviewed.jsonl')
+        binary.chmod(0o757)
+        with self.assertRaisesRegex(adapters.AdapterError, 'group or others can write'):
+            self.call('codex-reviewed.jsonl')
+        binary.chmod(0o755)
+        with mock.patch.object(codex, 'ROOT_UID', os.getuid() + 1):
+            with self.assertRaisesRegex(adapters.AdapterError, 'not owned by root'):
+                self.call('codex-reviewed.jsonl')
+        binary.chmod(0o644)
+        with self.assertRaisesRegex(adapters.AdapterError, 'codex is not installed at'):
+            self.call('codex-reviewed.jsonl')
+
+    def test_a_link_to_a_writable_binary_is_refused(self):
+        target = Path(self.tmp.name) / 'writable-codex'
+        target.write_text('#!/bin/sh\nexit 99\n')
+        target.chmod(0o777)
+        link = self.bin / 'codex'
+        link.unlink()
+        link.symlink_to(target)
+        with self.assertRaisesRegex(adapters.AdapterError, 'group or others can write'):
+            self.call('codex-reviewed.jsonl')
+
+    def test_the_policy_names_the_root_owned_path(self):
+        import tomllib
+        with (Path(codex.__file__).parents[1] / 'policy.toml').open('rb') as handle:
+            installed = tomllib.load(handle)
+        self.assertEqual(installed['providers']['codex']['codex_bin'], '/usr/local/bin/codex')
 
     def test_the_bus_is_filtered_to_the_secret_service(self):
         """Decision 19, A: xdg-dbus-proxy filters the real bus to org.freedesktop.secrets,
@@ -536,6 +574,7 @@ class RealCodexConfinement(unittest.TestCase):
             listener.bind(str(filtered))
             bus = tmp / 'session-bus'  # the real socket's path, which the filter's replaces
             environ = fake_programs(tmp / 'bin', ENVIRON, names=('codex',), proxy=False)
+            codex_installed_at(self, tmp / 'bin' / 'codex')
             environ.update(PATH=f'{environ["PATH"]}:/usr/bin:/bin',
                            DBUS_SESSION_BUS_ADDRESS=f'unix:path={bus}')
             (tmp / 'bin' / 'codex').write_text('\n'.join([
@@ -626,6 +665,7 @@ class RealFilteredConfinement(unittest.TestCase):
             home = tmp / 'codex-home'
             home.mkdir()
             environ = fake_programs(tmp / 'bin', ENVIRON, names=('codex',), proxy=False)
+            codex_installed_at(self, tmp / 'bin' / 'codex')
             environ.update(PATH=f'{environ["PATH"]}:/usr/bin:/bin',
                            DBUS_SESSION_BUS_ADDRESS=SESSION_BUS)
             workdir = tmp / 'work'

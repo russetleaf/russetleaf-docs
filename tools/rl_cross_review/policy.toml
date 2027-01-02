@@ -41,6 +41,10 @@ evaluation = ""
 # A Codex home used only by rl-cross-review, so its sign-in is kept apart from any other Codex
 # sign-in on the workstation; it must hold no plaintext auth.json.
 codex_home = "~/.local/share/rl-cross-review/codex"
+# Decision 20, answered A on 2027-01-01: the only Codex binary the adapter runs, installed
+# root-owned (mode 0755) by the setup guide's Step 18 after its signature check; the adapter
+# refuses any other path, or a binary not owned by root or writable by its group or others.
+codex_bin = "/usr/local/bin/codex"
 # Decision 13, answered A on 2027-01-01: codex exec runs inside the bubblewrap confinement
 # (tools/rl_cross_review/confine.py). Empty until the confinement's check (RealCodexConfinement, run
 # with RL_CROSS_REVIEW_REQUIRE_BWRAP=1 once the AppArmor profile of decision 18 is loaded) passes on

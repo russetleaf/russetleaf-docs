@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -148,6 +149,15 @@ poller = select.poll()
 poller.register(fd, 0)
 poller.poll()
 """
+
+
+def codex_installed_at(test, path):
+    """Point the codex adapter's root-owned binary check (decision 20) at a stand-in owned by the
+    user running the tests, for the rest of `test`."""
+    from rl_cross_review.adapters import codex
+    patcher = mock.patch.multiple(codex, CODEX_PATH=str(path), ROOT_UID=os.getuid())
+    patcher.start()
+    test.addCleanup(patcher.stop)
 
 
 def fake_programs(folder, environ, names=('codex', 'bwrap'), proxy=True):
