@@ -213,7 +213,7 @@ exit 0"
   [ "${status}" -eq 0 ]
   run cat "${TMUX_LOG}"
   [ "${lines[0]}" = "has-session -t =rl-console" ]
-  [[ "${lines[1]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"}" ]]
+  [[ "${lines[1]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"}" ]]
   [ "${lines[2]}" = "set-option -g mode-keys vi" ]
   [ "${lines[3]}" = "set-option -g status-keys vi" ]
   [ "${lines[4]}" = "set-option -s set-clipboard off" ]
@@ -287,17 +287,35 @@ exit 0"
   [ "${status}" -eq 0 ]
   run grep '^new-session ' "${TMUX_LOG}"
   [ "${#lines[@]}" -eq 1 ]
-  [[ "${lines[0]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
+  [[ "${lines[0]}" == "new-session -d -P -F #{pane_id} -s rl-console -n work -c ${REPO} -x 200 -y 50 env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --session-id "*" --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
   # The other panes and the hooks' settings are unchanged: only pane 1's command differs
   run grep -c -e disallowedTools -e CLAUDE_CODE_DISABLE_CRON -e RL_CONSOLE_TEST "${TMUX_LOG}"
   [ "${output}" = "1" ]
+}
+
+@test "a normal build sets RL_CONSOLE=1 in pane 1's environment and nowhere else" {
+  setup_console
+  run_isolated "${SCRIPT}" --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -e 'RL_CONSOLE=1' "${TMUX_LOG}"
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "${lines[0]}" == "new-session "*" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 claude --session-id "* ]]
+}
+
+@test "a --test build sets RL_CONSOLE=1 beside RL_CONSOLE_TEST=1 in pane 1 only" {
+  setup_console
+  run_isolated "${SCRIPT}" --test --no-attach -C "${REPO}"
+  [ "${status}" -eq 0 ]
+  run grep -e 'RL_CONSOLE=1' "${TMUX_LOG}"
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "${lines[0]}" == "new-session "*" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --session-id "* ]]
 }
 
 @test "--test with --dry-run prints the restricted command" {
   make_isolated_bin
   run_isolated "${SCRIPT}" --dry-run --test -C /nowhere
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --session-id "*" --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor"* ]]
+  [[ "${output}" == *"env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --session-id "*" --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor"* ]]
 }
 
 @test "the conversation pane follows the session Claude Code is started with" {
@@ -384,7 +402,7 @@ exit 0"
   [[ "${output}" == *"resuming the last console's Claude Code session"* ]]
   [[ "${output}" == *"(Claude Code session ${SAVED_ID}, resumed)"* ]]
   run grep '^new-session ' "${TMUX_LOG}"
-  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"}" ]]
+  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"}" ]]
   [[ "${lines[0]}" != *"--session-id"* ]]
   grep -q -- " conversation --follow --repo ${REPO} --session ${SAVED_ID}$" "${TMUX_LOG}"
   [ "$(cat "${XDG_STATE_HOME}/russetleaf/console-session")" = "${SAVED_ID}"$'\n'"test=0" ]
@@ -406,7 +424,7 @@ exit 0"
   run_isolated "${SCRIPT}" --resume --test --no-attach -C "${REPO}"
   [ "${status}" -eq 0 ]
   run grep '^new-session ' "${TMUX_LOG}"
-  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
+  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1 claude --resume ${SAVED_ID} --settings {\"viewMode\":\"focus\"} --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor" ]]
 }
 
 @test "a build saves its session ID for the next build of its own kind only" {
@@ -438,7 +456,7 @@ exit 0"
   run_isolated "${SCRIPT}" --resume --no-attach -C "${REPO}"
   [ "${status}" -eq 0 ]
   run grep '^new-session ' "${TMUX_LOG}"
-  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 claude --resume ${SAVED_ID} "* ]]
+  [[ "${lines[0]}" == *" env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1 claude --resume ${SAVED_ID} "* ]]
 }
 
 @test "--test never resumes the coordinator's session" {

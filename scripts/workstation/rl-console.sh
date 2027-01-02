@@ -12,7 +12,8 @@ set -Eeuo pipefail
 #
 #   1 claude        Claude Code in the repo, started in the fullscreen renderer
 #                   (CLAUDE_CODE_NO_FLICKER=1) and focus view (--settings '{"viewMode":"focus"}'),
-#                   both for this launch only, so the user settings are left alone
+#                   both for this launch only, so the user settings are left alone, and with
+#                   RL_CONSOLE=1, which marks it for the hooks as the console's session
 #   2 conversation  tools/claude_console.py conversation --follow, for the session pane 1 starts
 #   3 decisions     the Decisions section, the runs waiting for approval and the pace line
 #   4 agents        background-tasks.json: needs you and error first, then running; it also
@@ -59,9 +60,18 @@ set -Eeuo pipefail
 # --test starts pane 1 for a trial session that must not take over the coordinator's work:
 # --disallowedTools Agent CronCreate ScheduleWakeup RemoteTrigger Monitor and
 # CLAUDE_CODE_DISABLE_CRON=1 (the scheduler off), and RL_CONSOLE_TEST=1, which marks the session
-# for the hooks (how they treat it is pending the operator: quiet-interface Decision 6 of 7:
-# the console test session's exemption). Every project hook still runs. Each build writes
+# for the hooks as the console's test session. Every project hook still runs. Each build writes
 # console-session, the session ID and "test=1" or "test=0", for the hooks.
+#
+# Both builds set RL_CONSOLE=1 in pane 1's environment, and only there. The hooks
+# (tools/claude_open_items_hook.py, tools/claude_usage.py) read console-session on two paths,
+# and each needs a variable set here as well as the session ID on its first line, since an
+# agent can write the file but cannot set a variable for a Claude Code session already running:
+# (a) the test session's exemption needs RL_CONSOLE_TEST=1 and "test=1" (quiet-interface
+# decision 6, answered B on 2027-01-02); (b) the console session, whose replies leave out the
+# Open items, background and Pace lines that pane 3 shows, needs RL_CONSOLE=1 and either flag
+# (quiet-interface decision 9, answered C on 2027-01-02; risk R48). A session resumed outside
+# this launcher has neither variable, so it keeps every line and check.
 
 ########################################
 # Initialize constants, exit codes and global variables
@@ -209,9 +219,9 @@ Available options:
                   ScheduleWakeup, RemoteTrigger and Monitor tools are removed
                   (--disallowedTools) and the scheduler is off
                   (CLAUDE_CODE_DISABLE_CRON=1); RL_CONSOLE_TEST=1 marks the
-                  session for the hooks (how they treat it is pending the
-                  operator: quiet-interface Decision 6 of 7); every project
-                  hook still runs
+                  session for the hooks as the console's test session; every
+                  project hook still runs. Both builds set RL_CONSOLE=1 in
+                  pane 1, which marks it as the console's session
   --new           Start a new Claude Code session without asking
   --resume        Resume the last build's Claude Code session without asking;
                   a --test build resumes only the last --test build's session,
@@ -642,7 +652,9 @@ function build_session() {
   read -r cols lines < <(terminal_size)
   target="=${SESSION}:${WINDOW}"
 
-  claude_cmd=(env CLAUDE_CODE_NO_FLICKER=1)
+  # RL_CONSOLE=1 in both builds: the hooks treat the session as the console's only with it
+  # and the session ID in console-session (quiet-interface decision 9, C)
+  claude_cmd=(env CLAUDE_CODE_NO_FLICKER=1 RL_CONSOLE=1)
   if [[ "${test_mode}" == "true" ]]; then
     claude_cmd+=(CLAUDE_CODE_DISABLE_CRON=1 RL_CONSOLE_TEST=1)
   fi
