@@ -2576,6 +2576,22 @@ class ConsoleSessionTest(unittest.TestCase):
         (STATE / 'console-session').unlink()
         self.assertEqual(self.decide('Done.')['decision'], 'block')
 
+    def test_an_unreadable_console_file_keeps_the_open_items(self):
+        """A console-session file that exists but cannot be read fails closed: the session is
+        not the console's, so the Open items line is still asked for."""
+        path = STATE / 'console-session'
+        path.write_bytes(CONSOLE_ID.encode() + b'\n\xff\xfe test=0\n\xff')
+        self.assertFalse(hook.console_session({'session_id': CONSOLE_ID}))
+        self.assertIn('Open items', self.decide('Done.')['short'])
+        if os.geteuid() == 0:
+            return  # root reads a file of mode 000, so the permission case cannot be tested
+        self.console()
+        path.chmod(0)  # tearDown removes it; unlinking needs only the folder's permissions
+        self.assertFalse(hook.console_session({'session_id': CONSOLE_ID}))
+        result = self.decide('Done.')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Open items', result['short'])
+
     def test_the_floor_still_holds_in_the_console(self):
         self.console()
         save_usage()
@@ -3036,6 +3052,20 @@ class ConsoleTestSessionTest(unittest.TestCase):
 
     def test_no_session_id_is_ignored(self):
         self.assertEqual(hook.console_test_state({}), 'ignored')
+
+    def test_an_unreadable_file_is_ignored(self):
+        """A console-session file that exists but cannot be read fails closed: every check
+        applies, as when the file is missing."""
+        path = self.dir / 'console-session'
+        path.write_bytes(CONSOLE_ID.encode() + b'\ntest=1\n\xff\xfe')
+        self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'ignored')
+        self.assert_ignored()
+        if os.geteuid() == 0:
+            return  # root reads a file of mode 000, so the permission case cannot be tested
+        self.console_file(f'{CONSOLE_ID}\ntest=1\n')
+        path.chmod(0)  # tearDown removes it; unlinking needs only the folder's permissions
+        self.assertEqual(hook.console_test_state({'session_id': CONSOLE_ID}), 'ignored')
+        self.assert_ignored()
 
     def test_without_the_usage_module_the_variable_is_ignored(self):
         with mock.patch.object(hook, 'usage', None):
