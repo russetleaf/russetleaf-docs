@@ -124,7 +124,7 @@ bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)
 bw lock
 ```
 
-Expected: `Syncing complete.`, `1 item(s) named OpenAI rl-verify - login`, then `username: set; password: set; notes: empty; fields: ` (or `notes: set` if Step 9 recorded a note), then `Your vault is locked.`. `0 item(s)` means the name differs or the item was saved in another account; `2 item(s)` means a duplicate. Then clear the session variable the unlock set, in a block of its own, copied on its own and not logged, since it only changes the shell:
+Expected: `Syncing complete.`, `1 item(s) named OpenAI rl-verify - login`, then `username: set; password: set; notes: empty; fields:` with nothing after it (or `notes: set` if Step 9 recorded a note), then `Your vault is locked.`. `0 item(s)` means the name differs or the item was saved in another account; `2 item(s)` means a duplicate. Then clear the session variable the unlock set, in a block of its own, copied on its own and not logged, since it only changes the shell:
 
 ```bash
 unset BW_SESSION

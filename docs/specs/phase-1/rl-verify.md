@@ -900,6 +900,7 @@ Pending the operator. (Category 2: a departure from this spec's rule is one opti
 
 - **B, count the pin:** it departs from the rule for the one case the rule is meant to catch.
 - **C, the API path:** it answers the question by reversing decision 5, which the test run may show is unnecessary.
+
 ### Decision 16 of 18: the $20 plan and the project's $85 monthly ceiling
 
 Pending the operator (category 4: money; category 5: schedule, since Phase 3's demo hours are the variable). Estimate: the operator's 5 minutes; it unblocks no build work, only the cost figures in the [overview](../../overview.md), the [Phase 1 design](../../phase-1-russetleaf-dev/design.md)'s cost table and the [Phase 3 design](../../phase-3-aws-russetleaf-dev/design.md), about 0.5 agent hours.
