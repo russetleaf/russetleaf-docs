@@ -1,5 +1,5 @@
 ---
-name: prep
+name: rl-agent-prep
 description: Builds one plan step's work that needs neither the operator nor the cluster (code, manifests, policies, tests, runbook drafts) in an isolated worktree, ahead of time. Started for any step inside the approved plan that needs no decision the operator reserves, or that an answered decision unblocks; many may run in parallel, each in its own worktree. Its branch goes to the reviewer before it becomes a pull request, as AGENTS.md requires.
 tools: Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch
 isolation: worktree

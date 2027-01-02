@@ -1,5 +1,5 @@
 ---
-name: scanner
+name: rl-agent-scanner
 description: Scans the project's five working repos for open work that needs neither the operator's decision nor the operator's hands nor the cluster, and returns the list. Read-only. Run at the start of every session, after every batch of merges, and whenever the Stop hook's floor of running agents calls for more and the saved list is older than 60 minutes or holds fewer tasks than the floor, as AGENTS.md requires.
 tools: Read, Grep, Glob, Bash
 ---
