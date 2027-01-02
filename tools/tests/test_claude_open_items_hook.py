@@ -1415,20 +1415,16 @@ class PaceTest(unittest.TestCase):
         self.assertIn('behind the pace', self.decide(floor_reply(10), lines)['reason'])
         self.assertIsNone(self.decide(floor_reply(11), lines + [resumed]))
 
-    def test_behind_with_a_fresh_scanner_line_accepted(self):
+    def test_behind_with_a_fresh_empty_scanner_list_accepted(self):
+        # I1-161 as changed on 2027-01-02: rl-agent-scanner's list alone, with no line.
         self.save()
-        self.assertIsNone(self.decide(floor_reply(0, SCANNER_LINE), WAKE + [OPERATOR]))
+        self.addCleanup(work_list(0, run='2026-12-28 18:05').unlink, missing_ok=True)
+        self.assertIsNone(self.decide(floor_reply(0), WAKE + [OPERATOR]))
 
-    def test_no_work_line_without_the_scanner_time_refused(self):
+    def test_no_work_line_alone_is_no_escape(self):
         self.save()
-        for line in ('- No background work available: every queue is empty.\n',
-                     '- No background work available: the scanner found nothing.\n'):
-            result = self.decide(floor_reply(0, line), [OPERATOR])
-            self.assertIn('behind the pace', result['reason'], line)
-
-    def test_scanner_line_older_than_30_minutes_refused(self):
-        self.save()
-        for line in (OLD_SCANNER_LINE, '- No background work available: the scanner\'s run at 14:05 found nothing.\n'):
+        (Path(STATE_HOME) / 'russetleaf' / 'independent-work.md').unlink(missing_ok=True)
+        for line in (SCANNER_LINE, OLD_SCANNER_LINE, '- No background work available: every queue is empty.\n'):
             result = self.decide(floor_reply(0, line), [OPERATOR])
             self.assertIn('behind the pace', result['reason'], line)
 
@@ -1535,7 +1531,7 @@ class PaceFloorTest(unittest.TestCase):
         self.assertIn('5 points behind', result['reason'])
         self.assertIn('floor of 11', result['reason'])
         self.assertIn('shows 2', result['reason'])
-        self.assertIn('start 9 agents from ~/.local/state/russetleaf/independent-work.md or run the scanner',
+        self.assertIn('start 9 agents from ~/.local/state/russetleaf/independent-work.md or run rl-agent-scanner',
                       result['reason'])
         self.assertNotIn('run the scanner first', result['reason'])
 
@@ -1592,17 +1588,13 @@ class PaceFloorTest(unittest.TestCase):
         work_list(0, run='2026-12-28 18:05')
         self.assertEqual(self.decide(SCANNER_LINE, lines)['reason'], hook.QUIET_REASON)
         self.assertIsNone(self.decide('', lines))
-        self.assertNotIn(hook.ESCAPE_LINE, hook.ESCAPE_LIST)
 
-    def test_operator_turn_keeps_the_no_work_line(self):
-        # Operator turns keep the I1-161 line as the escape, and the list alone does not pass
-        # there; on an agent-only turn only the list counts, whatever the text holds.
+    def test_the_list_is_the_escape_on_every_turn(self):
+        # I1-161 as changed on 2027-01-02 (the operator's answer C): the list alone, no line.
         work_list(0, run='2026-12-28 18:05')
-        self.assertTrue(hook.escape_found(SCANNER_LINE, NOW))
-        self.assertFalse(hook.escape_found('', NOW))
-        self.assertTrue(hook.escape_found('', NOW, quiet=True))
+        self.assertTrue(hook.escape_found(NOW))
         (self.dir / 'independent-work.md').unlink()
-        self.assertFalse(hook.escape_found(SCANNER_LINE, NOW, quiet=True))
+        self.assertFalse(hook.escape_found(NOW))
 
     def test_agent_only_turn_refuses_a_stale_no_work_line(self):
         # The floor unmet but the line's run 40 minutes old: no escape, and the line is text.
@@ -1641,8 +1633,11 @@ class PaceFloorTest(unittest.TestCase):
         (self.dir / 'usage.json').write_text('not json', encoding='utf-8')
         self.assertIsNone(self.decide('', agent_lines))
 
-    def test_fresh_no_work_line_accepted(self):
+    def test_fresh_empty_list_accepted_with_or_without_a_line(self):
+        # On an operator turn a leftover line is plain text: neither needed nor an escape.
         self.save()
+        work_list(0, run='2026-12-28 18:05')
+        self.assertIsNone(self.decide(floor_reply(2), self.running(2) + [OPERATOR]))
         self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
 
     def test_unreadable_transcript_never_blocks_the_floor(self):
@@ -1673,38 +1668,29 @@ class PaceFloorTest(unittest.TestCase):
         work_list(0)
         self.assertEqual(hook.queued_tasks(self.dir / 'independent-work.md'), 0)
 
-    # I1-161: the no-work line must name the run that the scanner's saved list records, and
-    # that list must hold no independent work. SCANNER_LINE names 18:05 on 2026-12-28.
-    def test_no_work_line_matching_an_empty_list_accepted(self):
+    # I1-161 as changed on 2027-01-02: rl-agent-scanner's list must record a run less than 30
+    # minutes old and hold no independent work; NOW is 18:10 on 2026-12-28.
+    def test_list_for_a_stale_run_refused(self):
         self.save()
-        work_list(0, run='2026-12-28 18:05')
-        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
-
-    def test_no_work_line_for_a_stale_run_refused(self):
-        self.save()
-        work_list(0, run='2026-12-28 17:40')
-        result = self.decide(floor_reply(2, OLD_SCANNER_LINE), self.running(2) + [OPERATOR])
-        self.assertIn('behind the pace', result['reason'])
-
-    def test_no_work_line_for_another_run_than_the_list_refused(self):
-        self.save()
-        for run in ('2026-12-28 18:10', '2026-12-27 18:05'):
+        for run in ('2026-12-28 17:40', '2026-12-27 18:05'):
             work_list(0, run=run)
-            result = self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])
+            result = self.decide(floor_reply(2), self.running(2) + [OPERATOR])
             self.assertIn('behind the pace', result['reason'], run)
 
-    def test_no_work_line_refused_when_the_list_has_work(self):
+    def test_list_with_work_refused(self):
         self.save()
         work_list(3, run='2026-12-28 18:05')
         result = self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])
         self.assertIn('behind the pace', result['reason'])
 
-    def test_missing_or_unreadable_list_never_blocks_the_escape(self):
+    def test_missing_or_unreadable_list_gives_no_escape(self):
         self.save()
         (self.dir / 'independent-work.md').unlink(missing_ok=True)
-        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
+        self.assertIn('behind the pace',
+                      self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])['reason'])
         (self.dir / 'independent-work.md').write_text('no run line here\n', encoding='utf-8')
-        self.assertIsNone(self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR]))
+        self.assertIn('behind the pace',
+                      self.decide(floor_reply(2, SCANNER_LINE), self.running(2) + [OPERATOR])['reason'])
 
     def test_stop_due_skips_the_floor(self):
         # A window that calls for the stop orders the agents stopped; the floor never asks for more.
@@ -2140,9 +2126,10 @@ class ResumeScheduledTest(unittest.TestCase):
         self.save(five=5.0, seven=55.0)  # the week ahead: floor 0, ceiling 4, no hold
         self.assertIn('2026-12-28 18:50 New York or earlier', self.blocked([OPERATOR]))
 
-    def test_scanner_line_relaxes_the_deadline_to_60_minutes(self):
+    def test_scanner_list_relaxes_the_deadline_to_60_minutes(self):
         self.save(five=10.0, seven=45.0)
-        reply = floor_reply(0, SCANNER_LINE)
+        work_list(0, run='2026-12-28 18:05')
+        reply = floor_reply(0)
         reason = self.blocked([OPERATOR], reply)
         self.assertNotIn('behind the pace', reason)
         self.assertIn('2026-12-28 19:20 New York or earlier', reason)
@@ -2150,7 +2137,7 @@ class ResumeScheduledTest(unittest.TestCase):
         self.assertIsNone(self.decide(cron_create('15 19 28 12 *', when=NOW - 30) + [OPERATOR], reply))
 
     def test_scanner_list_relaxes_the_deadline_on_an_agent_only_turn(self):
-        # Quiet-interface decision 5, A: the list alone is the escape there.
+        # The list alone is the escape on every turn (I1-161 as changed, 2027-01-02).
         self.save(five=10.0, seven=45.0)
         lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         work_list(0, run='2026-12-28 18:05')
@@ -2158,10 +2145,11 @@ class ResumeScheduledTest(unittest.TestCase):
         self.assertIn('2026-12-28 19:20 New York or earlier', reason)
         self.assertIn('a rescan within 60 minutes', reason)
         self.assertIsNone(self.decide(cron_create('15 19 28 12 *', when=NOW - 30) + lines, ''))
-        # On an operator turn the list alone does not relax it.
+        # Without the list, a fresh line relaxes nothing, on an operator turn either.
+        (self.dir / 'independent-work.md').unlink()
         self.assertIn('2026-12-28 18:50 New York or earlier',
                       self.blocked(cron_create('15 19 28 12 *', when=NOW - 30) + [OPERATOR],
-                                   floor_reply(0) + '\n'))
+                                   floor_reply(0, SCANNER_LINE)))
 
     def test_suggested_minute_avoids_the_half_hour(self):
         self.assertEqual(hook.resume_minute(NOW + 600, NOW), NOW + 600 - 60)  # 18:30 becomes 18:29
@@ -2244,7 +2232,8 @@ class ResumeScheduledTest(unittest.TestCase):
             'five_hour_used_percentage': 95.0, 'five_hour_resets_at': NOW + 600,
             'seven_day_used_percentage': 52.0, 'seven_day_resets_at': SEVEN_RESET, 'saved_at': NOW - 60}),
             encoding='utf-8')
-        reply = floor_reply(0, SCANNER_LINE + '- Agents stopped at threshold: none running.\n')
+        work_list(0, run='2026-12-28 18:05')
+        reply = floor_reply(0, '- Agents stopped at threshold: none running.\n')
         reason = self.blocked([OPERATOR], reply)
         self.assertIn('2026-12-28 18:36 New York or earlier', reason)
         self.assertNotIn('rescan', reason)
@@ -2531,7 +2520,7 @@ class ShortReasonTest(unittest.TestCase):
         result = decide({'last_assistant_message': floor_reply(2), 'transcript_path': transcript(lines)}, now=NOW)
         self.assertEqual(result['short'].split(' (full text')[0],
                          'Pace: floor 11, running 2 - start 9 from independent-work.md (scanner list 1 min old, '
-                         '12 queued); escape: ' + hook.ESCAPE_LINE + '.')
+                         '12 queued); escape: ' + hook.ESCAPE_LIST + '.')
         self.assertIn('floor of 11 substantive agents running', result['reason'])
 
 

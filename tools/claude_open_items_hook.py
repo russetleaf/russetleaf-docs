@@ -49,9 +49,9 @@ check", "Writing each step"); checked on every reply:
   of whose lines is about a usage stop (a line starting "Agents stopped at threshold:", or
   naming usage or a limit with a stop or "reached") or a closed SSH connection (naming ssh
   with closed, refused, waits, waiting or timed out, or a connection closed). Anything else is
-  sent back, a "No background work available:" line included, however fresh: on such a turn
-  the floor's escape is the scanner's saved list alone (quiet-interface decision 5, A,
-  2027-01-02; docs/specs/phase-1/quiet-interface.md). The other checks below still apply to whatever the reply says. Decisions an agent's result raises go to the decision log, the spec and open-items.md, and the next
+  sent back, a "No background work available:" line included, however fresh: the floor's
+  escape is rl-agent-scanner's saved list alone (quiet-interface decision 5, A, 2027-01-02;
+  docs/specs/phase-1/quiet-interface.md). The other checks below still apply to whatever the reply says. Decisions an agent's result raises go to the decision log, the spec and open-items.md, and the next
   reply to the operator lists them. The turn's kind is read from the transcript's source
   fields; when they are missing or unknown, it is an operator turn.
 - **Idle capacity:** the full section carries the line "Independent background work: <n
@@ -107,19 +107,16 @@ check", "Writing each step"); checked on every reply:
   Below it, the reply is sent back with the plan, the floor, the count and the order to start
   the difference from ~/.local/state/russetleaf/independent-work.md or run the scanner; the
   message says to run the scanner first when that file is missing, older than 60 minutes or
-  lists fewer queued tasks than the floor. The one escape is a line starting "No background
-  work available:" that names the scanner and its run's time (HH:MM, New York), less than 30
-  minutes before now, the same run as the "Scanner run:" line of independent-work.md, whose
-  Independent work table has no rows (I1-161); a missing or unreadable list, or one without
-  that line, never blocks the escape. After the one Open items line, the floor applies the
-  same way, with the escape line anywhere in the reply. The floor applies on agent-only turns
-  too, where the reply holds no text (quiet-interface decision 3). There the one escape is the
-  scanner's list alone, its "Scanner run:" line less than 30 minutes before now and no rows
-  under Independent work (list_escape(); a missing list, or one without that line, gives no
-  escape), and the "No background work available:" line is text, sent back like any other
-  (quiet-interface decision 5, A, 2027-01-02: recorded state suppresses the notice, as
-  Alertmanager's inhibition does); an empty reply passes once the floor is met or the list
-  escape stands. It never applies while a window calls for the stop. It replaces the floor of
+  lists fewer queued tasks than the floor. The one escape, on every turn, is rl-agent-scanner's
+  list alone: its "Scanner run:" line less than 30 minutes before now and no rows under
+  Independent work (list_escape(); a missing list, or one without that line, gives no escape).
+  No line in the reply is needed or accepted in its place: the "No background work available:"
+  line that I1-161 first required is gone (I1-161 and the decision log's 2026-12-29 scanner row
+  as changed by the operator's answer C, 2027-01-02; recorded state suppresses the notice, as
+  Alertmanager's inhibition does). The floor applies after the full Open items section, after
+  the one Open items line and on agent-only turns alike, where the reply holds no text
+  (quiet-interface decisions 3 and 5); an empty agent-only reply passes once the floor is met
+  or the list escape stands. It never applies while a window calls for the stop. It replaces the floor of
   max(4, ceil(gap / 2)) against each window's elapsed share x 95%, which itself replaced the
   check that let any one launch or resume in the turn excuse any gap (decision log,
   2026-12-29 and 2026-12-30). Missing, unreadable or stale figures (saved more than 6 hours
@@ -271,8 +268,7 @@ check", "Writing each step"); checked on every reply:
   minutes from now, since away, idle or catching up raises the ceiling and the line rises);
   when it does not hold, 30 minutes from now (the floor check already asks for agents; this
   covers the turn it could not send back twice); after the floor's escape (a fresh scanner run
-  that found nothing: the "No background work available:" line, or on an agent-only turn the
-  scanner's list alone, quiet-interface decision 5), at least 60 minutes
+  that found nothing: rl-agent-scanner's fresh empty list, on every turn), at least 60 minutes
   from now (a rescan), unless a stop is recorded. While a stop is due, the stop's own rule
   applies until its "Agents stopped at threshold:" line is recorded; after that, the deadline
   is 5 minutes after the restart time (claude_usage.restart_time()). Away mode is no
@@ -523,15 +519,11 @@ NEXT_REPLY = re.compile(r'^\s*(\*\*)?Reply:', re.IGNORECASE | re.MULTILINE)
 BACKGROUND = re.compile(r'independent background work:', re.IGNORECASE)
 # The count on that line, and the two lines that excuse a count under the floor.
 BACKGROUND_COUNT = re.compile(r'independent background work:\s*(\*\*|__)?\s*(\d+)\b', re.IGNORECASE)
-NO_WORK = re.compile(r'^\s*([-*]\s*)?(\*\*|__)?No background work available:', re.IGNORECASE | re.MULTILINE)
-# What that line must name: the scanner, and the time of its latest run (2026-12-29).
-SCANNER = re.compile(r'\bscanner', re.IGNORECASE)
-CLOCK = re.compile(r'\b([01]?\d|2[0-3]):([0-5]\d)\b')
 # The scanner list's first line, "Scanner run: <YYYY-MM-DD HH:MM> America/New_York" (I1-161).
 SCANNER_RUN = re.compile(r'^\s*Scanner run:\s*(\d{4})-(\d{2})-(\d{2})\s+([01]?\d|2[0-3]):([0-5]\d)\b',
                          re.IGNORECASE | re.MULTILINE)
-# The floor of running agents comes from claude_usage.pace_plan(); a scanner run named on the
-# no-work line counts for 30 minutes (a clock up to 5 minutes ahead allowed); the scanner's
+# The floor of running agents comes from claude_usage.pace_plan(); a run of rl-agent-scanner
+# recorded in its list counts for 30 minutes (a clock up to 5 minutes ahead allowed); the scanner's
 # list is stale after 60 minutes (decision log, 2026-12-29).
 SCANNER_FRESH, CLOCK_SKEW = 30 * 60, 5 * 60
 WORK_STALE = 60 * 60
@@ -649,10 +641,10 @@ QUIET_REASON = Reason(
     'operator\'s hands are needed now (a usage stop, a closed SSH connection); decisions an agent raises '
     'go to the decision log, the spec and open-items.md, for the next reply to the operator to list '
     '(quiet-interface decision 3, B, 2026-12-31). A "No background work available:" line is text '
-    'too: on such a turn the floor\'s escape is the scanner\'s saved list alone (quiet-interface '
-    'decision 5, A, 2027-01-02). End the turn with no text.',
+    'too: the floor\'s escape is rl-agent-scanner\'s saved list alone, on every turn (quiet-interface '
+    'decision 5, A, and I1-161 as changed, 2027-01-02). End the turn with no text.',
     'Agent-only turn: write no text (only a usage stop or a closed SSH connection may be said; the '
-    'floor\'s escape here is the scanner\'s list, not a line).')
+    'floor\'s escape is rl-agent-scanner\'s list, not a line).')
 RULE = (
     'CLAUDE.md ("Background work is paced to the usage windows"): "while work that needs '
     'neither the operator nor the cluster exists, the agent keeps the agents\' usage on an even '
@@ -684,11 +676,11 @@ FLOOR_REASON = (
     'Usage is behind the pace: {figures}. The proportional-integral step on the gap sets a '
     'floor of {floor} substantive agents running (ceiling {top}), and the transcript shows '
     '{count}. ' + RULE +
-    ' In this turn, start {need} agents from ' + WORK_LIST + ' or run the scanner.{scanner} '
-    'Update the count and the Pace line when writing to the operator. The only escape is a line '
-    'starting "No background work available:" that names the scanner and its run\'s time (New '
-    'York), a run less than 30 minutes old that found nothing: the run of the "Scanner run:" line '
-    'in ' + WORK_LIST + ', with no rows under Independent work.'
+    ' In this turn, start {need} agents from ' + WORK_LIST + ' or run rl-agent-scanner.{scanner} '
+    'Update the count and the Pace line when writing to the operator. The only escape is '
+    'rl-agent-scanner\'s list itself: its "Scanner run:" line in ' + WORK_LIST + ' less than 30 '
+    'minutes old, with no rows under Independent work (I1-161 as changed on 2027-01-02). No line '
+    'in the reply is needed or accepted in its place.'
 )
 SCANNER_FIRST = (
     ' The scanner\'s list {state}: run the scanner first (the scanner agent, reading every queue, '
@@ -697,12 +689,7 @@ SCANNER_FIRST = (
 FLOOR_SHORT = 'Pace: floor {floor}, running {count} - start {need} from independent-work.md{scanner}; escape: {escape}.'
 SCANNER_FIRST_SHORT = ' after running the scanner (its list {state})'
 SCANNER_FRESH_SHORT = ' (scanner list {age} min old, {queued} queued)'
-ESCAPE_LINE = 'a "No background work available:" line naming a scanner run under 30 min old that found nothing'
-ESCAPE_LIST = 'a scanner list under 30 min old with no rows (write no line on an agent-only turn)'
-QUIET_ESCAPE = (' On a turn started only by agents (quiet-interface decision 3: no text), the escape is the '
-                'scanner\'s list alone, its "Scanner run:" line less than 30 minutes old and no rows under '
-                'Independent work; the "No background work available:" line is text there, sent back like any '
-                'other (quiet-interface decision 5, A, 2027-01-02).')
+ESCAPE_LIST = 'an rl-agent-scanner list under 30 min old with no rows (no line in the reply)'
 
 SSH_REASON = Reason(
     'The reply mentions `ssh -T git@github.com` but no code block ends with it. The handoff '
@@ -1463,50 +1450,10 @@ def presence_now(now, path):
     return usage.current_presence(now, path or None)
 
 
-def scanner_line(text, now):
-    """True when the text has a "No background work available:" line that names the scanner
-    and its run's time (HH:MM, New York), less than 30 minutes before now."""
-    found = NO_WORK.search(text)
-    if not found:
-        return False
-    line = text[found.start():]
-    end = line.find('\n', 1)
-    line = line if end < 0 else line[:end]
-    clock = CLOCK.search(line)
-    if not (SCANNER.search(line) and clock):
-        return False
-    here = datetime.fromtimestamp(now, usage.NEW_YORK) if usage is not None else datetime.fromtimestamp(now)
-    run = here.replace(hour=int(clock.group(1)), minute=int(clock.group(2)), second=0, microsecond=0)
-    if (run - here).total_seconds() > CLOCK_SKEW:
-        run -= timedelta(days=1)
-    if not -CLOCK_SKEW <= (here - run).total_seconds() < SCANNER_FRESH:
-        return False
-    return list_agrees(run)
-
-
 def work_list_path():
     """The scanner's saved list, ~/.local/state/russetleaf/independent-work.md."""
     return os.path.join(str(usage.STATE_DIR), 'independent-work.md') if usage is not None \
         else os.path.expanduser(WORK_LIST)
-
-
-def list_agrees(run):
-    """True unless the scanner's saved list contradicts the no-work line (I1-161): its
-    "Scanner run:" time is not the run the line names, or its Independent work table has
-    rows. A missing or unreadable list, or one without a "Scanner run:" line, never blocks."""
-    try:
-        with open(work_list_path(), encoding='utf-8') as handle:
-            text = handle.read()
-    except (OSError, ValueError):
-        return True
-    found = SCANNER_RUN.search(text)
-    if not found:
-        return True
-    saved = run.replace(year=int(found.group(1)), month=int(found.group(2)), day=int(found.group(3)),
-                        hour=int(found.group(4)), minute=int(found.group(5)))
-    if saved != run:
-        return False
-    return not queued_tasks(work_list_path())
 
 
 def queued_tasks(path):
@@ -1547,10 +1494,9 @@ def scanner_state(floor, now):
 
 
 def list_escape(now):
-    """True when the scanner's saved list records a run less than 30 minutes before now (its
-    "Scanner run:" line, New York) and its Independent work table has no rows: an escape from the
-    floor on an agent-only turn, which holds no text (quiet-interface decision 3), and the only
-    one there (quiet-interface decision 5, A, 2027-01-02)."""
+    """True when rl-agent-scanner's saved list records a run less than 30 minutes before now (its
+    "Scanner run:" line, New York) and its Independent work table has no rows: the floor's one
+    escape, on every turn (I1-161 as changed by the operator's answer C, 2027-01-02)."""
     if usage is None:
         return False
     try:
@@ -1566,11 +1512,10 @@ def list_escape(now):
     return -CLOCK_SKEW <= now - run < SCANNER_FRESH and queued_tasks(work_list_path()) == 0
 
 
-def escape_found(text, now, quiet=False):
-    """The floor's escape: on an operator turn, a fresh "No background work available:" line in
-    text (I1-161); on an agent-only turn, the scanner's fresh empty list alone, since the turn
-    holds no text (quiet-interface decision 5, A, 2027-01-02)."""
-    return list_escape(now) if quiet else scanner_line(text, now)
+def escape_found(now):
+    """The floor's escape on every turn: rl-agent-scanner's fresh empty list alone (list_escape());
+    no line in the reply is needed or accepted in its place (I1-161 as changed on 2027-01-02)."""
+    return list_escape(now)
 
 
 def usage_record(now):
@@ -1616,10 +1561,9 @@ def floor_unmet(path, now, presence=None, data=None):
 
 
 def floor_problems(text, path, now, presence=None, data=None, quiet=False):
-    """The reason the running agents are fewer than the floor, if any. text is where the
-    escape line may stand (the Open items section, or the whole reply after the one line); on an
-    agent-only turn (quiet) only the scanner's fresh empty list passes (quiet-interface decision
-    5, A). The agents
+    """The reason the running agents are fewer than the floor, if any. The one escape, on every
+    turn, is rl-agent-scanner's fresh empty list (escape_found()); text and quiet are kept for
+    the callers and no longer change the result. The agents
     come from the Stop input (data) when it lists them, else from the transcript. Missing,
     unreadable or stale figures, an unreadable transcript and a due stop never block."""
     unmet = floor_unmet(path, now, presence, data)
@@ -1627,15 +1571,14 @@ def floor_problems(text, path, now, presence=None, data=None, quiet=False):
         return []
     plan, running = unmet
     floor = plan['agents_floor']
-    if escape_found(text, now, quiet):
+    if escape_found(now):
         return []
     full, short = scanner_state(floor, now)
     need = floor - len(running)
     text = FLOOR_REASON.format(figures=usage.plan_text(plan), floor=floor, top=plan['agents_ceiling'],
                                count=len(running), need=need, scanner=full)
-    return [Reason(text + (QUIET_ESCAPE if quiet else ''),
-                   FLOOR_SHORT.format(floor=floor, count=len(running), need=need, scanner=short,
-                                      escape=ESCAPE_LIST if quiet else ESCAPE_LINE))]
+    return [Reason(text, FLOOR_SHORT.format(floor=floor, count=len(running), need=need, scanner=short,
+                                            escape=ESCAPE_LIST))]
 
 
 def pace_problems(reply, path, now, presence=None, data=None):
@@ -2411,9 +2354,9 @@ def resume_problems(reply, path, now, presence=None, data=None, quiet=False):
         if found is None:
             return []
         deadline, why, stopped = found
-        # A scanner run that found nothing allows a rescan later, never a restart after a stop: the
-        # line on an operator turn, the list alone on an agent-only turn (quiet-interface decision 5).
-        if not stopped and deadline < now + RESUME_RESCAN and escape_found(reply, now, quiet):
+        # A run of rl-agent-scanner that found nothing allows a rescan later, never a restart after
+        # a stop: its fresh empty list, on every turn (I1-161 as changed on 2027-01-02).
+        if not stopped and deadline < now + RESUME_RESCAN and escape_found(now):
             deadline = now + RESUME_RESCAN
             why += '; the scanner found no work, so a rescan within 60 minutes'
         found = input_wake(data, now, path)
