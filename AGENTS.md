@@ -66,9 +66,9 @@ Every decision put to the operator, in a chat, a spec's Decisions section or any
 1. **Decision N of M: <title>**, and **The problem:** what is being built and why a choice is needed.
 2. **The standard:** passages quoted word for word, each with its URL, read in this session (by the agent or the verifier), from the industry and security standards that apply (such as NIST SP 800-53, SP 800-190 and the Cybersecurity Framework, the CIS Controls and CIS Benchmarks, ISO/IEC 27001 and 27002, OWASP, the NSA and CISA hardening guidance, and the AWS Security Reference Architecture), alongside the vendor's own documentation, and how comparable production systems handle the question. A vendor's product documentation alone is not enough when an industry standard covers the question. "Common practice", "usually" or a claim from memory is never a standard. When no industry standard applies, write "No industry standard found" and name the sources searched; when the vendor has no guidance either, write "No vendor guidance found" and name the pages searched.
 3. **Options:** at least two, labeled A, B, C. Each gives what gets built, its cost (hours and money), its risk, the work it leaves for later, and any departure from a standard, the plan or an ADR, named, or "none".
-4. **Recommendation:** one option, and why, tied to the quoted standard.
+4. **Recommendation:** a heading naming one option, then **Why:** bullets tied to the quoted standard and **Why not the others:**, a line per option.
 
-Decisions are put one per reply, in the order the work needs them, each answerable on its own, and the answers are recorded in the spec. A recommendation is checked again when a fact behind it changes, and the brief says what changed. Enforced for Claude Code by `tools/claude_open_items_hook.py` (see its docstring).
+Write each brief from the [`decision-brief` skill](.agents/skills/decision-brief/SKILL.md)'s skeleton. Decisions are put one per reply, in the order the work needs them, each answerable on its own, and the answers are recorded in the spec. A recommendation is checked again when a fact behind it changes, and the brief says what changed. Enforced for Claude Code by `tools/claude_open_items_hook.py` (see its docstring).
 
 ## Always
 
@@ -124,7 +124,7 @@ Every Markdown file follows the [documentation style guide](docs/standards/docum
 - **References are links;** files that do not exist yet are plain paths.
 - **ADRs:** the next free number in the phase, from the [ADR template](docs/adr/0000-template.md), added to the [overview](docs/overview.md)'s index, the `nav` in `mkdocs.yml` and the plan's ADR table; an ADR that changes an earlier one adds an "Update" note to it.
 - **Plan format:** `### Step <n>: <title>` with **Do:** and **Test:** and a matching checklist row; a change of hours updates the tier totals and calendar figures in the plan, the [overview](docs/overview.md), [ADR 1037](docs/phase-1-russetleaf-dev/adr/1037-project-phases.md) and the roadmap's dates.
-- **Recurring costs:** a decision that changes one updates the design's cost table and the overview's monthly total in the same change, and the monthly review checks the total against every supplier's bill (decision log, 2026-12-29).
+- **Recurring costs:** a decision that changes one names its budget, operating or development ([ADR 1072](docs/phase-1-russetleaf-dev/adr/1072-project-budgets.md)), updates the design's cost table and the overview's monthly total in the same change, and the monthly review checks the total against every supplier's bill (decision log, 2026-12-29, 2027-01-01).
 - **Setup guides:** every procedure done by hand gets a guide in `docs/phase-<n>-<site>/setup/<topic>.md` before it is done, with full click paths checked against the provider's current documentation, linked from its plan step and the `nav`.
 - **Runbooks** are listed in the [runbook index](docs/runbooks.md), the only index ([ADR 1046](docs/phase-1-russetleaf-dev/adr/1046-incident-response-and-runbook-index.md)).
 

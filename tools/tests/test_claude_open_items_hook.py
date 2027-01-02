@@ -21,6 +21,11 @@ import claude_open_items_hook as hook  # noqa: E402
 NO_CLONES = tempfile.mkdtemp()
 hook.CLONE_ROOT = NO_CLONES
 
+# The budget review's due state depends on the date; the other tests run as if none were due,
+# and BudgetReviewTest restores the real check with fixed dates.
+REAL_BUDGET_REVIEW_DUE = hook.budget_review_due
+hook.budget_review_due = lambda now: None
+
 HOOK = Path(__file__).resolve().parents[1] / 'claude_open_items_hook.py'
 FULL = '- Full list: `~/.local/state/russetleaf/open-items.md`'
 PACE = '- Pace: five-hour 50% at 60% elapsed, seven-day 40% at 50% elapsed; none started.\n'
@@ -580,6 +585,19 @@ class StepTest(unittest.TestCase):
         self.assertIn(hook.SSH_REASON, reason)
 
 
+REC_PART = """
+### Recommendation: A, manual sync
+
+**Why:**
+
+- A bad commit never applies itself, and the quoted page shows automated sync stops after a failure.
+
+**Why not the others:**
+
+- **B, automatic sync with self-heal:** a bad commit applies itself within minutes.
+"""
+
+
 GOOD_BRIEF = """**Decision 1 of 2: CoreDNS sync mode**
 
 - **The problem:** DNS changes are risky.
@@ -587,7 +605,16 @@ GOOD_BRIEF = """**Decision 1 of 2: CoreDNS sync mode**
 - **Options:**
     - **A (recommended): manual sync.** Cost: none.
     - **B: automatic sync with self-heal.** Cost: none.
-- **Recommendation: A**, because a bad commit never applies itself.
+
+### Recommendation: A, manual sync
+
+**Why:**
+
+- A bad commit never applies itself, and the quoted page shows automated sync stops after a failure.
+
+**Why not the others:**
+
+- **B, automatic sync with self-heal:** a bad commit applies itself within minutes.
 
 ## Open items
 
@@ -627,8 +654,8 @@ class DecisionTest(unittest.TestCase):
         self.assertIn('options A and B', hook.decision_problems(text)[0])
 
     def test_missing_recommendation_refused(self):
-        text = GOOD_BRIEF.replace('- **Recommendation: A**, because a bad commit never applies itself.\n', '')
-        self.assertIn('"Recommendation"', hook.decision_problems(text)[0])
+        text = GOOD_BRIEF.replace(REC_PART, '')
+        self.assertIn('"Recommendation: <letter>', hook.decision_problems(text)[0])
 
     def test_quote_in_open_items_does_not_count(self):
         text = GOOD_BRIEF.replace(
@@ -638,10 +665,163 @@ class DecisionTest(unittest.TestCase):
         self.assertIn('quoted word for word', hook.decision_problems(text)[0])
 
     def test_decide_blocks_a_bad_brief(self):
-        text = GOOD_BRIEF.replace('- **Recommendation: A**, because a bad commit never applies itself.\n', '')
+        text = GOOD_BRIEF.replace(REC_PART, '')
         result = hook.decide({'last_assistant_message': text})
         self.assertEqual(result['decision'], 'block')
         self.assertIn('fixed form', result['reason'])
+
+
+THREE_OPTIONS = GOOD_BRIEF.replace(
+    '    - **B: automatic sync with self-heal.** Cost: none.\n',
+    '    - **B: automatic sync with self-heal.** Cost: none.\n'
+    '    - **C: automatic sync without self-heal.** Cost: none.\n').replace(
+    '- **B, automatic sync with self-heal:** a bad commit applies itself within minutes.\n',
+    '- **B, automatic sync with self-heal:** a bad commit applies itself within minutes.\n'
+    '- **C, automatic sync without self-heal:** the same risk, with drift left in place.\n')
+
+
+class RecommendationTest(unittest.TestCase):
+    """The Recommendation part of the decision-brief skill's skeleton (2027-01-01)."""
+
+    def test_full_brief_with_three_options_accepted(self):
+        self.assertEqual(hook.decision_problems(THREE_OPTIONS), [])
+        self.assertIsNone(hook.decide({'last_assistant_message': THREE_OPTIONS}))
+
+    def test_label_forms_accepted(self):
+        for line in ['**Recommendation:** A, manual sync', '- **Recommendation: Option A**',
+                     '## Recommendation: A', 'Recommendation: A (manual sync)']:
+            text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', line)
+            self.assertEqual(hook.decision_problems(text), [], line)
+
+    def test_recommendation_only_in_a_paragraph_refused(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync',
+                                  'Having weighed both, my recommendation is A, manual sync.')
+        problems = hook.decision_problems(text)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('"Recommendation: <letter>, <short name>" heading', problems[0])
+        self.assertIn('not a recommendation inside a paragraph', problems[0])
+        self.assertIn(hook.TEMPLATE, problems[0])
+
+    def test_recommendation_naming_no_listed_option_refused(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', '### Recommendation: D, other')
+        self.assertIn('naming one of the options (A, B)', hook.decision_problems(text)[0])
+
+    def test_lowercase_word_is_not_a_letter(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', '### Recommendation: a manual sync')
+        self.assertIn('"Recommendation: <letter>', hook.decision_problems(text)[0])
+
+    def test_missing_why_refused(self):
+        text = GOOD_BRIEF.replace('**Why:**\n\n- A bad commit never applies itself, and the quoted page '
+                                  'shows automated sync stops after a failure.\n\n', '')
+        problems = hook.decision_problems(text)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('"**Why:**" label with at least one bullet', problems[0])
+        self.assertNotIn('Why not the others:**" label', problems[0])
+
+    def test_why_without_a_bullet_refused(self):
+        text = GOOD_BRIEF.replace('- A bad commit never applies itself, and the quoted page',
+                                  'A bad commit never applies itself, and the quoted page')
+        self.assertIn('"**Why:**" label with at least one bullet', hook.decision_problems(text)[0])
+
+    def test_missing_why_not_for_one_option_refused(self):
+        text = THREE_OPTIONS.replace(
+            '- **C, automatic sync without self-heal:** the same risk, with drift left in place.\n', '')
+        problems = hook.decision_problems(text)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('for option C, starting with its letter', problems[0])
+        self.assertNotIn('option B', problems[0])
+
+    def test_missing_why_not_label_refused(self):
+        text = GOOD_BRIEF.replace('**Why not the others:**\n\n', '')
+        self.assertIn('"**Why not the others:**" label with one line per option not chosen (B)',
+                      hook.decision_problems(text)[0])
+
+    def test_why_not_naming_the_letter_in_its_label_accepted(self):
+        text = GOOD_BRIEF.replace(
+            '**Why not the others:**\n\n- **B, automatic sync with self-heal:** a bad commit applies itself '
+            'within minutes.\n', '**Why not B:** a bad commit applies itself within minutes.\n')
+        self.assertEqual(hook.decision_problems(text), [])
+
+    def test_recommendation_without_a_brief_is_not_checked(self):
+        reply = ('Done. The reviewer\'s recommendation is to merge #1120 first.\n\n'
+                 'Recommendation: merge in order.\n\n' + END)
+        self.assertEqual(hook.decision_problems(reply), [])
+        self.assertEqual(hook.answer_problems(reply), [])
+
+    def test_decide_blocks_a_paragraph_recommendation(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', 'I recommend A.')
+        result = hook.decide({'last_assistant_message': text})
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn(hook.TEMPLATE, result['reason'])
+
+    def test_the_skill_example_passes(self):
+        path = os.path.join(os.path.dirname(__file__), '..', '..', hook.TEMPLATE)
+        with open(path, encoding='utf-8') as handle:
+            skill = handle.read()
+        example = skill.split('## Example', 1)[1].split('```text\n', 1)[1].split('```', 1)[0]
+        self.assertEqual(hook.decision_problems(example), [])
+
+    def test_two_options_named_refused(self):
+        for line in ['### Recommendation: A or B', '**Recommendation:** A/B', '### Recommendation: A, B',
+                     '### Recommendation: A and B, depending on cost']:
+            text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', line)
+            self.assertIn('"Recommendation: <letter>', hook.decision_problems(text)[0], line)
+
+    def test_a_name_starting_with_an_article_accepted(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', '### Recommendation: A, A manual sync')
+        self.assertEqual(hook.decision_problems(text), [])
+
+    def test_fenced_skeleton_is_not_a_brief(self):
+        reply = ('The skill is ready for review. Its skeleton:\n\n```text\n**Decision N of M: <title>**\n\n'
+                 '**The problem:** <what is being built>\n\n### Recommendation: <letter>, <short name>\n```\n\n' + END)
+        self.assertEqual(hook.decision_problems(reply), [])
+
+    def test_fenced_draft_beside_a_good_brief_accepted(self):
+        reply = GOOD_BRIEF.replace('## Open items', '```text\n**Decision 2 of 2: draft**\n```\n\n## Open items')
+        self.assertEqual(hook.decision_problems(reply), [])
+
+
+SECOND_BRIEF = GOOD_BRIEF.split('## Open items')[0].replace('Decision 1 of 2', 'Decision 2 of 2')
+OPEN_ITEMS = '## Open items' + GOOD_BRIEF.split('## Open items')[1]
+
+
+class TwoBriefsTest(unittest.TestCase):
+    """Each brief ends at the next "Decision" line, and a reply holds one decision (2027-01-01)."""
+
+    def test_broken_first_with_good_second_refused(self):
+        first = SECOND_BRIEF.replace('Decision 2 of 2', 'Decision 1 of 2').replace(REC_PART, '')
+        problems = hook.decision_problems(first + '\n' + SECOND_BRIEF + '\n' + OPEN_ITEMS)
+        self.assertTrue(any('more than one decision' in p for p in problems))
+        self.assertTrue(any('"Recommendation: <letter>' in p and '(brief 1 of 2)' in p for p in problems))
+        self.assertFalse(any('(brief 2 of 2)' in p for p in problems))
+
+    def test_good_first_with_broken_second_refused(self):
+        first = SECOND_BRIEF.replace('Decision 2 of 2', 'Decision 1 of 2')
+        second = SECOND_BRIEF.replace(REC_PART, '')
+        problems = hook.decision_problems(first + '\n' + second + '\n' + OPEN_ITEMS)
+        self.assertTrue(any('more than one decision' in p for p in problems))
+        self.assertTrue(any('(brief 2 of 2)' in p for p in problems))
+        self.assertFalse(any('(brief 1 of 2)' in p for p in problems))
+
+    def test_two_good_briefs_refused_as_two_decisions(self):
+        first = SECOND_BRIEF.replace('Decision 2 of 2', 'Decision 1 of 2')
+        problems = hook.decision_problems(first + '\n' + SECOND_BRIEF + '\n' + OPEN_ITEMS)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('Decisions are put one per reply', problems[0])
+        self.assertIn('Decision 1 of 2', problems[0])
+        self.assertIn('Decision 2 of 2', problems[0])
+
+    def test_decide_blocks_two_decisions(self):
+        first = SECOND_BRIEF.replace('Decision 2 of 2', 'Decision 1 of 2')
+        result = hook.decide({'last_assistant_message': first + '\n' + SECOND_BRIEF + '\n' + OPEN_ITEMS})
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('more than one decision', result['reason'])
+
+
+class NoSecondBlockTest(unittest.TestCase):
+    def test_no_second_block_in_a_row(self):
+        text = GOOD_BRIEF.replace('### Recommendation: A, manual sync', 'I recommend A.')
+        self.assertIsNone(hook.decide({'last_assistant_message': text, 'stop_hook_active': True}))
 
 
 ANSWER_BRIEF = GOOD_BRIEF.replace('**Decision 1 of 2: CoreDNS sync mode**',
@@ -676,9 +856,9 @@ class ReplyAnswerTest(unittest.TestCase):
             self.assertNotEqual(hook.answer_problems(text + '\nReply: 4.7: A\n'), [], other)
 
     def test_incomplete_brief_refused(self):
-        text = ANSWER_BRIEF.replace('- **Recommendation: A**, because a bad commit never applies itself.\n', '')
+        text = ANSWER_BRIEF.replace(REC_PART, '')
         problems = hook.answer_problems(text + '\nReply: 4.7: A\n')
-        self.assertIn('lacks: a "Recommendation"', problems[0])
+        self.assertIn('lacks: a "Recommendation: <letter>', problems[0])
 
     def test_plain_heading_naming_the_step_accepted(self):
         text = ANSWER_BRIEF.replace('**Decision 1 of 1: Step 4.7, decision 11: CoreDNS sync mode**',
@@ -965,8 +1145,8 @@ class AgentTurnTest(unittest.TestCase):
         lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         result = self.decide(lines, 'Run ssh -T git@github.com now.')
         self.assertEqual(result['reason'], hook.SSH_REASON)
-        result = self.decide(lines, GOOD_BRIEF.split('**Recommendation')[0])
-        self.assertIn('a "Recommendation"', result['reason'])
+        result = self.decide(lines, GOOD_BRIEF.split('### Recommendation')[0])
+        self.assertIn('a "Recommendation: <letter>', result['reason'])
 
 
 if __name__ == '__main__':
@@ -2100,3 +2280,92 @@ class CronNextTest(unittest.TestCase):
         for cron in ('', 'x', '* * * *', '60 * * * *', '0 24 * * *', '0 12 * JAN *', '*/0 * * * *',
                      '0 12 31 2 *', None):
             self.assertIsNone(hook.cron_next(cron, NOW), cron)
+
+
+class BudgetReviewTest(unittest.TestCase):
+    """The monthly budget review is the first open item from the month's first working day until
+    it is recorded as done (the operator's rule, decision log, 2027-01-01)."""
+
+    ZONE = __import__('first_working_day').ZONE  # New York
+
+    def setUp(self):
+        self.patch = mock.patch.object(hook, 'budget_review_due', REAL_BUDGET_REVIEW_DUE)
+        self.patch.start()
+        self.state = os.path.join(STATE_HOME, 'russetleaf')
+        os.makedirs(self.state, exist_ok=True)
+        for name in ('budget-review-done', 'open-items.md'):
+            path = os.path.join(self.state, name)
+            if os.path.exists(path):
+                os.remove(path)
+
+    def tearDown(self):
+        self.patch.stop()
+        for name in ('budget-review-done', 'open-items.md'):
+            path = os.path.join(self.state, name)
+            if os.path.exists(path):
+                os.remove(path)
+
+    def at(self, month, day):
+        from datetime import datetime
+        return datetime(2027, month, day, 9, tzinfo=self.ZONE).timestamp()
+
+    def section(self, items):
+        return ('Done.\n\n## Open items\n\n' + items +
+                '\n- Independent background work: 10 running\n' + PACE + FULL + '\n\nReply: **next**')
+
+    def write(self, name, text):
+        with open(os.path.join(self.state, name), 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def test_not_due_before_the_first_working_day(self):
+        reply = self.section('1. Decision 5.6 decision 6.')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 2)))
+
+    def test_due_and_not_first_is_sent_back(self):
+        reply = self.section('1. Decision 5.6 decision 6.\n2. Monthly budget review (January 2027)')
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Monthly budget review (January 2027)', result['reason'])
+        self.assertIn("reply's Open items", result['reason'])
+
+    def test_due_and_first_passes(self):
+        reply = self.section('1. Monthly budget review (January 2027): the two budgets.\n2. Decision 5.6.')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 4)))
+
+    def test_other_wording_is_sent_back(self):
+        reply = self.section('1. Budget review for January 2027')
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('recorded done only when the operator says so', result['reason'])
+        self.assertNotIn('--record-done', result['reason'])
+
+    def test_wrong_month_is_sent_back(self):
+        reply = self.section('1. Monthly budget review (December 2026)')
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 5))
+        self.assertEqual(result['decision'], 'block')
+
+    def test_recorded_month_ends_the_rule(self):
+        self.write('budget-review-done', '2027-01\n')
+        reply = self.section('1. Decision 5.6 decision 6.')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 20)))
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(2, 1))
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('February 2027', result['reason'])
+
+    def test_open_items_file_must_list_it_first(self):
+        self.write('open-items.md', '# Open items\n\n## Decisions\n\n1. Decision 5.6 decision 6.\n'
+                                    '2. Monthly budget review (January 2027)\n\n## Open items\n')
+        reply = self.section('1. Monthly budget review (January 2027)')
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('open-items.md', result['reason'])
+        self.write('open-items.md', '# Open items\n\n## Decisions\n\n1. Monthly budget review (January '
+                                    '2027)\n2. Decision 5.6 decision 6.\n')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 4)))
+
+    def test_agent_only_turn_is_not_asked(self):
+        self.assertEqual(hook.budget_problems(self.section('1. None'), self.at(1, 2), None), [])
+
+    def test_missing_module_fails_open(self):
+        with mock.patch.object(hook, 'first_working_day', None):
+            self.assertIsNone(hook.budget_review_due(self.at(1, 4)))

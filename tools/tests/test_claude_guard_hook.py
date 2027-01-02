@@ -592,7 +592,8 @@ class MainComparisonTest(unittest.TestCase):
         suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(value)
                                    for value in namespace.values()
                                    if isinstance(value, type) and issubclass(value, unittest.TestCase))
-        result = unittest.TextTestRunner(stream=open(os.devnull, 'w'), verbosity=0).run(suite)
+        with open(os.devnull, 'w') as devnull:
+            result = unittest.TextTestRunner(stream=devnull, verbosity=0).run(suite)
         self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
         self.assertGreaterEqual(result.testsRun, 10)
 

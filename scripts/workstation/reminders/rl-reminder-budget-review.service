@@ -1,0 +1,7 @@
+[Unit]
+Description=RussetLeaf reminder: the monthly budget review, on the first working day of the month
+
+[Service]
+Type=oneshot
+ExecCondition=%h/.local/bin/rl-first-working-day
+ExecStart=/usr/bin/notify-send --urgency=normal "RussetLeaf: monthly budget review today" "First working day (ADR 1072, plan, recurring tasks): every supplier's bill against the operating and development budgets' ceilings; then rl-first-working-day --record-done."

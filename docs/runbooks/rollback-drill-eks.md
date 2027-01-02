@@ -102,7 +102,7 @@ Each part is timed: write the UTC time (`date -u +%H:%M:%S`) at the start and en
 
     How this image is built and signed is open point (1), pending the operator: the build workflow signs only from `main`, and the cluster admits only signed images. Once that decision is answered, this step gives the image's digest, written `<broken digest>` below. **Expected:** a digest of the form `sha256:<64 hex digits>`, and `cosign verify` (with the identity the decision sets) printing `The cosign claims were validated`.
 
-2. **Release it** through the usual pull request to `overlays/aws` in `russetleaf-gitops`, changing only the image digest from the stable one (Checks, step 2) to `<broken digest>`, on a branch `drill/broken-home-<yyyymmdd>`. The overlay's image field is set by step 3.1; this step names it once that overlay exists. Merge it once its checks pass, and note the time of the merge. **Expected:** the pull request merged; within 3 minutes, `kubectl argo rollouts get rollout wordpress -n wordpress` shows a new revision `Progressing` at its first canary step.
+2. **Release it** through the usual pull request to `overlays/aws` in `russetleaf-gitops`, changing only the image digest from the stable one (Checks, step 2) to `<broken digest>`, on a branch `5.1b-drill-broken-home-<yyyymmdd>`. The overlay's image field is set by step 3.1; this step names it once that overlay exists. Merge it once its checks pass, and note the time of the merge. **Expected:** the pull request merged; within 3 minutes, `kubectl argo rollouts get rollout wordpress -n wordpress` shows a new revision `Progressing` at its first canary step.
 
 3. **Send traffic** to the home page, so the analysis has errors to count:
 
@@ -129,7 +129,7 @@ Each part is timed: write the UTC time (`date -u +%H:%M:%S`) at the start and en
 
     **Expected:** `200`.
 
-6. **Revert in Git,** since an aborted Rollout still holds the broken version in `spec.template` and would try it again: a pull request in `russetleaf-gitops` that reverts the one in step 2 (`git revert <merge commit>` on a branch `drill/revert-broken-home-<yyyymmdd>`), merged once its checks pass. **Expected:** `kubectl argo rollouts get rollout wordpress -n wordpress` shows `Healthy` on the stable image from Checks, step 2.
+6. **Revert in Git,** since an aborted Rollout still holds the broken version in `spec.template` and would try it again: a pull request in `russetleaf-gitops` that reverts the one in step 2 (`git revert <merge commit>` on a branch `5.1b-drill-revert-broken-home-<yyyymmdd>`), merged once its checks pass. **Expected:** `kubectl argo rollouts get rollout wordpress -n wordpress` shows `Healthy` on the stable image from Checks, step 2.
 
 ### Part 2: Point-in-time restore of RDS
 
@@ -298,10 +298,17 @@ Written for the reading that "a fresh instance" is the demo's own instance; whic
     **Expected:** one bucket name, `rl-aws-db-backups-<suffix>`; the last three dumps, the newest from the last `demo-down`. Write its key (the last column of the last line) in a block of its own, not logged; the prompt is `Dump key:`:
 
     ```bash
-    read -r -p 'Dump key: ' k && printf '%s\n' "${k}" >/dev/shm/rl-drill-dump-key
+    read -r -p 'Dump key: ' k
     ```
 
-    **Expected:** no output.
+    **Expected:** no output after the key is entered. Then save the key for the later steps:
+
+    ```bash
+    printf '%s\n' "${k}" >/dev/shm/rl-drill-dump-key
+    cat /dev/shm/rl-drill-dump-key
+    ```
+
+    **Expected:** the key entered at the prompt, the last column of the newest dump's line.
 
 2. **Write a second marker,** which the dump does not hold:
 

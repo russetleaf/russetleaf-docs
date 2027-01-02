@@ -82,6 +82,7 @@ Kasten
 Kata
 Katib
 KEDA
+Kiro(?:'s)?
 Kopia
 KServe
 ksk
@@ -128,6 +129,7 @@ protectable
 Pulumi
 Pushgateway
 Pyrra
+Qodo
 Qwen
 RCPs?
 [Rr]ebuildable
@@ -333,3 +335,6 @@ Radeon
 ROCm(?:'s)?
 SSM(?:'s)?
 kubesec
+Astra
+[Cc]odex(?:'s)?
+Flatpak
