@@ -1101,7 +1101,7 @@ Answered by the operator on 2027-01-01: **B, the OpenAI API with a key in its ow
 **Pending the operator:**
 
 - **The hard limit's amount** (the brief's "Leaves"): $20 a month is written as the starting figure, in the setup guide's Steps 16 and 18 and the cost rows, until the operator sets it ($20, or up to the $40 line for AI suppliers), possibly with the tier, once the pilot's first week measures tokens per run.
-- **The names** of the API organization (`russetleaf-cross-review`), the project and the key (`rl-cross-review`): the [naming standard](../../standards/naming.md) has no rule for them, so these are proposed in the setup guide for the operator's approval before its Part 6.
+- **The names** of the API organization (`russetleaf-cross-review`), the project and the key (`rl-cross-review`): the [naming standard](../../standards/naming.md) has no rule for them, so these are proposed in the setup guide for the operator's approval before its Part 3, whose Step 9 may already ask for the organization's name.
 - **The session bus in the confinement:** decision 19 passed the filtered bus for the keyring sign-in of decision 5's answer C; with the key in the child's environment and the credential store `ephemeral`, Codex needs no keyring, and the Secret Service still answers for every unlocked item (decision 13's residual). The bus stays as decision 19 built it until a decision brief on removing it is answered.
 
 The brief as put to the operator, all pages read on 2027-01-01:
