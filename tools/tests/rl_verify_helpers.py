@@ -136,6 +136,18 @@ class Recorder:
         return self.answer
 
 
+def fake_programs(folder, environ, names=('codex', 'bwrap')):
+    """Write never-run stand-ins for the programs the codex adapter looks up on the PATH, and
+    return `environ` with the PATH set to their folder and a session bus socket path."""
+    folder.mkdir()
+    for name in names:
+        path = folder / name
+        path.write_text('#!/bin/sh\nexit 99\n')
+        path.chmod(0o755)
+    return dict(environ, PATH=str(folder),
+                DBUS_SESSION_BUS_ADDRESS='unix:path=/run/user/1000/bus')
+
+
 def no_scan(text):
     """A secret scan that finds nothing, for tests that do not test the scan."""
     return None

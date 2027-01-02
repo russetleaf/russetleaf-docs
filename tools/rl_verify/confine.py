@@ -1,27 +1,31 @@
 # This program is licensed under the terms of the GNU General Public License v3.0.
-"""A bubblewrap confinement that sees only the clone (decision 11's design, answered A).
+"""A bubblewrap confinement that sees only one folder (decisions 11 and 13, both answered A).
 
-No adapter uses it yet: the Kiro adapter is built only if a Kiro month is chosen (a draft
-existed at commit 782f5737), and putting `codex exec` inside it is option A of the spec's
-pending brief on how far Codex's reads may reach. It is kept, with its test, so either can use
-a confinement already shown to work.
+The `codex` adapter runs `codex exec` inside it, with an empty temporary folder as the folder
+(decision 13, answered A on 2027-01-01). The Kiro adapter, built only if a Kiro month is chosen
+(a draft existed at commit 782f5737), would run `kiro-cli` inside it with the clone as the
+folder (decision 11, answered A).
 
 The confinement: every namespace but the network's unshared; `/usr` and `/etc` read-only for
-the system's programs, libraries, name resolution and certificates; a tmpfs over `/home` with a
-new empty home directory; a tmpfs `/tmp`; the clone mounted read-only as the working folder;
-extra files (a binary) mounted read-only; nothing mounted writable and no other part of the
-operator's home. The caller passes the child's environment to bubblewrap itself, so a key is
-never on bubblewrap's command line, where `/proc` would show it.
+the system's programs, libraries, name resolution and certificates, with the folder that
+`/etc/resolv.conf` links to under `/run` (systemd-resolved's stub file on Ubuntu) read-only
+too, so names resolve; a tmpfs over `/home` with a new empty home directory; a tmpfs `/tmp`;
+the folder mounted read-only as the working folder; extra paths (a binary, a schema, the Codex
+home, the session bus's socket) mounted read-only; nothing mounted writable and no other part
+of the operator's home. The caller passes the child's environment to bubblewrap itself, so a
+key is never on bubblewrap's command line, where `/proc` would show it.
 
 On Ubuntu with kernel.apparmor_restrict_unprivileged_userns = 1, bubblewrap needs the AppArmor
-profile `bwrap-userns-restrict` to start user namespaces; tools/tests/test_rl_verify_adapters.py
-skips the real run where it cannot start, and fails instead when RL_VERIFY_REQUIRE_BWRAP=1.
+profile `bwrap-userns-restrict` to start user namespaces (decision 18, answered A; loaded by
+scripts/workstation/setup-ubuntu.sh); tools/tests/test_rl_verify_adapters.py skips the real run
+where it cannot start, and fails instead when RL_VERIFY_REQUIRE_BWRAP=1.
 """
 import os
 from pathlib import Path
 
 SANDBOX_HOME = '/home/rl-verify'
 WORKDIR = '/work'
+RESOLV_CONF = Path('/etc/resolv.conf')
 
 
 def system_mounts():
@@ -37,14 +41,28 @@ def system_mounts():
     return args
 
 
-def confinement(clone, inner, binds=()):
-    """Return the bubblewrap command that runs `inner` with only the clone visible.
+def resolver_mounts(resolv_conf=RESOLV_CONF):
+    """Return bubblewrap arguments that mount, read-only, the folder under /run that
+    /etc/resolv.conf links to, or none when it is a plain file or links elsewhere; never /run
+    itself, which holds the user's and the system's sockets."""
+    if not resolv_conf.is_symlink():
+        return []
+    folder = resolv_conf.resolve().parent
+    run = Path('/run')
+    if folder == run or not folder.is_relative_to(run) or not folder.is_dir():
+        return []
+    return ['--ro-bind', str(folder), str(folder)]
 
-    `binds` are extra (source, target) files mounted read-only, such as a program's binary."""
-    args = ['bwrap', '--unshare-all', '--share-net', '--die-with-parent', '--new-session',
-            *system_mounts(), '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
-            '--tmpfs', '/home', '--dir', SANDBOX_HOME, '--setenv', 'HOME', SANDBOX_HOME,
-            '--ro-bind', str(Path(clone).resolve()), WORKDIR, '--chdir', WORKDIR]
+
+def confinement(folder, inner, binds=(), bwrap='bwrap'):
+    """Return the bubblewrap command that runs `inner` with only `folder` visible.
+
+    `binds` are extra (source, target) paths mounted read-only, such as a program's binary."""
+    args = [bwrap, '--unshare-all', '--share-net', '--die-with-parent', '--new-session',
+            *system_mounts(), *resolver_mounts(), '--proc', '/proc', '--dev', '/dev',
+            '--tmpfs', '/tmp', '--tmpfs', '/home', '--dir', SANDBOX_HOME,
+            '--setenv', 'HOME', SANDBOX_HOME,
+            '--ro-bind', str(Path(folder).resolve()), WORKDIR, '--chdir', WORKDIR]
     for source, target in binds:
         args += ['--ro-bind', str(source), str(target)]
     return args + ['--', *inner]

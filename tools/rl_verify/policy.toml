@@ -31,7 +31,8 @@ fallback = ["local"]
 [providers.codex]
 adapter = "codex"
 vendor = "openai"
-# The model the spec names for the Plus plan (GPT-6.2 Sol); the pin is pending the operator.
+# Decision 14, answered A on 2027-01-01: GPT-6.2 Sol, the model the spec's figures rest on. A
+# run counts as this model only when Codex's own output names it (decision 15, answered A).
 model = "gpt-6.2-sol"
 model_family = "openai"
 # Empty until the ChatGPT Plus plan passes the AI provider evaluation procedure (the spec's
@@ -40,10 +41,11 @@ evaluation = ""
 # A Codex home used only by rl-verify, so its sign-in is kept apart from any other Codex
 # sign-in on the workstation; it must hold no plaintext auth.json.
 codex_home = "~/.local/share/rl-verify/codex"
-# Empty until the check of what the Codex read-only sandbox lets the model read is done and
-# recorded in the spec (the spec's Tasks), and the pending decision on how far those reads may
-# reach is answered: until then the codex adapter refuses to run. Set it to where the result is
-# recorded.
+# Decision 13, answered A on 2027-01-01: codex exec runs inside the bubblewrap confinement
+# (tools/rl_verify/confine.py). Empty until the confinement's check (RealCodexConfinement, run
+# with RL_VERIFY_REQUIRE_BWRAP=1 once the AppArmor profile of decision 18 is loaded) passes on
+# the workstation and is recorded in the spec: until then the codex adapter refuses to run. Set
+# it to where the result is recorded.
 read_reach_checked = ""
 timeout_seconds = 900
 

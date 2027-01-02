@@ -13,8 +13,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import rl_verify_helpers
-from rl_verify_helpers import (FIXTURES, SOURCE_PROMPTS, TOOLS, Recorder, make_repo,
-                               no_scan, write_policy)
+from rl_verify_helpers import (FIXTURES, SOURCE_PROMPTS, TOOLS, Recorder, fake_programs,
+                               make_repo, no_scan, write_policy)
 from rl_verify import cli, engine
 
 ANSWER = {'findings': [{'file': 'tools/x.py', 'start_line': 1, 'end_line': 1,
@@ -45,6 +45,7 @@ class RunCase(unittest.TestCase):
         self.folder = Path(self.tmp.name)
         self.out = self.folder / 'verify'
         self.ledger = Ledger()
+        self.environ = fake_programs(self.folder / 'bin', ENVIRON)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -61,7 +62,7 @@ class RunCase(unittest.TestCase):
                             output_dir=self.out, ledger=self.ledger,
                             pr_body=pr_body or (lambda clone, number: ''), scan=no_scan,
                             run_command=run or Recorder(fixture='codex-reviewed.jsonl'),
-                            transport=transport, environ=ENVIRON)
+                            transport=transport, environ=self.environ)
         document = json.loads(stdout.getvalue()) if stdout.getvalue() else None
         return code, document, stderr.getvalue()
 
@@ -186,7 +187,7 @@ class Runs(RunCase):
         with redirect_stdout(stdout):
             cli.main(args, policy_path=policy_path, prompts_dir=SOURCE_PROMPTS,
                      output_dir=self.out, ledger=None, scan=no_scan,
-                     transport=lambda *a: chat(), environ=ENVIRON)
+                     transport=lambda *a: chat(), environ=self.environ)
         second = json.loads(stdout.getvalue())
         self.assertEqual((first['adapter'], second['adapter']), ('codex', 'http'))
         self.assertEqual(second['outcome'], 'reviewed')
@@ -205,7 +206,7 @@ class Runs(RunCase):
             cli.main(['--base', base, '--head', head, '--clone', str(repo)],
                      policy_path=policy_path, prompts_dir=SOURCE_PROMPTS, output_dir=self.out,
                      ledger=None, scan=no_scan, transport=lambda *a: next(replies),
-                     environ=ENVIRON)
+                     environ=self.environ)
         document = json.loads(stdout.getvalue())
         self.assertEqual(document['outcome'], 'partial')
         self.assertEqual(document['coverage']['chunks_failed'], ['tools/z.py'])
@@ -284,7 +285,7 @@ class Runs(RunCase):
             cli.main(['--base', base, '--head', head, '--clone', str(repo), '--pr', '3'],
                      policy_path=policy_path, prompts_dir=SOURCE_PROMPTS, output_dir=self.out,
                      ledger=None, scan=scanned.append, pr_body=lambda c, n: 'the body',
-                     run_command=Recorder(fixture='codex-reviewed.jsonl'), environ=ENVIRON)
+                     run_command=Recorder(fixture='codex-reviewed.jsonl'), environ=self.environ)
         self.assertEqual(len(scanned), 2)
         self.assertEqual(scanned[1], 'the body')
 

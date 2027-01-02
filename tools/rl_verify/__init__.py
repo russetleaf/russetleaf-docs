@@ -19,8 +19,8 @@ The modules:
   - engine.py: one run, from the class to the document, with the fallback order, the
     `unconfirmed-model` rule, the local output and the ledger record's interface;
   - adapters/: `codex` and `http` (engine `direct`);
-  - confine.py: the bubblewrap confinement that sees only the clone (decision 11's design), used
-    by no adapter yet.
+  - confine.py: the bubblewrap confinement that sees only one folder, which the `codex` adapter
+    runs `codex exec` in (decisions 11 and 13, both answered A).
 """
 
 SCHEMA_ID = 'rl-verify/v1'

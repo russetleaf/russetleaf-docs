@@ -6,12 +6,13 @@ HTTP transport by a function, and `secret-tool` by the same recorder."""
 import json
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from rl_verify_helpers import FIXTURES, Recorder
+from rl_verify_helpers import FIXTURES, Recorder, fake_programs
 from rl_verify import adapters, confine, policy, prompt, schema
 from rl_verify.adapters import codex, http
 
@@ -28,10 +29,11 @@ def provider(adapter, model='gpt-6.2-sol', family='openai', **settings):
     return policy.Provider('p', adapter, 'vendor', model, family, 'record.md', settings)
 
 
-def request(prov, run=None, transport=None, parts=None, clone='/clone'):
+def request(prov, run=None, transport=None, parts=None, clone='/clone', environ=None):
     return adapters.Request(clone=clone, prompt=PROMPT, parts=parts or [], provider=prov,
                             answer_schema=str(schema.ANSWER_SCHEMA),
-                            run=run or Recorder(), transport=transport, environ=ENVIRON)
+                            run=run or Recorder(), transport=transport,
+                            environ=ENVIRON if environ is None else environ)
 
 
 class Shared(unittest.TestCase):
@@ -66,15 +68,30 @@ class Codex(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name) / 'codex-home'
         self.home.mkdir()
+        self.bin = Path(self.tmp.name) / 'bin'
+        self.environ = fake_programs(self.bin, ENVIRON)
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def request(self, prov, run=None, **kwargs):
+        kwargs.setdefault('environ', self.environ)
+        return request(prov, run, **kwargs)
 
     def call(self, fixture, returncode=0, **settings):
         run = Recorder(fixture=fixture, returncode=returncode)
         settings.setdefault('read_reach_checked', 'spec record')
         prov = provider('codex', codex_home=str(self.home), **settings)
-        return codex.call(request(prov, run)), run
+        return codex.call(self.request(prov, run)), run
+
+    def inner(self, argv):
+        """Return the command bubblewrap runs, after its `--`."""
+        return argv[argv.index('--') + 1:]
+
+    def binds(self, argv):
+        """Return the (source, target) pairs of every --ro-bind in bubblewrap's arguments."""
+        outer = argv[:argv.index('--')]
+        return [(outer[i + 1], outer[i + 2]) for i, arg in enumerate(outer) if arg == '--ro-bind']
 
     def test_reviewed_fixture(self):
         result, run = self.call('codex-reviewed.jsonl')
@@ -94,10 +111,13 @@ class Codex(unittest.TestCase):
 
     def test_the_command_and_its_environment(self):
         _, run = self.call('codex-reviewed.jsonl')
-        argv, kwargs = run.calls[0]
-        self.assertEqual(argv[:3], ['codex', 'exec', '--json'])
+        outer, kwargs = run.calls[0]
+        argv = self.inner(outer)
+        self.assertEqual(argv[:3], [codex.CODEX_INSIDE, 'exec', '--json'])
         for flag in ('--ephemeral', '--output-schema', '-m', '--skip-git-repo-check'):
             self.assertIn(flag, argv)
+        self.assertEqual(argv[argv.index('--output-schema') + 1], codex.SCHEMA_INSIDE)
+        self.assertEqual(argv[argv.index('-C') + 1], confine.WORKDIR)
         self.assertEqual(argv[argv.index('--sandbox') + 1], 'read-only')
         for setting in ('cli_auth_credentials_store="keyring"', 'project_doc_max_bytes=0',
                         'project_root_markers=[]'):
@@ -106,26 +126,69 @@ class Codex(unittest.TestCase):
         self.assertNotIn(PROMPT.content, ' '.join(argv))  # the prompt goes on stdin
         self.assertIn(PROMPT.content, kwargs['input'])
         env = kwargs['env']
-        self.assertEqual(env['CODEX_HOME'], str(self.home))
+        self.assertEqual(env['CODEX_HOME'], str(self.home.resolve()))
+        self.assertEqual(env['HOME'], confine.SANDBOX_HOME)
         for name in ('GH_TOKEN', 'GITHUB_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY'):
             self.assertNotIn(name, env)
+
+    def test_codex_runs_only_inside_the_confinement(self):
+        """Decision 13, A: bubblewrap with an empty working folder, a new empty home, and only
+        the binary, the schema, the Codex home and the bus socket mounted, each read-only."""
+        _, run = self.call('codex-reviewed.jsonl')
+        outer, _ = run.calls[0]
+        text = ' '.join(outer)
+        self.assertEqual(outer[0], str((self.bin / 'bwrap').resolve()))
+        for flag in ('--unshare-all', '--die-with-parent', '--new-session'):
+            self.assertIn(flag, outer)
+        self.assertIn('--tmpfs /home', text)
+        self.assertIn(f'--setenv HOME {confine.SANDBOX_HOME}', text)
+        self.assertNotIn('--bind ', text)  # nothing is mounted writable
+        home = str(self.home.resolve())
+        binds = self.binds(outer)
+        for pair in ((str((self.bin / 'codex').resolve()), codex.CODEX_INSIDE),
+                     (str(schema.ANSWER_SCHEMA.resolve()), codex.SCHEMA_INSIDE),
+                     (home, home), ('/run/user/1000/bus', '/run/user/1000/bus')):
+            self.assertIn(pair, binds)
+        workdir = [source for source, target in binds if target == confine.WORKDIR]
+        self.assertEqual(len(workdir), 1)
+        self.assertTrue(workdir[0].startswith(tempfile.gettempdir()))
+        self.assertNotIn(self.tmp.name + '/', workdir[0] + '/')  # not the clone or the home
+        allowed = {'/usr', '/etc', '/lib', '/lib64', '/bin', '/sbin', confine.WORKDIR,
+                   codex.CODEX_INSIDE, codex.SCHEMA_INSIDE, home, '/run/user/1000/bus'}
+        allowed.update(target for _, target in binds if target.startswith('/run/'))
+        self.assertEqual({target for _, target in binds} - allowed, set())
 
     def test_codex_runs_in_an_empty_folder_never_the_clone(self):
         seen = {}
 
         def run(argv, **kwargs):
-            workdir = Path(argv[argv.index('-C') + 1])
-            seen.update(workdir=workdir, cwd=kwargs['cwd'], home=kwargs['env']['HOME'],
-                        entries=list(workdir.iterdir()),
-                        home_entries=list(Path(kwargs['env']['HOME']).iterdir()))
+            workdir = Path(dict((t, s) for s, t in self.binds(argv))[confine.WORKDIR])
+            seen.update(workdir=workdir, cwd=kwargs['cwd'], entries=list(workdir.iterdir()))
             return Recorder(fixture='codex-reviewed.jsonl').answer
         prov = provider('codex', codex_home=str(self.home), read_reach_checked='x')
-        codex.call(request(prov, run, clone=self.tmp.name))
-        self.assertNotEqual(seen['workdir'], Path(self.tmp.name))
+        codex.call(self.request(prov, run, clone=self.tmp.name))
+        self.assertNotEqual(seen['workdir'], Path(self.tmp.name).resolve())
         self.assertEqual(str(seen['workdir']), seen['cwd'])
-        self.assertEqual((seen['entries'], seen['home_entries']), ([], []))
-        self.assertNotEqual(seen['home'], ENVIRON['HOME'])
+        self.assertEqual(seen['entries'], [])
         self.assertFalse(seen['workdir'].exists())  # removed after the run
+
+    def test_no_bubblewrap_refuses_the_run(self):
+        (self.bin / 'bwrap').unlink()
+        with self.assertRaisesRegex(adapters.AdapterError, 'bwrap is not on the PATH'):
+            self.call('codex-reviewed.jsonl')
+
+    def test_no_codex_binary_refuses_the_run(self):
+        (self.bin / 'codex').unlink()
+        with self.assertRaisesRegex(adapters.AdapterError, 'codex is not on the PATH'):
+            self.call('codex-reviewed.jsonl')
+
+    def test_a_bus_without_a_socket_path_refuses_the_run(self):
+        for address in ('', 'unix:abstract=/tmp/dbus-x', 'tcp:host=localhost,port=1'):
+            self.environ['DBUS_SESSION_BUS_ADDRESS'] = address
+            with self.assertRaisesRegex(adapters.AdapterError, 'no unix socket path'):
+                self.call('codex-reviewed.jsonl')
+        self.environ['DBUS_SESSION_BUS_ADDRESS'] = 'unix:guid=1,path=/run/user/7/bus;tcp:x'
+        self.assertEqual(codex.bus_socket(self.environ), '/run/user/7/bus')
 
     def test_refused_until_the_read_reach_check_is_recorded(self):
         with self.assertRaisesRegex(adapters.AdapterError, 'read_reach_checked'):
@@ -160,8 +223,8 @@ class Codex(unittest.TestCase):
 
     def test_no_json_events(self):
         run = Recorder(stdout='plain text\n')
-        result = codex.call(request(provider('codex', codex_home=str(self.home),
-                                             read_reach_checked='x'), run))
+        result = codex.call(self.request(provider('codex', codex_home=str(self.home),
+                                                  read_reach_checked='x'), run))
         self.assertIn('no JSON events', result.error)
 
     def test_plaintext_sign_in_refuses(self):
@@ -171,10 +234,10 @@ class Codex(unittest.TestCase):
 
     def test_missing_home_refuses(self):
         with self.assertRaisesRegex(adapters.AdapterError, 'does not exist'):
-            codex.call(request(provider('codex', codex_home=str(self.home / 'none'),
-                                        read_reach_checked='x')))
+            codex.call(self.request(provider('codex', codex_home=str(self.home / 'none'),
+                                             read_reach_checked='x')))
         with self.assertRaisesRegex(adapters.AdapterError, 'codex_home'):
-            codex.call(request(provider('codex')))
+            codex.call(self.request(provider('codex')))
 
     def test_an_api_key_goes_in_the_child_environment_only(self):
         answers = iter([Recorder(stdout='sk-test\n').answer,
@@ -186,7 +249,7 @@ class Codex(unittest.TestCase):
             return next(answers)
         prov = provider('codex', codex_home=str(self.home), read_reach_checked='x',
                         key_attributes=['service', 'rl-verify'])
-        codex.call(request(prov, run))
+        codex.call(self.request(prov, run))
         argv, kwargs = calls[1]
         self.assertEqual(kwargs['env']['CODEX_API_KEY'], 'sk-test')
         self.assertNotIn('sk-test', ' '.join(argv))
@@ -310,6 +373,18 @@ class Confinement(unittest.TestCase):
         self.assertNotIn('--bind ', text)  # nothing is mounted writable
         self.assertEqual(argv[-2:], ['--', '/bin/true'])
 
+    def test_the_resolver_folder_is_mounted_only_below_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = Path(tmp) / 'plain'
+            plain.write_text('nameserver 127.0.0.53\n')
+            self.assertEqual(confine.resolver_mounts(plain), [])
+            elsewhere = Path(tmp) / 'elsewhere'
+            elsewhere.symlink_to(plain)
+            self.assertEqual(confine.resolver_mounts(elsewhere), [])
+            whole_run = Path(tmp) / 'whole-run'
+            whole_run.symlink_to('/run/resolv.conf')
+            self.assertEqual(confine.resolver_mounts(whole_run), [])
+
     def test_no_kiro_adapter_is_built(self):
         with self.assertRaises(KeyError):
             adapters.get('kiro')
@@ -358,6 +433,60 @@ class RealConfinement(unittest.TestCase):
             write = self.run_inside(clone, ['/bin/sh', '-c', 'echo x > inside.txt'])
             self.assertNotEqual(write.returncode, 0)
             self.assertEqual((clone / 'inside.txt').read_text(), 'inside\n')
+
+
+@unittest.skipUnless(REQUIRE_BWRAP or bubblewrap_works(),
+                     'bubblewrap cannot start user namespaces here (set '
+                     'RL_VERIFY_REQUIRE_BWRAP=1 to fail instead)')
+class RealCodexConfinement(unittest.TestCase):
+    """Decision 13, A: the codex adapter's own bubblewrap command, run for real with a stand-in
+    for the Codex binary. Inside, a read of a file outside the empty folder fails, the home is
+    empty, the Codex home is readable but not writable, and the bus socket is there. The spec's
+    read-reach check is this test passing on the workstation with RL_VERIFY_REQUIRE_BWRAP=1."""
+
+    def test_only_the_empty_folder_and_the_mounts_are_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            outside = tmp / 'outside.txt'
+            outside.write_text('outside\n')
+            home = tmp / 'codex-home'
+            home.mkdir()
+            (home / 'config.toml').write_text('x = 1\n')
+            bus = tmp / 'bus'
+            listener = socket.socket(socket.AF_UNIX)
+            self.addCleanup(listener.close)
+            listener.bind(str(bus))
+            environ = fake_programs(tmp / 'bin', ENVIRON, names=('codex',))
+            environ.update(PATH=f'{environ["PATH"]}:/usr/bin:/bin',
+                           DBUS_SESSION_BUS_ADDRESS=f'unix:path={bus}')
+            (tmp / 'bin' / 'codex').write_text('\n'.join([
+                '#!/bin/sh',
+                f"cat '{outside}' && echo READ-OUTSIDE",
+                f"cat '{Path(__file__).resolve()}' >/dev/null 2>&1 && echo READ-TESTS",
+                'printf "home: %s\\n" "$(ls -A "$HOME")"',
+                'printf "work: %s\\n" "$(ls -A /work)"',
+                'cat "$CODEX_HOME/config.toml"',
+                'touch "$CODEX_HOME/new" 2>/dev/null && echo WROTE-HOME',
+                f"test -S '{bus}' && echo BUS", '']))
+            workdir = tmp / 'work'
+            workdir.mkdir()
+            prov = provider('codex', codex_home=str(home))
+            argv = codex.confined(request(prov, environ=environ), workdir, home.resolve(),
+                                  environ)
+            env = adapters.child_env(environ, {'CODEX_HOME': str(home.resolve()),
+                                               'HOME': confine.SANDBOX_HOME})
+            result = subprocess.run(argv, capture_output=True, text=True, env=env,
+                                    stdin=subprocess.DEVNULL, timeout=30, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = result.stdout.splitlines()
+            self.assertNotIn('READ-OUTSIDE', lines)
+            self.assertNotIn('READ-TESTS', lines)
+            self.assertNotIn('WROTE-HOME', lines)
+            self.assertIn('home: ', lines)
+            self.assertIn('work: ', lines)
+            self.assertIn('x = 1', lines)
+            self.assertIn('BUS', lines)
+            self.assertFalse((home / 'new').exists())
 
 
 if __name__ == '__main__':
