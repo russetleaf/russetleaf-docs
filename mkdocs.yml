@@ -204,6 +204,7 @@ nav:
           - "1067 Talos Secure Boot with images signed by Sidero Labs": phase-1-russetleaf-dev/adr/1067-talos-secure-boot-keys.md
           - "1068 Agent instruction layers and size budget": phase-1-russetleaf-dev/adr/1068-agent-instruction-layers.md
           - "1071 A second verifier of a different model family, as evidence only": phase-1-russetleaf-dev/adr/1071-second-verifier-rl-verify.md
+          - "1072 Project budgets: an operating budget and a development budget": phase-1-russetleaf-dev/adr/1072-project-budgets.md
   - "Phase 2: AI and MLOps":
       - Design: phase-2-ai-mlops/design.md
       - Plan: phase-2-ai-mlops/plan.md

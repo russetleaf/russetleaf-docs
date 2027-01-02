@@ -21,6 +21,11 @@ import claude_open_items_hook as hook  # noqa: E402
 NO_CLONES = tempfile.mkdtemp()
 hook.CLONE_ROOT = NO_CLONES
 
+# The budget review's due state depends on the date; the other tests run as if none were due,
+# and BudgetReviewTest restores the real check with fixed dates.
+REAL_BUDGET_REVIEW_DUE = hook.budget_review_due
+hook.budget_review_due = lambda now: None
+
 HOOK = Path(__file__).resolve().parents[1] / 'claude_open_items_hook.py'
 FULL = '- Full list: `~/.local/state/russetleaf/open-items.md`'
 PACE = '- Pace: five-hour 50% at 60% elapsed, seven-day 40% at 50% elapsed; none started.\n'
@@ -2275,3 +2280,92 @@ class CronNextTest(unittest.TestCase):
         for cron in ('', 'x', '* * * *', '60 * * * *', '0 24 * * *', '0 12 * JAN *', '*/0 * * * *',
                      '0 12 31 2 *', None):
             self.assertIsNone(hook.cron_next(cron, NOW), cron)
+
+
+class BudgetReviewTest(unittest.TestCase):
+    """The monthly budget review is the first open item from the month's first working day until
+    it is recorded as done (the operator's rule, decision log, 2027-01-01)."""
+
+    ZONE = __import__('first_working_day').ZONE  # New York
+
+    def setUp(self):
+        self.patch = mock.patch.object(hook, 'budget_review_due', REAL_BUDGET_REVIEW_DUE)
+        self.patch.start()
+        self.state = os.path.join(STATE_HOME, 'russetleaf')
+        os.makedirs(self.state, exist_ok=True)
+        for name in ('budget-review-done', 'open-items.md'):
+            path = os.path.join(self.state, name)
+            if os.path.exists(path):
+                os.remove(path)
+
+    def tearDown(self):
+        self.patch.stop()
+        for name in ('budget-review-done', 'open-items.md'):
+            path = os.path.join(self.state, name)
+            if os.path.exists(path):
+                os.remove(path)
+
+    def at(self, month, day):
+        from datetime import datetime
+        return datetime(2027, month, day, 9, tzinfo=self.ZONE).timestamp()
+
+    def section(self, items):
+        return ('Done.\n\n## Open items\n\n' + items +
+                '\n- Independent background work: 10 running\n' + PACE + FULL + '\n\nReply: **next**')
+
+    def write(self, name, text):
+        with open(os.path.join(self.state, name), 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    def test_not_due_before_the_first_working_day(self):
+        reply = self.section('1. Decision 5.6 decision 6.')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 2)))
+
+    def test_due_and_not_first_is_sent_back(self):
+        reply = self.section('1. Decision 5.6 decision 6.\n2. Monthly budget review (January 2027)')
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Monthly budget review (January 2027)', result['reason'])
+        self.assertIn("reply's Open items", result['reason'])
+
+    def test_due_and_first_passes(self):
+        reply = self.section('1. Monthly budget review (January 2027): the two budgets.\n2. Decision 5.6.')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 4)))
+
+    def test_other_wording_is_sent_back(self):
+        reply = self.section('1. Budget review for January 2027')
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('recorded done only when the operator says so', result['reason'])
+        self.assertNotIn('--record-done', result['reason'])
+
+    def test_wrong_month_is_sent_back(self):
+        reply = self.section('1. Monthly budget review (December 2026)')
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 5))
+        self.assertEqual(result['decision'], 'block')
+
+    def test_recorded_month_ends_the_rule(self):
+        self.write('budget-review-done', '2027-01\n')
+        reply = self.section('1. Decision 5.6 decision 6.')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 20)))
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(2, 1))
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('February 2027', result['reason'])
+
+    def test_open_items_file_must_list_it_first(self):
+        self.write('open-items.md', '# Open items\n\n## Decisions\n\n1. Decision 5.6 decision 6.\n'
+                                    '2. Monthly budget review (January 2027)\n\n## Open items\n')
+        reply = self.section('1. Monthly budget review (January 2027)')
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('open-items.md', result['reason'])
+        self.write('open-items.md', '# Open items\n\n## Decisions\n\n1. Monthly budget review (January '
+                                    '2027)\n2. Decision 5.6 decision 6.\n')
+        self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 4)))
+
+    def test_agent_only_turn_is_not_asked(self):
+        self.assertEqual(hook.budget_problems(self.section('1. None'), self.at(1, 2), None), [])
+
+    def test_missing_module_fails_open(self):
+        with mock.patch.object(hook, 'first_working_day', None):
+            self.assertIsNone(hook.budget_review_due(self.at(1, 4)))

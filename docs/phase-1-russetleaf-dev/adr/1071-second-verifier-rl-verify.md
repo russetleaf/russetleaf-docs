@@ -45,7 +45,7 @@ The operator's answers of 2027-01-01 to the spec's decisions 1 to 12:
 
 ## Consequences
 
-- A second family reads the changes the tiers select, at a flat $20 a month while the pilot runs on the Plus plan, inside the AI provider evaluation's $40 monthly ceiling for AI suppliers; how the $20 sits under the project's $85 ceiling across all suppliers is pending the operator (the spec's decision 16).
+- A second family reads the changes the tiers select, at a flat $20 a month while the pilot runs on the Plus plan, inside the AI provider evaluation's $40 monthly ceiling for AI suppliers; the $20 is in the development budget during the build and the operating budget after it ([ADR 1072](1072-project-budgets.md)).
 - Changing provider is one line of the installed policy, a production change of `tools/rl_verify/policy.toml` the operator approves, and the setup script's rerun.
 - Nothing waits on OpenAI: a paused plan or an outage skips reviews, flagged and rerun first, and the Claude agents and the operator review as before.
 - New work and risk: a long-lived ChatGPT sign-in in the keyring, reachable by any program running as the operator's Unix user (risk R47, [threat model](../../security/threat-model.md) B7); a prompt injection in a public pull request that steers the model, whose read reach is the spec's pending decision 13; an exception in [ADR 1053](1053-open-source-tools-by-default.md) for the hosted plan and models; and the project's own code to keep, in `tools/rl_verify/` with its tests.
