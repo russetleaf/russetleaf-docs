@@ -270,30 +270,37 @@ Every step is done in the Admin console, `https://admin.google.com`, signed in a
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    sub='russetleaf-dex-groups@russetleaf.dev'
-    n='Google Workspace russetleaf - rl-onprem-dex service account key'
-    b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
-    bw sync >/dev/null
-    key="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | if length == 1 then .[0].notes else error("expected exactly one item named " + $n) end')"
-    now="$(date +%s)"
-    header="$(jq -cn --arg kid "$(jq -r .private_key_id <<<"${key}")" '{alg: "RS256", typ: "JWT", kid: $kid}' | b64url)"
-    claims="$(jq -cn --arg iss "$(jq -r .client_email <<<"${key}")" --arg sub "${sub}" --argjson iat "${now}" \
-      '{iss: $iss, sub: $sub, scope: "https://www.googleapis.com/auth/admin.directory.group.readonly", aud: "https://oauth2.googleapis.com/token", iat: $iat, exp: ($iat + 300)}' | b64url)"
-    sig="$(printf '%s.%s' "${header}" "${claims}" | openssl dgst -sha256 -sign <(jq -r .private_key <<<"${key}") | b64url)"
-    resp="$(curl -s https://oauth2.googleapis.com/token --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer' --data-urlencode "assertion=${header}.${claims}.${sig}")"
-    token="$(jq -r '.access_token // empty' <<<"${resp}")"
-    if [ -n "${token}" ]; then echo "Token issued for ${sub}"; else echo "Token refused for ${sub}: $(jq -r '"\(.error): \(.error_description)"' <<<"${resp}")"; fi
-    [ -n "${token}" ] && curl -s -G -H @<(printf 'Authorization: Bearer %s\n' "${token}") --data-urlencode "userKey=${member}" --data-urlencode 'maxResults=200' 'https://admin.googleapis.com/admin/directory/v1/groups' \
-      | jq -r --arg m "${member}" 'if .error then "Groups refused: \(.error.code) \(.error.message)" else "Groups of \($m): \(.groups // [] | map(.email) | join(", "))" end'
+    if [ -z "${member:-}" ]; then
+      echo "Daily account not set: run the read block first, then this block again"
+    else
+      sub='russetleaf-dex-groups@russetleaf.dev'
+      n='Google Workspace russetleaf - rl-onprem-dex service account key'
+      b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+      bw sync >/dev/null
+      key="$(bw list items --search "${n}" | jq -r --arg n "${n}" '[.[] | select(.name == $n)] | if length == 1 then .[0].notes else error("expected exactly one item named " + $n) end')"
+      now="$(date +%s)"
+      header="$(jq -cn --arg kid "$(jq -r .private_key_id <<<"${key}")" '{alg: "RS256", typ: "JWT", kid: $kid}' | b64url)"
+      claims="$(jq -cn --arg iss "$(jq -r .client_email <<<"${key}")" --arg sub "${sub}" --argjson iat "${now}" \
+        '{iss: $iss, sub: $sub, scope: "https://www.googleapis.com/auth/admin.directory.group.readonly", aud: "https://oauth2.googleapis.com/token", iat: $iat, exp: ($iat + 300)}' | b64url)"
+      sig="$(printf '%s.%s' "${header}" "${claims}" | openssl dgst -sha256 -sign <(jq -r .private_key <<<"${key}") | b64url)"
+      resp="$(curl -s https://oauth2.googleapis.com/token --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer' --data-urlencode "assertion=${header}.${claims}.${sig}")"
+      token="$(jq -r '.access_token // empty' <<<"${resp}")"
+      if [ -n "${token}" ]; then echo "Token issued for ${sub}"; else echo "Token refused for ${sub}: $(jq -r '"\(.error): \(.error_description)"' <<<"${resp}")"; fi
+      [ -n "${token}" ] && curl -s -G -H @<(printf 'Authorization: Bearer %s\n' "${token}") --data-urlencode "userKey=${member}" --data-urlencode 'maxResults=200' 'https://admin.googleapis.com/admin/directory/v1/groups' \
+        | jq -r --arg m "${member}" 'if .error then "Groups refused: \(.error.code) \(.error.message)" else "Groups of \($m): \(.groups // [] | map(.email) | join(", "))" end'
+    fi
     unset sub n key now header claims sig resp token member
     ```
+
+    The block clears `member` at its end, so every rerun of it, below, in step 12 and in Part 8, starts with the `read` block above.
 
     **Expected:** `Token issued for russetleaf-dex-groups@russetleaf.dev`, then `Groups of <name>@russetleaf.dev:` followed by a list that includes `russetleaf-operator@russetleaf.dev` and no other role group of Part 6, with any mail group of the [Google Workspace setup guide](google-workspace.md#part-4-groups), Part 4 (plan step 0.1), that the daily account is a member of. This is also the **works** check of the item `Google Workspace russetleaf - rl-onprem-dex service account key` (Part 3, steps 8 and 9). The free route has passed: record the result in the step 4.7 spec, and leave the user on Cloud Identity Free.
 
     If the output differs:
-    - `Token refused ... unauthorized_client`: the delegation (Part 4) has not taken effect yet, or its client ID or scope differs; check Part 4 and run the block again after some hours, within the 24 hours Google gives.
-    - `Token refused` with another error, or `Groups refused: 403`: run the same block once with `sub='<name>-admin@russetleaf.dev'` (the super administrator, licensed; a read-only call through the same single scope) as a control. If the control lists the groups while `russetleaf-dex-groups` is refused, the cause is the user, not the key or the delegation: check step 8's role, then go to step 12. If the control is refused too, read its error first: the super administrator is enrolled in Advanced Protection, which can refuse access that Google's other controls allow, so a refused control may come from Advanced Protection rather than from the key or the delegation; when the error does not point to Advanced Protection, the cause is the key or the delegation: check Parts 3 and 4.
-12. **Only if step 11 shows the user cannot be impersonated without a Workspace license: assign Business Starter.** This needs a free Business Starter license on the subscription; if none is free, buy one first (**Menu → Billing → Subscriptions**, the Business Starter subscription, then the option to add licenses; at $7.00 a user a month on the Annual/Fixed-Term Plan, as decision 11 records (check the price the **Subscriptions** page shows before buying); the pages read do not give this click path, so follow the screen). Signed in as `<name>-admin@russetleaf.dev`: **Menu → Directory → Users**, open the account page of `russetleaf-dex-groups@russetleaf.dev`, scroll down and select **Licenses**, select any service to show the switches, and switch **Google Workspace Business Starter** on in the **Status** column; select **Save**. **Expected:** the user's **Licenses** shows **Google Workspace Business Starter** assigned. Google says "It can take up to 24 hours for Google services to be available to the new user"; run step 11's block again. **Expected:** as step 11. Record in the step 4.7 spec and the decision log that the free route failed, with the error step 11 showed, and add the license to the [supplier register](../../security/suppliers.md)'s Google Workspace row.
+    - `Daily account not set: run the read block first, then this block again`: `member` is empty, because the `read` block was skipped or Enter was pressed with no address; run the `read` block, type the daily account's address, and run the main block again.
+    - `Token refused ... unauthorized_client`: the delegation (Part 4) has not taken effect yet, or its client ID or scope differs; check Part 4, and after some hours, within the 24 hours Google gives, run the `read` block and then the main block again.
+    - `Token refused` with another error, or `Groups refused: 403`: run the `read` block, then the main block once with `sub='<name>-admin@russetleaf.dev'` (the super administrator, licensed; a read-only call through the same single scope) as a control. If the control lists the groups while `russetleaf-dex-groups` is refused, the cause is the user, not the key or the delegation: check step 8's role, then go to step 12. If the control is refused too, read its error first: the super administrator is enrolled in Advanced Protection, which can refuse access that Google's other controls allow, so a refused control may come from Advanced Protection rather than from the key or the delegation; when the error does not point to Advanced Protection, the cause is the key or the delegation: check Parts 3 and 4.
+12. **Only if step 11 shows the user cannot be impersonated without a Workspace license: assign Business Starter.** This needs a free Business Starter license on the subscription; if none is free, buy one first (**Menu → Billing → Subscriptions**, the Business Starter subscription, then the option to add licenses; at $7.00 a user a month on the Annual/Fixed-Term Plan, as decision 11 records (check the price the **Subscriptions** page shows before buying); the pages read do not give this click path, so follow the screen). Signed in as `<name>-admin@russetleaf.dev`: **Menu → Directory → Users**, open the account page of `russetleaf-dex-groups@russetleaf.dev`, scroll down and select **Licenses**, select any service to show the switches, and switch **Google Workspace Business Starter** on in the **Status** column; select **Save**. **Expected:** the user's **Licenses** shows **Google Workspace Business Starter** assigned. Google says "It can take up to 24 hours for Google services to be available to the new user"; run step 11's `read` block, then its main block, again. **Expected:** as step 11. Record in the step 4.7 spec and the decision log that the free route failed, with the error step 11 showed, and add the license to the [supplier register](../../security/suppliers.md)'s Google Workspace row.
 
 ## Part 8: After Dex runs (the works checks)
 
@@ -314,7 +321,7 @@ Once OpenTofu has written the Secrets Manager entries (`envs/onprem` README, Par
     kubectl oidc-login setup --oidc-issuer-url=https://login.russetleaf.dev --oidc-client-id=kubernetes --oidc-extra-scope=email,groups,offline_access
     ```
 
-    A browser opens on `login.russetleaf.dev`: Cloudflare Access asks for its one-time PIN (sent to the operator's address), then Google asks to sign in; sign in as the daily account `<name>@russetleaf.dev`, with its password from `Google Workspace russetleaf - operator login` and a YubiKey touch. **Expected:** the terminal prints `You got the token with the following claims:`, then the ID token's claims, with `"email": "<name>@russetleaf.dev"`, `"email_verified": true` and `"groups": ["russetleaf-operator@russetleaf.dev"]`. The Google sign-in shows the OAuth client works; the groups show the service account key and the delegation work. A Dex page saying the user is not in any of the required groups, while the daily account is in `russetleaf-operator`, means the delegation has not taken effect yet, or Part 7's user cannot read groups: run Part 7's step 11 again.
+    A browser opens on `login.russetleaf.dev`: Cloudflare Access asks for its one-time PIN (sent to the operator's address), then Google asks to sign in; sign in as the daily account `<name>@russetleaf.dev`, with its password from `Google Workspace russetleaf - operator login` and a YubiKey touch. **Expected:** the terminal prints `You got the token with the following claims:`, then the ID token's claims, with `"email": "<name>@russetleaf.dev"`, `"email_verified": true` and `"groups": ["russetleaf-operator@russetleaf.dev"]`. The Google sign-in shows the OAuth client works; the groups show the service account key and the delegation work. A Dex page saying the user is not in any of the required groups, while the daily account is in `russetleaf-operator`, means the delegation has not taken effect yet, or Part 7's user cannot read groups: run Part 7's step 11 again, its `read` block first, then its main block.
 3. **The organization Security is organization 2:** join `russetleaf-platform-admin` as in Part 6, sign in to `https://monitoring.russetleaf.dev` (Google sign-in through Dex), and open `https://monitoring.russetleaf.dev/api/orgs/2`. **Expected:** JSON with `"id":2` and `"name":"Security"`. Then leave the group again.
 4. **Whether Access logs the public paths:** run `curl -s -o /dev/null -w '%{http_code}\n' https://login.russetleaf.dev/.well-known/openid-configuration`, which prints `200`, then in the Cloudflare dashboard, **Zero Trust → Insights → Logs**, then **Access authentication logs**, filtered by the application `login.russetleaf.dev`. Record in the step 4.7 spec whether the request appears.
 
