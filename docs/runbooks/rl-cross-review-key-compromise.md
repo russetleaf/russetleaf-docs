@@ -26,7 +26,7 @@ The account is set up by the [`rl-cross-review` setup guide](../phase-1-russetle
 | The Codex sign-in's tokens (from the keyring, or an `auth.json`) | Codex runs on the account's allowance, so `rl-cross-review`'s reviews pause early; the account's Codex history | SEV3 |
 | The web sign-in (the password and a security key, or a signed-in browser session) | The above, and the account's settings: the training setting, passkeys, the plan and purchases of credits on the saved card | SEV2 |
 
-The severities are those of the planned incident response runbook (`docs/runbooks/incident-response.md` in `russetleaf-gitops`). `rl-cross-review` gates nothing, so no merge waits while this runbook is followed; changes are reviewed meanwhile by the Claude `verifier` and `reviewer` agents and the operator.
+The severities are those of the planned incident response runbook (`docs/runbooks/incident-response.md` in `russetleaf-gitops`). `rl-cross-review` gates nothing, so no merge waits while this runbook is followed; changes are reviewed meanwhile by the Claude `rl-agent-verifier` and `rl-agent-reviewer` agents and the operator.
 
 ## Checks
 
