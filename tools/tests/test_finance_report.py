@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import finance_report as fr  # noqa: E402
@@ -115,11 +116,12 @@ class PublishedContentTest(TempOutsideRepoTest):
         self.assertIn('| 2027-01 | $55 of $85 | $220 of $240 | $0 | $129 |', self.page)
         self.assertIn('## The current month: January 2027', self.page)
 
-    def test_forecast_to_the_build_and_after(self):
+    def test_forecast_to_the_horizon_and_after(self):
         self.assertIn('| Each month, February 2027 to April 2027 | $55 of $85 | $220 of $240 | $275 |', self.page)
-        self.assertIn('| The rest of the build, 3 months | $164 | $660 | $824 |', self.page)
-        # After the build: operating $54.50 + $40 = $94.50, rounded to $95, against $130.
-        self.assertIn('| Each month after the build | $95 of $130 | Closed | $95 |', self.page)
+        self.assertIn("| To the roadmap's forecast end of the build, 3 months | $164 | $660 | $824 |", self.page)
+        # After the close: operating $54.50 + $40 = $94.50, rounded to $95, against $130.
+        self.assertIn('| Each month after the development budget closes | $95 of $130 | Closed | $95 |', self.page)
+        self.assertIn("April 2027 is the roadmap's forecast of the build's end", self.page)
 
 
 class CeilingFlagTest(TempOutsideRepoTest):
@@ -134,11 +136,82 @@ class CeilingFlagTest(TempOutsideRepoTest):
         _, page, _, _ = generate(ledger, month='2027-02')
         self.assertNotIn('over the ceiling', page)
 
-    def test_after_the_build_the_operating_ceiling_is_130(self):
-        self.assertEqual(fr.ceiling('operating', (2027, 5)), Decimal(130))
-        self.assertIsNone(fr.ceiling('development', (2027, 5)))
-        self.assertEqual(fr.ceiling('operating', (2027, 4)), Decimal(85))
+    def test_no_fixed_end_date_the_build_ceilings_hold_until_a_recorded_close(self):
+        # ADR 1072 decision 5 (A): the development budget closes by a recorded decision, not a date.
+        self.assertIsNone(fr.BUILD_CLOSED)
+        self.assertEqual(fr.ceiling('operating', (2027, 9)), Decimal(85))
+        self.assertEqual(fr.ceiling('development', (2027, 9)), Decimal(240))
         self.assertIsNone(fr.ceiling('operating', (2026, 12)))
+
+    def test_after_a_recorded_close_the_operating_ceiling_is_130(self):
+        closed = (2027, 6)
+        self.assertEqual(fr.ceiling('operating', (2027, 5), closed), Decimal(85))
+        self.assertEqual(fr.ceiling('development', (2027, 5), closed), Decimal(240))
+        self.assertEqual(fr.ceiling('operating', (2027, 6), closed), Decimal(130))
+        self.assertIsNone(fr.ceiling('development', (2027, 6), closed))
+
+    def test_a_month_past_the_horizon_keeps_the_build_ceilings(self):
+        ledger = HEADER + '2027-06-03,Example Cloud,Plan,recurring,operating,90\n'
+        code, page, _, _ = generate(ledger, month='2027-06')
+        self.assertEqual(code, 0)
+        self.assertIn('| 2027-06 | $90 of $85, **over the ceiling** |', page)
+        self.assertIn('| Each month until the development budget is closed | $90 of $85, **over the ceiling** |', page)
+        self.assertNotIn('February 2027 to', page)
+
+
+class YearlyRateTest(unittest.TestCase):
+    def rows(self, *specs):
+        return [fr.parse_row(dict(zip(fr.COLUMNS, spec))) for spec in specs]
+
+    def test_every_yearly_row_of_the_last_12_months_counts(self):
+        rows = self.rows(('2026-03-01', 'Example Domains', 'First domain', 'yearly', 'operating', '24'),
+                         ('2026-09-01', 'Example Domains', 'Second domain', 'yearly', 'operating', '12'),
+                         ('2027-01-05', 'Example Cloud', 'Plan', 'recurring', 'operating', '10'))
+        rate = fr.run_rate(rows)
+        self.assertEqual(rate[('Example Domains', 'operating')], Decimal(3))
+
+    def test_a_yearly_row_older_than_12_months_drops_out(self):
+        rows = self.rows(('2025-12-01', 'Example Domains', 'Old domain', 'yearly', 'operating', '24'),
+                         ('2027-01-05', 'Example Cloud', 'Plan', 'recurring', 'operating', '10'))
+        self.assertNotIn(('Example Domains', 'operating'), fr.run_rate(rows))
+
+    def test_a_yearly_row_at_the_start_of_the_window_counts(self):
+        rows = self.rows(('2026-02-01', 'Example Domains', 'Domain', 'yearly', 'operating', '24'),
+                         ('2027-01-05', 'Example Cloud', 'Plan', 'recurring', 'operating', '10'))
+        self.assertEqual(fr.run_rate(rows)[('Example Domains', 'operating')], Decimal(2))
+
+
+class PageCheckTest(TempOutsideRepoTest):
+    """main() checks the rendered page and writes nothing that option B does not publish."""
+
+    def check_refused(self, supplier):
+        ledger = HEADER + f'2027-01-04,{supplier},Plan,recurring,operating,10\n'
+        code, page, _, err = generate(ledger)
+        self.assertEqual(code, 1, err)
+        self.assertIsNone(page)
+        self.assertIn('refused', err)
+
+    def test_supplier_with_an_iso_date_is_refused(self):
+        self.check_refused('Example 2026-01-05')
+
+    def test_supplier_with_a_us_date_is_refused(self):
+        self.check_refused('Example 24/7')
+
+    def test_supplier_with_a_month_and_day_is_refused(self):
+        self.check_refused('Example March 3')
+
+    def test_supplier_with_a_decimal_is_refused(self):
+        self.check_refused('Example 2.5')
+
+    def test_supplier_with_plain_digits_is_published(self):
+        code, page, _, _ = generate(HEADER + '2027-01-04,Example 365,Plan,recurring,operating,10\n')
+        self.assertEqual(code, 0)
+        self.assertIn('Example 365', page)
+
+    def test_the_program_uses_the_same_checks_as_this_test(self):
+        self.assertIsNone(fr.unpublishable(generate(SYNTHETIC)[1]))
+        self.assertEqual(fr.unpublishable('paid 2027-01-04'), '2027-01-04')
+        self.assertEqual(fr.unpublishable('$129.38'), '9.3')
 
 
 class EmptyLedgerTest(TempOutsideRepoTest):
@@ -185,6 +258,26 @@ class RefusalTest(unittest.TestCase):
     def test_this_repository_is_found(self):
         self.assertIsNotNone(fr.repository_of(Path(__file__)))
 
+    def test_refuses_when_git_rev_parse_finds_a_repository(self):
+        # A repository Git reaches without a .git above the path: rev-parse alone finds it.
+        found = mock.Mock(returncode=0, stdout='/elsewhere/repo\n')
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(fr.subprocess, 'run', return_value=found) as run:
+            self.assertEqual(fr.repository_of(Path(folder) / 'ledger.csv'), Path('/elsewhere/repo'))
+            command = run.call_args.args[0]
+            self.assertEqual(command[:3], ['git', '-C', str(Path(folder).resolve())])
+            self.assertNotIn('GIT_DIR', run.call_args.kwargs['env'])
+
+    def test_no_git_installed_falls_back_to_the_walk(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(fr.subprocess, 'run', side_effect=FileNotFoundError):
+            self.assertIsNone(fr.repository_of(Path(folder) / 'ledger.csv'))
+
+    def test_a_folder_outside_any_repository_is_not_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            if fr.repository_of(tempfile.gettempdir()) is None:
+                self.assertIsNone(fr.repository_of(Path(folder) / 'ledger.csv'))
+
 
 class InvalidLedgerTest(TempOutsideRepoTest):
     def check_invalid(self, row, message):
@@ -196,6 +289,10 @@ class InvalidLedgerTest(TempOutsideRepoTest):
 
     def test_bad_date(self):
         self.check_invalid('01/04/2027,Example,Plan,recurring,operating,10', 'date')
+
+    def test_compact_iso_date_is_refused(self):
+        # date.fromisoformat() takes 20270104 on Python 3.11 and later; the ledger does not.
+        self.check_invalid('20270104,Example,Plan,recurring,operating,10', 'date')
 
     def test_bad_kind(self):
         self.check_invalid('2027-01-04,Example,Plan,monthly,operating,10', 'kind')
