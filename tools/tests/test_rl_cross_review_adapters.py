@@ -8,7 +8,6 @@ import os
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -16,7 +15,7 @@ from pathlib import Path
 
 from rl_cross_review_helpers import (FIXTURES, KEY_ATTRIBUTES, TEST_KEY, Recorder,
                                      codex_installed_at, fake_programs)
-from rl_cross_review import adapters, busproxy, confine, policy, prompt, schema
+from rl_cross_review import adapters, confine, policy, prompt, schema
 from rl_cross_review.adapters import codex, http
 
 ENVIRON = {'PATH': '/usr/bin', 'HOME': '/home/test', 'GH_TOKEN': 'gh-secret',
@@ -41,12 +40,11 @@ def keyed(run):
     return wrapped
 
 
-def request(prov, run=None, transport=None, parts=None, clone='/clone', environ=None,
-            popen=subprocess.Popen):
+def request(prov, run=None, transport=None, parts=None, clone='/clone', environ=None):
     return adapters.Request(clone=clone, prompt=PROMPT, parts=parts or [], provider=prov,
                             answer_schema=str(schema.ANSWER_SCHEMA),
                             run=run or Recorder(), transport=transport,
-                            environ=ENVIRON if environ is None else environ, popen=popen)
+                            environ=ENVIRON if environ is None else environ)
 
 
 class Shared(unittest.TestCase):
@@ -75,17 +73,6 @@ class Shared(unittest.TestCase):
             adapters.read_key({'key_attributes': ['service']}, run)
         with self.assertRaises(adapters.AdapterError):
             adapters.read_key({'key_attributes': ['a', 'b']}, Recorder(key=None))
-
-
-class ProxyRecorder:
-    """subprocess.Popen, keeping each process it starts so a test can check it was stopped."""
-    def __init__(self):
-        self.started = []
-
-    def __call__(self, *args, **kwargs):
-        process = subprocess.Popen(*args, **kwargs)
-        self.started.append(process)
-        return process
 
 
 class Codex(unittest.TestCase):
@@ -165,7 +152,7 @@ class Codex(unittest.TestCase):
 
     def test_codex_runs_only_inside_the_confinement(self):
         """Decision 13, A: bubblewrap with an empty working folder, a new empty home, and only
-        the binary, the schema, the Codex home and the bus socket mounted, each read-only."""
+        the binary, the schema and the Codex home mounted, each read-only."""
         _, run = self.call('codex-reviewed.jsonl')
         outer, _ = run.calls[0]
         text = ' '.join(outer)
@@ -181,19 +168,30 @@ class Codex(unittest.TestCase):
                      (str(schema.ANSWER_SCHEMA.resolve()), codex.SCHEMA_INSIDE),
                      (home, home)):
             self.assertIn(pair, binds)
-        # Decision 19, A: the bus's socket path inside is the filter's socket, never the real one
-        bus = [source for source, target in binds if target == '/run/user/1000/bus']
-        self.assertEqual(len(bus), 1)
-        self.assertTrue(bus[0].startswith(tempfile.gettempdir()))
-        self.assertNotIn('/run/user/1000/bus', [source for source, _ in binds])
         workdir = [source for source, target in binds if target == confine.WORKDIR]
         self.assertEqual(len(workdir), 1)
         self.assertTrue(workdir[0].startswith(tempfile.gettempdir()))
         self.assertNotIn(self.tmp.name + '/', workdir[0] + '/')  # not the clone or the home
         allowed = {'/usr', '/etc', '/lib', '/lib64', '/bin', '/sbin', confine.WORKDIR,
-                   codex.CODEX_INSIDE, codex.SCHEMA_INSIDE, home, '/run/user/1000/bus'}
-        allowed.update(target for _, target in binds if target.startswith('/run/'))
+                   codex.CODEX_INSIDE, codex.SCHEMA_INSIDE, home}
+        # only the resolver's folder under /run (confine.resolver_mounts), never /run/user
+        allowed.update(target for _, target in binds
+                       if target.startswith('/run/') and not target.startswith('/run/user'))
         self.assertEqual({target for _, target in binds} - allowed, set())
+
+    def test_no_session_bus_reaches_the_confinement(self):
+        """Decision 23, A: no bus socket is mounted, nothing under /run/user is, and Codex's
+        child has neither DBUS_SESSION_BUS_ADDRESS nor XDG_RUNTIME_DIR."""
+        _, run = self.call('codex-reviewed.jsonl')
+        outer, kwargs = run.calls[0]
+        self.assertEqual(self.environ['DBUS_SESSION_BUS_ADDRESS'], 'unix:path=/run/user/1000/bus')
+        for source, target in self.binds(outer):
+            self.assertFalse(target.startswith('/run/user'), target)
+            self.assertFalse(source.startswith('/run/user'), source)
+            self.assertNotIn('bus', Path(target).name)
+        for name in codex.NO_BUS_ENV:
+            self.assertNotIn(name, kwargs['env'])
+        self.assertNotIn('--setenv DBUS', ' '.join(outer))
 
     def test_codex_runs_in_an_empty_folder_never_the_clone(self):
         seen = {}
@@ -256,76 +254,27 @@ class Codex(unittest.TestCase):
             installed = tomllib.load(handle)
         self.assertEqual(installed['providers']['codex']['codex_bin'], '/usr/local/bin/codex')
 
-    def test_the_bus_is_filtered_to_the_secret_service(self):
-        """Decision 19, A: xdg-dbus-proxy filters the real bus to org.freedesktop.secrets,
-        listening on the socket mounted inside, and is stopped after the run."""
-        popen = ProxyRecorder()
-        prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
-                        read_reach_checked='spec record')
-        run = Recorder(fixture='codex-reviewed.jsonl')
-        result = codex.call(self.request(prov, run, popen=popen))
-        self.assertIsNone(result.error)
-        argv = (self.bin / 'xdg-dbus-proxy.args').read_text().splitlines()
-        self.assertTrue(argv[0].startswith('--fd='))
-        self.assertEqual(argv[1], 'unix:path=/run/user/1000/bus')
-        self.assertEqual(argv[3:], ['--filter', '--talk=org.freedesktop.secrets'])
-        outer, _ = run.calls[0]
-        self.assertIn((argv[2], '/run/user/1000/bus'), self.binds(outer))
-        self.assertEqual(len(popen.started), 1)
-        self.assertIsNotNone(popen.started[0].returncode)  # stopped, not left behind
-
-    def test_the_proxy_is_stopped_when_the_run_fails(self):
-        popen = ProxyRecorder()
+    def test_a_run_that_cannot_start_or_times_out_is_a_failed_result(self):
         prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
                         read_reach_checked='spec record')
 
         def boom(*args, **kwargs):
             raise OSError(8, 'Exec format error')
-        result = codex.call(self.request(prov, keyed(boom), popen=popen))
+        result = codex.call(self.request(prov, keyed(boom)))
         self.assertIn('codex could not run', result.error)
-        self.assertIsNotNone(popen.started[0].returncode)
 
         def slow(*args, **kwargs):
             raise subprocess.TimeoutExpired('bwrap', 1)
-        result = codex.call(self.request(prov, keyed(slow), popen=popen))
+        result = codex.call(self.request(prov, keyed(slow)))
         self.assertIn('did not finish', result.error)
-        self.assertEqual(len(popen.started), 2)
-        self.assertIsNotNone(popen.started[1].returncode)
 
-    def test_no_proxy_refuses_the_run(self):
-        (self.bin / 'xdg-dbus-proxy').unlink()
-        with self.assertRaisesRegex(adapters.AdapterError, 'xdg-dbus-proxy is not on the PATH'):
-            self.call('codex-reviewed.jsonl')
-
-    def test_a_proxy_that_does_not_start_refuses_the_run(self):
-        proxy = self.bin / 'xdg-dbus-proxy'
-        proxy.write_text('#!/bin/sh\necho "cannot connect to the bus" >&2\nexit 1\n')
-        run = Recorder(fixture='codex-reviewed.jsonl')
-        prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
-                        read_reach_checked='spec record')
-        with self.assertRaisesRegex(adapters.AdapterError,
-                                    'did not become ready: cannot connect to the bus'):
-            codex.call(self.request(prov, run))
-        self.assertEqual(run.calls, [])  # codex never ran
-
-    def test_a_silent_proxy_is_stopped_and_refuses_the_run(self):
-        proxy = self.bin / 'xdg-dbus-proxy'
-        proxy.write_text(f'#!{sys.executable}\nimport time\ntime.sleep(60)\n')
-        popen = ProxyRecorder()
-        with self.assertRaisesRegex(busproxy.ProxyError, 'did not become ready in 0.2 seconds'):
-            with busproxy.filtered_bus(proxy, 'unix:path=/run/user/1000/bus',
-                                       Path(self.tmp.name), {}, popen=popen,
-                                       ready_seconds=0.2):
-                self.fail('the run must not start')
-        self.assertIsNotNone(popen.started[0].returncode)
-
-    def test_a_bus_without_a_socket_path_refuses_the_run(self):
-        for address in ('', 'unix:abstract=/tmp/dbus-x', 'tcp:host=localhost,port=1'):
-            self.environ['DBUS_SESSION_BUS_ADDRESS'] = address
-            with self.assertRaisesRegex(adapters.AdapterError, 'no unix socket path'):
-                self.call('codex-reviewed.jsonl')
-        self.environ['DBUS_SESSION_BUS_ADDRESS'] = 'unix:guid=1,path=/run/user/7/bus;tcp:x'
-        self.assertEqual(codex.bus_socket(self.environ), '/run/user/7/bus')
+    def test_no_session_bus_is_needed_to_run(self):
+        """Decision 23, A: a caller with no session bus at all runs as one with a bus does."""
+        for name in codex.NO_BUS_ENV:
+            self.environ.pop(name)
+        result, run = self.call('codex-reviewed.jsonl')
+        self.assertIsNone(result.error)
+        self.assertEqual(len(run.calls), 1)
 
     def test_refused_until_the_read_reach_check_is_recorded(self):
         with self.assertRaisesRegex(adapters.AdapterError, 'read_reach_checked'):
@@ -603,8 +552,8 @@ class RealConfinement(unittest.TestCase):
 class RealCodexConfinement(unittest.TestCase):
     """Decision 13, A: the codex adapter's own bubblewrap command, run for real with a stand-in
     for the Codex binary. Inside, a read of a file outside the empty folder fails, the home is
-    empty, the Codex home is readable but not writable, and the bus socket is there. The spec's
-    read-reach check is this test passing on the workstation with RL_CROSS_REVIEW_REQUIRE_BWRAP=1."""
+    empty, and the Codex home is readable but not writable. The spec's read-reach check is this
+    test passing on the workstation with RL_CROSS_REVIEW_REQUIRE_BWRAP=1."""
 
     def test_only_the_empty_folder_and_the_mounts_are_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -614,15 +563,9 @@ class RealCodexConfinement(unittest.TestCase):
             home = tmp / 'codex-home'
             home.mkdir()
             (home / 'config.toml').write_text('x = 1\n')
-            filtered = tmp / 'filtered-bus'
-            listener = socket.socket(socket.AF_UNIX)
-            self.addCleanup(listener.close)
-            listener.bind(str(filtered))
-            bus = tmp / 'session-bus'  # the real socket's path, which the filter's replaces
-            environ = fake_programs(tmp / 'bin', ENVIRON, names=('codex',), proxy=False)
+            environ = fake_programs(tmp / 'bin', ENVIRON, names=('codex',))
             codex_installed_at(self, tmp / 'bin' / 'codex')
-            environ.update(PATH=f'{environ["PATH"]}:/usr/bin:/bin',
-                           DBUS_SESSION_BUS_ADDRESS=f'unix:path={bus}')
+            environ.update(PATH=f'{environ["PATH"]}:/usr/bin:/bin')
             (tmp / 'bin' / 'codex').write_text('\n'.join([
                 '#!/bin/sh',
                 f"cat '{outside}' && echo READ-OUTSIDE",
@@ -630,15 +573,14 @@ class RealCodexConfinement(unittest.TestCase):
                 'printf "home: %s\\n" "$(ls -A "$HOME")"',
                 'printf "work: %s\\n" "$(ls -A /work)"',
                 'cat "$CODEX_HOME/config.toml"',
-                'touch "$CODEX_HOME/new" 2>/dev/null && echo WROTE-HOME',
-                f"test -S '{bus}' && echo BUS", '']))
+                'touch "$CODEX_HOME/new" 2>/dev/null && echo WROTE-HOME', '']))
             workdir = tmp / 'work'
             workdir.mkdir()
             prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(home))
             argv = codex.confined(request(prov, environ=environ), workdir, home.resolve(),
-                                  environ, filtered)
-            env = adapters.child_env(environ, {'CODEX_HOME': str(home.resolve()),
-                                               'HOME': confine.SANDBOX_HOME})
+                                  environ)
+            env = codex.codex_env(environ, {'CODEX_HOME': str(home.resolve()),
+                                            'HOME': confine.SANDBOX_HOME})
             result = subprocess.run(argv, capture_output=True, text=True, env=env,
                                     stdin=subprocess.DEVNULL, timeout=30, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -649,89 +591,76 @@ class RealCodexConfinement(unittest.TestCase):
             self.assertIn('home: ', lines)
             self.assertIn('work: ', lines)
             self.assertIn('x = 1', lines)
-            self.assertIn('BUS', lines)
             self.assertFalse((home / 'new').exists())
 
 
-SESSION_BUS = os.environ.get('DBUS_SESSION_BUS_ADDRESS', '')
+def bus_socket_paths(environ):
+    """The socket paths a bus client could reach the session bus at: the path in the caller's
+    DBUS_SESSION_BUS_ADDRESS, if it names one, and the default `$XDG_RUNTIME_DIR/bus`."""
+    paths = {f'/run/user/{os.getuid()}/bus'}
+    if environ.get('XDG_RUNTIME_DIR'):
+        paths.add(f'{environ["XDG_RUNTIME_DIR"]}/bus')
+    address = environ.get('DBUS_SESSION_BUS_ADDRESS', '')
+    for part in address.split(';'):
+        _, _, keys = part.partition(':')
+        for pair in keys.split(','):
+            name, _, value = pair.partition('=')
+            if name == 'path' and value.startswith('/'):
+                paths.add(value)
+    return sorted(paths)
 
 
-def filter_can_run():
-    """The real proxy, a session bus with a socket path, and dbus-send are all here."""
-    try:
-        codex.bus_socket(os.environ)
-    except adapters.AdapterError:
-        return False
-    return bool(shutil.which('xdg-dbus-proxy') and shutil.which('dbus-send'))
+@unittest.skipUnless(REQUIRE_BWRAP or bubblewrap_works(),
+                     'bubblewrap cannot start user namespaces here (set '
+                     'RL_CROSS_REVIEW_REQUIRE_BWRAP=1 to fail instead)')
+class RealNoBusInConfinement(unittest.TestCase):
+    """Decision 23, A: inside the codex adapter's own confinement, run for real with a stand-in
+    for the Codex binary, no session bus socket exists (neither the caller's nor the default
+    one under the runtime folder), the bus's variables are not set, and a bus client run from
+    inside reaches no bus. A listening socket made for the test stands in for the bus where the
+    workstation has none."""
 
-
-def dbus_send(address, destination, path, method, *args, runner=subprocess.run, prefix=()):
-    return runner([*prefix, 'dbus-send', f'--bus={address}', '--print-reply',
-                   f'--dest={destination}', path, method, *args], capture_output=True,
-                  text=True, stdin=subprocess.DEVNULL, timeout=20, check=False,
-                  env={'PATH': '/usr/bin:/bin'})
-
-
-@unittest.skipUnless(filter_can_run(), 'xdg-dbus-proxy, dbus-send or a session bus with a '
-                     'socket path is not available here')
-class RealBusFilter(unittest.TestCase):
-    """Decision 19, A: through the real xdg-dbus-proxy on the real session bus, the bus itself
-    answers, and the user's systemd manager is neither listed nor reachable."""
-
-    def test_systemd_is_not_reachable_through_the_filter(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            with busproxy.filtered_bus(shutil.which('xdg-dbus-proxy'), SESSION_BUS, tmp,
-                                       {'PATH': '/usr/bin:/bin'}) as bus:
-                address = f'unix:path={bus}'
-                names = dbus_send(address, 'org.freedesktop.DBus', '/org/freedesktop/DBus',
-                                  'org.freedesktop.DBus.ListNames')
-                self.assertEqual(names.returncode, 0, names.stderr)
-                self.assertNotIn('org.freedesktop.systemd1', names.stdout)
-                systemd = dbus_send(address, 'org.freedesktop.systemd1',
-                                    '/org/freedesktop/systemd1',
-                                    'org.freedesktop.DBus.Peer.Ping')
-                self.assertNotEqual(systemd.returncode, 0)
-            # the unfiltered bus does reach it, so the refusal above is the filter's
-            direct = dbus_send(SESSION_BUS, 'org.freedesktop.systemd1',
-                               '/org/freedesktop/systemd1', 'org.freedesktop.DBus.Peer.Ping')
-            if direct.returncode != 0:
-                self.skipTest('the session bus has no user systemd manager to compare with')
-
-
-@unittest.skipUnless(filter_can_run() and (REQUIRE_BWRAP or bubblewrap_works()),
-                     'xdg-dbus-proxy, dbus-send, a session bus or bubblewrap is not available '
-                     'here')
-class RealFilteredConfinement(unittest.TestCase):
-    """Decision 19, A: inside the codex adapter's own confinement, with the filter's socket
-    mounted where the session bus's socket is, the user's systemd manager is not reachable."""
-
-    def test_systemd_is_not_reachable_from_inside(self):
+    def test_no_bus_socket_exists_inside(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             home = tmp / 'codex-home'
             home.mkdir()
-            environ = fake_programs(tmp / 'bin', ENVIRON, names=('codex',), proxy=False)
+            made = tmp / 'session-bus'
+            listener = socket.socket(socket.AF_UNIX)
+            self.addCleanup(listener.close)
+            listener.bind(str(made))
+            environ = fake_programs(tmp / 'bin', ENVIRON, names=('codex',))
             codex_installed_at(self, tmp / 'bin' / 'codex')
+            real_address = os.environ.get('DBUS_SESSION_BUS_ADDRESS')
             environ.update(PATH=f'{environ["PATH"]}:/usr/bin:/bin',
-                           DBUS_SESSION_BUS_ADDRESS=SESSION_BUS)
+                           DBUS_SESSION_BUS_ADDRESS=real_address or f'unix:path={made}',
+                           XDG_RUNTIME_DIR=os.environ.get('XDG_RUNTIME_DIR',
+                                                          f'/run/user/{os.getuid()}'))
+            paths = bus_socket_paths(environ) + [str(made)]
+            probe = ['#!/bin/sh']
+            probe += [f"test -e '{path}' && echo 'PRESENT {path}'" for path in paths]
+            probe += ['env | grep -E "^(DBUS_SESSION_BUS_ADDRESS|XDG_RUNTIME_DIR)=" '
+                      '&& echo BUS-ENV',
+                      'if command -v dbus-send >/dev/null; then dbus-send --session '
+                      '--print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus '
+                      'org.freedesktop.DBus.ListNames >/dev/null 2>&1 && echo REACHED; fi',
+                      'echo DONE', '']
+            (tmp / 'bin' / 'codex').write_text('\n'.join(probe))
             workdir = tmp / 'work'
             workdir.mkdir()
-            (tmp / 'bus').mkdir()
             prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(home))
-            with busproxy.filtered_bus(shutil.which('xdg-dbus-proxy'), SESSION_BUS,
-                                       tmp / 'bus', {'PATH': '/usr/bin:/bin'}) as bus:
-                argv = codex.confined(request(prov, environ=environ), workdir,
-                                      home.resolve(), environ, bus)
-                outer = argv[:argv.index('--') + 1]
-                names = dbus_send(SESSION_BUS, 'org.freedesktop.DBus',
-                                  '/org/freedesktop/DBus', 'org.freedesktop.DBus.ListNames',
-                                  prefix=outer)
-                self.assertEqual(names.returncode, 0, names.stderr)
-                self.assertNotIn('org.freedesktop.systemd1', names.stdout)
-                systemd = dbus_send(SESSION_BUS, 'org.freedesktop.systemd1',
-                                    '/org/freedesktop/systemd1',
-                                    'org.freedesktop.DBus.Peer.Ping', prefix=outer)
-                self.assertNotEqual(systemd.returncode, 0)
+            argv = codex.confined(request(prov, environ=environ), workdir, home.resolve(),
+                                  environ)
+            env = codex.codex_env(environ, {'CODEX_HOME': str(home.resolve()),
+                                            'HOME': confine.SANDBOX_HOME})
+            result = subprocess.run(argv, capture_output=True, text=True, env=env,
+                                    stdin=subprocess.DEVNULL, timeout=30, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = result.stdout.splitlines()
+            self.assertIn('DONE', lines)
+            self.assertEqual([line for line in lines if line.startswith('PRESENT')], [])
+            self.assertNotIn('BUS-ENV', lines)
+            self.assertNotIn('REACHED', lines)
 
 
 if __name__ == '__main__':

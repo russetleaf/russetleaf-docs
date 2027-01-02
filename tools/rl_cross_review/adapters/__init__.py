@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 # The variables a child keeps: the search path, the locale, the home, and the session bus the
-# OS keyring (Secret Service) is reached through.
+# OS keyring (Secret Service) is reached through; the codex adapter drops the bus's two
+# (codex.NO_BUS_ENV; decision 23, answered A).
 ENV_KEEP = ('PATH', 'HOME', 'LANG', 'LC_ALL', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS')
 KEY_TIMEOUT_SECONDS = 30
 TOKEN_KEYS = ('input', 'cached_input', 'cache_write_input', 'output', 'reasoning')
@@ -31,7 +32,6 @@ class Request:
     provider: object           # a policy.Provider
     answer_schema: str         # the path of schema/answer-v1.json
     run: Callable = subprocess.run          # replaced by the tests; never a real provider
-    popen: Callable = subprocess.Popen      # starts the codex adapter's bus filter
     transport: Optional[Callable] = None    # the HTTP adapter's transport, replaced by tests
     environ: Optional[dict] = None          # the caller's environment (default os.environ)
 

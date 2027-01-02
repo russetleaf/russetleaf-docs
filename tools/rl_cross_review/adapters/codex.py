@@ -63,26 +63,24 @@ inside the project's bubblewrap confinement (confine.py; the spec's decision 13,
 `/home/rl-cross-review`, and only these are mounted, each read-only: the Codex binary (at
 CODEX_INSIDE; only the root-owned /usr/local/bin/codex, which neither its group nor others can
 write, by the spec's decision 20, answered A on 2027-01-01), the answer schema (at
-SCHEMA_INSIDE), the Codex home at its own full path, and the filtered session bus's socket at
-the real socket's path. The Codex home is read-only so that nothing the model is steered to do
-can leave instructions, skills or settings in it for later runs. The session bus is passed in
-only through xdg-dbus-proxy, filtered to the Secret Service and the bus itself (busproxy.py;
-the spec's decision 19, answered A on 2027-01-01), so the user's systemd manager, GNOME Shell
-and the desktop portal are not reachable from inside; the Secret Service still answers for
-every unlocked item (decision 13's residual). Decision 19 passed the bus for the keyring
-sign-in of decision 5's answer C; with the key in the environment and the credential store
-`ephemeral`, Codex needs no keyring, and whether the bus is still mounted is a pending decision
-of the operator (the spec's "The OpenAI terms decision"), so it stays as decision 19 built it.
-Bubblewrap, xdg-dbus-proxy or the binary missing, a session bus that is not a
-socket path, or a proxy that does not start refuses the run: the adapter never runs Codex
-outside the confinement or with the unfiltered bus. The proxy is stopped after the run, even
-when the run fails. Until the provider's policy
+SCHEMA_INSIDE) and the Codex home at its own full path. The Codex home is read-only so that
+nothing the model is steered to do can leave instructions, skills or settings in it for later
+runs. No session bus reaches the confinement (the spec's decision 23, answered A on
+2027-01-02, which supersedes decision 19's filtered bus): no bus socket is mounted, `/run/user`
+is not mounted, and the child's environment holds neither DBUS_SESSION_BUS_ADDRESS nor
+XDG_RUNTIME_DIR (NO_BUS_ENV), the variables a bus client would find the session bus by. With
+the key in the child's environment and the credential store `ephemeral`, Codex needs no
+keyring, so the Secret Service, which answers for every unlocked item, and the user's systemd
+manager are both out of reach from inside. If the test run shows that Codex needs a session
+bus to start, the run fails closed, and the fallback is decision 23's option C (xdg-dbus-proxy
+with `--filter` and no `--talk`), put to the operator first. Bubblewrap or the binary missing
+refuses the run: the adapter never runs Codex outside the confinement. Until the provider's policy
 table records, in `read_reach_checked`, where the spec holds the confinement's check on the
 workstation (RealCodexConfinement, run with RL_CROSS_REVIEW_REQUIRE_BWRAP=1 once the AppArmor profile
 of decision 18 is loaded), the adapter refuses to run.
 
-The child's environment is ENV_KEEP, CODEX_HOME (the provider's `codex_home`, a folder used by
-nothing else, so no other Codex configuration or sign-in on the workstation is read), HOME (the
+The child's environment is ENV_KEEP less NO_BUS_ENV, CODEX_HOME (the provider's `codex_home`,
+a folder used by nothing else, so no other Codex configuration or sign-in on the workstation is read), HOME (the
 empty home inside) and CODEX_API_KEY. A `codex_home` holding `auth.json` (a stored sign-in or
 key in plaintext) refuses the run.
 
@@ -110,7 +108,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .. import busproxy, confine
+from .. import confine
 from . import AdapterError, Result, child_env, computed_cost, read_key
 
 # Where the Codex binary and the answer schema are mounted inside the confinement.
@@ -130,6 +128,9 @@ USAGE_FIELDS = {'input': 'input_tokens', 'cached_input': 'cached_input_tokens',
 # Files in the Codex home that would give every run instructions or skills.
 HOME_INSTRUCTIONS = ('AGENTS.md', 'AGENTS.override.md', 'skills')
 NO_USAGE = 'Codex reported no usage (all counts zero): the tokens are not known for this run.'
+# Decision 23, answered A: the variables by which a bus client finds the session bus (its
+# address, and the runtime folder that holds its default socket) are kept from Codex's child.
+NO_BUS_ENV = ('DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR')
 
 
 def codex_home(settings):
@@ -199,27 +200,21 @@ def find_codex(settings):
     return Path(real)
 
 
-def bus_socket(environ):
-    """Return the session bus's socket path from DBUS_SESSION_BUS_ADDRESS, or refuse the run:
-    only a socket path can be mounted (decision 19, A)."""
-    address = environ.get('DBUS_SESSION_BUS_ADDRESS', '')
-    transport, _, keys = address.split(';')[0].partition(':')
-    if transport == 'unix':
-        for pair in keys.split(','):
-            name, _, value = pair.partition('=')
-            if name == 'path' and value.startswith('/'):
-                return value
-    raise AdapterError('DBUS_SESSION_BUS_ADDRESS names no unix socket path; the filtered bus '
-                       'cannot be mounted in the confinement (decision 19, A)')
+def codex_env(environ, extra):
+    """Return Codex's child environment: child_env, with no variable that leads to the session
+    bus (NO_BUS_ENV; decision 23, A)."""
+    env = child_env(environ, extra)
+    for name in NO_BUS_ENV:
+        env.pop(name, None)
+    return env
 
 
-def confined(request, workdir, home, environ, bus):
-    """Return the bubblewrap command that runs `codex exec` with only `workdir` visible, and the
-    filtered bus's socket `bus` mounted where the session bus's socket is."""
+def confined(request, workdir, home, environ):
+    """Return the bubblewrap command that runs `codex exec` with only `workdir` visible, the
+    binary, the schema and the Codex home mounted read-only, and no session bus socket."""
     binds = [(find_codex(request.provider.settings), CODEX_INSIDE),
              (Path(request.answer_schema).resolve(), SCHEMA_INSIDE),
-             (home, home),
-             (bus, bus_socket(environ))]
+             (home, home)]
     return confine.confinement(workdir, command(request), binds,
                                bwrap=str(find_program('bwrap', environ)))
 
@@ -281,26 +276,15 @@ def call(request):
                            'sign-in (the OpenAI terms decision, B)')
     key = read_key(provider.settings, request.run)
     timeout = provider.settings.get('timeout_seconds', DEFAULT_TIMEOUT_SECONDS)
-    bus_socket(environ)  # refuse an address with no socket path before starting anything
-    proxy = find_program('xdg-dbus-proxy', environ)
     with tempfile.TemporaryDirectory(prefix='rl-cross-review-codex-') as scratch:
         workdir = Path(scratch) / 'work'
         workdir.mkdir()
-        (Path(scratch) / 'bus').mkdir(mode=0o700)
+        argv = confined(request, workdir, home, environ)
+        extra = {'CODEX_HOME': str(home), 'HOME': confine.SANDBOX_HOME, 'CODEX_API_KEY': key}
         try:
-            with busproxy.filtered_bus(proxy, environ['DBUS_SESSION_BUS_ADDRESS'],
-                                       Path(scratch) / 'bus', child_env(environ),
-                                       popen=request.popen) as bus:
-                argv = confined(request, workdir, home, environ, bus)
-                extra = {'CODEX_HOME': str(home), 'HOME': confine.SANDBOX_HOME,
-                         'CODEX_API_KEY': key}
-                completed = request.run(argv, input=request.prompt.as_text(),
-                                        capture_output=True, text=True,
-                                        env=child_env(environ, extra), cwd=str(workdir),
-                                        timeout=timeout, check=False)
-        except busproxy.ProxyError as error:
-            raise AdapterError(f'{error}; the session bus is passed into the confinement only '
-                               'through the filter (decision 19, A)') from error
+            completed = request.run(argv, input=request.prompt.as_text(), capture_output=True,
+                                    text=True, env=codex_env(environ, extra), cwd=str(workdir),
+                                    timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
             return Result(error=f'codex did not finish in {timeout} seconds')
         except OSError as error:

@@ -11,8 +11,8 @@ the system's programs, libraries, name resolution and certificates, with the fol
 `/etc/resolv.conf` links to under `/run` (systemd-resolved's stub file on Ubuntu) read-only
 too, so names resolve; a tmpfs over `/home` with a new empty home directory; a tmpfs `/tmp`;
 the folder mounted read-only as the working folder; extra paths (a binary, a schema, the Codex
-home, the session bus's socket) mounted read-only; nothing mounted writable and no other part
-of the operator's home. The caller passes the child's environment to bubblewrap itself, so a
+home) mounted read-only; nothing mounted writable, no other part of the operator's home, and no
+session bus socket (the `codex` adapter's decision 23, answered A). The caller passes the child's environment to bubblewrap itself, so a
 key is never on bubblewrap's command line, where `/proc` would show it.
 
 On Ubuntu with kernel.apparmor_restrict_unprivileged_userns = 1, bubblewrap needs the AppArmor
