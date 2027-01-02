@@ -19,7 +19,8 @@ set -Eeuo pipefail
 # two systemd user timers: a daily `mise install` in each RussetLeaf repo, and a
 # weekly notice of updates waiting in the vendors' apt repositories, and the desktop
 # reminders kept in reminders/ with rl-first-working-day, the check the budget-review
-# reminder runs, in ~/.local/bin, and rl-agent-push, the background agents' push
+# reminder runs, in ~/.local/bin, the short command rl-console (a copy of rl-console.sh in
+# ~/.local/bin, its library in ~/.local/lib/rl-console), and rl-agent-push, the background agents' push
 # command, in ~/.local/bin with its token module beside it, and rl-agent-gh, their
 # gh wrapper, with its modules in ~/.local/lib/rl-agent-gh. Safe to
 # run again: each step checks or overwrites its own files instead of appending. A
@@ -46,7 +47,7 @@ function init_script() {
   readonly APT_PACKAGES=(
     git curl wget unzip jq ca-certificates gnupg scdaemon pcscd paperkey exfatprogs yubikey-manager
     libpam-u2f pamu2fcfg
-    python3 python3-venv shellcheck shfmt bats direnv wireguard-tools procps vim timewarrior
+    python3 python3-venv shellcheck shfmt bats direnv wireguard-tools procps vim timewarrior tmux
     ufw dconf-cli
     clamav clamav-daemon clamdscan libnotify-bin wl-clipboard
     libsecret-tools python3-cryptography
@@ -126,6 +127,8 @@ function init_script() {
   # decision 4): under the home folder in the password database, never HOME, the
   # same source as the wrapper's module_dir(); install_agent_gh builds the path
   readonly AGENT_GH_LIB_SUBDIR=".local/lib/rl-agent-gh"
+  # rl-console's library, the folder the installed launcher loads it from
+  readonly CONSOLE_LIB_DIR="${HOME}/.local/lib/rl-console"
   # The tests point this at a test file, to check the print-spool setting
   readonly CUPSD_CONF="${RL_CUPSD_CONF:-/etc/cups/cupsd.conf}"
   # The tests point this at a test folder of netplan files
@@ -883,6 +886,51 @@ function install_first_working_day() {
 }
 
 ########################################
+# Install the short command rl-console (quiet-interface decision 7, answered D on 2027-01-01):
+# this clone's rl-console.sh copied to ~/.local/bin/rl-console (mode 0555) and
+# scripts/lib/common.sh to ~/.local/lib/rl-console/ (mode 0444, in a folder left 0555), outside
+# every clone, as install_agent_push and install_agent_gh do, so the console opens with the
+# reviewed launcher and its check that
+# the clone is on main, not one that a branch or an edit in the shared clone changed. A rerun
+# replaces both, so a change merged in the repo reaches the workstation. A link left from an
+# earlier install is replaced; a file there that is neither a link nor an earlier copy (no
+# "# rl-console.sh" header line) is left alone, with a warning.
+# Globals:
+#   LOCAL_BIN_DIR, CONSOLE_LIB_DIR, SCRIPT_DIR (read)
+# Arguments:
+#   None
+########################################
+function install_console_command() {
+  local target="${LOCAL_BIN_DIR}/rl-console" line ours="false"
+
+  log_step "rl-console (${target}, ${CONSOLE_LIB_DIR})"
+  mkdir -p "${LOCAL_BIN_DIR}"
+  # install unlinks the target before it writes, so a link is replaced, never followed
+  if [[ -e "${target}" && ! -L "${target}" ]]; then
+    while IFS= read -r line; do
+      if [[ "${line}" == "# rl-console.sh" ]]; then
+        ours="true"
+        break
+      fi
+    done <"${target}"
+    if [[ "${ours}" != "true" ]]; then
+      log_warn "${target} exists and is neither a link nor an installed rl-console; left as it is"
+      return 0
+    fi
+  fi
+  # The library folder is opened for the write and left read-only (0555), as install_agent_gh
+  # leaves its own
+  if [[ -d "${CONSOLE_LIB_DIR}" ]]; then
+    chmod 0755 "${CONSOLE_LIB_DIR}"
+  else
+    install -d -m 0755 "${CONSOLE_LIB_DIR}"
+  fi
+  install -m 0444 "${SCRIPT_DIR}/../lib/common.sh" "${CONSOLE_LIB_DIR}/common.sh"
+  chmod 0555 "${CONSOLE_LIB_DIR}"
+  install -m 0555 "${SCRIPT_DIR}/rl-console.sh" "${target}"
+}
+
+########################################
 # Install rl-agent-push, the background agents' one push route (agent push
 # credential spec, decision 5 A and item 4): tools/agent_push.py as
 # ~/.local/bin/rl-agent-push (mode 0555), outside every clone, so an agent runs
@@ -1176,6 +1224,7 @@ function main() {
   install_update_timers
   install_first_working_day
   install_reminders
+  install_console_command
   install_agent_push
   install_agent_gh
   print_next_steps
