@@ -338,3 +338,6 @@ kubesec
 Astra
 [Cc]odex(?:'s)?
 Flatpak
+kmux(?:'s)?
+tmux(?:'s)?
+libnotify
