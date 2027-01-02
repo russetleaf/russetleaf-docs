@@ -192,8 +192,13 @@ class ActionItemsTest(unittest.TestCase):
         self.assertIn('has 0 action items', result['reason'])
 
     def test_status_lines_are_not_items(self):
-        items = '1. None\n- **Next batch:** the 6.3 prep build.\n- No background work available: x'
+        items = '1. None\n- **Next batch:** the 6.3 prep build.\n- Waiting approvals: none'
         self.assertEqual(len(hook.action_items(self.section(items))), 1)
+
+    def test_the_no_work_line_is_gone(self):
+        # I1-161 as changed on 2027-01-02: the line is neither a status line nor a trailer.
+        self.assertEqual(len(hook.action_items(self.section('1. None\n- No background work available: x'))), 2)
+        self.assertIsNone(hook.one_line(ONE + '\n- No background work available: x\n'))
 
     def test_full_list_line_required(self):
         result = decide({'last_assistant_message': self.section('1. None', full='')})
@@ -2522,6 +2527,79 @@ class ShortReasonTest(unittest.TestCase):
                          'Pace: floor 11, running 2 - start 9 from independent-work.md (scanner list 1 min old, '
                          '12 queued); escape: ' + hook.ESCAPE_LIST + '.')
         self.assertIn('floor of 11 substantive agents running', result['reason'])
+
+
+CONSOLE_ID = '11111111-2222-3333-4444-555555555555'
+
+
+class ConsoleSessionTest(unittest.TestCase):
+    """Inside rl-console, replies carry no Open items, background or Pace line; outside it, the
+    one line stands (quiet-interface decision 2, changed by the operator on 2027-01-02)."""
+
+    NAMES = ('console-session', 'open-items-last.json', 'open-items.md', 'usage.json',
+             'independent-work.md', 'budget-review-done')
+
+    def setUp(self):
+        STATE.mkdir(parents=True, exist_ok=True)
+        clear_state(*self.NAMES)
+        self.path = transcript(TEN + [OPERATOR])
+
+    def tearDown(self):
+        clear_state(*self.NAMES)
+
+    def console(self, session=CONSOLE_ID, test=0):
+        (STATE / 'console-session').write_text(f'{session}\ntest={test}\n', encoding='utf-8')
+
+    def decide(self, reply, session=CONSOLE_ID, lines=None):
+        data = {'last_assistant_message': reply, 'transcript_path': transcript(lines) if lines else self.path,
+                'session_id': session}
+        return decide(data, now=NOW)
+
+    def test_console_session_is_read_from_the_file(self):
+        self.assertFalse(hook.console_session({'session_id': CONSOLE_ID}))
+        self.console()
+        self.assertTrue(hook.console_session({'session_id': CONSOLE_ID}))
+        self.assertFalse(hook.console_session({'session_id': 'another'}))
+        self.assertFalse(hook.console_session({}))
+        self.console(test=1)
+        self.assertTrue(hook.console_session({'session_id': CONSOLE_ID}))
+
+    def test_a_console_reply_needs_no_open_items(self):
+        self.console()
+        self.assertIsNone(self.decide('Done.'))
+
+    def test_a_reply_outside_the_console_keeps_the_open_items(self):
+        self.console()
+        result = self.decide('Done.', session='another')
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('Open items', result['short'])
+        (STATE / 'console-session').unlink()
+        self.assertEqual(self.decide('Done.')['decision'], 'block')
+
+    def test_the_floor_still_holds_in_the_console(self):
+        self.console()
+        save_usage()
+        result = self.decide('Done.', lines=[launch(a) for a in FLOOR_AGENTS[:2]] + [OPERATOR])
+        self.assertIn('behind the pace', result['reason'])
+        work_list(0, run='2026-12-28 18:05')
+        self.assertIsNone(self.decide('Done.', lines=[launch(a) for a in FLOOR_AGENTS[:2]] + [OPERATOR]))
+
+    def test_the_brief_form_still_holds_in_the_console(self):
+        self.console()
+        result = self.decide(GOOD_BRIEF.replace(REC_PART, ''))
+        self.assertIn('fixed form', result['reason'])
+
+    def test_budget_review_checks_only_the_file_in_the_console(self):
+        self.console()
+        from datetime import datetime
+        when = datetime(2027, 1, 4, 9, tzinfo=__import__('first_working_day').ZONE).timestamp()
+        with mock.patch.object(hook, 'budget_review_due', REAL_BUDGET_REVIEW_DUE):
+            self.assertEqual(hook.budget_problems('Done.', when, None, in_reply=False), [])
+            decisions = '## Decisions\n\n1. Decision 5.6.\n2. Monthly budget review (January 2027)\n'
+            problems = hook.budget_problems('Done.', when, decisions, in_reply=False)
+            self.assertEqual(len(problems), 1)
+            self.assertIn('open-items.md', problems[0])
+            self.assertNotIn("of the reply's Open items", problems[0].short)
 
 
 class OneLineTest(unittest.TestCase):

@@ -11,8 +11,15 @@ check", "Writing each step"); checked on every reply:
   line, "Open items: <n> decisions, <n> approvals waiting - next: <first item>" (bold or as a
   list item allowed; a hyphen, en dash or em dash before "next"), with a line naming
   `open-items.md` on it or after it; only blank lines, the line naming the file, the
-  written next reply and the "Pace:", background, "Waiting approvals:" and no-work lines may
-  follow it. The full **Open items** section is due instead (a reply without it is sent back)
+  written next reply and the "Pace:", background and "Waiting approvals:" lines may follow it
+  (a "No background work available:" line no longer may: I1-161 as changed on 2027-01-02).
+  Inside rl-console none of this applies (quiet-interface decision 2, changed by the operator
+  on 2027-01-02: "rl-console only"): when the Stop input's session_id is the first line of
+  ~/.local/state/russetleaf/console-session (console_session()), the reply carries no Open
+  items line or section, no background line and no "Pace:" line, since pane 3 shows the pace,
+  the waiting runs and the ranked Decisions; the floor, the usage stop, the resume check, the
+  budget review's place first in open-items.md, the waiting runs in open-items.md, the brief
+  form and the copy checks still apply there. The full **Open items** section is due instead (a reply without it is sent back)
   on the first reply of a sitting and whenever what it shows changed since the last reply to
   the operator: the first three items of open-items.md's Decisions section (top-level list
   lines, compared without emphasis or spacing, claude_usage.item_key()), the IDs of the runs
@@ -449,10 +456,10 @@ LIST_LINE = re.compile(r'^(\s+\S|\s*([-*+]|\d+[.)])\s|\s*#{1,6}\s|\s*(\*\*|__)|\
                        r'\s*next batch:|\s*pace:|\s*waiting approvals:|.*open-items\.md)', re.IGNORECASE)
 # The full list's file, which the section must name (decision log, 2026-12-28).
 FULL_LIST = re.compile(r'open-items\.md', re.IGNORECASE)
-# An action item: a top-level numbered or bulleted line, other than the background, batch and
-# no-work lines and the line naming the full list's file. At most three (2026-12-28).
+# An action item: a top-level numbered or bulleted line, other than the background, batch,
+# Pace and waiting-approvals lines and the line naming the full list's file. At most three (2026-12-28).
 ACTION_ITEM = re.compile(r'^([-*+]|\d+[.)])\s+(?!(\*\*|__)?\s*(independent background work:|'
-                         r'next batch:|no background work available:|pace:|waiting approvals:))',
+                         r'next batch:|pace:|waiting approvals:))',
                          re.IGNORECASE)
 MAX_ITEMS = 3
 # The one Open items line every reply to the operator ends with (quiet-interface decision 2, B,
@@ -464,7 +471,7 @@ ONE_LINE = re.compile(r'^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?open items:?(?:\*\*|_
 # What may follow the one line: blank lines, the line naming open-items.md, the written next
 # reply, and the status lines the other checks read.
 TRAILER = re.compile(r'^\s*$|.*open-items\.md|^\s*(\*\*|__)?reply:|^\s*([-*]\s*)?(\*\*|__)?(pace:|'
-                     r'independent background work:|waiting approvals:|no background work available:)',
+                     r'independent background work:|waiting approvals:)',
                      re.IGNORECASE)
 # The saved copy of what the last reply to the operator had to show, and the gap of the
 # operator's inactivity that starts a sitting: the presence module's idle time (30 minutes).
@@ -474,6 +481,8 @@ SITTING_GAP = getattr(presence_mod, 'IDLE_AFTER', 30 * 60)
 REASON_FILE = 'hook-reason.md'
 # Set to 1 by scripts/workstation/rl-console.sh --test for the console's own Claude Code session.
 CONSOLE_TEST_ENV = 'RL_CONSOLE_TEST'
+# The session rl-console started in pane 1, written by scripts/workstation/rl-console.sh.
+CONSOLE_SESSION_FILE = 'console-session'
 REASON_FILE_TEXT = '~/.local/state/russetleaf/' + REASON_FILE
 # On an agent-only turn, the only text allowed: a line about a usage stop or a closed SSH
 # connection (quiet-interface decision 3, B, 2026-12-31). The floor's "No background work
@@ -2429,7 +2438,7 @@ BUDGET_REASON = (
     'rule (decision log, 2027-01-01; ADR 1072, decision 6): the budgets are reviewed on the first '
     'working day of each month, and until the month\'s review is done, "Monthly budget review '
     '({month})" is the first item of open-items.md\'s Decisions section and so the first of the '
-    'reply\'s Open items. Present the budget review as the first item; it is recorded done only '
+    'reply\'s Open items outside rl-console (inside it, pane 3 shows that section). Present the budget review as the first item; it is recorded done only '
     'when the operator says so.'
 )
 BUDGET_SHORT = ('Budget review: "Monthly budget review ({month})" is not the first item {where} - put it '
@@ -2455,9 +2464,11 @@ def first_list_item(text):
     return None
 
 
-def budget_problems(reply, now, decisions):
+def budget_problems(reply, now, decisions, in_reply=True):
     """The reason the due budget review is not the first Open item of the reply, or not the first
-    item of open-items.md's Decisions section (decisions None skips the file), if any."""
+    item of open-items.md's Decisions section (decisions None skips the file), if any. With
+    in_reply False (an rl-console session, whose replies carry no Open items), only the file is
+    checked, since pane 3 shows its Decisions section in order."""
     month = budget_review_due(now)
     if month is None:
         return []
@@ -2474,7 +2485,7 @@ def budget_problems(reply, now, decisions):
         found = one_line(reply)
         first = found.group(3) if found is not None else None
     where = []
-    if not names_review(first):
+    if in_reply and not names_review(first):
         where.append('of the reply\'s Open items')
     if decisions is not None and not names_review(first_list_item(decisions)):
         where.append('of the Decisions section of ~/.local/state/russetleaf/open-items.md (rewrite '
@@ -2663,13 +2674,14 @@ def open_items_decisions():
     return usage.decisions_section() if usage is not None else None
 
 
-def waiting_problems(reply, runs, decisions):
+def waiting_problems(reply, runs, decisions, check_reply=True):
     """The reasons waiting runs are missing from the reply's Open items or from open-items.md's
     Decisions section (decisions None skips the file), if any. After the one Open items line,
     which names no run, the line's count of approvals must be at least the runs waiting; the
-    runs were named in the full section, which is due whenever they change."""
-    section = open_items(reply)
-    found = one_line(reply) if section is None else None
+    runs were named in the full section, which is due whenever they change. With check_reply
+    False (an rl-console session, whose pane 3 shows the waiting runs), only the file is checked."""
+    section = open_items(reply) if check_reply else None
+    found = one_line(reply) if check_reply and section is None else None
     problems = []
     if found is not None and int(found.group(2)) < len(runs):
         written, real = int(found.group(2)), len(runs)
@@ -2677,7 +2689,7 @@ def waiting_problems(reply, runs, decisions):
                                APPROVALS_SHORT.format(written=written, real=real)))
 
     def in_reply(run):
-        return found is not None or str(run['id']) in (section or '')
+        return not check_reply or found is not None or str(run['id']) in (section or '')
 
     missing = [run for run in runs if not in_reply(run)
                or (decisions is not None and str(run['id']) not in decisions)]
@@ -2946,6 +2958,24 @@ def console_test_session():
     return os.environ.get(CONSOLE_TEST_ENV) == '1'
 
 
+def console_session(data):
+    """True when the Stop input's session_id is the session rl-console started in pane 1: the
+    first line of ~/.local/state/russetleaf/console-session (CONSOLE_SESSION_FILE), which
+    scripts/workstation/rl-console.sh writes, with "test=1" or "test=0" on its second line.
+    Either build counts, since both show pane 3. A missing or unreadable file, or no
+    session_id, is not a console session. This only drops the reply's status lines; unlike
+    RL_CONSOLE_TEST (pending quiet-interface decision 6), it skips no safety check."""
+    session = data.get('session_id')
+    if not (isinstance(session, str) and session.strip()):
+        return False
+    try:
+        with open(state_path(CONSOLE_SESSION_FILE), encoding='utf-8') as handle:
+            first = handle.readline().strip()
+    except (OSError, ValueError):
+        return False
+    return bool(first) and first == session.strip()
+
+
 def decide(data, now=None):
     """The hook's output for its input: None to let the stop through, or a block."""
     now = time.time() if now is None else now
@@ -2992,10 +3022,20 @@ def decide(data, now=None):
         prompt = operator_prompt(path)
         prompt_at = entry_time(prompt) if prompt else None
         state = items_state(now, presence, runs)
-        due = full_due(load_copy(), state, path, now if prompt_at is None else prompt_at)
-        problems = budget_problems(reply, now, open_items_decisions())
-        problems += open_items_problems(reply, path, now, presence, data, due)
-        problems += waiting_problems(reply, runs, open_items_decisions() if runs else None)
+        if console_session(data):
+            # Inside rl-console: no Open items, background or Pace line; pane 3 shows the pace,
+            # the waiting runs and the ranked Decisions (quiet-interface decision 2, changed by
+            # the operator on 2027-01-02). The floor and the file's checks still hold.
+            state = None
+            problems = budget_problems(reply, now, open_items_decisions(), in_reply=False)
+            problems += floor_problems(reply, path, now, presence, data)
+            problems += waiting_problems(reply, runs, open_items_decisions() if runs else None,
+                                         check_reply=False)
+        else:
+            due = full_due(load_copy(), state, path, now if prompt_at is None else prompt_at)
+            problems = budget_problems(reply, now, open_items_decisions())
+            problems += open_items_problems(reply, path, now, presence, data, due)
+            problems += waiting_problems(reply, runs, open_items_decisions() if runs else None)
         problems += stale_run_problems(reply, runs, checked, path, now)
     problems += handoff_problems(reply, calls)
     problems += decision_problems(reply)
