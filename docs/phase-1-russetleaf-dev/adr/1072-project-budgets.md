@@ -44,7 +44,7 @@ A cost belongs to the **operating budget** if it would still be paid, at that am
 | GitHub Team, Google Workspace, the domain, `rl-onprem-cp03`'s electricity | |
 | After the build: the Pro-tier AI plans used for maintenance and improvements, Claude Pro ($20) and OpenAI ChatGPT Plus ($20, `rl-verify`'s plan, moved from development) | |
 
-AWS stays wholly in the operating budget and the $50 AWS budget alarm (`rl-org-budget`) does not change. Splitting AWS spend by budget would need the `Env` cost allocation tag and a second AWS budget ([improvement I1-256](../improvements.md#the-list)).
+AWS stays wholly in the operating budget and the $50 AWS budget alarm (`rl-org-budget`) does not change. Splitting AWS spend by budget would need the `Env` cost allocation tag and a second AWS budget ([improvement I1-257](../improvements.md#the-list)).
 
 ### The ceilings
 
@@ -106,14 +106,14 @@ The monthly budget review starts now, against both budgets, on the **first worki
 - The Phase 1 design's cost tables, the overview's monthly cost and the Phase 3 design's total show the two budgets and the project total.
 - The operating figure understates by about $20 during the build, since the operations done with Ultra are paid from the development budget (decision 2).
 - Each phase's closing step gains a short review of the development budget, about 0.5 hours.
-- AWS is not split by budget: Phase 3's build hours before its first demo count in the operating AWS figures until I1-256 is done.
+- AWS is not split by budget: Phase 3's build hours before its first demo count in the operating AWS figures until I1-257 is done.
 
 ## When to revisit
 
 - The last planned phase closes: the move to the Pro-tier plans and the $130 ceiling, with a price check (decision 5).
 - A forecast passes its ceiling, as the project's precedent of 2026-12-29 raised the ceiling from $50 to $85 when "the corrected forecast passed $50 at its high end".
 - A new AI supplier or a higher Claude tier is proposed: the development ceiling is the test it is put against.
-- Phase 3's build applies its first stack: splitting AWS spend by budget (I1-256).
+- Phase 3's build applies its first stack: splitting AWS spend by budget (I1-257).
 
 ## References
 
