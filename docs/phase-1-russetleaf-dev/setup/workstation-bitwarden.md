@@ -12,7 +12,7 @@ Have these ready:
 - **The setup script run** ([`setup-ubuntu.sh`](https://github.com/russetleaf/russetleaf-docs/blob/main/scripts/workstation/setup-ubuntu.sh)), which installs the desktop app (the official snap, connected to the desktop's secret service) and the CLI, `bw`, with mise.
 - **The project's Bitwarden account** (`<name>@russetleaf.dev`, on Bitwarden's cloud in the United States, `bitwarden.com`) and its **memorized master password**.
 - **Both YubiKeys**, for the account's two-step login.
-- The account's **API key** (`client_id` and `client_secret`), which is kept only in the break-glass kit, never in the vault ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden), step 3): on the account's first setup, from the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the master password); later, from the printed kit, or from the encrypted kit decrypted into memory ([break-glass kit setup guide](break-glass-kit.md#part-3-the-encrypted-copy-in-google-drive-and-onedrive)).
+- The account's **API key** (`client_id` and `client_secret`), which is kept only in the break-glass kit, never in the vault ([account sign-in setup guide](account-sign-in.md#part-1-the-personal-google-account-microsoft-and-bitwarden), step 3): on the account's first setup, before the kit exists, from the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the master password); later, from the encrypted kit in Google Drive or OneDrive, which [Part 2, step 2](#part-2-the-cli) decrypts into memory without showing the key, or from the printed kit ([break-glass kit setup guide](break-glass-kit.md)).
 
 ## Part 1: The desktop app
 
@@ -39,7 +39,7 @@ Have these ready:
 ## Part 2: The CLI
 
 > [!IMPORTANT]
-> Step 2 changed on 2026-12-27, when the API key moved out of the vault into the break-glass kit, and has not yet been carried out in this form. It goes through the verifier, as `AGENTS.md` requires, before it is handed to the operator or followed.
+> Step 2 changed on 2026-12-27, when the API key moved out of the vault into the break-glass kit, and again on 2027-01-02, after the verifier's check, and has not yet been carried out in this form. It goes through the verifier again, as `AGENTS.md` requires, before it is handed to the operator or followed.
 
 The CLI keeps the project's sign-in in its **own data folder**, so it never mixes with a personal one ([workstation configuration](../plan.md#4-configuration)). Each project repo's `.envrc` sets the folder; until those exist, export it in the terminal first.
 
@@ -50,16 +50,16 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     bw config server
     ```
 
-    Expected: `https://bitwarden.com`, Bitwarden's default cloud server (the folder is new, so nothing has changed it). Another address: run `bw config server https://bitwarden.com` before going on.
+    Expected: one line, the server address; record the line the screen shows. What `bw config server` prints on a new folder is Not documented: Bitwarden's CLI page says only "Pass `bw config server` without a value to read the server you're connected to.", and names no default. This guide expects `https://bitwarden.com`, Bitwarden's cloud server in the United States; if the screen shows another form of the same server, correct this step with it. An address outside `bitwarden.com` (the EU server, `bitwarden.eu`, or a self-hosted one) means the folder points elsewhere: run `bw config server https://bitwarden.com` before going on.
 
-2. **Log in with the API key,** with the `client_id` and `client_secret` from the web app's **View API key** page or the break-glass kit, in a block of its own, not logged, since `bw login --apikey` prompts `client_id:`, then `client_secret:` (the CLI's own text, [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts)), and a logged block cannot show the prompts:
+2. **Log in with the API key.** First check that the data folder is not signed in yet:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    bw login --apikey            # asks for client_id, then client_secret
+    bw status | jq -r .status
     ```
 
-    Expected: `You are logged in!`, then the CLI's lines on how to unlock. If it prints `You are already logged in as <email>.` instead (Not documented in Bitwarden's help pages; the text is the CLI's own, in [`apps/cli/src/base-program.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/base-program.ts)), the folder is already signed in: sign it out, in a block of its own, not logged, since `unset` must act on the terminal itself:
+    Expected: `unauthenticated`, since the folder is new. If it prints `locked` or `unlocked`, the folder is already signed in: sign it out, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -67,14 +67,44 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     unset BW_SESSION
     ```
 
-    Expected: `You have logged out.`. Then log in again, in another block of its own, not logged, since it prompts `client_id:`, then `client_secret:`:
+    Expected: `You have logged out.`. Then log in by one of these two routes:
+
+    - **From the encrypted kit** (every setup after the account's first, once the break-glass kit exists): download `russetleaf-break-glass-kit.txt.gpg` from its folder in Google Drive (`https://drive.google.com`) or in OneDrive (`https://onedrive.live.com`), through the service's web page, to `~/Downloads`. The key is read from the kit decrypted into memory and handed to `bw` through the two environment variables Bitwarden documents for it, `BW_CLIENTID` for the `client_id` and `BW_CLIENTSECRET` for the `client_secret`, with `--nointeraction` ("Do not prompt for interactive user input."). The variables exist only inside the block's parentheses, a child shell, so they never reach the terminal, and neither value is typed, pasted or shown; this is the route the [credential leak runbook](../../runbooks/credential-leak.md) takes to check an old key and the [break-glass kit setup guide](break-glass-kit.md#part-2-the-kit-file-and-the-printed-copy) takes to check the kit's copy, here signing in the project's own data folder. Run it in a block of its own, since GnuPG opens a passphrase window, **Enter passphrase**: the kit passphrase, from memory:
+
+        ```bash
+        (
+          kit="$(gpg --decrypt ~/Downloads/russetleaf-break-glass-kit.txt.gpg)"
+          BW_CLIENTID="$(sed -n 's/^Bitwarden API key client_id: //p' <<<"${kit}" | tr -d '[:space:]')"
+          BW_CLIENTSECRET="$(sed -n 's/^Bitwarden API key client_secret: //p' <<<"${kit}" | tr -d '[:space:]')"
+          unset kit BW_SESSION
+          export BW_CLIENTID BW_CLIENTSECRET
+          export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+          [ -n "${BW_CLIENTSECRET}" ] && echo "Kit client_secret read" || echo "Kit client_secret NOT read"
+          out="$(bw login --apikey --nointeraction 2>&1)" && echo "Kit key: login accepted" || printf 'Kit key: login refused: %s\n' "${out}"
+        )
+        rm ~/Downloads/russetleaf-break-glass-kit*.gpg
+        ls ~/Downloads/russetleaf-break-glass-kit*.gpg 2>&1
+        ```
+
+        Expected: `Kit client_secret read`, then `Kit key: login accepted`, then `No such file or directory`, since the downloaded copy is deleted. `Kit client_secret NOT read` means the file did not decrypt (a mistyped passphrase: run the block again) or is not the kit. `Kit key: login refused: client_id or client_secret is incorrect. Try again.` means the kit's copy is stale, after a rotation that missed the kit: log in by the route below, then refresh the kit ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current)). Bitwarden may email the account about a log-in from a new device: expected.
+
+    - **From the web app's View API key page** (the account's first setup, before the kit exists, or when the encrypted kit is not at hand; the printed kit's values can be typed into the same prompts): in the Bitwarden web app, **Settings → Security → Keys → View API key** (it asks for the project account's master password, typed from memory) shows the `client_id` and the `client_secret`. `bw login --apikey` asks `? client_id:`, then `? client_secret:` (the CLI's prompts `client_id:` and `client_secret:` in [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts), shown with the `?` its prompt library adds; Bitwarden's help page shows neither prompt's text, only that the command "will prompt you for your personal `client_id` and `client_secret`"). Both are plain input prompts (`type: "input"` in the same file), so the pasted `client_secret` **stays visible** in the terminal: check that no one else can see the screen. Paste each from the page, in a block of its own, not logged, since it prompts:
+
+        ```bash
+        export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
+        bw login --apikey
+        ```
+
+        Expected: `You are logged in!`, then the CLI's lines on how to unlock. Then copy any harmless text, so the `client_secret` does not stay on the clipboard. Bitwarden may email the account about a log-in from a new device: expected.
+
+    Then check the sign-in, by either route:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
-    bw login --apikey
+    bw status | jq -r '"project vault: \(if ((.userEmail // "") | endswith("@russetleaf.dev")) then "yes" else "NO" end)", .status'
     ```
 
-    Expected: `You are logged in!`.
+    Expected: `project vault: yes` (only yes or no is printed, never the address), then `locked`: the key is kept nowhere in the vault, so the login itself is its check, and step 3 unlocks the vault.
 
 3. **Unlock and sync:** the API key only signs in; reading items still needs the master password. Unlock in a block of its own, not logged, since `bw unlock` asks `Master password:` ([the CLI's prompt](https://raw.githubusercontent.com/bitwarden/clients/main/apps/cli/src/utils.ts)), the project account's master password, typed from memory, and the next pasted line would become its answer:
 
@@ -114,7 +144,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
 
 - **The desktop app does not offer the security key:** select **Use another two-step login method** and choose the security key; if the key is still not offered, log in through the web app (`https://vault.bitwarden.com`) to confirm the key works there, and check the snap's version against Bitwarden's release notes.
 - **`bw` reports an item as `Not found`, or shows an old password:** run `bw sync`.
-- **The API key is not at hand:** the web app shows it under **Settings → Security → Keys → View API key** (it asks for the master password); paste it into `bw login --apikey`, and never save it in the vault. If the kit's copy no longer works (after a rotation that missed the kit), refresh the kit ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current)).
+- **The API key is not at hand:** the web app shows it under **Settings → Security → Keys → View API key** (it asks for the master password); paste it into `bw login --apikey` as in Part 2, step 2, whose prompts leave the `client_secret` visible, then copy any harmless text to clear the clipboard, and never save it in the vault. If the kit's copy no longer works (after a rotation that missed the kit), refresh the kit ([break-glass kit setup guide](break-glass-kit.md#keeping-the-kit-current)).
 
 ## References
 
@@ -123,7 +153,7 @@ The official pages these steps follow, each checked on the date shown. When a pa
 - Bitwarden: ["Password Manager desktop apps"](https://bitwarden.com/help/getting-started-desktop/) (Snap's `password-manager-service` connection, **File → Settings**, adding an account), checked 2026-11-27
 - Bitwarden: ["Client app settings"](https://bitwarden.com/help/app-settings/) (**Clear clipboard**, with no values listed), checked 2026-12-29
 - Bitwarden: ["Session timeout"](https://bitwarden.com/help/vault-timeout/) (the timeout, **Custom** in **Hours** and **Minutes**, and its action on the desktop app), checked 2026-12-29
-- Bitwarden CLI source: [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts) (the `client_id:` and `client_secret:` prompts) and [`apps/cli/src/base-program.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/base-program.ts) (`You are already logged in as`), checked 2026-12-29
-- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/) (**Settings → Security → Keys → View API key**, and `bw login --apikey`, which prompts for the `client_id` and `client_secret`), checked 2026-12-27
-- Bitwarden: ["Password Manager CLI"](https://bitwarden.com/help/cli/) (`login --apikey`, `BITWARDENCLI_APPDATA_DIR`, `config server`, `unlock`, `sync`, `status`, `lock`), checked 2026-11-27
+- Bitwarden CLI source: [`apps/cli/src/auth/commands/login.command.ts`](https://github.com/bitwarden/clients/blob/main/apps/cli/src/auth/commands/login.command.ts) (the `client_id:` and `client_secret:` prompts, both `type: "input"`, and the `BW_CLIENTID` and `BW_CLIENTSECRET` variables), checked 2027-01-02
+- Bitwarden: ["CLI Authentication via API Key"](https://bitwarden.com/help/personal-api-key/) (**Settings → Security → Keys → View API key**; `bw login --apikey`, which prompts for the `client_id` and `client_secret`; `BW_CLIENTID` and `BW_CLIENTSECRET`), checked 2027-01-02
+- Bitwarden: ["Password Manager CLI"](https://bitwarden.com/help/cli/) (`login --apikey`, `--nointeraction`, `BITWARDENCLI_APPDATA_DIR`, `config server` with no default named, `unlock`, `sync`, `status`, `lock`), checked 2027-01-02
 - Bitwarden: ["Passkey Two-Step Login"](https://bitwarden.com/help/setup-two-step-login-fido/) (supported on the Linux desktop app), checked 2026-11-27
