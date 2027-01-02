@@ -14,12 +14,17 @@ check", "Writing each step"); checked on every reply:
   written next reply and the "Pace:", background and "Waiting approvals:" lines may follow it
   (a "No background work available:" line no longer may: I1-161 as changed on 2027-01-02).
   Inside rl-console none of this applies (quiet-interface decision 2, changed by the operator
-  on 2027-01-02: "rl-console only"): when the Stop input's session_id is the first line of
-  ~/.local/state/russetleaf/console-session (console_session()), the reply carries no Open
+  on 2027-01-02: "rl-console only"): when the hook's own environment has RL_CONSOLE=1
+  (CONSOLE_ENV, which scripts/workstation/rl-console.sh sets for pane 1 in both builds) and the
+  Stop input's session_id is the first line of ~/.local/state/russetleaf/console-session
+  (console_session(); both conditions, by the console-session risk decision, C, 2027-01-02,
+  so a forged file alone changes nothing in a running session), the reply carries no Open
   items line or section, no background line and no "Pace:" line, since pane 3 shows the pace,
   the waiting runs and the ranked Decisions; the floor, the usage stop, the resume check, the
   budget review's place first in open-items.md, the waiting runs in open-items.md, the brief
-  form and the copy checks still apply there. The full **Open items** section is due instead (a reply without it is sent back)
+  form and the copy checks still apply there. With RL_CONSOLE=1 and no match (or a missing or
+  unreadable file), the lines apply and the hook adds one line saying the variable was ignored
+  (CONSOLE_IGNORED). The full **Open items** section is due instead (a reply without it is sent back)
   on the first reply of a sitting and whenever what it shows changed since the last reply to
   the operator: the first three items of open-items.md's Decisions section (top-level list
   lines, compared without emphasis or spacing, claude_usage.item_key()), the IDs of the runs
@@ -374,6 +379,14 @@ the variable was ignored (CONSOLE_TEST_IGNORED, as the block's systemMessage). T
 in depth, as NIST SP 800-53 AC-6(1) and CM-5 ask of an exemption bound to a role: an agent
 that can write the state folder can still write console-session.
 
+Two paths read console-session, and both need a variable the launcher sets in the session's
+own environment as well as the session_id match (the console-session risk decision, C,
+2027-01-02; risk R48 in docs/security/risk-register.md): (a) the test session's exemption
+above, with RL_CONSOLE_TEST=1 and "test=1"; (b) the console session of decision 2, with
+RL_CONSOLE=1 and either flag, which only drops the reply's status lines. An agent cannot set
+either variable for a session already running; it could add one to a settings file's env
+block for the next session, or edit this hook, so both stay defense in depth.
+
 Reads the hook's JSON from stdin. The reply is `last_assistant_message` when Claude Code
 gives it, otherwise the text Claude wrote after the operator's last prompt, read from the
 session's transcript; the transcript also gives the tool calls Claude made in the turn,
@@ -486,6 +499,13 @@ CONSOLE_TEST_ENV = 'RL_CONSOLE_TEST'
 # The line added when RL_CONSOLE_TEST=1 is set but the exemption does not apply (decision 6, B).
 CONSOLE_TEST_IGNORED = ('RL_CONSOLE_TEST=1 was ignored: this session is not the one rl-console started '
                         'with --test (~/.local/state/russetleaf/console-session), so every check applies.')
+# Set to 1 by scripts/workstation/rl-console.sh, in both builds, for pane 1's Claude Code session
+# (the console-session risk decision, C, 2027-01-02).
+CONSOLE_ENV = 'RL_CONSOLE'
+# The line added when RL_CONSOLE=1 is set but the session is not the console's.
+CONSOLE_IGNORED = ('RL_CONSOLE=1 was ignored: this session is not the one rl-console started '
+                   '(~/.local/state/russetleaf/console-session), so the Open items, background and Pace '
+                   'lines apply.')
 REASON_FILE_TEXT = '~/.local/state/russetleaf/' + REASON_FILE
 # On an agent-only turn, the only text allowed: a line about a usage stop or a closed SSH
 # connection (quiet-interface decision 3, B, 2026-12-31). The floor's "No background work
@@ -2972,14 +2992,28 @@ def console_test_session(data=None):
     return console_test_state(data or {}) == 'exempt'
 
 
+def console_state(data):
+    """The console session's state for this input (claude_usage.console_state()): None when
+    RL_CONSOLE is not exactly "1" in the hook's own environment, 'console' when it is and the
+    Stop input's session_id is the first line of ~/.local/state/russetleaf/console-session,
+    else 'ignored'. Without the claude_usage module a set variable is 'ignored' (fails closed)."""
+    if os.environ.get(CONSOLE_ENV) != '1':
+        return None
+    if usage is None:
+        return 'ignored'
+    return usage.console_state(data.get('session_id'))
+
+
 def console_session(data):
-    """True when the Stop input's session_id is the session rl-console started in pane 1: the
-    first line of ~/.local/state/russetleaf/console-session (claude_usage.is_console_session(),
-    the same reader as the exemption's), which scripts/workstation/rl-console.sh writes, with
-    "test=1" or "test=0" on its second line. Either build counts, since both show pane 3. A
-    missing or unreadable file, or no session_id, is not a console session. This only drops the
+    """True when the session is the one rl-console started in pane 1: RL_CONSOLE=1 in the hook's
+    own environment, which scripts/workstation/rl-console.sh sets for pane 1 in both builds, and
+    the Stop input's session_id equal to the first line of
+    ~/.local/state/russetleaf/console-session (the same reader as the exemption's), which the
+    launcher writes, with "test=1" or "test=0" on its second line (the console-session risk
+    decision, C, 2027-01-02). Either build counts, since both show pane 3. A missing or
+    unreadable file, no session_id or no variable is not a console session. This only drops the
     reply's status lines and skips no safety check."""
-    return usage is not None and usage.is_console_session(data.get('session_id'))
+    return console_state(data or {}) == 'console'
 
 
 def decide(data, now=None):
@@ -3021,6 +3055,7 @@ def decide(data, now=None):
         return block(stop + floor + resume, now)
     runs, warnings, checked = finish_lookup(lookup) if lookup is not None else (None, [], None)
     state = None
+    console = None
     if quiet:
         # No operator message since the last reply: no text, and no Open items (2026-12-31); the
         # no-work line is text too (quiet-interface decision 5, A, 2027-01-02).
@@ -3029,7 +3064,8 @@ def decide(data, now=None):
         prompt = operator_prompt(path)
         prompt_at = entry_time(prompt) if prompt else None
         state = items_state(now, presence, runs)
-        if console_session(data):
+        console = console_state(data)
+        if console == 'console':
             # Inside rl-console: no Open items, background or Pace line; pane 3 shows the pace,
             # the waiting runs and the ranked Decisions (quiet-interface decision 2, changed by
             # the operator on 2027-01-02). The floor and the file's checks still hold.
@@ -3052,6 +3088,8 @@ def decide(data, now=None):
     if state is not None and not problems and path:
         save_copy(path, now, state)
     notes = [WAITING_WARNING.format(causes='; '.join(warnings))] if warnings else []
+    if console == 'ignored':
+        notes.insert(0, CONSOLE_IGNORED)
     if test_state == 'ignored':
         notes.insert(0, CONSOLE_TEST_IGNORED)
     if notes:

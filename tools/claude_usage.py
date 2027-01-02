@@ -38,7 +38,10 @@ Two modes:
               --test), the input's session_id equal to the first line of
               ~/.local/state/russetleaf/console-session, and that file's second line "test=1".
               With the variable alone, the line is added as usual, after one line saying the
-              variable was ignored; see tools/claude_open_items_hook.py.
+              variable was ignored; see tools/claude_open_items_hook.py. The Stop hook's
+              console detection (console_state()) is kept here beside it, on the same reader:
+              RL_CONSOLE=1 (CONSOLE_ENV, set by rl-console.sh in both builds) and the input's
+              session_id equal to the first line of console-session.
 
 Even-flow pacing on the weekly limit (brief 293, "Pacing: A" as amended for catch-up, answered
 2026-12-30; pace_plan()):
@@ -159,6 +162,12 @@ CONSOLE_TEST_ENV = 'RL_CONSOLE_TEST'
 CONSOLE_SESSION_FILE = 'console-session'
 CONSOLE_TEST_IGNORED = ('RL_CONSOLE_TEST=1 was ignored: this session is not the one rl-console started '
                         'with --test (~/.local/state/russetleaf/console-session), so every check applies.')
+# Set to 1 by scripts/workstation/rl-console.sh, in both builds, for pane 1's Claude Code session
+# (quiet-interface console-session risk decision, C, 2027-01-02).
+CONSOLE_ENV = 'RL_CONSOLE'
+CONSOLE_IGNORED = ('RL_CONSOLE=1 was ignored: this session is not the one rl-console started '
+                   '(~/.local/state/russetleaf/console-session), so the Open items, background and Pace '
+                   'lines apply.')
 WAITING_FILE = 'waiting-runs.json'
 DECISIONS_SECTION = re.compile(r'^##\s+Decisions\b', re.IGNORECASE)
 NEXT_H2 = re.compile(r'^##\s')
@@ -758,10 +767,27 @@ def console_session_record():
     return session, (lines[1].strip() if len(lines) > 1 else '')
 
 
-def is_console_session(session_id):
-    """True when session_id is the session rl-console started in pane 1 (either build)."""
+def console_state(session_id):
+    """Whether this is the session rl-console started in pane 1, either build (quiet-interface
+    decision 2 as changed on 2027-01-02, narrowed by the console-session risk decision, C,
+    2027-01-02): None when RL_CONSOLE is not exactly "1" in this process's environment;
+    'console' when it is and session_id equals the first line of console-session; otherwise
+    'ignored' (the caller says the variable was ignored, CONSOLE_IGNORED). A missing, empty or
+    unreadable file is 'ignored'. Both conditions are needed: the launcher sets the variable for
+    pane 1, and an agent cannot set it for a session already running, so a forged file alone
+    changes nothing; defense in depth, since an agent can still edit the hooks."""
+    if os.environ.get(CONSOLE_ENV) != '1':
+        return None
     session, _ = console_session_record()
-    return bool(session) and isinstance(session_id, str) and session_id.strip() == session
+    if session and isinstance(session_id, str) and session_id.strip() == session:
+        return 'console'
+    return 'ignored'
+
+
+def is_console_session(session_id):
+    """True when session_id is the session rl-console started in pane 1 (either build) and
+    RL_CONSOLE=1 is set (console_state())."""
+    return console_state(session_id) == 'console'
 
 
 def console_test_state(session_id):

@@ -13,6 +13,9 @@ from unittest import mock
 # The hook reads usage.json from the state directory; the tests never read the real one.
 STATE_HOME = tempfile.mkdtemp()
 os.environ['XDG_STATE_HOME'] = STATE_HOME
+# Run from rl-console's pane 1, the tests would inherit its variables; each test sets its own.
+os.environ.pop('RL_CONSOLE', None)
+os.environ.pop('RL_CONSOLE_TEST', None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import claude_open_items_hook as hook  # noqa: E402
 
@@ -2543,6 +2546,10 @@ class ConsoleSessionTest(unittest.TestCase):
         STATE.mkdir(parents=True, exist_ok=True)
         clear_state(*self.NAMES)
         self.path = transcript(TEN + [OPERATOR])
+        # The launcher's variable (the console-session risk decision, C, 2027-01-02).
+        patcher = mock.patch.dict(os.environ, {hook.CONSOLE_ENV: '1'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         clear_state(*self.NAMES)
@@ -2567,6 +2574,49 @@ class ConsoleSessionTest(unittest.TestCase):
     def test_a_console_reply_needs_no_open_items(self):
         self.console()
         self.assertIsNone(self.decide('Done.'))
+
+    # The console-session risk decision, C (2027-01-02): the match and the variable, both.
+    def test_the_name_is_fixed_for_the_launcher(self):
+        self.assertEqual(hook.CONSOLE_ENV, 'RL_CONSOLE')
+
+    def test_the_match_and_the_variable_make_a_console_session(self):
+        self.console()
+        self.assertEqual(hook.console_state({'session_id': CONSOLE_ID}), 'console')
+        self.assertTrue(hook.console_session({'session_id': CONSOLE_ID}))
+        self.assertIsNone(self.decide('Done.'))
+
+    def test_the_match_without_the_variable_keeps_the_lines(self):
+        self.console()
+        for value in (None, '', '0', 'true', ' 1'):
+            env = {} if value is None else {hook.CONSOLE_ENV: value}
+            with mock.patch.dict(os.environ, env):
+                if value is None:
+                    os.environ.pop(hook.CONSOLE_ENV, None)
+                self.assertIsNone(hook.console_state({'session_id': CONSOLE_ID}), value)
+                self.assertFalse(hook.console_session({'session_id': CONSOLE_ID}), value)
+                result = self.decide('Done.')
+            self.assertEqual(result['decision'], 'block', value)
+            self.assertIn('Open items', result['short'], value)
+            self.assertNotIn('systemMessage', result, value)
+
+    def test_the_variable_without_the_match_keeps_the_lines_and_says_so(self):
+        for file in (None, 'another-session\ntest=0\n', '\n'):
+            clear_state('console-session')
+            if file is not None:
+                (STATE / 'console-session').write_text(file, encoding='utf-8')
+            self.assertEqual(hook.console_state({'session_id': CONSOLE_ID}), 'ignored', file)
+            result = self.decide('Done.')
+            self.assertEqual(result['decision'], 'block', file)
+            self.assertIn('Open items', result['short'], file)
+            self.assertEqual(result['systemMessage'].split('\n')[0], hook.CONSOLE_IGNORED, file)
+        self.console()
+        self.assertEqual(hook.console_state({}), 'ignored')
+
+    def test_without_the_usage_module_the_variable_is_ignored(self):
+        self.console()
+        with mock.patch.object(hook, 'usage', None):
+            self.assertEqual(hook.console_state({'session_id': CONSOLE_ID}), 'ignored')
+            self.assertFalse(hook.console_session({'session_id': CONSOLE_ID}))
 
     def test_a_reply_outside_the_console_keeps_the_open_items(self):
         self.console()

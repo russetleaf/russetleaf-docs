@@ -14,6 +14,9 @@ SPEC = importlib.util.spec_from_file_location(
 NOW = 1798500000  # 2026-12-28 18:20 New York, a Monday
 RESET = NOW + 5 * 3600  # 2026-12-28 23:20 New York
 HOUR = 3600
+# Run from rl-console's pane 1, the tests would inherit its variables; each test sets its own.
+os.environ.pop('RL_CONSOLE', None)
+os.environ.pop('RL_CONSOLE_TEST', None)
 
 
 def load_module(state_home):
@@ -623,9 +626,28 @@ class ConsoleTestPromptTest(unittest.TestCase):
             (module.STATE_DIR / 'console-session').write_text(f'{self.SESSION}\ntest=1\n', encoding='utf-8')
             self.assertEqual(module.console_test_state(self.SESSION), 'exempt')
             self.assertEqual(module.console_test_state('other'), 'ignored')
-            self.assertTrue(module.is_console_session(self.SESSION))
+            # The console session needs RL_CONSOLE=1 too (the console-session risk decision, C).
+            self.assertFalse(module.is_console_session(self.SESSION))
         with mock.patch.dict(os.environ, {'RL_CONSOLE_TEST': ''}):
             self.assertIsNone(module.console_test_state(self.SESSION))
+
+    def test_the_console_session_needs_the_match_and_the_variable(self):
+        module = load_module(tempfile.mkdtemp())
+        self.assertEqual(module.CONSOLE_ENV, 'RL_CONSOLE')
+        with mock.patch.dict(os.environ, {'RL_CONSOLE': '1'}):
+            # The variable without a file, or without a match: ignored.
+            self.assertEqual(module.console_state(self.SESSION), 'ignored')
+            module.STATE_DIR.mkdir(parents=True, exist_ok=True)
+            (module.STATE_DIR / 'console-session').write_text(f'{self.SESSION}\ntest=0\n', encoding='utf-8')
+            self.assertEqual(module.console_state(self.SESSION), 'console')
+            self.assertTrue(module.is_console_session(self.SESSION))
+            self.assertEqual(module.console_state('other'), 'ignored')
+            self.assertEqual(module.console_state(None), 'ignored')
+        for value in ('', '0', 'true', ' 1'):
+            with mock.patch.dict(os.environ, {'RL_CONSOLE': value}):
+                # The match without the variable: not a console session.
+                self.assertIsNone(module.console_state(self.SESSION), value)
+                self.assertFalse(module.is_console_session(self.SESSION), value)
 
     def test_the_line_in_any_other_session(self):
         for value in (None, '0', ''):
