@@ -48,14 +48,10 @@ check", "Writing each step"); checked on every reply:
   2026-12-28 rule of "no reply or one line"): an empty reply passes, and so does a reply each
   of whose lines is about a usage stop (a line starting "Agents stopped at threshold:", or
   naming usage or a limit with a stop or "reached") or a closed SSH connection (naming ssh
-  with closed, refused, waits, waiting or timed out, or a connection closed), and, as an
-  interim third text until the operator answers decision 5 of the quiet-interface spec
-  (docs/specs/phase-1/quiet-interface.md), a line starting "No background work available:"
-  (the floor's escape of I1-161), only while the floor below is unmet and the line names a
-  scanner run less than 30 minutes old that found nothing, checked as the floor checks it; a
-  stale line, or one written while the floor is met, is text like any other. Anything else is
-  sent back. The
-  other checks below still apply to whatever the reply says. Decisions an agent's result raises go to the decision log, the spec and open-items.md, and the next
+  with closed, refused, waits, waiting or timed out, or a connection closed). Anything else is
+  sent back, a "No background work available:" line included, however fresh: on such a turn
+  the floor's escape is the scanner's saved list alone (quiet-interface decision 5, A,
+  2027-01-02; docs/specs/phase-1/quiet-interface.md). The other checks below still apply to whatever the reply says. Decisions an agent's result raises go to the decision log, the spec and open-items.md, and the next
   reply to the operator lists them. The turn's kind is read from the transcript's source
   fields; when they are missing or unknown, it is an operator turn.
 - **Idle capacity:** the full section carries the line "Independent background work: <n
@@ -117,13 +113,13 @@ check", "Writing each step"); checked on every reply:
   Independent work table has no rows (I1-161); a missing or unreadable list, or one without
   that line, never blocks the escape. After the one Open items line, the floor applies the
   same way, with the escape line anywhere in the reply. The floor applies on agent-only turns
-  too, where the reply holds no text (quiet-interface decision 3). There, until the operator
-  answers decision 5 of the quiet-interface spec (docs/specs/phase-1/quiet-interface.md), either
-  of two escapes passes, so that neither earlier rule is narrowed (an interim build, not an
-  accepted rule): the "No background work available:" line as above, which may stand as the
-  turn's only text, or the scanner's list alone, its "Scanner run:" line less than 30 minutes
-  before now and no rows under Independent work (list_escape(); a missing list, or one without
-  that line, gives no escape by the list); an empty reply passes once the floor is met. It never applies while a window calls for the stop. It replaces the floor of
+  too, where the reply holds no text (quiet-interface decision 3). There the one escape is the
+  scanner's list alone, its "Scanner run:" line less than 30 minutes before now and no rows
+  under Independent work (list_escape(); a missing list, or one without that line, gives no
+  escape), and the "No background work available:" line is text, sent back like any other
+  (quiet-interface decision 5, A, 2027-01-02: recorded state suppresses the notice, as
+  Alertmanager's inhibition does); an empty reply passes once the floor is met or the list
+  escape stands. It never applies while a window calls for the stop. It replaces the floor of
   max(4, ceil(gap / 2)) against each window's elapsed share x 95%, which itself replaced the
   check that let any one launch or resume in the turn excuse any gap (decision log,
   2026-12-29 and 2026-12-30). Missing, unreadable or stale figures (saved more than 6 hours
@@ -275,8 +271,8 @@ check", "Writing each step"); checked on every reply:
   minutes from now, since away, idle or catching up raises the ceiling and the line rises);
   when it does not hold, 30 minutes from now (the floor check already asks for agents; this
   covers the turn it could not send back twice); after the floor's escape (a fresh scanner run
-  that found nothing: the "No background work available:" line, or on an agent-only turn,
-  interim, pending decision 5, the scanner's list alone), at least 60 minutes
+  that found nothing: the "No background work available:" line, or on an agent-only turn the
+  scanner's list alone, quiet-interface decision 5), at least 60 minutes
   from now (a rescan), unless a stop is recorded. While a stop is due, the stop's own rule
   applies until its "Agents stopped at threshold:" line is recorded; after that, the deadline
   is 5 minutes after the restart time (claude_usage.restart_time()). Away mode is no
@@ -484,9 +480,8 @@ REASON_FILE = 'hook-reason.md'
 CONSOLE_TEST_ENV = 'RL_CONSOLE_TEST'
 REASON_FILE_TEXT = '~/.local/state/russetleaf/' + REASON_FILE
 # On an agent-only turn, the only text allowed: a line about a usage stop or a closed SSH
-# connection (quiet-interface decision 3, B, 2026-12-31), and, until the operator answers decision
-# 5 of the quiet-interface spec, the floor's "No background work available:" line (NO_WORK), only
-# while the floor is unmet and the line is fresh (I1-161; quiet_problems()).
+# connection (quiet-interface decision 3, B, 2026-12-31). The floor's "No background work
+# available:" line is not among them (quiet-interface decision 5, A, 2027-01-02).
 QUIET_LINE = re.compile(
     r'^\s*([-*]\s*)?(\*\*|__)?agents stopped at threshold:|\b(usage|limit)\b.*\b(stop|stops|stopped|reached)\b|'
     r'\b(stop|stopped)\b.*\b(usage|limit)\b|\bssh\b.*\b(closed|refused|waits|waiting|timed out)\b|'
@@ -653,12 +648,11 @@ QUIET_REASON = Reason(
     'a turn started only by an agent\'s notification, hand-back or message gets no text, unless the '
     'operator\'s hands are needed now (a usage stop, a closed SSH connection); decisions an agent raises '
     'go to the decision log, the spec and open-items.md, for the next reply to the operator to list '
-    '(quiet-interface decision 3, B, 2026-12-31). Until the operator answers decision 5 of the '
-    'quiet-interface spec, a "No background work available:" line (I1-161) may stand too, but only '
-    'while the floor is unmet and the line names a scanner run less than 30 minutes old that found '
-    'nothing. End the turn with no text.',
-    'Agent-only turn: write no text (only a usage stop, a closed SSH connection or, with the floor unmet, '
-    'a fresh "No background work available:" line may be said).')
+    '(quiet-interface decision 3, B, 2026-12-31). A "No background work available:" line is text '
+    'too: on such a turn the floor\'s escape is the scanner\'s saved list alone (quiet-interface '
+    'decision 5, A, 2027-01-02). End the turn with no text.',
+    'Agent-only turn: write no text (only a usage stop or a closed SSH connection may be said; the '
+    'floor\'s escape here is the scanner\'s list, not a line).')
 RULE = (
     'CLAUDE.md ("Background work is paced to the usage windows"): "while work that needs '
     'neither the operator nor the cluster exists, the agent keeps the agents\' usage on an even '
@@ -704,11 +698,11 @@ FLOOR_SHORT = 'Pace: floor {floor}, running {count} - start {need} from independ
 SCANNER_FIRST_SHORT = ' after running the scanner (its list {state})'
 SCANNER_FRESH_SHORT = ' (scanner list {age} min old, {queued} queued)'
 ESCAPE_LINE = 'a "No background work available:" line naming a scanner run under 30 min old that found nothing'
-ESCAPE_LIST = 'a scanner list under 30 min old with no rows, or ' + ESCAPE_LINE
-QUIET_ESCAPE = (' On a turn started only by agents (quiet-interface decision 3: no text), either escape passes '
-                'until the operator answers decision 5 of the quiet-interface spec: the scanner\'s list alone '
-                '(its "Scanner run:" line less than 30 minutes old and no rows under Independent work), or the '
-                '"No background work available:" line, which may stand as the turn\'s only text.')
+ESCAPE_LIST = 'a scanner list under 30 min old with no rows (write no line on an agent-only turn)'
+QUIET_ESCAPE = (' On a turn started only by agents (quiet-interface decision 3: no text), the escape is the '
+                'scanner\'s list alone, its "Scanner run:" line less than 30 minutes old and no rows under '
+                'Independent work; the "No background work available:" line is text there, sent back like any '
+                'other (quiet-interface decision 5, A, 2027-01-02).')
 
 SSH_REASON = Reason(
     'The reply mentions `ssh -T git@github.com` but no code block ends with it. The handoff '
@@ -1452,15 +1446,13 @@ def one_line_linked(reply, found):
     return bool(FULL_LIST.search(reply[found.start():]))
 
 
-def quiet_problems(reply, escape=False):
+def quiet_problems(reply):
     """The reason an agent-only turn's reply has text, if any: only lines about a usage stop or
-    a closed SSH connection may stand (quiet-interface decision 3, B, 2026-12-31). Interim, until
-    the operator answers decision 5 of the quiet-interface spec, a "No background work
-    available:" line may stand too, but only when escape is True: the floor is unmet and the
-    line names a scanner run less than 30 minutes old that found nothing (I1-161; decide() checks
-    both with floor_unmet() and scanner_line()). Otherwise the line is text like any other."""
+    a closed SSH connection may stand (quiet-interface decision 3, B, 2026-12-31). A "No
+    background work available:" line is text like any other there; the floor's escape on such a
+    turn is the scanner's saved list alone (quiet-interface decision 5, A, 2027-01-02)."""
     lines = [line for line in (reply or '').splitlines() if line.strip()]
-    allowed = all(QUIET_LINE.search(line) or (escape and NO_WORK.match(line)) for line in lines)
+    allowed = all(QUIET_LINE.search(line) for line in lines)
     return [] if allowed else [QUIET_REASON]
 
 
@@ -1557,9 +1549,8 @@ def scanner_state(floor, now):
 def list_escape(now):
     """True when the scanner's saved list records a run less than 30 minutes before now (its
     "Scanner run:" line, New York) and its Independent work table has no rows: an escape from the
-    floor on an agent-only turn, which holds no text (quiet-interface decision 3). Interim, pending
-    the operator's answer to decision 5 of the quiet-interface spec: it is accepted beside the
-    "No background work available:" line, never in its place."""
+    floor on an agent-only turn, which holds no text (quiet-interface decision 3), and the only
+    one there (quiet-interface decision 5, A, 2027-01-02)."""
     if usage is None:
         return False
     try:
@@ -1576,10 +1567,10 @@ def list_escape(now):
 
 
 def escape_found(text, now, quiet=False):
-    """The floor's escape: a fresh "No background work available:" line in text (I1-161), on
-    every turn; on an agent-only turn, also the scanner's fresh empty list alone (interim, pending
-    decision 5 of the quiet-interface spec, so that neither earlier rule is narrowed)."""
-    return scanner_line(text, now) or (quiet and list_escape(now))
+    """The floor's escape: on an operator turn, a fresh "No background work available:" line in
+    text (I1-161); on an agent-only turn, the scanner's fresh empty list alone, since the turn
+    holds no text (quiet-interface decision 5, A, 2027-01-02)."""
+    return list_escape(now) if quiet else scanner_line(text, now)
 
 
 def usage_record(now):
@@ -1626,9 +1617,9 @@ def floor_unmet(path, now, presence=None, data=None):
 
 def floor_problems(text, path, now, presence=None, data=None, quiet=False):
     """The reason the running agents are fewer than the floor, if any. text is where the
-    escape line may stand (the Open items section, or the whole reply after the one line or on
-    an agent-only turn, where the scanner's fresh empty list alone also passes, interim, pending
-    decision 5 of the quiet-interface spec). The agents
+    escape line may stand (the Open items section, or the whole reply after the one line); on an
+    agent-only turn (quiet) only the scanner's fresh empty list passes (quiet-interface decision
+    5, A). The agents
     come from the Stop input (data) when it lists them, else from the transcript. Missing,
     unreadable or stale figures, an unreadable transcript and a due stop never block."""
     unmet = floor_unmet(path, now, presence, data)
@@ -2421,7 +2412,7 @@ def resume_problems(reply, path, now, presence=None, data=None, quiet=False):
             return []
         deadline, why, stopped = found
         # A scanner run that found nothing allows a rescan later, never a restart after a stop: the
-        # line on any turn, and on an agent-only turn the list alone too (interim, decision 5).
+        # line on an operator turn, the list alone on an agent-only turn (quiet-interface decision 5).
         if not stopped and deadline < now + RESUME_RESCAN and escape_found(reply, now, quiet):
             deadline = now + RESUME_RESCAN
             why += '; the scanner found no work, so a rescan within 60 minutes'
@@ -3053,10 +3044,9 @@ def decide(data, now=None):
     runs, warnings, checked = finish_lookup(lookup) if lookup is not None else (None, [], None)
     state = None
     if quiet:
-        # No operator message since the last reply: no text, and no Open items (2026-12-31).
-        # The no-work line stands only while the floor is unmet and the line is fresh (I1-161).
-        escape = scanner_line(reply, now) and floor_unmet(path, now, presence, data) is not None
-        problems = quiet_problems(reply, escape) + floor
+        # No operator message since the last reply: no text, and no Open items (2026-12-31); the
+        # no-work line is text too (quiet-interface decision 5, A, 2027-01-02).
+        problems = quiet_problems(reply) + floor
     else:
         prompt = operator_prompt(path)
         prompt_at = entry_time(prompt) if prompt else None

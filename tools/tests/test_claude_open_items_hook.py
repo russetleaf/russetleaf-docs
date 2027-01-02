@@ -1576,20 +1576,33 @@ class PaceFloorTest(unittest.TestCase):
         (self.dir / 'independent-work.md').unlink()
         self.assertIsNotNone(self.decide('', lines))
 
-    def test_agent_only_turn_escapes_on_the_no_work_line_too(self):
-        # Interim, pending quiet-interface decision 5: the I1-161 line may stand as the turn's
-        # only text, beside the list alone, so neither earlier rule is narrowed.
-        # With no saved list, the list gives no escape and the line alone does (I1-161: a missing
-        # list never blocks the line).
+    def test_agent_only_turn_sends_back_a_fresh_no_work_line(self):
+        # Quiet-interface decision 5, A (2027-01-02): on an agent-only turn the escape is the
+        # scanner's list alone, and the I1-161 line is text like any other, even when fresh.
         self.save()
         lines = WAKE + [OPERATOR, reply_entry('x' + END), DONE_NOTE]
-        (self.dir / 'independent-work.md').unlink(missing_ok=True)
-        self.assertEqual(hook.quiet_problems(SCANNER_LINE, escape=True), [])
         self.assertEqual(hook.quiet_problems(SCANNER_LINE), [hook.QUIET_REASON])
-        self.assertIsNotNone(self.decide('', lines))
-        self.assertIsNone(self.decide(SCANNER_LINE, lines))
-        self.assertEqual(self.decide(SCANNER_LINE + 'Merged #12.\n', lines)['reason'], hook.QUIET_REASON)
-        self.assertIn(hook.ESCAPE_LINE, hook.ESCAPE_LIST)
+        # With no saved list there is no escape, and the fresh line gives none either.
+        (self.dir / 'independent-work.md').unlink(missing_ok=True)
+        result = self.decide(SCANNER_LINE, lines)
+        self.assertIn(hook.QUIET_REASON, result['reason'])
+        self.assertIn('start 11 agents', result['reason'])
+        # With the fresh empty list, the floor passes, but the line is still sent back as text;
+        # the empty reply passes.
+        work_list(0, run='2026-12-28 18:05')
+        self.assertEqual(self.decide(SCANNER_LINE, lines)['reason'], hook.QUIET_REASON)
+        self.assertIsNone(self.decide('', lines))
+        self.assertNotIn(hook.ESCAPE_LINE, hook.ESCAPE_LIST)
+
+    def test_operator_turn_keeps_the_no_work_line(self):
+        # Operator turns keep the I1-161 line as the escape, and the list alone does not pass
+        # there; on an agent-only turn only the list counts, whatever the text holds.
+        work_list(0, run='2026-12-28 18:05')
+        self.assertTrue(hook.escape_found(SCANNER_LINE, NOW))
+        self.assertFalse(hook.escape_found('', NOW))
+        self.assertTrue(hook.escape_found('', NOW, quiet=True))
+        (self.dir / 'independent-work.md').unlink()
+        self.assertFalse(hook.escape_found(SCANNER_LINE, NOW, quiet=True))
 
     def test_agent_only_turn_refuses_a_stale_no_work_line(self):
         # The floor unmet but the line's run 40 minutes old: no escape, and the line is text.
@@ -2137,7 +2150,7 @@ class ResumeScheduledTest(unittest.TestCase):
         self.assertIsNone(self.decide(cron_create('15 19 28 12 *', when=NOW - 30) + [OPERATOR], reply))
 
     def test_scanner_list_relaxes_the_deadline_on_an_agent_only_turn(self):
-        # Interim, pending quiet-interface decision 5: the list alone is an escape there.
+        # Quiet-interface decision 5, A: the list alone is the escape there.
         self.save(five=10.0, seven=45.0)
         lines = [OPERATOR, reply_entry('x' + END), DONE_NOTE]
         work_list(0, run='2026-12-28 18:05')
