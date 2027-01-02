@@ -32,15 +32,17 @@ ls -la ~/.local/bin | grep -E ' codex$' || echo "no ~/.local/bin/codex"
 echo "${PATH}" | tr ':' '\n' | grep -x "${HOME}/.local/bin" || echo "~/.local/bin NOT on PATH"
 busctl --user status org.freedesktop.secrets >/dev/null 2>&1 && echo "Secret Service: running" || echo "Secret Service: NOT running"
 command -v bwrap || echo "bwrap: not installed"
+command -v cosign >/dev/null && echo "cosign: installed" || echo "cosign: not installed"
 env | grep -E '^(CODEX_API_KEY|OPENAI_API_KEY|CODEX_HOME)=' | cut -d= -f1 | grep . || echo "no Codex variables set"
 ```
 
-Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No such file or directory`, `ls: cannot access '/home/<user>/.local/share/rl-verify/codex': No such file or directory`, `no ~/.local/bin/codex`, the line `/home/<user>/.local/bin`, `Secret Service: running`, `/usr/bin/bwrap`, and `no Codex variables set`.
+Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No such file or directory`, `ls: cannot access '/home/<user>/.local/share/rl-verify/codex': No such file or directory`, `no ~/.local/bin/codex`, the line `/home/<user>/.local/bin`, `Secret Service: running`, `/usr/bin/bwrap`, `cosign: installed`, and `no Codex variables set`.
 
 - **If `~/.codex` or `~/.local/share/rl-verify/codex` exists, or `codex` is installed,** stop: an earlier sign-in may have left an `auth.json` ("If you use file-based storage, treat `~/.codex/auth.json` like a password: it contains access tokens.", [Authentication](https://learn.chatgpt.com/docs/auth)), and this sign-in must be kept apart from any other. Report it before going on.
 - **If the Secret Service is not running,** stop: the `keyring` store of Step 19 "fails if it is unavailable".
 - **If a variable name is printed,** stop: a `CODEX_HOME` or `CODEX_API_KEY` already set in the operator's shell would change which folder or credentials Codex uses (`CODEX_HOME` "Sets the root for Codex state, including config, auth, logs, sessions, skills, and standalone package metadata.", and `CODEX_API_KEY` "Provides an API key to a non-interactive Codex process.", [Environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables)). `OPENAI_API_KEY` is checked because the project's other tools may set it, not because that page lists it for Codex: an OpenAI key in the operator's shell is found and reported either way. This guide sets `CODEX_HOME` only as a prefix of each `codex` command, never in the shell.
-- **If it prints `bwrap: not installed`,** install `bubblewrap`, which OpenAI's page recommends for Codex's sandbox on Linux ("On **Linux and WSL2**, install `bubblewrap` with your package manager first:"; without it, "Codex falls back to a bundled helper", which "requires support for unprivileged user namespace creation", [Sandboxing](https://learn.chatgpt.com/docs/sandboxing)), in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`, and `apt` may then ask `Do you want to continue? [Y/n]`, answered `Y`:
+- **If it prints `cosign: not installed`,** run `scripts/workstation/setup-ubuntu.sh` again from the `russetleaf-docs` clone, which installs `cosign` for Step 18's signature check (and `bubblewrap` with its AppArmor profile, for Step 22), then open a new terminal and repeat this step.
+- **If it prints `bwrap: not installed`,** install `bubblewrap`, which OpenAI's page recommends for Codex's sandbox on Linux ("On **Linux and WSL2**, install `bubblewrap` with your package manager first:"; without it, "Codex falls back to a bundled helper", which "requires support for unprivileged user namespace creation", [Sandboxing](https://learn.chatgpt.com/codex/sandboxing)), in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`, and `apt` may then ask `Do you want to continue? [Y/n]`, answered `Y`:
 
     ```bash
     sudo apt install bubblewrap
@@ -194,23 +196,29 @@ The workstation has no Node.js, so the npm package is not used; the release bina
 
 **The version is pinned** to `rust-v0.180.0`, the release whose source `rl-verify`'s `codex` adapter and this guide were read against (the JSON events and their `usage` counts, the loading of project instructions, and the keyring entry's names). Changing the version is a production change: the new release's sources are read again for those points, and the adapter, its tests and this guide are updated in the same pull request.
 
-**How the download is checked before install is pending the operator** (the [`rl-verify` spec](../../specs/phase-1/rl-verify.md#pending-decisions), decision 17): HTTPS from `github.com/openai/codex` only, the release's `codex-package_SHA256SUMS`, or its Sigstore bundle verified with `cosign`. Step 18 is written for that decision's option A, HTTPS only, and is not carried out until decision 17 is answered; if the answer is B or C, the step is changed first, and checked by the verifier.
+**The binary's Sigstore signature is checked before it is installed** (the [`rl-verify` spec](../../specs/phase-1/rl-verify.md#decisions-13-to-18), decision 17, answered C on 2027-01-01), with `cosign`, which `scripts/workstation/setup-ubuntu.sh` installs at a pinned version. OpenAI's release workflow signs the binary in GitHub Actions with `cosign sign-blob` and writes its bundle beside it as `codex-x86_64-unknown-linux-musl.sigstore` ([`rust-release.yml`](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/.github/workflows/rust-release.yml) and its action [`linux-code-sign`](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/.github/actions/linux-code-sign/action.yml) at the tag). OpenAI documents no identity to check the signature against, so the guide pins the one read from that workflow and confirmed against the real bundle's certificate on 2027-01-01: the identity `https://github.com/openai/codex/.github/workflows/rust-release.yml@refs/tags/rust-v0.180.0` (the certificate's Subject Alternative Name) and the issuer `https://token.actions.githubusercontent.com` (GitHub Actions' token issuer, in the certificate's issuer extension; the action's `COSIGN_OIDC_ISSUER` setting, `https://oauth2.sigstore.dev/auth`, is not the issuer the certificate holds). Sigstore's page gives the command: `cosign verify-blob <file> --bundle artifact.sigstore.json --certificate-identity=name@example.com --certificate-oidc-issuer=https://accounts.example.com` ([Verifying signatures](https://docs.sigstore.dev/cosign/verifying/verify/)). The action signs with `--new-bundle-format=false`, Sigstore's older bundle format; `cosign` 3.1.7 reads it with no flag (checked on 2027-01-01, where it also reports that flag as deprecated, so the step does not pass it). The install runs only if the check passes, so a changed asset, a changed workflow or a new version fails closed; at a version change the identity is read again from the workflow and a bundle, as part of the production change.
 
-**Step 18. Install the release binary.**
+**Step 18. Check the release binary's signature, then install it.**
 
 ```bash
 v='rust-v0.180.0'
+a='codex-x86_64-unknown-linux-musl'
 d="$(mktemp -d)"
-curl -fsSL -o "${d}/codex-x86_64-unknown-linux-musl.tar.gz" "https://github.com/openai/codex/releases/download/${v}/codex-x86_64-unknown-linux-musl.tar.gz"
-tar -xzf "${d}/codex-x86_64-unknown-linux-musl.tar.gz" -C "${d}"
-install -m 0755 "${d}/codex-x86_64-unknown-linux-musl" "${HOME}/.local/bin/codex"
+curl -fsSL -o "${d}/${a}.tar.gz" "https://github.com/openai/codex/releases/download/${v}/${a}.tar.gz"
+curl -fsSL -o "${d}/${a}.sigstore" "https://github.com/openai/codex/releases/download/${v}/${a}.sigstore"
+tar -xzf "${d}/${a}.tar.gz" -C "${d}" "${a}"
+cosign verify-blob --bundle "${d}/${a}.sigstore" --certificate-identity 'https://github.com/openai/codex/.github/workflows/rust-release.yml@refs/tags/rust-v0.180.0' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "${d}/${a}" && install -m 0755 "${d}/${a}" "${HOME}/.local/bin/codex"
 rm -rf "${d}"
 command -v codex
 codex --version
 test -e ~/.codex && echo "~/.codex PRESENT" || echo "no ~/.codex"
 ```
 
-Expected: `/home/<user>/.local/bin/codex`, then `codex-cli 0.180.0`, then `no ~/.codex` or `~/.codex PRESENT`. `codex --version` runs without `CODEX_HOME` set, so it may create the default `~/.codex`; the line records which, for Step 21's check. It holds no sign-in, since no sign-in has happened yet. **Screen may differ:** if `curl` reports `404`, the asset name has changed; check the [release page](https://github.com/openai/codex/releases/tag/rust-v0.180.0)'s **Assets** and stop.
+Expected: `Verified OK`, then `/home/<user>/.local/bin/codex`, then `codex-cli 0.180.0`, then `no ~/.codex` or `~/.codex PRESENT`. `codex --version` runs without `CODEX_HOME` set, so it may create the default `~/.codex`; the line records which, for Step 21's check. It holds no sign-in, since no sign-in has happened yet.
+
+- **If `cosign` prints an error instead of `Verified OK`** (such as `none of the expected identities matched what was in the certificate`, or `error verifying bundle`), nothing is installed: `command -v codex` prints nothing and `codex --version` reports `command not found`. Stop and report the error: the download, the bundle or OpenAI's signing workflow differs from what this guide pins.
+- **If it reports `cosign: command not found`,** run `scripts/workstation/setup-ubuntu.sh` again from the `russetleaf-docs` clone, which installs it, and repeat the step.
+- **Screen may differ:** if `curl` reports `404`, the asset name has changed; check the [release page](https://github.com/openai/codex/releases/tag/rust-v0.180.0)'s **Assets** and stop.
 
 **Step 19. Create the Codex home and keep the sign-in in the keyring.**
 
@@ -273,7 +281,7 @@ cd && rm -rf "${d}"
 
 Expected:
 
-- No warning that `bwrap` is missing or that a user namespace cannot be created. If Ubuntu 24.04 warns that the user namespace cannot be created ("On Ubuntu 24.04, Codex may still warn that it can't create the needed user namespace after `bubblewrap` is installed.", [Sandboxing](https://learn.chatgpt.com/docs/sandboxing)), stop: whether to load the AppArmor profile `bwrap-userns-restrict` that OpenAI's page gives is pending the operator (the [`rl-verify` spec](../../specs/phase-1/rl-verify.md#pending-decisions), decision 18). Only once decision 18 is answered A, load it with the four commands below, each in a block of its own, in this order. The first `sudo` asks for a touch of the YubiKey, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`; a later `sudo` in the same terminal may ask for both again once its cached sign-in has expired, with the same touch and the same password. First, refresh the package lists:
+- No warning that `bwrap` is missing or that a user namespace cannot be created. If Ubuntu 24.04 warns that the user namespace cannot be created ("On Ubuntu 24.04, Codex may still warn that it can’t create the needed user namespace after `bubblewrap` is installed.", [Sandboxing](https://learn.chatgpt.com/codex/sandboxing)), the AppArmor profile `bwrap-userns-restrict` that OpenAI's page gives is not loaded (the [`rl-verify` spec](../../specs/phase-1/rl-verify.md#decisions-13-to-18), decision 18, answered A on 2027-01-01: Ubuntu's profile, never turning the restriction off). `scripts/workstation/setup-ubuntu.sh` installs and loads it; if the warning shows, load it with the four commands below, each in a block of its own, in this order. The first `sudo` asks for a touch of the YubiKey, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`; a later `sudo` in the same terminal may ask for both again once its cached sign-in has expired, with the same touch and the same password. First, refresh the package lists:
 
     ```bash
     sudo apt update
@@ -303,7 +311,7 @@ Expected:
     sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
     ```
 
-    Expected: no output; "`apparmor_parser -r` loads the profile into the kernel without a reboot." ([Sandboxing](https://learn.chatgpt.com/docs/sandboxing)). Then run Step 22 again.
+    Expected: no output; "`apparmor_parser -r` loads the profile into the kernel without a reboot." ([Sandboxing](https://learn.chatgpt.com/codex/sandboxing)). Then run Step 22 again. If the warning is still shown, stop and report it: OpenAI's next step on that page, turning `kernel.apparmor_restrict_unprivileged_userns` off, turns the restriction off for every program and is not part of decision 18's answer.
 
 - `exit: 0`.
 - A count of event types that includes `thread.started`, `turn.started`, one or more `item.completed` (or other `item.*`) and `1 turn.completed`, with no `turn.failed` and no `error`.
@@ -318,9 +326,11 @@ cd "${d}" && CODEX_HOME="${h}" codex exec --ephemeral --skip-git-repo-check 'Rep
 cd && rm -rf "${d}"
 ```
 
-Expected: one line such as `model: <model-name>`. It names the model Codex requested, not proof of which model answered; record it with the result.
+Expected: one line such as `model: <model-name>`. It names the model Codex requested, not proof of which model answered; record it with the result. Record too whether anything in the two runs' output names the model that answered: an event field, a line on standard error, or the session's record.
 
-The two runs draw on the plan's allowance, not on credits (Step 17's balance is 0). Back in **Settings → Usage** in ChatGPT, the allowance shows some use, and the credit balance is still 0. The result (the event counts, the token counts and the requested model) is recorded in the `rl-verify` spec's test-run task, through a pull request.
+- **If nothing names the model that answered,** record that result as it is: under the spec's rule every Codex run is then `unconfirmed-model` and none counts in the pilot's tally (the [`rl-verify` spec](../../specs/phase-1/rl-verify.md#decisions-13-to-18), decision 15, answered A on 2027-01-01: the rule stays until this test run). The operator's condition on that answer applies: the follow-up decision brief proposes how Codex runs are brought into conformance with NIST SP 800-53 Rev. 5 AU-3's "Source of the event", with options such as Codex's session record, the API path (decision 5's option A), or a record that states "requested: gpt-6.2-sol; answered: not reported by the provider" as a controlled deviation.
+
+The two runs draw on the plan's allowance, not on credits (Step 17's balance is 0). Back in **Settings → Usage** in ChatGPT, the allowance shows some use, and the credit balance is still 0. The result (the event counts, the token counts, the requested model, and whether anything names the model that answered) is recorded in the `rl-verify` spec's test-run task, through a pull request.
 
 ## Checks
 
@@ -331,8 +341,9 @@ The two runs draw on the plan's allowance, not on credits (Step 17's balance is 
 - [ ] **Improve the model for everyone** is off after a reload.
 - [ ] **Settings → Billing** shows Plus at $20 a month.
 - [ ] **Settings → Usage** shows a credit balance of 0 and automatic reload off (or not offered).
+- [ ] Step 18's `cosign verify-blob` printed `Verified OK` before the binary was installed, and `codex --version` prints `codex-cli 0.180.0`.
 - [ ] `codex login status`, with `CODEX_HOME` set to `~/.local/share/rl-verify/codex`, prints `Logged in using ChatGPT`, the keyring holds one Codex entry for that home, and neither `~/.local/share/rl-verify/codex/auth.json` nor `~/.codex/auth.json` exists.
-- [ ] The test run ends with one `turn.completed` event whose `usage` has `input_tokens` and `output_tokens` above 0, and the requested model is recorded.
+- [ ] The test run ends with one `turn.completed` event whose `usage` has `input_tokens` and `output_tokens` above 0, with no warning about user namespaces, and the requested model, and whether anything names the model that answered, are recorded.
 
 ## If something goes wrong
 
@@ -354,7 +365,7 @@ The two runs draw on the plan's allowance, not on credits (Step 17's balance is 
 8. **Codex training switch (Step 15):** if the screen shows a separate Codex setting, turn it off too.
 9. **Checkout (Step 16):** fields and final button not documented (the button is expected to read **Subscribe**); plan status shown under **Settings → Billing**, the help page's invoice path.
 10. **Automatic reload off (Step 17):** no documented path or default; only the path to turn it on.
-11. **Release asset name (Step 18):** from the repository's README and the assets of `rust-v0.180.0`; a later release may rename it.
+11. **Release asset names and the signing identity (Step 18):** the archive's name is from the repository's README and the assets of `rust-v0.180.0`, the bundle's from the release workflow; the certificate identity and issuer are read from the workflow and the bundle's certificate, not from OpenAI's documentation; a later release may change any of them.
 12. **`codex login` output (Step 20) and the files in `~/.local/share/rl-verify/codex` (Step 21):** the messages are taken from the CLI's source, not its documentation; the other files are not documented.
 13. **Phone verification (Step 20):** may or may not be asked; a number already used for other OpenAI accounts may be refused.
 
@@ -368,7 +379,9 @@ The two runs draw on the plan's allowance, not on credits (Step 17's balance is 
 - OpenAI: ["Environment variables"](https://learn.chatgpt.com/docs/config-file/environment-variables) (`CODEX_HOME`, `CODEX_API_KEY`), checked 2027-01-01
 - OpenAI: ["Codex auth storage source"](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/login/src/auth/storage.rs) (the file `codex-rs/login/src/auth/storage.rs` at `rust-v0.180.0`; the keyring entry's service and account names), checked 2027-01-01
 - OpenAI: ["Non-interactive mode"](https://learn.chatgpt.com/docs/non-interactive-mode) (`codex exec --json`, the `turn.completed` event), checked 2027-01-01
-- OpenAI: ["Sandboxing"](https://learn.chatgpt.com/docs/sandboxing) (`bubblewrap` on Linux, the bundled helper, the Ubuntu 24.04 AppArmor profile), checked 2027-01-01
+- OpenAI: ["Sandboxing"](https://learn.chatgpt.com/codex/sandboxing) (`bubblewrap` on Linux, the bundled helper, the Ubuntu 24.04 AppArmor profile), checked 2027-01-01
+- OpenAI: ["Codex release workflow"](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/.github/workflows/rust-release.yml) and ["Linux code signing action"](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/.github/actions/linux-code-sign/action.yml) (the files at `rust-v0.180.0`; `cosign sign-blob` in GitHub Actions, the bundle's name, `--new-bundle-format=false`), checked 2027-01-01
+- Sigstore: ["Verifying signatures"](https://docs.sigstore.dev/cosign/verifying/verify/) (`cosign verify-blob` with `--bundle`, `--certificate-identity` and `--certificate-oidc-issuer`), checked 2027-01-01
 - OpenAI: ["Codex exec events source"](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/exec/src/exec_events.rs) (the file `codex-rs/exec/src/exec_events.rs` at `rust-v0.180.0`; the five `usage` keys, no event naming the model), checked 2027-01-01
 - OpenAI: ["Codex exec JSON output source"](https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/codex-rs/exec/src/event_processor_with_jsonl_output.rs) (the file `codex-rs/exec/src/event_processor_with_jsonl_output.rs` at `rust-v0.180.0`; `usage` starts at zeros), checked 2027-01-01
 - OpenAI: ["Codex"](https://github.com/openai/codex), the repository's README (installation, license), checked 2027-01-01
