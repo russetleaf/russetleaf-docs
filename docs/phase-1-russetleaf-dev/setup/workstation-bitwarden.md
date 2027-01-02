@@ -59,7 +59,7 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     bw status | jq -r .status
     ```
 
-    Expected: `unauthenticated`, since the folder is new. If it prints `locked` or `unlocked`, the folder is already signed in: sign it out, in a block of its own, not logged, since `unset` must act on the terminal itself:
+    Expected: `unauthenticated`, since the folder is new: go on to the two routes below. If it prints `locked` or `unlocked` instead, the folder is already signed in: sign it out, in a block of its own, not logged, since `unset` must act on the terminal itself:
 
     ```bash
     export BITWARDENCLI_APPDATA_DIR="${HOME}/.config/Bitwarden CLI RussetLeaf"
@@ -67,7 +67,9 @@ The CLI keeps the project's sign-in in its **own data folder**, so it never mixe
     unset BW_SESSION
     ```
 
-    Expected: `You have logged out.`. Then log in by one of these two routes:
+    Expected: `You have logged out.`. Then go on to the two routes below.
+
+    Log in by one of these two routes:
 
     - **From the encrypted kit** (every setup after the account's first, once the break-glass kit exists): in Firefox's `personal` profile ([workstation install guide, Part 7](workstation-install.md#part-7-two-firefox-profiles)), never in the project's profile, download `russetleaf-break-glass-kit.txt.gpg` from the kit's folder in Google Drive (`https://drive.google.com`) or in OneDrive (`https://onedrive.live.com`), through the service's web page, to `~/Downloads`, as the [break-glass kit setup guide](break-glass-kit.md#before-starting) and the [credential leak runbook](../../runbooks/credential-leak.md) sign in to those services. The key is read from the kit decrypted into memory and handed to `bw` through the two environment variables Bitwarden documents for it, `BW_CLIENTID` for the `client_id` and `BW_CLIENTSECRET` for the `client_secret`, with `--nointeraction` ("Do not prompt for interactive user input."). The variables exist only inside the block's parentheses, a child shell, so they never reach the terminal, and neither value is typed, pasted or shown. The decryption and the hand-over follow the credential leak runbook's step 4 (the check that an old key is refused). The sign-in does not: the runbook signs in to a throwaway data folder in memory and deletes it, while this block signs in to the project's own data folder on disk, which keeps the sign-in, as this guide's sign-in always has. The runbook and the break-glass kit guide sign in to a throwaway folder because their sign-ins are checks that must leave the lasting one untouched, while this step makes the lasting sign-in ([decision log](../plan.md#decision-log), 2027-01-02). The downloaded copy is deleted only once the login is accepted, so a failed run can be repeated. Run it in a block of its own, since GnuPG opens a passphrase window, **Enter passphrase**: the kit passphrase, from memory:
 
