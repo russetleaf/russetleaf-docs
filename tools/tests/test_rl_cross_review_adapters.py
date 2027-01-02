@@ -14,7 +14,8 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from rl_cross_review_helpers import FIXTURES, Recorder, codex_installed_at, fake_programs
+from rl_cross_review_helpers import (FIXTURES, KEY_ATTRIBUTES, TEST_KEY, Recorder,
+                                     codex_installed_at, fake_programs)
 from rl_cross_review import adapters, busproxy, confine, policy, prompt, schema
 from rl_cross_review.adapters import codex, http
 
@@ -29,6 +30,15 @@ ANSWER = {'findings': [{'file': 'a.py', 'start_line': 1, 'end_line': 1, 'severit
 
 def provider(adapter, model='gpt-6.2-sol', family='openai', **settings):
     return policy.Provider('p', adapter, 'vendor', model, family, 'record.md', settings)
+
+
+def keyed(run):
+    """Wrap a stand-in for subprocess.run so a `secret-tool lookup` gets TEST_KEY."""
+    def wrapped(argv, **kwargs):
+        if list(argv[:2]) == ['secret-tool', 'lookup']:
+            return Recorder()(argv, **kwargs)
+        return run(argv, **kwargs)
+    return wrapped
 
 
 def request(prov, run=None, transport=None, parts=None, clone='/clone', environ=None,
@@ -55,15 +65,16 @@ class Shared(unittest.TestCase):
         self.assertEqual(adapters.computed_cost(tokens, None), (None, 'unknown'))
 
     def test_read_key_uses_attributes_never_the_secret_on_a_command_line(self):
-        run = Recorder(stdout='the-key\n')
+        run = Recorder(key='the-key')
         self.assertEqual(adapters.read_key({'key_attributes': ['service', 'rl-cross-review']}, run),
                          'the-key')
-        self.assertEqual(run.calls[0][0], ['secret-tool', 'lookup', 'service', 'rl-cross-review'])
+        self.assertEqual(run.key_calls[0][0],
+                         ['secret-tool', 'lookup', 'service', 'rl-cross-review'])
         self.assertIsNone(adapters.read_key({}, run))
         with self.assertRaises(adapters.AdapterError):
             adapters.read_key({'key_attributes': ['service']}, run)
         with self.assertRaises(adapters.AdapterError):
-            adapters.read_key({'key_attributes': ['a', 'b']}, Recorder(returncode=1))
+            adapters.read_key({'key_attributes': ['a', 'b']}, Recorder(key=None))
 
 
 class ProxyRecorder:
@@ -96,7 +107,8 @@ class Codex(unittest.TestCase):
     def call(self, fixture, returncode=0, **settings):
         run = Recorder(fixture=fixture, returncode=returncode)
         settings.setdefault('read_reach_checked', 'spec record')
-        prov = provider('codex', codex_home=str(self.home), **settings)
+        prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
+                        **settings)
         return codex.call(self.request(prov, run)), run
 
     def inner(self, argv):
@@ -116,7 +128,11 @@ class Codex(unittest.TestCase):
                                          'cache_write_input': 315, 'output': 122,
                                          'reasoning': 64})
         self.assertIsNone(result.model_answered)  # no event names the model
-        self.assertEqual(result.cost_source, 'unknown')  # a flat plan: no price table
+        self.assertEqual(result.cost_source, 'unknown')  # no price table
+        priced, _ = self.call('codex-reviewed.jsonl',
+                              prices={'input': 2.0, 'cached_input': 0.1, 'output': 10.0})
+        self.assertEqual(priced.cost_source, 'computed')  # the API's prices, from the tokens
+        self.assertEqual(priced.cost_usd, round((315 * 2.0 + 24448 * 0.1 + 186 * 10.0) / 1e6, 6))
 
     def test_all_zero_usage_is_not_reported_never_free(self):
         result, _ = self.call('codex-no-usage.jsonl')
@@ -134,8 +150,8 @@ class Codex(unittest.TestCase):
         self.assertEqual(argv[argv.index('--output-schema') + 1], codex.SCHEMA_INSIDE)
         self.assertEqual(argv[argv.index('-C') + 1], confine.WORKDIR)
         self.assertEqual(argv[argv.index('--sandbox') + 1], 'read-only')
-        for setting in ('cli_auth_credentials_store="keyring"', 'project_doc_max_bytes=0',
-                        'project_root_markers=[]'):
+        for setting in ('cli_auth_credentials_store="ephemeral"', 'forced_login_method="api"',
+                        'project_doc_max_bytes=0', 'project_root_markers=[]'):
             self.assertEqual(argv[argv.index(setting) - 1], '-c')
         self.assertEqual(argv[-1], '-')
         self.assertNotIn(PROMPT.content, ' '.join(argv))  # the prompt goes on stdin
@@ -143,8 +159,9 @@ class Codex(unittest.TestCase):
         env = kwargs['env']
         self.assertEqual(env['CODEX_HOME'], str(self.home.resolve()))
         self.assertEqual(env['HOME'], confine.SANDBOX_HOME)
-        for name in ('GH_TOKEN', 'GITHUB_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY'):
+        for name in ('GH_TOKEN', 'GITHUB_TOKEN', 'OPENAI_API_KEY'):
             self.assertNotIn(name, env)
+        self.assertEqual(env['CODEX_API_KEY'], TEST_KEY)  # the OpenAI terms decision, B
 
     def test_codex_runs_only_inside_the_confinement(self):
         """Decision 13, A: bubblewrap with an empty working folder, a new empty home, and only
@@ -185,8 +202,9 @@ class Codex(unittest.TestCase):
             workdir = Path(dict((t, s) for s, t in self.binds(argv))[confine.WORKDIR])
             seen.update(workdir=workdir, cwd=kwargs['cwd'], entries=list(workdir.iterdir()))
             return Recorder(fixture='codex-reviewed.jsonl').answer
-        prov = provider('codex', codex_home=str(self.home), read_reach_checked='x')
-        codex.call(self.request(prov, run, clone=self.tmp.name))
+        prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
+                        read_reach_checked='x')
+        codex.call(self.request(prov, keyed(run), clone=self.tmp.name))
         self.assertNotEqual(seen['workdir'], Path(self.tmp.name).resolve())
         self.assertEqual(str(seen['workdir']), seen['cwd'])
         self.assertEqual(seen['entries'], [])
@@ -242,7 +260,8 @@ class Codex(unittest.TestCase):
         """Decision 19, A: xdg-dbus-proxy filters the real bus to org.freedesktop.secrets,
         listening on the socket mounted inside, and is stopped after the run."""
         popen = ProxyRecorder()
-        prov = provider('codex', codex_home=str(self.home), read_reach_checked='spec record')
+        prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
+                        read_reach_checked='spec record')
         run = Recorder(fixture='codex-reviewed.jsonl')
         result = codex.call(self.request(prov, run, popen=popen))
         self.assertIsNone(result.error)
@@ -257,17 +276,18 @@ class Codex(unittest.TestCase):
 
     def test_the_proxy_is_stopped_when_the_run_fails(self):
         popen = ProxyRecorder()
-        prov = provider('codex', codex_home=str(self.home), read_reach_checked='spec record')
+        prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
+                        read_reach_checked='spec record')
 
         def boom(*args, **kwargs):
             raise OSError(8, 'Exec format error')
-        result = codex.call(self.request(prov, boom, popen=popen))
+        result = codex.call(self.request(prov, keyed(boom), popen=popen))
         self.assertIn('codex could not run', result.error)
         self.assertIsNotNone(popen.started[0].returncode)
 
         def slow(*args, **kwargs):
             raise subprocess.TimeoutExpired('bwrap', 1)
-        result = codex.call(self.request(prov, slow, popen=popen))
+        result = codex.call(self.request(prov, keyed(slow), popen=popen))
         self.assertIn('did not finish', result.error)
         self.assertEqual(len(popen.started), 2)
         self.assertIsNotNone(popen.started[1].returncode)
@@ -281,7 +301,8 @@ class Codex(unittest.TestCase):
         proxy = self.bin / 'xdg-dbus-proxy'
         proxy.write_text('#!/bin/sh\necho "cannot connect to the bus" >&2\nexit 1\n')
         run = Recorder(fixture='codex-reviewed.jsonl')
-        prov = provider('codex', codex_home=str(self.home), read_reach_checked='spec record')
+        prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
+                        read_reach_checked='spec record')
         with self.assertRaisesRegex(adapters.AdapterError,
                                     'did not become ready: cannot connect to the bus'):
             codex.call(self.request(prov, run))
@@ -339,7 +360,8 @@ class Codex(unittest.TestCase):
 
     def test_no_json_events(self):
         run = Recorder(stdout='plain text\n')
-        result = codex.call(self.request(provider('codex', codex_home=str(self.home),
+        result = codex.call(self.request(provider('codex', key_attributes=KEY_ATTRIBUTES,
+                                                  codex_home=str(self.home),
                                                   read_reach_checked='x'), run))
         self.assertIn('no JSON events', result.error)
 
@@ -350,25 +372,49 @@ class Codex(unittest.TestCase):
 
     def test_missing_home_refuses(self):
         with self.assertRaisesRegex(adapters.AdapterError, 'does not exist'):
-            codex.call(self.request(provider('codex', codex_home=str(self.home / 'none'),
+            codex.call(self.request(provider('codex', key_attributes=KEY_ATTRIBUTES,
+                                             codex_home=str(self.home / 'none'),
                                              read_reach_checked='x')))
         with self.assertRaisesRegex(adapters.AdapterError, 'codex_home'):
-            codex.call(self.request(provider('codex')))
+            codex.call(self.request(provider('codex', key_attributes=KEY_ATTRIBUTES)))
 
     def test_an_api_key_goes_in_the_child_environment_only(self):
-        answers = iter([Recorder(stdout='sk-test\n').answer,
-                        Recorder(fixture='codex-reviewed.jsonl').answer])
-        calls = []
-
-        def run(argv, **kwargs):
-            calls.append((argv, kwargs))
-            return next(answers)
-        prov = provider('codex', codex_home=str(self.home), read_reach_checked='x',
-                        key_attributes=['service', 'rl-cross-review'])
+        run = Recorder(fixture='codex-reviewed.jsonl', key='sk-other')
+        prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
+                        read_reach_checked='x')
         codex.call(self.request(prov, run))
-        argv, kwargs = calls[1]
-        self.assertEqual(kwargs['env']['CODEX_API_KEY'], 'sk-test')
-        self.assertNotIn('sk-test', ' '.join(argv))
+        self.assertEqual(run.key_calls[0][0], ['secret-tool', 'lookup', *KEY_ATTRIBUTES])
+        argv, kwargs = run.calls[0]
+        self.assertEqual(kwargs['env']['CODEX_API_KEY'], 'sk-other')
+        self.assertNotIn('sk-other', ' '.join(argv))
+        self.assertNotIn('sk-other', kwargs['input'])
+
+    def test_no_key_refuses_the_run(self):
+        """The OpenAI terms decision, B: Codex runs only on the project's API key, never on a
+        ChatGPT sign-in, so a provider that names no key, or a key missing from the keyring,
+        refuses the run before anything starts."""
+        run = Recorder(fixture='codex-reviewed.jsonl')
+        prov = provider('codex', codex_home=str(self.home), read_reach_checked='x')
+        with self.assertRaisesRegex(adapters.AdapterError, 'key_attributes'):
+            codex.call(self.request(prov, run))
+        run = Recorder(fixture='codex-reviewed.jsonl', key=None)
+        prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
+                        read_reach_checked='x')
+        with self.assertRaisesRegex(adapters.AdapterError, 'not in the keyring'):
+            codex.call(self.request(prov, run))
+        self.assertEqual(run.calls, [])  # codex never ran
+
+    def test_the_policy_names_the_api_key_and_its_prices(self):
+        import tomllib
+        with (Path(codex.__file__).parents[1] / 'policy.toml').open('rb') as handle:
+            installed = tomllib.load(handle)
+        for name in ('codex', 'openai-direct'):
+            settings = installed['providers'][name]
+            self.assertEqual(settings['key_attributes'], KEY_ATTRIBUTES)
+            self.assertEqual(settings['prices'], {'input': 2.0, 'cached_input': 0.1,
+                                                  'output': 10.0})
+        self.assertEqual(installed['providers']['openai-direct']['base_url'],
+                         'https://api.openai.com/v1')
 
     def test_the_documented_fixture_lines_parse(self):
         text = (FIXTURES / 'codex-reviewed.jsonl').read_text()
@@ -463,7 +509,7 @@ class Http(unittest.TestCase):
         transport = Transport((200, chat(ANSWER)))
         prov = self.prov(base_url='https://api.example.com/v1',
                          key_attributes=['service', 'rl-cross-review'])
-        http.call(request(prov, run=Recorder(stdout='sk-test\n'), transport=transport))
+        http.call(request(prov, run=Recorder(), transport=transport))
         url, headers, body = transport.calls[0]
         self.assertEqual(headers['Authorization'], 'Bearer sk-test')
         self.assertNotIn('sk-test', url + json.dumps(body))
@@ -588,7 +634,7 @@ class RealCodexConfinement(unittest.TestCase):
                 f"test -S '{bus}' && echo BUS", '']))
             workdir = tmp / 'work'
             workdir.mkdir()
-            prov = provider('codex', codex_home=str(home))
+            prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(home))
             argv = codex.confined(request(prov, environ=environ), workdir, home.resolve(),
                                   environ, filtered)
             env = adapters.child_env(environ, {'CODEX_HOME': str(home.resolve()),
@@ -671,7 +717,7 @@ class RealFilteredConfinement(unittest.TestCase):
             workdir = tmp / 'work'
             workdir.mkdir()
             (tmp / 'bus').mkdir()
-            prov = provider('codex', codex_home=str(home))
+            prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(home))
             with busproxy.filtered_bus(shutil.which('xdg-dbus-proxy'), SESSION_BUS,
                                        tmp / 'bus', {'PATH': '/usr/bin:/bin'}) as bus:
                 argv = codex.confined(request(prov, environ=environ), workdir,

@@ -22,9 +22,11 @@ repositories = [
   "russetleaf-wordpress",
 ]
 
-# Decision 5, answered C: Codex on a ChatGPT Plus account used only by rl-cross-review. The fallback
-# order is the provider evaluation's decision 4, answered B: the open-weight adapter first, then
-# Claude (no Claude adapter is built yet), then review by hand.
+# The OpenAI terms decision, answered B on 2027-01-01 (it replaces decision 5's answer C): Codex on
+# the OpenAI API, with the key of a project used only by rl-cross-review, under the project's
+# monthly hard spend limit. The fallback order is the provider evaluation's decision 4, answered
+# B: the open-weight adapter first, then Claude (no Claude adapter is built yet), then review by
+# hand.
 provider = "codex"
 fallback = ["local"]
 
@@ -35,11 +37,17 @@ vendor = "openai"
 # run counts as this model only when Codex's own output names it (decision 15, answered A).
 model = "gpt-6.2-sol"
 model_family = "openai"
-# Empty until the ChatGPT Plus plan passes the AI provider evaluation procedure (the spec's
-# Tasks): until then every run is refused.
+# Empty until the OpenAI API passes the AI provider evaluation procedure (the spec's Tasks):
+# until then every run is refused.
 evaluation = ""
-# A Codex home used only by rl-cross-review, so its sign-in is kept apart from any other Codex
-# sign-in on the workstation; it must hold no plaintext auth.json.
+# The project key, read from the GNOME keyring item "OpenAI rl-cross-review - api key" by these
+# attributes (decision 3, answered A) and set as CODEX_API_KEY for the one Codex run only.
+key_attributes = ["service", "rl-cross-review", "kind", "openai-api-key"]
+# The API's Standard prices for gpt-6.2-sol, in dollars per million tokens, read on 2027-01-01
+# from developers.openai.com/api/docs/pricing: the cost of each run is computed from its tokens.
+prices = { input = 2.00, cached_input = 0.10, output = 10.00 }
+# A Codex home used only by rl-cross-review, so no other Codex configuration or sign-in on the
+# workstation is read; it must hold no plaintext auth.json.
 codex_home = "~/.local/share/rl-cross-review/codex"
 # Decision 20, answered A on 2027-01-01: the only Codex binary the adapter runs, installed
 # root-owned (mode 0755) by the setup guide's Step 18 after its signature check; the adapter
@@ -52,6 +60,21 @@ codex_bin = "/usr/local/bin/codex"
 # it to where the result is recorded.
 read_reach_checked = ""
 timeout_seconds = 900
+
+# The HTTP adapter's direct engine against the same API and key (decision 5's option A, which the
+# OpenAI terms decision's B carries): configured for the pilot's comparison of the engines, and
+# not in the fallback order, which stays the provider evaluation's decision 4.
+[providers.openai-direct]
+adapter = "http"
+vendor = "openai"
+model = "gpt-6.2-sol"
+model_family = "openai"
+evaluation = ""
+base_url = "https://api.openai.com/v1"
+key_attributes = ["service", "rl-cross-review", "kind", "openai-api-key"]
+prices = { input = 2.00, cached_input = 0.10, output = 10.00 }
+max_diff_bytes = 60000
+timeout_seconds = 600
 
 [providers.local]
 adapter = "http"

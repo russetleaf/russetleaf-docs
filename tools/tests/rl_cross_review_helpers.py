@@ -83,6 +83,7 @@ model_family = "openai"
 evaluation = "{evaluation}"
 codex_home = "{codex_home}"
 read_reach_checked = "{read_reach_checked}"
+key_attributes = ["service", "rl-cross-review", "kind", "openai-api-key"]
 
 [providers.local]
 adapter = "http"
@@ -123,16 +124,28 @@ class Completed:
         self.stdout, self.stderr, self.returncode = stdout, stderr, returncode
 
 
-class Recorder:
-    """A stand-in for subprocess.run that records each call and answers from a fixture."""
+# The key a `secret-tool lookup` answers with in the tests.
+TEST_KEY = 'sk-test'
+KEY_ATTRIBUTES = ['service', 'rl-cross-review', 'kind', 'openai-api-key']
 
-    def __init__(self, stdout='', stderr='', returncode=0, fixture=None):
+
+class Recorder:
+    """A stand-in for subprocess.run that records each call and answers from a fixture; a
+    `secret-tool lookup` is answered with `key` (TEST_KEY by default; None answers as a missing
+    item) and recorded in `key_calls` instead."""
+
+    def __init__(self, stdout='', stderr='', returncode=0, fixture=None, key=TEST_KEY):
         if fixture is not None:
             stdout = (FIXTURES / fixture).read_text(encoding='utf-8')
         self.answer = Completed(stdout, stderr, returncode)
         self.calls = []
+        self.key_calls = []
+        self.key = key
 
     def __call__(self, argv, **kwargs):
+        if list(argv[:2]) == ['secret-tool', 'lookup']:
+            self.key_calls.append((list(argv), kwargs))
+            return Completed(self.key + '\n') if self.key else Completed('', '', 1)
         self.calls.append((list(argv), kwargs))
         return self.answer
 

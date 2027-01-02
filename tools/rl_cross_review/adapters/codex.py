@@ -1,13 +1,15 @@
 # This program is licensed under the terms of the GNU General Public License v3.0.
 """The `codex` adapter: `codex exec --json`, its JSON Lines events read into a Result.
 
-Decision 5, answered C: Codex on a ChatGPT Plus account used only by `rl-cross-review`. The command,
-run inside the bubblewrap confinement (below):
+The OpenAI terms decision, answered B on 2027-01-01 (it replaces decision 5's answer C):
+Codex on the OpenAI API, with a key of a project used only by `rl-cross-review`, under a monthly
+hard spend limit, never on a ChatGPT sign-in. The command, run inside the bubblewrap confinement
+(below):
 
   codex exec --json --output-schema <answer-v1.json> --ephemeral --sandbox read-only
              --skip-git-repo-check -C /work (the empty folder) -m <model>
-             -c cli_auth_credentials_store="keyring" -c project_doc_max_bytes=0
-             -c project_root_markers=[] -
+             -c cli_auth_credentials_store="ephemeral" -c forced_login_method="api"
+             -c project_doc_max_bytes=0 -c project_root_markers=[] -
 
 Codex reads the diff from the prompt on standard input only; it never runs in the clone, so the
 branch under review cannot give it instructions. What each part does, with the pages read on
@@ -42,11 +44,16 @@ branch under review cannot give it instructions. What each part does, with the p
     trusted `.codex/config.toml` for that project", and they come with Codex, not the branch;
   - the global instructions: Codex reads `AGENTS.override.md` or `AGENTS.md` "In your Codex home
     directory"; a `codex_home` holding either, or a `skills` folder, refuses the run;
-  - `cli_auth_credentials_store="keyring"`: "`keyring` stores credentials in your operating
-    system credential store and fails if it is unavailable." (learn.chatgpt.com/docs/auth), so
-    the run fails rather than fall back to a plaintext `auth.json`. The OS keyring is reached
-    through the session bus (DBUS_SESSION_BUS_ADDRESS, kept), not through HOME, so the empty
-    HOME should not stop the sign-in; the test run of the spec's Tasks confirms it;
+  - the key: read from the GNOME keyring by `rl-cross-review` (the provider's `key_attributes`,
+    the spec's decision 3, A) and set as CODEX_API_KEY in the child's environment alone ("set
+    `CODEX_API_KEY` only for the Codex invocation that needs it", the non-interactive mode
+    page). A provider that names no key, or a key missing from the keyring, refuses the run;
+  - `forced_login_method="api"`: "Only allow ChatGPT login or only allow API key login." and
+    "If the active credentials don't match the configured restrictions, Codex logs the user out
+    and exits." (learn.chatgpt.com/docs/auth), so a ChatGPT sign-in is never used;
+  - `cli_auth_credentials_store="ephemeral"`: "`ephemeral` keeps credentials in memory only for
+    the current process" (the same page), so Codex writes the key to no file and no keyring
+    entry;
   - `-`: "`codex exec -` forces" reading the prompt from standard input, so it is never on the
     command line.
 
@@ -55,17 +62,18 @@ inside the project's bubblewrap confinement (confine.py; the spec's decision 13,
 2027-01-01): the empty temporary folder is the working folder `/work`, the home is a new empty
 `/home/rl-cross-review`, and only these are mounted, each read-only: the Codex binary (at
 CODEX_INSIDE; only the root-owned /usr/local/bin/codex, which neither its group nor others can
-write, by the spec's decision 20, answered A on 2027-01-01), the answer schema (at SCHEMA_INSIDE), the Codex home at its own full path, and
-the filtered session bus's socket at the real socket's path. The Codex home keeps its path because Codex names its
-keyring entry from it: the account is `cli|` and the first 16 hexadecimal characters of the
-SHA-256 of the home's full path (codex-rs/login/src/auth/storage.rs, rust-v0.180.0), so a
-different path inside would miss the sign-in. It is read-only so that nothing the model is
-steered to do can leave instructions, skills or settings in it for later runs. The session bus
-is passed in for the keyring sign-in only through xdg-dbus-proxy, filtered to the Secret
-Service and the bus itself (busproxy.py; the spec's decision 19, answered A on 2027-01-01), so
-the user's systemd manager, GNOME Shell and the desktop portal are not reachable from inside;
-the Secret Service still answers for every unlocked item, not only Codex's entry (decision
-13's residual). Bubblewrap, xdg-dbus-proxy or the binary missing, a session bus that is not a
+write, by the spec's decision 20, answered A on 2027-01-01), the answer schema (at
+SCHEMA_INSIDE), the Codex home at its own full path, and the filtered session bus's socket at
+the real socket's path. The Codex home is read-only so that nothing the model is steered to do
+can leave instructions, skills or settings in it for later runs. The session bus is passed in
+only through xdg-dbus-proxy, filtered to the Secret Service and the bus itself (busproxy.py;
+the spec's decision 19, answered A on 2027-01-01), so the user's systemd manager, GNOME Shell
+and the desktop portal are not reachable from inside; the Secret Service still answers for
+every unlocked item (decision 13's residual). Decision 19 passed the bus for the keyring
+sign-in of decision 5's answer C; with the key in the environment and the credential store
+`ephemeral`, Codex needs no keyring, and whether the bus is still mounted is a pending decision
+of the operator (the spec's "The OpenAI terms decision"), so it stays as decision 19 built it.
+Bubblewrap, xdg-dbus-proxy or the binary missing, a session bus that is not a
 socket path, or a proxy that does not start refuses the run: the adapter never runs Codex
 outside the confinement or with the unfiltered bus. The proxy is stopped after the run, even
 when the run fails. Until the provider's policy
@@ -74,23 +82,24 @@ workstation (RealCodexConfinement, run with RL_CROSS_REVIEW_REQUIRE_BWRAP=1 once
 of decision 18 is loaded), the adapter refuses to run.
 
 The child's environment is ENV_KEEP, CODEX_HOME (the provider's `codex_home`, a folder used by
-nothing else, so this sign-in is kept apart from any other Codex sign-in on the workstation)
-and HOME (the empty home inside). A `codex_home` holding `auth.json` (a plaintext sign-in)
-refuses the run. Under decision 5's option A, a key named by `key_attributes` is read from the keyring
-and set as CODEX_API_KEY in the child's environment alone ("set `CODEX_API_KEY` only for the
-Codex invocation that needs it").
+nothing else, so no other Codex configuration or sign-in on the workstation is read), HOME (the
+empty home inside) and CODEX_API_KEY. A `codex_home` holding `auth.json` (a stored sign-in or
+key in plaintext) refuses the run.
 
 The events: `thread.started`, `turn.started`, `turn.completed` with `usage`, `turn.failed`,
 `item.*` and `error`. Codex's source (codex-rs/exec/src/exec_events.rs, rust-v0.180.0) gives
 `usage` five counts, `input_tokens`, `cached_input_tokens`, `cache_write_input_tokens`,
 `output_tokens` and `reasoning_output_tokens`, and `turn.completed` always carries it, all zeros
 when the backend reports nothing. All zeros is therefore read as usage not reported (tokens
-None, with a notice), never as a run that cost nothing. The answer is the text of the last
+None, with a notice), never as a run that cost nothing. The cost of a run is computed from the
+counts and the provider's `prices` (the API's Standard prices per million tokens). The answer is the text of the last
 `item.completed` whose item is an `agent_message`. No event names the model (the same source),
 so `model_answered` is read only from a `model` field if a later version adds one, and is
 otherwise None, which makes the run `unconfirmed-model` (the spec's rule). A failure whose
-message speaks of a usage limit is a refusal for the budget (`skipped-by-budget`); its wording
-is not documented, so USAGE_LIMIT is checked against the test run's record.
+message speaks of a usage or spend limit is a refusal for the budget (`skipped-by-budget`): the
+project's hard limit answers "a `429` error with the `project_spend_limit_exceeded` code"
+(developers.openai.com/api/docs/guides/spend-limits); how Codex words it is not documented, so
+USAGE_LIMIT is checked against the test run's record.
 """
 import json
 import os
@@ -112,7 +121,8 @@ CODEX_PATH = '/usr/local/bin/codex'
 ROOT_UID = 0
 SCHEMA_INSIDE = '/opt/rl-cross-review/answer-v1.json'
 
-USAGE_LIMIT = re.compile(r'usage limit|hit your limit|quota|limit.{0,40}reset', re.I)
+USAGE_LIMIT = re.compile(r'usage limit|hit your limit|quota|spend_limit_exceeded|spend limit|'
+                         r'limit.{0,40}reset', re.I)
 DEFAULT_TIMEOUT_SECONDS = 900
 USAGE_FIELDS = {'input': 'input_tokens', 'cached_input': 'cached_input_tokens',
                 'cache_write_input': 'cache_write_input_tokens', 'output': 'output_tokens',
@@ -140,8 +150,9 @@ def preflight(settings, home):
     if not home.is_dir():
         raise AdapterError(f'the Codex home {home} does not exist; sign in from the setup guide')
     if (home / 'auth.json').exists():
-        raise AdapterError(f'{home}/auth.json exists: the sign-in is stored in plaintext, not '
-                           'the OS keyring; the run is refused (decision 5, C)')
+        raise AdapterError(f'{home}/auth.json exists: a sign-in or key is stored there in '
+                           'plaintext; the run is refused (the key is read from the keyring '
+                           'for each run only)')
     found = [name for name in HOME_INSTRUCTIONS if (home / name).exists()]
     if found:
         raise AdapterError(f'the Codex home {home} holds {", ".join(found)}, which Codex would '
@@ -152,8 +163,9 @@ def command(request):
     """Return `codex exec` as it runs inside the confinement."""
     return [CODEX_INSIDE, 'exec', '--json', '--output-schema', SCHEMA_INSIDE, '--ephemeral',
             '--sandbox', 'read-only', '--skip-git-repo-check', '-C', confine.WORKDIR,
-            '-m', request.provider.model, '-c', 'cli_auth_credentials_store="keyring"',
-            '-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]', '-']
+            '-m', request.provider.model, '-c', 'cli_auth_credentials_store="ephemeral"',
+            '-c', 'forced_login_method="api"', '-c', 'project_doc_max_bytes=0',
+            '-c', 'project_root_markers=[]', '-']
 
 
 def find_program(name, environ):
@@ -189,7 +201,7 @@ def find_codex(settings):
 
 def bus_socket(environ):
     """Return the session bus's socket path from DBUS_SESSION_BUS_ADDRESS, or refuse the run:
-    the keyring sign-in needs the bus, and only a socket path can be mounted."""
+    only a socket path can be mounted (decision 19, A)."""
     address = environ.get('DBUS_SESSION_BUS_ADDRESS', '')
     transport, _, keys = address.split(';')[0].partition(':')
     if transport == 'unix':
@@ -197,8 +209,8 @@ def bus_socket(environ):
             name, _, value = pair.partition('=')
             if name == 'path' and value.startswith('/'):
                 return value
-    raise AdapterError('DBUS_SESSION_BUS_ADDRESS names no unix socket path; the Codex '
-                       'sign-in in the keyring cannot be reached from the confinement')
+    raise AdapterError('DBUS_SESSION_BUS_ADDRESS names no unix socket path; the filtered bus '
+                       'cannot be mounted in the confinement (decision 19, A)')
 
 
 def confined(request, workdir, home, environ, bus):
@@ -263,6 +275,10 @@ def call(request):
     home = codex_home(provider.settings)
     preflight(provider.settings, home)
     home = home.resolve()
+    if not provider.settings.get('key_attributes'):
+        raise AdapterError('the codex provider names no key_attributes: Codex runs only on the '
+                           'project\'s OpenAI API key from the keyring, never on a ChatGPT '
+                           'sign-in (the OpenAI terms decision, B)')
     key = read_key(provider.settings, request.run)
     timeout = provider.settings.get('timeout_seconds', DEFAULT_TIMEOUT_SECONDS)
     bus_socket(environ)  # refuse an address with no socket path before starting anything
@@ -276,9 +292,8 @@ def call(request):
                                        Path(scratch) / 'bus', child_env(environ),
                                        popen=request.popen) as bus:
                 argv = confined(request, workdir, home, environ, bus)
-                extra = {'CODEX_HOME': str(home), 'HOME': confine.SANDBOX_HOME}
-                if key is not None:
-                    extra['CODEX_API_KEY'] = key
+                extra = {'CODEX_HOME': str(home), 'HOME': confine.SANDBOX_HOME,
+                         'CODEX_API_KEY': key}
                 completed = request.run(argv, input=request.prompt.as_text(),
                                         capture_output=True, text=True,
                                         env=child_env(environ, extra), cwd=str(workdir),
