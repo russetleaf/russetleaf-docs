@@ -45,22 +45,32 @@ Each rule lives in one layer, chosen by who needs it and when (`AGENTS.md`, "Sen
 
 ## Agents
 
-The four agents defined in `.claude/agents/` in `russetleaf-docs`. The `prep` agent writes, in its own worktree; the `reviewer`, `scanner` and `verifier` are read-only, and the reviewer's report is evidence, never an approval. The table is generated from each file's frontmatter by `tools/gen_agents_readme.py`, which pre-commit and CI run with `--check`, so it cannot drift from the files:
+The four agents defined in `.claude/agents/` in `russetleaf-docs`, each named `rl-agent-<role>` by the [naming standard](../standards/naming.md#agents-and-their-tools) (the name is the `name:` field, which Claude Code passes to the hooks as `agent_type`; the files keep the role's name, such as `prep.md`). The `rl-agent-prep` agent writes, in its own worktree; `rl-agent-reviewer`, `rl-agent-scanner` and `rl-agent-verifier` are read-only, and the reviewer's report is evidence, never an approval. The table is generated from each file's frontmatter by `tools/gen_agents_readme.py`, which pre-commit and CI run with `--check`, so it cannot drift from the files:
 
 <!-- BEGIN GENERATED agents: tools/gen_agents_readme.py; do not edit -->
 
 | Agent | Tools | Description |
 |---|---|---|
-| `prep` | Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch | Builds one plan step's work that needs neither the operator nor the cluster (code, manifests, policies, tests, runbook drafts) in an isolated worktree, ahead of time. Started for any step inside the approved plan that needs no decision the operator reserves, or that an answered decision unblocks; many may run in parallel, each in its own worktree. Its branch goes to the reviewer before it becomes a pull request, as AGENTS.md requires. |
-| `reviewer` | Read, Grep, Glob, Bash | Reviews a branch or pull request made by an agent (a prep branch, a spec, a fix) before the operator sees it, against AGENTS.md, the project's standards and the step's spec, and runs the repository's checks. Read-only. Use on every prep branch and every agent-made pull request, as AGENTS.md requires. |
-| `scanner` | Read, Grep, Glob, Bash | Scans the project's five working repos for open work that needs neither the operator's decision nor the operator's hands nor the cluster, and returns the list. Read-only. Run at the start of every session, after every batch of merges, and whenever the Stop hook's floor of running agents calls for more and the saved list is older than 60 minutes or holds fewer tasks than the floor, as AGENTS.md requires. |
-| `verifier` | Read, Grep, Glob, WebFetch, WebSearch | Checks a procedure (click paths, on-screen labels, commands, settings) against the vendor's current documentation before it is handed to the operator. Read-only. Use for every procedure the operator is to follow, as AGENTS.md requires. |
+| `rl-agent-prep` | Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch | Builds one plan step's work that needs neither the operator nor the cluster (code, manifests, policies, tests, runbook drafts) in an isolated worktree, ahead of time. Started for any step inside the approved plan that needs no decision the operator reserves, or that an answered decision unblocks; many may run in parallel, each in its own worktree. Its branch goes to the reviewer before it becomes a pull request, as AGENTS.md requires. |
+| `rl-agent-reviewer` | Read, Grep, Glob, Bash | Reviews a branch or pull request made by an agent (a prep branch, a spec, a fix) before the operator sees it, against AGENTS.md, the project's standards and the step's spec, and runs the repository's checks. Read-only. Use on every prep branch and every agent-made pull request, as AGENTS.md requires. |
+| `rl-agent-scanner` | Read, Grep, Glob, Bash | Scans the project's five working repos for open work that needs neither the operator's decision nor the operator's hands nor the cluster, and returns the list. Read-only. Run at the start of every session, after every batch of merges, and whenever the Stop hook's floor of running agents calls for more and the saved list is older than 60 minutes or holds fewer tasks than the floor, as AGENTS.md requires. |
+| `rl-agent-verifier` | Read, Grep, Glob, WebFetch, WebSearch | Checks a procedure (click paths, on-screen labels, commands, settings) against the vendor's current documentation before it is handed to the operator. Read-only. Use for every procedure the operator is to follow, as AGENTS.md requires. |
 
 <!-- END GENERATED agents -->
 
-The `verifier` sets `omitClaudeMd: true`, so it starts without `CLAUDE.md` and the `AGENTS.md` it imports: it takes everything it needs from its task and its own prompt, which names the [documentation style guide](../standards/documentation.md#setup-guides) by path. A rule that must reach it goes into `.claude/agents/verifier.md` or the task. Its limits rest on its tool list, `permissions.deny` and the hooks, which also fire on its tool calls when it runs as a subagent.
+`rl-agent-verifier` sets `omitClaudeMd: true`, so it starts without `CLAUDE.md` and the `AGENTS.md` it imports: it takes everything it needs from its task and its own prompt, which names the [documentation style guide](../standards/documentation.md#setup-guides) by path. A rule that must reach it goes into `.claude/agents/verifier.md` or the task. Its limits rest on its tool list, `permissions.deny` and the hooks, which also fire on its tool calls when it runs as a subagent.
 
 Claude Code's built-in `web-fetch` agent stands in for a missing web-fetch tool and only reads pages.
+
+## Keeping agent branches current
+
+Background agents' branches start with `agent/` (`AGENTS.md`, [naming standard](../standards/naming.md)), and each agent writes only its own branch: no agent merges `main` into, or otherwise writes, another agent's branch (brief 0a0r, answered C; decision log, 2027-01-02). An agent pull request that falls behind `main` is brought up to date this way:
+
+1. **Superseded pull requests are closed first,** by the operator.
+2. **Each merge batch handed to the operator names GitHub's Update branch click** for every pull request in that batch whose branch is behind `main`, and for no other: the merge form (the **Update branch** button itself, or **Update with merge commit** in its menu), never **Update with rebase**, since GitHub adds rebased commits without signature verification. GitHub makes the merge on its own servers, so no push is needed.
+3. **A pull request due to merge that conflicts with `main` is rebuilt,** by `rl-agent-prep` on a fresh branch of its own from `main`, and the old pull request is closed.
+
+When the clicks recur often enough to cost the operator real time, the question comes back as its own brief, with option B (widening `rl-agent-prep` to merge `origin/main` into finished agents' branches).
 
 ## Hooks
 
@@ -157,6 +167,7 @@ Every rule and where it lives. "Hook" names the module that enforces it for Clau
 | Every Bitwarden item is checked once it is saved | [Documentation style guide](../standards/documentation.md#setup-guides) | None |
 | Every password prompt is named exactly | [Documentation style guide](../standards/documentation.md#setup-guides) | None |
 | Fix related gaps in the same change | `AGENTS.md` | None |
+| Agent branches are kept current by the operator's Update branch clicks; no agent writes another agent's branch | This page ([Keeping agent branches current](#keeping-agent-branches-current)), `handoff` skill | None |
 | Never move Git off SSH with the security keys; never push outside the agent push credential's limits | `AGENTS.md` (Never) | `tools/claude_guard_hook.py`, the rulesets |
 | Lookups the agent can do are not handed over | `handoff` skill | None |
 | The monthly budget review comes first (from the month's first working day until the operator says it is done) | `CLAUDE.md` | `tools/claude_open_items_hook.py`, `tools/first_working_day.py` |

@@ -980,12 +980,12 @@ class RealCountTest(unittest.TestCase):
         self.assertEqual(hook.running_agents(path), {AGENTS[2]})
 
     def test_scanner_watchers_and_merge_waits_are_not_substantive(self):
-        calls = [agent_call(AGENTS[0], 'scanner', 'Scan the five repos'),
+        calls = [agent_call(AGENTS[0], 'rl-agent-scanner', 'Scan the five repos'),
                  agent_call(AGENTS[1], 'general-purpose', 'Watch PR #677 checks'),
                  agent_call(AGENTS[2], 'general-purpose', 'Merge wait for #600'),
                  agent_call(AGENTS[3], 'general-purpose', 'Wait for CI on infra #140'),
-                 agent_call(AGENTS[4], 'prep', 'Build step 4.7 manifests'),
-                 agent_call(AGENTS[5], 'reviewer', 'Review gitops #108')]
+                 agent_call(AGENTS[4], 'rl-agent-prep', 'Build step 4.7 manifests'),
+                 agent_call(AGENTS[5], 'rl-agent-reviewer', 'Review gitops #108')]
         path = transcript(calls + [launch(a) for a in AGENTS[:7]])
         self.assertEqual(hook.running_agents(path), {AGENTS[4], AGENTS[5], AGENTS[6]})
 
