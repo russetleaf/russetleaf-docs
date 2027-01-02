@@ -2,3 +2,6 @@ site/
 .venv/
 __pycache__/
 .vale/styles/Google/
+# The private spending ledger is kept outside every repository (the Budget and spending page);
+# never commit an export of it.
+*ledger*.csv
