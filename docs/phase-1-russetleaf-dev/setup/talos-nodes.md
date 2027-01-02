@@ -3,7 +3,7 @@
 The step-by-step procedure for preparing the three nodes of the on-premises cluster `rl-onprem` before Talos is installed (Phase 1 [step 2.2](../plan.md#step-22-talos-cluster-three-control-plane-nodes)): reading each node's firmware, updating it, setting the firmware options Talos needs, erasing any old system, putting Secure Boot into setup mode, labeling the machines, and starting each node from the Talos Secure Boot ISO so that it enrolls the keys and waits for its configuration. The reasoning is in the [step 2.2 spec](../../specs/phase-1/2.2-talos-cluster.md) and [ADR 1067](../adr/1067-talos-secure-boot-keys.md); the hardware is listed in the design's [on-premises hardware](../design.md#on-premises-hardware).
 
 > [!NOTE]
-> The firmware labels in this guide are those Dell's and Lenovo's manuals give, and those the screens showed when the procedure was last carried out. Firmware updates change the menus without notice, and the manuals can lag behind them. Lenovo publishes no setup menu reference for the ThinkCentre M710q, so its labels are those its screens showed during the survey in Part 1, with firmware M1AKT59A. Where a screen differs, follow what it shows and fix this guide to match.
+> The firmware labels in this guide are those Dell's and Lenovo's manuals give, and those the screens showed when the procedure was last carried out. Dell labels are from the screens at BIOS 1.32.0 and Dell's "OptiPlex 3050 Micro Owner's Manual", Rev. A00 (2017-02); Dell's online manuals could not be fetched on 2027-01-02. Where a Dell label is only on the screen, the guide says so. Firmware updates change the menus without notice, and the manuals can lag behind them. Lenovo publishes no setup menu reference for the ThinkCentre M710q, so its labels are those its screens showed during the survey in Part 1, with firmware M1AKT59A. Where a screen differs, follow what it shows and fix this guide to match.
 
 | Node | Model | Setup key | One-time boot menu | Disk |
 |---|---|---|---|---|
@@ -28,7 +28,7 @@ Read-only: nothing is changed. Open each node's setup and record what it shows i
     - Dell: **General → System Information** shows **BIOS Version**, with the model name in the title at the top of the setup screen.
     - Lenovo: **Main** (the first page) shows **BIOS Revision Level** (for example `M1AKT59A`, the form Lenovo's README uses), with **BIOS Date** and **Boot Block Revision Level**.
 3. **TPM:** Talos's disk encryption needs **TPM 2.0**, and Dell shipped some computers built between 2015 and 2018 with TPM firmware 1.2.
-    - Dell: **Security → TPM 2.0 Security** is the label Dell's manual gives for TPM 2.0 firmware; if the screen shows another TPM label, record it, and check whether Dell's **TPM 2.0 firmware update utility** is offered on the model's support page ([Dell KB 000132583](https://www.dell.com/support/kbdoc/en-us/000132583)).
+    - Dell: **Security → TPM 2.0 Security** is the label the 1.32.0 screens showed for TPM 2.0 firmware; it is not in Dell's "OptiPlex 3050 Micro Owner's Manual", Rev. A00, which gives only **TPM 1.2 Security** (with options such as **TPM On**, **Clear** and the **PPI Bypass** settings). If the screen shows **TPM 1.2 Security** or another TPM label, record it, and check whether Dell's **TPM 2.0 firmware update utility** is offered on the model's support page ([Dell KB 000132583](https://www.dell.com/support/kbdoc/en-us/000132583)).
     - Lenovo: **Security → TCG Feature Setup → Discrete TPM FW Switch** shows **Discrete TPM 2.0**.
 4. **The network card's MAC address:** Dell: **General → System Information → Device Information → LOM MAC Address**. Lenovo: **Main → Ethernet MAC address**. It identifies the node in the router's address reservations.
 5. **Lenovo only, the settings Parts 3 and 5 change:** record the current value of each; their paths are in Part 3's table and Part 5.
@@ -66,15 +66,15 @@ Only for a node whose version is older than the latest. A firmware update can re
 
 ## Part 3: Firmware settings
 
-Open setup on each node and set the options below, then save and exit. Lenovo: **F10**, then **Yes**. Dell: select **Exit**, at the bottom right of the setup screen, as in the server network guide's [Part 5](server-network.md#part-5-backups-and-bios-passwords) table; whether **Exit** saves at once or first asks whether to save is a screen check, since the two guides' sources differ (the server network guide's Dell manuals give **Exit**; `Esc`, then **Y** to save, was used before): if the screen asks, choose to save. Expected, for both: the node restarts, and setup opened again (with the administrator password) shows each option as set; an option that reverted was not saved, so set it again and save.
+Open setup on each node and set the options below, then save and exit. Lenovo: **F10**, then **Yes**. Dell: press `Esc`, and when the message prompts to save the changes, press `Y` (Dell's "OptiPlex 3050 Micro Owner's Manual", Rev. A00: "Press Esc and a message prompts you to save the changes. Press Y to save the changes."). The screen also offers an **Exit** button, at the bottom right of the setup screen, as in the server network guide's [Part 5](server-network.md#part-5-backups-and-bios-passwords) table; if it is used instead and the screen asks whether to save, choose to save. Expected, for both: the node restarts, and setup opened again (with the administrator password) shows each option as set; an option that reverted was not saved, so set it again and save.
 
 | Setting | Dell OptiPlex 3050 and 5060 | Lenovo ThinkCentre M710q |
 |---|---|---|
 | Start again after a power cut | **Power Management → AC Recovery: Power On** | **Power → After Power Loss: Power On** |
-| Virtualization | **Virtualization Support → Virtualization**: **Enable Intel Virtualization Technology** on, and **VT for Direct I/O** on | **Advanced → CPU Setup**: **Intel (R) Virtualization Technology: Enabled**, and **VT-d: Enabled** |
-| TPM 2.0 | **Security → TPM 2.0 Security**: **TPM On**, **Attestation Enable** and **Key Storage Enable** on | **Security → TCG Feature Setup → Discrete TPM FW Switch: Discrete TPM 2.0** |
-| UEFI only | **General → Boot Sequence: UEFI**; **General → Advanced Boot Options**: **Enable Legacy Option ROMs** off, and on the 5060 **Enable Attempt Legacy Boot** off | **Startup → Boot Mode: UEFI Only**, and **Startup → CSM: Disabled** |
-| Password for the one-time boot menu | Asked for by default once the **Admin Password** is set | **Security → Require Admin. Pass. for F12 Boot: Yes** (set with the password in step 0.3) |
+| Virtualization | **Virtualization Support → Virtualization**: **Enable Intel Virtualization Technology** on, and **VT for Direct I/O** on (a label seen on the BIOS 1.32.0 screen; the Rev. A00 manual gives only **Enable Intel Virtualization Technology**) | **Advanced → CPU Setup**: **Intel (R) Virtualization Technology: Enabled**, and **VT-d: Enabled** |
+| TPM 2.0 | **Security → TPM 2.0 Security**: **TPM On**, **Attestation Enable** and **Key Storage Enable** on (labels from the BIOS 1.32.0 screens; the Rev. A00 manual gives only **TPM 1.2 Security**, and a node that shows it stops at Part 1's TPM 1.2 warning) | **Security → TCG Feature Setup → Discrete TPM FW Switch: Discrete TPM 2.0** |
+| UEFI only | **UEFI** selected as the boot list option: the Rev. A00 manual lists **Legacy** and **UEFI (selected by default)** under **General → Advanced Boot Options**, so check where **UEFI** appears on the screen and select it there; **General → Advanced Boot Options**: **Enable Legacy Option ROMs** off, and on the 5060 **Enable Attempt Legacy Boot** off (a label from the 5060's screen: Not documented in a readable Dell source) | **Startup → Boot Mode: UEFI Only**, and **Startup → CSM: Disabled** |
+| Password for the one-time boot menu | Asked for by default once the **Admin Password** is set (seen on the screen only: Not documented in the Rev. A00 manual) | **Security → Require Admin. Pass. for F12 Boot: Yes** (set with the password in step 0.3) |
 | Start from USB | **System Configuration → USB Configuration**: **Enable Boot Support**, **Enable Front USB Ports** and **Enable Rear USB Ports** on (the default) | **Startup → Primary Boot Sequence** lists **USB KEY**, **USB HDD**, **USB FDD** and **USB CDROM**; the one-time boot menu chooses the stick |
 
 ## Part 4: Erase an old system
@@ -110,10 +110,10 @@ Talos enrolls its keys only while the firmware is in **setup mode**, with all Se
 
 **Dell:** in setup, under **Secure Boot**:
 
-1. **Secure Boot Enable:** on. On the 5060, **Secure Boot Mode: Deployed Mode**.
+1. **Secure Boot Enable:** on. On the 5060, **Secure Boot Mode: Deployed Mode** (a label from the 5060's screen: Not documented in a readable Dell source).
 2. **Expert Key Management** (as both Dells' screens show it; the 3050's manual writes **Expert key Management**): turn on **Enable Custom Mode**, then choose **Delete All Keys**. The confirmation that follows is Not documented in Dell's manuals: it is a dialog asking whether to delete all the keys, and its button that agrees (such as **Yes** or **OK**) confirms; the other (**No** or **Cancel**) leaves the keys. Expected: the key lists (**PK**, **KEK**, **db** and `dbx`) show no keys.
 3. Leave **Enable Custom Mode** on: Dell warns that turning it off erases the changes and restores the default keys.
-4. Save and exit, as in Part 3: **Exit**, at the bottom right, choosing to save if the screen asks. Expected: the node restarts; setup opened again shows **Secure Boot Enable** on, **Enable Custom Mode** on, and the key lists still empty.
+4. Save and exit, as in Part 3: press `Esc`, then `Y` when the message prompts to save the changes (the manual's path), or the screen's **Exit** button, at the bottom right, choosing to save if the screen asks. Expected: the node restarts; setup opened again shows **Secure Boot Enable** on, **Enable Custom Mode** on, and the key lists still empty.
 
 Dell's manuals do not use the words "setup mode": that deleting all keys leaves the firmware in it is checked in Part 6, when Talos offers to enroll its keys.
 
@@ -157,7 +157,7 @@ Dell's manuals do not use the words "setup mode": that deleting all keys leaves 
     talosctl get disks --insecure --nodes 10.10.0.11
     ```
 
-    Expected: `SECUREBOOT` `true` (`false` means the keys did not enroll, and the menu still offers **Enroll Secure Boot keys**: repeat steps 5 and 6, pressing nothing during the countdown); among the links, one with `TYPE` `ether`, an empty `KIND` and `OPER STATE` `up`, the physical Ethernet interface (its name, for example `enp1s0`, goes in `LinkConfig` and `Layer2VIPConfig`); if `get links` is refused in maintenance mode, `talosctl get rd --insecure --nodes 10.10.0.11` lists the resources that are available; and one disk of about 256 GB. Record both in the table below.
+    Expected: `SECUREBOOT` `true` (`false` means the keys did not enroll, and the menu still offers **Enroll Secure Boot keys**: repeat steps 5 and 6, pressing nothing during the countdown); among the links, one with `TYPE` `ether`, an empty `KIND` and `OPER STATE` `up`, the physical Ethernet interface (its name, for example `enp1s0`, goes in `LinkConfig` and `Layer2VIPConfig`); if `get links` is refused in maintenance mode, list the resources that are available with Sidero Labs' form from ["The insecure flag"](https://docs.siderolabs.com/talos/v1.14/configure-your-talos-cluster/system-configuration/insecure), `talosctl get rd --insecure --nodes 10.10.0.11 -o json | jq -r 'select(.spec.sensitivity == null) | .spec.aliases[0]'`; and one disk of about 256 GB. Record both in the table below.
 8. Leave the node running in maintenance mode, move the stick to the next node, and repeat steps 5 to 7. A running node does not need the stick; one that restarts before OpenTofu has installed Talos on its disk is started from the stick again.
 
 | Node | Address | Network interface | Disk |
@@ -207,7 +207,7 @@ On the console, `Alt+F1` shows the kernel log and `Alt+F2` the dashboard, whose 
 
 ## References
 
-- Dell: ["OptiPlex 3050 Micro Owner's Manual"](https://www.dell.com/support/manuals/en-us/optiplex-3050-micro/optiplex_3050-mff_om/system-setup-options?guid=guid-f361d412-af33-44be-a275-37e871f705fc&lang=en-us) (System Setup options; Updating the BIOS from the F12 One-Time boot menu), checked 2026-12-11
+- Dell: ["OptiPlex 3050 Micro Owner's Manual"](https://www.dell.com/support/manuals/en-us/optiplex-3050-micro/optiplex_3050-mff_om/system-setup-options?guid=guid-f361d412-af33-44be-a275-37e871f705fc&lang=en-us) , Rev. A00 (2017-02) (System Setup options; Updating the BIOS from the F12 One-Time boot menu; "Press Esc and a message prompts you to save the changes"), checked 2026-12-11; the online copy could not be fetched on 2027-01-02, when the labels were checked against Rev. A00
 - Dell: ["OptiPlex 5060 Setup and Specifications"](https://www.dell.com/support/manuals/en-us/optiplex-5060-desktop/optiplex_5060_mt_setup_and_specs/) (System Setup options; the Tower model's guide, as the Micro's could not be read), checked 2026-12-10
 - Dell: ["How to Update the Dell BIOS in a UEFI Environment Using the F12 One-Time Boot Menu"](https://www.dell.com/support/kbdoc/en-us/000123870), checked 2026-12-10
 - Dell: ["Dell Systems That Can Be Upgraded from TPM Version 1.2 to 2.0"](https://www.dell.com/support/kbdoc/en-us/000132583), checked 2026-12-10
