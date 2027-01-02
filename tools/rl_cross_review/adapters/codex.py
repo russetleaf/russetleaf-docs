@@ -73,8 +73,10 @@ the key in the child's environment and the credential store `ephemeral`, Codex n
 keyring, so the Secret Service, which answers for every unlocked item, and the user's systemd
 manager are both out of reach from inside. If the test run shows that Codex needs a session
 bus to start, the run fails closed, and the fallback is decision 23's option C (xdg-dbus-proxy
-with `--filter` and no `--talk`), put to the operator first. Bubblewrap or the binary missing
-refuses the run: the adapter never runs Codex outside the confinement. Until the provider's policy
+with `--filter` and no `--talk`), put to the operator first. The control assumes a bus on a path
+socket: the confinement shares the network namespace, where Linux keeps abstract sockets, so a
+host bus address that names an abstract socket refuses the run (ABSTRACT_BUS_KEYS). Bubblewrap
+or the binary missing refuses the run: the adapter never runs Codex outside the confinement. Until the provider's policy
 table records, in `read_reach_checked`, where the spec holds the confinement's check on the
 workstation (RealCodexConfinement, run with RL_CROSS_REVIEW_REQUIRE_BWRAP=1 once the AppArmor profile
 of decision 18 is loaded), the adapter refuses to run.
@@ -131,6 +133,13 @@ NO_USAGE = 'Codex reported no usage (all counts zero): the tokens are not known 
 # Decision 23, answered A: the variables by which a bus client finds the session bus (its
 # address, and the runtime folder that holds its default socket) are kept from Codex's child.
 NO_BUS_ENV = ('DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR')
+# The confinement shares the network namespace (`--share-net`), and Linux abstract sockets
+# belong to the network namespace, not the file system, so a session bus on an abstract
+# socket would stay reachable from inside however little is mounted. Decision 23's control
+# holds for a bus on a path socket, Ubuntu 24.04's default at `$XDG_RUNTIME_DIR/bus`; a host
+# address with `abstract=`, or `tmpdir=`, which older D-Bus versions served from an abstract
+# socket on Linux, refuses the run.
+ABSTRACT_BUS_KEYS = ('abstract', 'tmpdir')
 
 
 def codex_home(settings):
@@ -209,6 +218,24 @@ def codex_env(environ, extra):
     return env
 
 
+def refuse_abstract_bus(environ):
+    """Refuse the run when the host's session bus address names an abstract socket, which the
+    shared network namespace would leave reachable from inside the confinement (decision 23's
+    assumption: a bus on a path socket)."""
+    address = environ.get('DBUS_SESSION_BUS_ADDRESS', '')
+    for part in address.split(';'):
+        transport, _, keys = part.partition(':')
+        if transport.strip() != 'unix':
+            continue
+        names = {pair.partition('=')[0].strip() for pair in keys.split(',')}
+        found = names.intersection(ABSTRACT_BUS_KEYS)
+        if found:
+            raise AdapterError(f'the session bus address names an abstract socket '
+                               f'({", ".join(sorted(found))}=), which stays reachable inside the '
+                               'confinement through the shared network namespace; the run is '
+                               'refused (decision 23, A, assumes a bus on a path socket)')
+
+
 def confined(request, workdir, home, environ):
     """Return the bubblewrap command that runs `codex exec` with only `workdir` visible, the
     binary, the schema and the Codex home mounted read-only, and no session bus socket."""
@@ -276,6 +303,7 @@ def call(request):
                            'sign-in (the OpenAI terms decision, B)')
     key = read_key(provider.settings, request.run)
     timeout = provider.settings.get('timeout_seconds', DEFAULT_TIMEOUT_SECONDS)
+    refuse_abstract_bus(environ)
     with tempfile.TemporaryDirectory(prefix='rl-cross-review-codex-') as scratch:
         workdir = Path(scratch) / 'work'
         workdir.mkdir()

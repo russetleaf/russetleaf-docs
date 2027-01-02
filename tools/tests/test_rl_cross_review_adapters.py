@@ -268,6 +268,23 @@ class Codex(unittest.TestCase):
         result = codex.call(self.request(prov, keyed(slow)))
         self.assertIn('did not finish', result.error)
 
+    def test_an_abstract_bus_address_refuses_the_run(self):
+        """Decision 23's assumption: the confinement shares the network namespace, where
+        abstract sockets live, so a host bus on one refuses the run before Codex starts."""
+        for address in ('unix:abstract=/tmp/dbus-x,guid=1', 'unix:tmpdir=/tmp',
+                        'unix:path=/run/user/1000/bus;unix:abstract=/tmp/dbus-y'):
+            self.environ['DBUS_SESSION_BUS_ADDRESS'] = address
+            run = Recorder(fixture='codex-reviewed.jsonl')
+            prov = provider('codex', key_attributes=KEY_ATTRIBUTES, codex_home=str(self.home),
+                            read_reach_checked='spec record')
+            with self.assertRaisesRegex(adapters.AdapterError, 'abstract socket'):
+                codex.call(self.request(prov, run))
+            self.assertEqual(run.calls, [])  # codex never ran
+        for address in ('unix:path=/run/user/1000/bus', 'unix:runtime=yes', ''):
+            self.environ['DBUS_SESSION_BUS_ADDRESS'] = address
+            result, _ = self.call('codex-reviewed.jsonl')
+            self.assertIsNone(result.error)
+
     def test_no_session_bus_is_needed_to_run(self):
         """Decision 23, A: a caller with no session bus at all runs as one with a bus does."""
         for name in codex.NO_BUS_ENV:
