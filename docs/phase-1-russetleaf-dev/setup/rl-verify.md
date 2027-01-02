@@ -33,15 +33,16 @@ echo "${PATH}" | tr ':' '\n' | grep -x "${HOME}/.local/bin" || echo "~/.local/bi
 busctl --user status org.freedesktop.secrets >/dev/null 2>&1 && echo "Secret Service: running" || echo "Secret Service: NOT running"
 command -v bwrap || echo "bwrap: not installed"
 command -v cosign >/dev/null && echo "cosign: installed" || echo "cosign: not installed"
+command -v xdg-dbus-proxy || echo "xdg-dbus-proxy: not installed"
 env | grep -E '^(CODEX_API_KEY|OPENAI_API_KEY|CODEX_HOME)=' | cut -d= -f1 | grep . || echo "no Codex variables set"
 ```
 
-Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No such file or directory`, `ls: cannot access '/home/<user>/.local/share/rl-verify/codex': No such file or directory`, `no ~/.local/bin/codex`, the line `/home/<user>/.local/bin`, `Secret Service: running`, `/usr/bin/bwrap`, `cosign: installed`, and `no Codex variables set`.
+Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No such file or directory`, `ls: cannot access '/home/<user>/.local/share/rl-verify/codex': No such file or directory`, `no ~/.local/bin/codex`, the line `/home/<user>/.local/bin`, `Secret Service: running`, `/usr/bin/bwrap`, `cosign: installed`, `/usr/bin/xdg-dbus-proxy`, and `no Codex variables set`.
 
 - **If `~/.codex` or `~/.local/share/rl-verify/codex` exists, or `codex` is installed,** stop: an earlier sign-in may have left an `auth.json` ("If you use file-based storage, treat `~/.codex/auth.json` like a password: it contains access tokens.", [Authentication](https://learn.chatgpt.com/docs/auth)), and this sign-in must be kept apart from any other. Report it before going on.
 - **If the Secret Service is not running,** stop: the `keyring` store of Step 19 "fails if it is unavailable".
 - **If a variable name is printed,** stop: a `CODEX_HOME` or `CODEX_API_KEY` already set in the operator's shell would change which folder or credentials Codex uses (`CODEX_HOME` "Sets the root for Codex state, including config, auth, logs, sessions, skills, and standalone package metadata.", and `CODEX_API_KEY` "Provides an API key to a non-interactive Codex process.", [Environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables)). `OPENAI_API_KEY` is checked because the project's other tools may set it, not because that page lists it for Codex: an OpenAI key in the operator's shell is found and reported either way. This guide sets `CODEX_HOME` only as a prefix of each `codex` command, never in the shell.
-- **If it prints `cosign: not installed`,** run the setup script again, which installs `cosign` for Step 18's signature check (and `bubblewrap` with its AppArmor profile, for Step 22). First check that the `russetleaf-docs` clone is on `main` and current:
+- **If it prints `cosign: not installed` or `xdg-dbus-proxy: not installed`,** run the setup script again, which installs `cosign` for Step 18's signature check, `xdg-dbus-proxy`, which `rl-verify` uses to filter the session bus it passes to Codex to the Secret Service (the [`rl-verify` spec](../../specs/phase-1/rl-verify.md#decisions-19-and-20), decision 19), and `bubblewrap` with its AppArmor profile, for Step 22. First check that the `russetleaf-docs` clone is on `main` and current:
 
     ```bash
     cd ~/GitHub/russetleaf-docs
@@ -57,7 +58,7 @@ Expected: `codex: not installed`, `ls: cannot access '/home/<user>/.codex': No s
     ~/GitHub/russetleaf-docs/scripts/workstation/setup-ubuntu.sh
     ```
 
-    Expected: the script ends with no line starting `ERROR`, its last section is `Done` with `The workstation is set up.`, and the prompt returns. Then open a new terminal, so the shell finds `cosign`, and repeat this step: it prints `cosign: installed`.
+    Expected: the script ends with no line starting `ERROR`, its last section is `Done` with `The workstation is set up.`, and the prompt returns. Then open a new terminal, so the shell finds `cosign`, and repeat this step: it prints `cosign: installed` and `/usr/bin/xdg-dbus-proxy`.
 - **If it prints `bwrap: not installed`,** install `bubblewrap`, which OpenAI's page recommends for Codex's sandbox on Linux ("On **Linux and WSL2**, install `bubblewrap` with your package manager first:"; without it, "Codex falls back to a bundled helper", which "requires support for unprivileged user namespace creation", [Sandboxing](https://learn.chatgpt.com/codex/sandboxing)), in a block of its own; `sudo` asks for a YubiKey touch, then `[sudo] password for <user>`, the workstation login password from the Bitwarden item `rl-onprem-ws01 - login`, and `apt` may then ask `Do you want to continue? [Y/n]`, answered `Y`:
 
     ```bash
