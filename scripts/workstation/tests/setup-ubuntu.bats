@@ -7,7 +7,8 @@
 # Tests for setup-ubuntu.sh's options, its checks before changing anything, the
 # repository key checks, the firewall, the netplan file modes, the print spool,
 # the screen lock, the power settings, ClamAV, the Bitwarden desktop step, the
-# root-owned GitHub CLI and the account rl-operator. They use an isolated
+# root-owned GitHub CLI, the account rl-operator, the AppArmor profile for
+# bubblewrap, no xdg-dbus-proxy, and cosign's pinned version. They use an isolated
 # PATH in which sudo, apt-get, snap and the other commands that change the
 # machine are stubs, and test files in place of the system files the script
 # reads, so a failing test cannot install anything. The installation itself is tested by fresh-ubuntu-test.sh, in
@@ -102,7 +103,8 @@ exit 0'
   # stat: /usr/bin/gh is owned by root (uid 0) with mode 755, unless GH_STAT gives
   # another "uid mode"
   stub_script stat 'echo "${GH_STAT:-0 755}"'
-  stub_script mise 'exit 0'
+  # mise: each call is recorded in mise.log
+  stub_script mise "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/mise.log'"
   # timew: no database until :yes creates one; each call is recorded in timew.log
   stub_script timew "printf '%s\\n' \"\$*\" >>'${BATS_TEST_TMPDIR}/timew.log'
 [[ \"\$1\" == :yes || -e '${BATS_TEST_TMPDIR}/timew-db' ]] && touch '${BATS_TEST_TMPDIR}/timew-db' && exit 0
@@ -124,6 +126,12 @@ exit 255"
   mkdir -p "${BATS_TEST_TMPDIR}/netplan"
   export RL_NETPLAN_DIR="${BATS_TEST_TMPDIR}/netplan"
   export RL_CUPSD_CONF="${BATS_TEST_TMPDIR}/cupsd.conf"
+  # Ubuntu's bubblewrap profile, as the apparmor-profiles package installs it, and
+  # AppArmor's kernel interface, present as on a workstation
+  printf '%s\n' 'abi <abi/4.0>,' 'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' >"${BATS_TEST_TMPDIR}/bwrap-userns-restrict"
+  export RL_BWRAP_PROFILE_SOURCE="${BATS_TEST_TMPDIR}/bwrap-userns-restrict"
+  mkdir -p "${BATS_TEST_TMPDIR}/apparmor"
+  export RL_APPARMOR_FS="${BATS_TEST_TMPDIR}/apparmor"
 }
 
 @test "a full run checks every repository key and succeeds" {
@@ -634,7 +642,58 @@ exit 0'
   [[ "${output}" != *"localstack"* ]]
   [[ "${output}" == *"64   Invalid option"* ]]
   [[ "${output}" == *"65   A repository key does not have its expected fingerprint"* ]]
+  [[ "${output}" == *"72   The apparmor-profiles package has no bwrap-userns-restrict profile"* ]]
   [[ "${output}" == *"78   The Docker snap or a conflicting package is installed"* ]]
+}
+
+@test "bubblewrap and Ubuntu's AppArmor profile for it are installed, and the profile loaded" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -E -q '^DEBIAN_FRONTEND=noninteractive apt-get install .* bubblewrap apparmor-profiles apparmor-utils( |$)' "${BATS_TEST_TMPDIR}/sudo.log"
+  grep -qx "install -m 0644 ${BATS_TEST_TMPDIR}/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict" "${BATS_TEST_TMPDIR}/sudo.log"
+  grep -qx 'apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict' "${BATS_TEST_TMPDIR}/sudo.log"
+  # the profile is loaded after the packages that hold it are installed
+  [ "$(grep -n 'apparmor-profiles' "${BATS_TEST_TMPDIR}/sudo.log" | head -n 1 | cut -d: -f1)" -lt "$(grep -n 'apparmor_parser' "${BATS_TEST_TMPDIR}/sudo.log" | cut -d: -f1)" ]
+  # the restriction itself is never turned off
+  run ! grep -q 'apparmor_restrict_unprivileged_userns' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "xdg-dbus-proxy is not installed, since rl-cross-review's confinement has no session bus" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -E -q '^DEBIAN_FRONTEND=noninteractive apt-get install .* bubblewrap( |$)' "${BATS_TEST_TMPDIR}/sudo.log"
+  run ! grep -q 'xdg-dbus-proxy' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "without AppArmor running the bubblewrap profile is installed but not loaded" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  RL_APPARMOR_FS="${BATS_TEST_TMPDIR}/no-apparmor" run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"AppArmor is not running"* ]]
+  grep -qx "install -m 0644 ${BATS_TEST_TMPDIR}/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict" "${BATS_TEST_TMPDIR}/sudo.log"
+  run ! grep -q 'apparmor_parser' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "without the bwrap-userns-restrict profile the run exits 72 and loads nothing" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  RL_BWRAP_PROFILE_SOURCE="${BATS_TEST_TMPDIR}/none" run_isolated "${SETUP}"
+  [ "${status}" -eq 72 ]
+  [[ "${output}" == *"apparmor-profiles package should install it"* ]]
+  run ! grep -q -e '/etc/apparmor.d' -e 'apparmor_parser' "${BATS_TEST_TMPDIR}/sudo.log"
+}
+
+@test "cosign is installed globally with mise at its pinned version" {
+  [ "${EUID}" -ne 0 ] || skip "run the tests as a normal user"
+  stub_full_run
+  run_isolated "${SETUP}"
+  [ "${status}" -eq 0 ]
+  grep -qx 'use --global aqua:sigstore/cosign@3.1.7' "${BATS_TEST_TMPDIR}/mise.log"
 }
 
 @test "an unknown option exits 64" {
