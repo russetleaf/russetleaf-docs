@@ -2423,8 +2423,6 @@ WAITING_WARNING = (
     'Waiting approvals not fully checked ({causes}); the reply was not blocked for them. Check '
     'the five repos\' runs waiting for approval by hand.'
 )
-DECISIONS_SECTION = re.compile(r'^##\s+Decisions\b', re.IGNORECASE)
-NEXT_H2 = re.compile(r'^##\s')
 LIST_ITEM = re.compile(r'^([-*+]|\d+[.)])\s+\S')
 BUDGET_REASON = (
     'The monthly budget review ({month}) is due and is not the first item {where}. The operator\'s '
