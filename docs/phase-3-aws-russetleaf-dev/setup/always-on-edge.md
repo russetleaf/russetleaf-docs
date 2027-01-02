@@ -1,11 +1,11 @@
 # Setup guide: the always-on edge's steps by hand
 
-The parts of Phase 3 [step 1.2](../plan.md#step-12-always-on-edge-envsaws-edge) that OpenTofu does not do, for the always-on edge of `aws.russetleaf.dev` in `russetleaf-aws` ([step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md)): the CloudFront flat-rate **Free plan** subscription, made once with the AWS CLI; the checks of the **DS record** that `envs/aws-edge` writes in the russetleaf.dev zone at Cloudflare, and its removal by hand if the chain of trust breaks; the request for **SES production access**; and the **external uptime check** in Better Stack. Everything else in the step (the zone, its delegation and DNSSEC signing, the certificates, buckets, keys, the distribution and its web ACL, the SES identity) is built by `russetleaf-infra`'s `envs/aws-edge` through pull requests.
+The parts of Phase 3 [step 1.2](../plan.md#step-12-always-on-edge-envsaws-edge) that OpenTofu does not do, for the always-on edge of `aws.russetleaf.dev` in `russetleaf-aws` ([step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md)): the check of the CloudFront flat-rate **Free plan** subscription that `envs/aws-edge` makes; the checks of the **DS record** that `envs/aws-edge` writes in the russetleaf.dev zone at Cloudflare, and its removal by hand if the chain of trust breaks; the request for **SES production access**; and the **external uptime check** in Better Stack. Everything else in the step (the zone, its delegation and DNSSEC signing, the certificates, buckets, keys, the distribution and its web ACL, the SES identity) is built by `russetleaf-infra`'s `envs/aws-edge` through pull requests.
 
-Part 1 is read-only. Part 2 changes the account's billing plan for the distribution (to the Free plan, $0) and Part 4 submits a review request to AWS; each is made once, and its own read-only check first stops a second one. Part 3 is read-only unless the chain of trust is broken. Part 5 creates two monitors in Better Stack. This guide creates no Bitwarden item.
+Parts 1 and 2 are read-only. Part 4 submits a review request to AWS once, and its own read-only check first stops a second one. Part 3 is read-only unless the chain of trust is broken. Part 5 creates two monitors in Better Stack. This guide creates no Bitwarden item.
 
 > [!IMPORTANT]
-> Verified against the vendors' documentation on 2027-01-02, except Part 5 (pending step 1.2 decision 10); the pages are listed in [References](#references), and what the check left open is under [For the verifier](#for-the-verifier). How the uptime check reaches Slack waits on the operator: the [step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md#decisions)'s decision 10, pending, and Part 5 follows its recommendation until it is answered. Whether Part 2's subscription moves into OpenTofu waits on the operator too (see the warning in [Part 2](#part-2-subscribe-the-distribution-to-the-flat-rate-plan)).
+> Verified against the vendors' documentation on 2027-01-02, except these points, listed under [For the verifier](#for-the-verifier): in Part 2, the apply role's permissions for the subscription (pending step 1.2 decision 14), without which the pipeline cannot make it; in Part 3, the output of `dig` and `delv` exactly as shown, and the DS record's TTL and timing (pending step 1.2 decision 15); in Part 4, whether a second `put-account-details` during a review fails; and Part 5 (pending step 1.2 decision 10), which follows that decision's recommendation until it is answered. The decisions are in the [step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md#decisions), and the pages read are listed in [References](#references).
 
 > [!NOTE]
 > The click paths and commands in this guide are those the vendors documented when it was written. Providers change their consoles and services without notice, and their own documentation can lag behind the console. Before following a step, check the provider's current documentation, linked in [References](#references); where the screen or the output still differs, follow what it shows and fix this guide to match.
@@ -14,10 +14,10 @@ Part 1 is read-only. Part 2 changes the account's billing plan for the distribut
 
 Have these ready:
 
-- **The workstation** set up by `scripts/workstation/setup-ubuntu.sh`, with the AWS CLI v2, `jq`, `curl`, `dig` and `delv` (`command -v dig delv` prints both paths; Ubuntu's `bind9-dnsutils` package provides them), and a clone of `russetleaf-infra` at `~/GitHub/russetleaf-infra`.
+- **The workstation** set up by `scripts/workstation/setup-ubuntu.sh`, with the AWS CLI v2, `jq`, `curl`, `dig` and `delv` (`command -v dig delv` prints both paths; Ubuntu's `bind9-dnsutils` package provides them).
 - **The AWS CLI profiles** `rl-aws-admin` (the work) and `rl-mgmt-admin` (to read account names and the account's root email group), from the [AWS management account setup guide](../../phase-1-russetleaf-dev/setup/aws-management-account.md#part-3-workstation-profiles-for-every-account-step-20), Part 3, run again once Phase 3 step 0.1 has created `russetleaf-aws`.
 - **The two YubiKeys**, the Bitwarden item `AWS Identity Center russetleaf - operator login`, and Google Authenticator on the operator's phone, which holds Better Stack's code.
-- **`envs/aws-edge` applied** by its pipeline (Phase 3 [step 1.1](../plan.md#step-11-ci-roles-for-the-aws-environments)'s apply role): the distribution `rl-aws-edge`, the web ACL `rl-aws-edge`, the zone `aws.russetleaf.dev`, its key-signing key `rl_aws_ksk`, and the DS record at Cloudflare.
+- **`envs/aws-edge` applied** by its pipeline (Phase 3 [step 1.1](../plan.md#step-11-ci-roles-for-the-aws-environments)'s apply role): the distribution `rl-aws-edge` and its Free plan subscription, the web ACL `rl-aws-edge`, the zone `aws.russetleaf.dev`, its key-signing key `rl_aws_ksk`, and the DS record at Cloudflare.
 
 ## Part 1: Sign in and check the state (read-only)
 
@@ -45,54 +45,24 @@ Have these ready:
 
     Expected, in order: `russetleaf-aws`; one line with the distribution's ID and `Deployed`; `rl-aws-edge`; one line `/hostedzone/<zone ID>  False` (the CLI's text output separates columns with tabs, shown as two spaces in every expected output of this guide). Any other account name: stop, the profile is wrong. A missing resource, or a distribution `InProgress`: stop, and wait for `envs/aws-edge`'s apply to finish. `Token has expired` or `Error loading SSO Token`: repeat step 1.
 
-## Part 2: Subscribe the distribution to the flat-rate plan
+## Part 2: Check the flat-rate plan subscription (read-only)
 
-[ADR 3009](../adr/3009-edge-waf-on-cloudfront-free-plan.md) subscribes the distribution with OpenTofu if the AWS provider can, otherwise "once with the CLI (the Pricing Plan Manager API)", recorded in the decision log. AWS's API takes "exactly one Amazon CloudFront distribution and exactly one WAF web ACL", and may also take "Amazon Route 53 hosted zones"; its endpoint is in the Region `us-east-1`; and "Free plan subscriptions are always activated immediately". The Free plan, from AWS's page: a monthly usage allowance of 1 million requests and 100 GB of data transfer (AWS: "Usage allowances are not hard limits"); 5 WAF rules, 5 cache behaviors and 50 records per attached hosted zone; and 3 Free plans per AWS account, a quota that AWS says "can't be increased".
+[ADR 3009](../adr/3009-edge-waf-on-cloudfront-free-plan.md) subscribes the distribution with OpenTofu when the AWS provider can manage the subscription, and the [step 1.2 spec](../../specs/phase-3/1.2-always-on-edge.md#approach) does the same when "the AWS provider pinned at build time supports it". It does: the provider has had the resource `aws_pricingplanmanager_subscription` since v6.69.0 (October 14, 2026), inside the pin `~> 6.75`, as Phase 1's [step 5.2 spec](../../specs/phase-1/5.2-wordpress-deployment.md) already uses it. So `envs/aws-edge` makes the subscription through `modules/cloudfront-edge` (`russetleaf-infra` pull request #115; `plan_family = "CloudFront"`, `plan_tier = "FREE"`, and in `resource_arns` the distribution, the web ACL and the hosted zone), reviewed in its pull request's plan like every other resource, and this part only checks the result. The apply role's permissions for the resource are decision 14 of the step 1.2 spec, pending the operator; until it is answered, the pipeline cannot apply the subscription, and this part's check stops at its first line.
 
-> [!WARNING]
-> The AWS provider has had the resource `aws_pricingplanmanager_subscription` since v6.69.0 (October 14, 2026), and `russetleaf-infra`'s environments pin `~> 6.75`, so the provider can manage the subscription that [ADR 3009](../adr/3009-edge-waf-on-cloudfront-free-plan.md) sends to the CLI only "if the AWS provider cannot yet manage the plan subscription". Whether the subscription moves into OpenTofu, and the permissions `pricingplanmanager:CreateSubscription` and `pricingplanmanager:ListSubscriptions` for `rl-aws-admin` that this part's commands need, are pending the operator. Until both are decided, the steps below stay as written; step 1 skips to step 3 if OpenTofu already manages the subscription.
+AWS's API takes "exactly one Amazon CloudFront distribution and exactly one WAF web ACL", and may also take "Amazon Route 53 hosted zones"; its endpoint is in the Region `us-east-1`; and "Free plan subscriptions are always activated immediately". The Free plan, from AWS's page: a monthly usage allowance of 1 million requests and 100 GB of data transfer (AWS: "Usage allowances are not hard limits"); 5 WAF rules, 5 cache behaviors and 50 records per attached hosted zone; and 3 Free plans per AWS account, a quota that AWS says "can't be increased".
 
-1. **Check that OpenTofu does not manage it, and that no subscription exists:**
-
-    ```bash
-    git -C ~/GitHub/russetleaf-infra grep -n -i -e pricing_plan -e pricingplanmanager -- envs/aws-edge modules/cloudfront-edge || echo "not in OpenTofu"
-    aws pricing-plan-manager list-subscriptions --region us-east-1 --profile rl-aws-admin \
-      --query 'subscriptionSummaries[].[planFamily, planTier, status]' --output text
-    ```
-
-    Expected: `not in OpenTofu`, then nothing. If OpenTofu has a subscription resource, skip to step 3: its apply made the subscription. If a line shows `CloudFront  FREE  ACTIVE`, the subscription exists: skip to step 3. Any other tier: stop, and bring it to the operator, since a paid tier is a cost decision.
-
-2. **Subscribe:** the block looks up the three ARNs by name and passes them on; `--client-token` makes a repeated run return the first result rather than a second subscription.
-
-    ```bash
-    dist="$(aws cloudfront list-distributions --profile rl-aws-admin \
-      --query "DistributionList.Items[?Comment=='rl-aws-edge'].ARN | [0]" --output text)"
-    acl="$(aws wafv2 list-web-acls --scope CLOUDFRONT --region us-east-1 --profile rl-aws-admin \
-      --query "WebACLs[?Name=='rl-aws-edge'].ARN | [0]" --output text)"
-    zone="$(aws route53 list-hosted-zones-by-name --dns-name aws.russetleaf.dev --profile rl-aws-admin \
-      --query "HostedZones[?Name=='aws.russetleaf.dev.'].Id | [0]" --output text)"
-    case "${dist}${acl}${zone}" in *None*) echo "a resource is missing: stop" ;; *)
-      aws pricing-plan-manager create-subscription --region us-east-1 --profile rl-aws-admin \
-        --plan-family CloudFront --plan-tier FREE \
-        --resource-arns "${dist}" "${acl}" "arn:aws:route53:::hostedzone/${zone##*/}" \
-        --client-token rl-aws-edge-free \
-        --query 'subscription.[planFamily, planTier, status]' --output text ;;
-    esac
-    unset dist acl zone
-    ```
-
-    Expected: `CloudFront  FREE  ACTIVE` or `CloudFront  FREE  SYNC_IN_PROGRESS` (AWS: "This typically takes 2–5 minutes"). `ValidationException` means the distribution uses a feature the plan does not support, or the zone holds more than 50 records: stop, and bring the message to the operator. `a resource is missing: stop` means Part 1's check no longer holds.
-
-3. **Check it:**
+1. **Check the subscription and what it covers:**
 
     ```bash
     aws pricing-plan-manager list-subscriptions --region us-east-1 --profile rl-aws-admin \
       --query 'subscriptionSummaries[].[planFamily, planTier, status, length(resourceArns)]' --output text
+    aws pricing-plan-manager list-subscriptions --region us-east-1 --profile rl-aws-admin \
+      --query 'subscriptionSummaries[].resourceArns[]' --output text | tr '\t' '\n' | cut -d: -f3,6 | cut -d/ -f1
     ```
 
-    Expected: `CloudFront  FREE  ACTIVE  3`. While it shows `SYNC_IN_PROGRESS`, wait five minutes and run it again. `FAILED`: AWS says to "Review the `statusReason` field" and to cancel the failed subscription and create it again; stop, and bring the reason to the operator.
+    Expected: one line `CloudFront  FREE  ACTIVE  3`, then the three services and resource types the subscription covers, one per line, in any order: `cloudfront:distribution`, `wafv2:global`, `route53:hostedzone`. While the first line shows `SYNC_IN_PROGRESS` (AWS: "This typically takes 2–5 minutes"), wait five minutes and run it again. No line at all: the apply of `envs/aws-edge` has not made the subscription; stop, and check the log of the apply. `FAILED`: AWS says to "Review the `statusReason` field" and to cancel the failed subscription and create it again; stop, and bring the reason to the operator. Any tier other than `FREE`, or a second subscription: stop, and bring it to the operator, since a paid tier is a cost decision.
 
-The coding agent then records the method (the CLI or OpenTofu, as the operator decides under the warning above, and why) in the Phase 3 plan's decision log, as the step asks.
+The coding agent records the method (OpenTofu, under [ADR 3009](../adr/3009-edge-waf-on-cloudfront-free-plan.md) and the spec) in the Phase 3 plan's decision log when `envs/aws-edge` is built, as the step asks.
 
 ## Part 3: The DS record at Cloudflare and the chain of trust
 
@@ -224,10 +194,10 @@ The test of [step 1.2](../plan.md#step-12-always-on-edge-envsaws-edge) for these
 
 ## For the verifier
 
-Checked against the vendors' pages on 2027-01-02. Confirmed: the `pricing-plan-manager` commands and options, the `us-east-1` endpoint, the hosted zone's ARN form (`arn:aws:route53:::hostedzone/<ID>`, in AWS's own example), `--client-token`'s behavior ("If you send the same request with the same client token, the API returns the original response without creating a duplicate subscription"), the response fields and statuses; the `get-dnssec` fields and statuses; Cloudflare's **Edit**, **Delete** and confirming **Delete**; the `sesv2` options, fields and review statuses. Left open, for the next check or for the operator's run to settle:
+Checked against the vendors' pages on 2027-01-02. Confirmed: the `list-subscriptions` command, its output fields and statuses, the `us-east-1` endpoint, the ARN forms of the three covered resources (the hosted zone's `arn:aws:route53:::hostedzone/<ID>` in AWS's own example), and the provider resource's arguments (`plan_family`, `plan_tier`, `resource_arns`); the `get-dnssec` fields and statuses; Cloudflare's **Edit**, **Delete** and confirming **Delete**; the `sesv2` options, fields and review statuses. Left open, for the next check or for the operator's run to settle:
 
-- Part 2: the move of the subscription into OpenTofu, and `rl-aws-admin`'s `pricingplanmanager` permissions, pending the operator (the warning in Part 2).
-- Part 3: the output of `dig` and `delv` exactly as shown (the `delv` manual page says only that "Records returned by **delv** are either fully validated or were not signed", and gives no sample output). Two points from AWS's page differ from `modules/cloudfront-edge` (`russetleaf-infra` pull request #115) and are for the operator to weigh: AWS recommends a DS TTL of "5 minutes (300 seconds) for faster recovery" while the chain of trust is set up, and "If you can change the DS TTL, we recommend that you set it to 1 hour" once it works; the module sets 3600 from the start; and AWS's order waits "for at least the previous zone's maximum TTL" between signing and the DS record, which the module's single apply does not, harmless only while the new zone has had no lookups.
+- Part 2: the permissions of `rl-aws-github-edge-apply` for `aws_pricingplanmanager_subscription`, step 1.2 decision 14, pending the operator; AWS's authorization reference lists no resource types and "no service-specific condition keys" for the service, so the role cannot be held to the edge's subscription by ARN or by the `Stack` tag. The operator's profile `rl-aws-admin` is the `admin` permission set, with `AdministratorAccess`, so Part 2's read-only check needs no new grant.
+- Part 3: the output of `dig` and `delv` exactly as shown (the `delv` manual page says only that "Records returned by **delv** are either fully validated or were not signed", and gives no sample output). The DS record's TTL and timing in `modules/cloudfront-edge` (`russetleaf-infra` pull request #115) differ from what AWS recommends, step 1.2 decision 15, pending the operator.
 - Part 4: that a second `put-account-details` during a review fails rather than resubmitting; AWS's page says only that "you can't edit your details until the review is complete".
 - Part 5, not checked in full while decision 10 is pending: Better Stack's form labels, above all the status-code option and its **Expected status codes** field, which its documentation does not name; whether **Notify the primary responder** triggers the Slack integration; whether an incident resolves by itself; the two checks before **Down**; and whether the free plan's Slack integration can post one monitor to a second channel. Confirmed: the keyword monitor's labels in step 4 and its **Create monitor** button, "The keyword lookup is case-insensitive", and the API's monitor types.
 
@@ -237,8 +207,9 @@ The official pages these steps follow, each checked on the date shown. When a pa
 
 - AWS: ["CloudFront flat-rate pricing plans"](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html) (the Free plan's allowances and limits, "Free plans per AWS account", the unsupported features), checked 2027-01-02
 - AWS: ["Getting started with the PricingPlanManager API"](https://docs.aws.amazon.com/PricingPlanManager/latest/UserGuide/getting-started-pricingplanmanager-api.html) (the endpoint, the statuses, the CloudFront plan family's required and optional resources, the hosted zone's ARN form), checked 2027-01-02
-- AWS CLI: ["create-subscription"](https://docs.aws.amazon.com/cli/latest/reference/pricing-plan-manager/create-subscription.html) and ["list-subscriptions"](https://docs.aws.amazon.com/cli/latest/reference/pricing-plan-manager/list-subscriptions.html), checked 2027-01-02
-- HashiCorp: [AWS provider v6.69.0 release notes](https://github.com/hashicorp/terraform-provider-aws/releases/tag/v6.69.0) ("New Resource: aws_pricingplanmanager_subscription"), checked 2027-01-02
+- AWS CLI: ["list-subscriptions"](https://docs.aws.amazon.com/cli/latest/reference/pricing-plan-manager/list-subscriptions.html), checked 2027-01-02
+- AWS: ["Actions, resources, and condition keys for AWS PricingPlanManager Service"](https://docs.aws.amazon.com/service-authorization/latest/reference/list_pricing-plan-manager.html) (the actions, no resource types for them, no service-specific condition keys), checked 2027-01-02
+- HashiCorp: [AWS provider v6.69.0 release notes](https://github.com/hashicorp/terraform-provider-aws/releases/tag/v6.69.0) ("New Resource: aws_pricingplanmanager_subscription") and the resource's [documentation](https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/pricingplanmanager_subscription.html.markdown), checked 2027-01-02
 - AWS: ["Enabling DNSSEC signing and establishing a chain of trust"](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/dns-configuring-dnssec-enable-signing.html) (the DS record's values, the TTLs, the rollback) and the CLI's ["get-dnssec"](https://docs.aws.amazon.com/cli/latest/reference/route53/get-dnssec.html) (the signing and key statuses), checked 2027-01-02
 - Cloudflare: ["Delegate subdomains"](https://developers.cloudflare.com/dns/manage-dns-records/how-to/subdomains-outside-cloudflare/) (the NS and DS records for a delegated subdomain) and ["Create DNS records"](https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/) (editing and deleting a record), checked 2027-01-02
 - AWS: ["Production access and sending limits in Amazon SES"](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html), checked 2027-01-02
