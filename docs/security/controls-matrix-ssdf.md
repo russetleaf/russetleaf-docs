@@ -1,9 +1,12 @@
 # NIST SP 800-218 (SSDF) checklist
 
+> [!NOTE]
+> Quotes checked by the verifier against SP 800-218 version 1.1 on 2027-01-02: all 42 tasks, the practice and group names, the moved-task notes and the change-log entry match the PDF.
+
 Each practice and task of the Secure Software Development Framework (SSDF), NIST SP 800-218 version 1.1, with whether RussetLeaf meets it, what meets it and the evidence. It is one of the four appendices of the [statement of applicability](controls-matrix.md), written in [Phase 1 step 8.5](../specs/phase-1/8.5-threat-model-and-controls.md) as [ADR 1036](../phase-1-russetleaf-dev/adr/1036-compliance-frameworks-and-privacy.md) asks ("two checklists as appendices: **SP 800-190** ... and **SP 800-218**"). It is a self-assessment, not a certification.
 
 - **The software in scope** is what the project writes and builds: its OpenTofu modules, Kubernetes manifests and charts' values, scripts and tools, CI workflows, and container images (today `ghcr.io/russetleaf/rl-secret-rotation`; the WordPress image, theme and plugin from steps 5.1 and 5.10). Third-party software the project only runs is covered as components (PW.4).
-- **The version mapped** is 1.1, "Date Published: February 2022", the final version. SP 800-218 Rev. 1 is an initial public draft ("Date Published: December 17, 2025"), and its final address answered 404 on 2026-12-29, so it is not mapped; [improvement I1-173](../phase-1-russetleaf-dev/improvements.md) remaps this page when Rev. 1 is published final.
+- **The version mapped** is 1.1, the final version, whose [CSRC page](https://csrc.nist.gov/pubs/sp/800/218/final) gives "Date Published: February 2022". SP 800-218 Rev. 1 is an initial public draft, whose [CSRC page](https://csrc.nist.gov/pubs/sp/800/218/r1/ipd) gives "Date Published: December 17, 2025", and its final address answered 404 on 2027-01-02, so it is not mapped; [improvement I1-173](../phase-1-russetleaf-dev/improvements.md) remaps this page when Rev. 1 is published final.
 - **Status:** **Met** (every part of the task is in place, with evidence linked), **Partly met** (the cell names what is missing and the step that adds it), **Not met** (the cell names the step that builds it) or **Not applicable** (with the reason).
 - **Evidence** is a file in one of the project's public repositories or a merged change. Results that expire or hold private details (CI artifacts, scanner findings in a console) are linked once the spec's decision 1, how such evidence is kept, is answered; until then no row rests on them.
 - **The task** column quotes the publication's Table 1 word for word; the headings are the publication's names of the four groups ("The practices are organized into four groups:", p. 4) and of the practices, written in sentence case as the [documentation style guide](../standards/documentation.md) asks. The tasks PW.3.1, PW.3.2, PW.4.3, PW.4.5 and PW.5.2 are not rows: the table lists each as moved ("PW.3.1: Moved to PO.1.3", "PW.3.2: Moved to PW.4.4", "PW.4.3: Moved to PW.1.3", "PW.4.5: Moved to PW.4.1 and PW.4.4", "PW.5.2: Moved to PW.5.1 as example"), and practice PW.3 was retired ("Deleted PW.3 (merged into PW.4)", p. 27).
@@ -160,5 +163,5 @@ On 2026-12-29, of the 42 tasks: 28 Met, 10 Partly met, 3 Not met and 1 Not appli
 
 ## References
 
-- NIST: ["SP 800-218, Secure Software Development Framework (SSDF) Version 1.1"](https://csrc.nist.gov/pubs/sp/800/218/final) and its [PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf) (the four groups, p. 4; Table 1; the change log, p. 27), checked 2026-12-29
-- NIST: ["SP 800-218 Rev. 1 (Initial Public Draft)"](https://csrc.nist.gov/pubs/sp/800/218/r1/ipd), checked 2026-12-29: still a draft
+- NIST: ["SP 800-218, Secure Software Development Framework (SSDF) Version 1.1"](https://csrc.nist.gov/pubs/sp/800/218/final) and its [PDF](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf) (the four groups, p. 4; Table 1, pp. 5–19; the change log, p. 27), checked 2027-01-02: quotes checked word for word
+- NIST: ["SP 800-218 Rev. 1 (Initial Public Draft)"](https://csrc.nist.gov/pubs/sp/800/218/r1/ipd), checked 2027-01-02: still an initial public draft (comments closed January 30, 2026)
