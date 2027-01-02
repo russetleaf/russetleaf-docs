@@ -82,11 +82,14 @@ check", "Writing each step"); checked on every reply:
   Open items section passes the checks above, from the month's first working day in New York
   time (tools/first_working_day.py: Monday to Friday, not an observed New Year's Day,
   Independence Day or Labor Day, the only federal holidays that fall in days 1 to 7) until
-  ~/.local/state/russetleaf/budget-review-done holds that month as YYYY-MM (written by
-  `rl-first-working-day --record-done`), the first action item must name "budget review" and
-  the month ("January 2027"), and so must the first list line of the Decisions section of
+  ~/.local/state/russetleaf/budget-review-done holds that month as YYYY-MM, the first action
+  item must hold the text "Monthly budget review (<Month YYYY>)" ("Monthly budget review
+  (January 2027)", in any case), and so must the first list line of the Decisions section of
   ~/.local/state/russetleaf/open-items.md when that file has one; the reply is sent back
-  naming which is missing. A month whose review was never recorded stops being due when the
+  naming which is missing, with the order to present the review first, never to lift the
+  block: the agent writes the file (`rl-first-working-day --record-done`) only after the
+  operator says in chat that the month's review is done, never on its own to clear the check
+  (CLAUDE.md, "State files"). A month whose review was never recorded stops being due when the
   next month starts, before its first working day. Fail-safe: a missing module or any error in
   the check never blocks, and an unreadable open-items.md skips the file's part. Not checked:
   that the review was actually done when the file is written; an agent can write the file, as
@@ -2005,16 +2008,14 @@ WAITING_WARNING = (
 )
 DECISIONS_SECTION = re.compile(r'^##\s+Decisions\b', re.IGNORECASE)
 NEXT_H2 = re.compile(r'^##\s')
-BUDGET_REVIEW = re.compile(r'\bbudget review\b', re.IGNORECASE)
 LIST_ITEM = re.compile(r'^([-*+]|\d+[.)])\s+\S')
 BUDGET_REASON = (
     'The monthly budget review ({month}) is due and is not the first item {where}. The operator\'s '
     'rule (decision log, 2027-01-01; ADR 1072, decision 6): the budgets are reviewed on the first '
-    'working day of each month, and until the month\'s review is recorded as done, "Monthly budget '
-    'review ({month})" is the first item of open-items.md\'s Decisions section and so the first of '
-    'the reply\'s Open items. Put it first now. Once the operator has done the review, record it with '
-    '`~/.local/bin/rl-first-working-day --record-done`, which writes the month to '
-    '~/.local/state/russetleaf/budget-review-done.'
+    'working day of each month, and until the month\'s review is done, "Monthly budget review '
+    '({month})" is the first item of open-items.md\'s Decisions section and so the first of the '
+    'reply\'s Open items. Present the budget review as the first item; it is recorded done only '
+    'when the operator says so.'
 )
 
 
@@ -2044,8 +2045,10 @@ def budget_problems(reply, now, decisions):
     if month is None:
         return []
 
+    item = f'Monthly budget review ({month})'
+
     def names_review(line):
-        return bool(line) and bool(BUDGET_REVIEW.search(line)) and month in line
+        return bool(line) and item.lower() in line.lower()
 
     items = action_items(reply)
     where = []

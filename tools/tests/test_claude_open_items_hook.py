@@ -2332,6 +2332,13 @@ class BudgetReviewTest(unittest.TestCase):
         reply = self.section('1. Monthly budget review (January 2027): the two budgets.\n2. Decision 5.6.')
         self.assertIsNone(hook.decide({'last_assistant_message': reply}, now=self.at(1, 4)))
 
+    def test_other_wording_is_sent_back(self):
+        reply = self.section('1. Budget review for January 2027')
+        result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 4))
+        self.assertEqual(result['decision'], 'block')
+        self.assertIn('recorded done only when the operator says so', result['reason'])
+        self.assertNotIn('--record-done', result['reason'])
+
     def test_wrong_month_is_sent_back(self):
         reply = self.section('1. Monthly budget review (December 2026)')
         result = hook.decide({'last_assistant_message': reply}, now=self.at(1, 5))

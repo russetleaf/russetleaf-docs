@@ -35,16 +35,20 @@ Used in two places:
 - **The reminder:** `rl-reminder-budget-review.timer` fires at 08:00 New York time on each
   weekday from the 1st to the 7th, since systemd's `OnCalendar=` cannot express holidays, and
   its service runs this program, installed by the setup script as
-  `~/.local/bin/rl-first-working-day`, as its `ExecCondition=`: exit 0 on the month's first
-  working day, so the notification is shown, and exit 1 on the other days, which systemd treats
-  as a skipped run, not a failure.
+  `~/.local/bin/rl-first-working-day`, as its `ExecCondition=`: exit 0 on a working day from the
+  month's first working day through day 7 while the month's review is not recorded as done
+  (notify_today()), so the notification is shown, also on the next weekday when the workstation
+  was off on the first working day; exit 1 on the other days, which systemd treats as a skipped
+  run, not a failure; and exit 255 on an unexpected error, which marks the unit failed.
 - **The open-items hook:** `tools/claude_open_items_hook.py` imports `review_due()` to put the
   month's budget review first in every reply's Open items while it is due.
 
 Usage: `rl-first-working-day [--date YYYY-MM-DD]` exits 0 or 1 as above (the date defaults to
 today in New York); `rl-first-working-day --record-done [--date YYYY-MM-DD]` writes the month
 (`YYYY-MM`) to `~/.local/state/russetleaf/budget-review-done` (under `XDG_STATE_HOME` when set),
-which records the month's review as done and ends the hook's rule until the next month.
+which records the month's review as done and ends the hook's rule and the reminder until the
+next month. The agent runs it only after the operator says in chat that the month's review is
+done, never on its own to clear the hook's check (CLAUDE.md, "State files").
 """
 import os
 import sys
@@ -129,18 +133,29 @@ def read_done(path=None):
     return text or None
 
 
-def review_due(now=None, done=None):
-    """The label of the month whose budget review is due at Unix time `now`, or None.
+def due_on(day, done=None):
+    """The label of the month whose budget review is due on `day`, or None.
 
     Due on and after the month's first working day until the done file holds that month. `done`
     is the recorded month (YYYY-MM); None reads the file. A month whose review was never
     recorded stops being due when the next month starts, before that month's first working day.
     """
-    day = today(now)
     if day < first_working_day(day.year, day.month):
         return None
     recorded = read_done() if done is None else done
     return None if recorded == month_key(day) else month_label(day)
+
+
+def review_due(now=None, done=None):
+    """due_on() for the day in New York at Unix time `now` (default: now)."""
+    return due_on(today(now), done)
+
+
+def notify_today(day, done=None):
+    """Whether the reminder shows on `day`: a working day from the month's first working day
+    through day 7, while the month's review is not recorded, so a run missed on the first working
+    day (the workstation off at 08:00) still notifies on the next weekday the timer fires."""
+    return day.day <= 7 and is_working_day(day) and due_on(day, done) is not None
 
 
 def record_done(day, path=None):
@@ -165,9 +180,9 @@ def parse_args(argv):
     return day or today(), record
 
 
-def main(argv=None):
+def run(argv):
     try:
-        day, record = parse_args(sys.argv[1:] if argv is None else argv)
+        day, record = parse_args(argv)
     except ValueError as error:
         print(f'rl-first-working-day: {error}', file=sys.stderr)
         return 2
@@ -175,7 +190,17 @@ def main(argv=None):
         record_done(day)
         print(f'budget review recorded as done for {month_label(day)}')
         return 0
-    return 0 if is_first_working_day(day) else 1
+    return 0 if notify_today(day) else 1
+
+
+def main(argv=None):
+    """run(), with an unexpected error exiting 255, which systemd counts as a failed
+    ExecCondition= (the unit fails) rather than a skipped run (exit 1 to 254)."""
+    try:
+        return run(sys.argv[1:] if argv is None else argv)
+    except Exception as error:  # noqa: BLE001 - any error must mark the unit failed
+        print(f'rl-first-working-day: unexpected error: {error}', file=sys.stderr)
+        return 255
 
 
 if __name__ == '__main__':

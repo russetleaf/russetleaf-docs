@@ -90,11 +90,50 @@ class ReviewDueTest(unittest.TestCase):
             self.assertIsNone(fwd.review_due(at(2027, 1, 4)))
 
 
+class NotifyTodayTest(unittest.TestCase):
+    def test_first_working_day_through_day_seven(self):
+        for day in (4, 5, 6, 7):
+            self.assertTrue(fwd.notify_today(date(2027, 1, day), done='2026-12'), day)
+
+    def test_not_before_the_first_working_day_or_after_day_seven(self):
+        self.assertFalse(fwd.notify_today(date(2027, 1, 1), done='2026-12'))
+        self.assertFalse(fwd.notify_today(date(2027, 1, 8), done='2026-12'))
+
+    def test_not_on_a_weekend_or_holiday(self):
+        self.assertFalse(fwd.notify_today(date(2027, 1, 2), done='2026-12'))
+        # 2026: September 1 is a Tuesday; Labor Day is Monday, September 7.
+        self.assertTrue(fwd.notify_today(date(2026, 9, 4), done='2026-08'))
+        self.assertFalse(fwd.notify_today(date(2026, 9, 7), done='2026-08'))
+
+    def test_not_once_recorded(self):
+        self.assertFalse(fwd.notify_today(date(2027, 1, 5), done='2027-01'))
+
+
 class MainTest(unittest.TestCase):
+    def setUp(self):
+        self.state = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {'XDG_STATE_HOME': self.state.name})
+        self.env.start()
+
+    def tearDown(self):
+        self.env.stop()
+        self.state.cleanup()
+
     def test_exit_codes(self):
         self.assertEqual(fwd.main(['--date', '2027-01-04']), 0)
-        self.assertEqual(fwd.main(['--date', '2027-01-05']), 1)
+        self.assertEqual(fwd.main(['--date', '2027-01-05']), 0)
         self.assertEqual(fwd.main(['--date', '2027-01-01']), 1)
+        self.assertEqual(fwd.main(['--date', '2027-01-08']), 1)
+
+    def test_recorded_month_skips(self):
+        with mock.patch('sys.stdout'):
+            fwd.main(['--record-done', '--date', '2027-01-04'])
+        self.assertEqual(fwd.main(['--date', '2027-01-05']), 1)
+
+    def test_unexpected_error_exits_255(self):
+        with mock.patch.object(fwd, 'notify_today', side_effect=RuntimeError('boom')), \
+                mock.patch('sys.stderr'):
+            self.assertEqual(fwd.main(['--date', '2027-01-04']), 255)
 
     def test_bad_argument(self):
         with mock.patch('sys.stderr'):
@@ -102,10 +141,9 @@ class MainTest(unittest.TestCase):
             self.assertEqual(fwd.main(['--date', 'not-a-date']), 2)
 
     def test_record_done(self):
-        with tempfile.TemporaryDirectory() as state, mock.patch.dict(os.environ, {'XDG_STATE_HOME': state}), \
-                mock.patch('sys.stdout'):
+        with mock.patch('sys.stdout'):
             self.assertEqual(fwd.main(['--record-done', '--date', '2027-03-02']), 0)
-            self.assertEqual(fwd.read_done(), '2027-03')
+        self.assertEqual(fwd.read_done(), '2027-03')
 
 
 if __name__ == '__main__':

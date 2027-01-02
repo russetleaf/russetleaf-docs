@@ -32,7 +32,7 @@ A cost belongs to the **operating budget** if it would still be paid, at that am
 
 - **A new cost is classified by the decision that adds it,** and its decision-log row names its budget (`AGENTS.md`, "Recurring costs").
 - **A plan that serves both,** such as a plan sized for the build, is classified by the decision that adds it; the Claude plan's is decision 2 below.
-- **One-time purchases,** such as hardware, are decided in their own money brief and sit outside both monthly ceilings; a yearly charge, such as the domain's renewal, stays a recurring cost, shown monthly.
+- **One-time purchases,** such as hardware, are decided in their own money brief and sit outside both monthly ceilings; they are recorded in the project's spending ledger, whose form and what of it is published are pending the operator (see Open items); a yearly charge, such as the domain's renewal, stays a recurring cost, shown monthly.
 
 ### What belongs where
 
@@ -83,8 +83,8 @@ The development budget is reviewed at each phase's end, in the phase's closing s
 The monthly budget review starts now, against both budgets, on the **first working day of each month** (Monday to Friday, not a federal holiday; Monday, January 4 in January 2027), and until it is done it is **always the first open item** (the operator's refinement of answer A, which had put it in the Saturday maintenance window):
 
 - **The plan:** the "Review alerts and costs" row moves out of "Ongoing operations (after the build)" into the plan's [recurring tasks during the build](../plan.md#recurring-tasks-during-the-build).
-- **The reminder:** `rl-reminder-budget-review.timer` fires at 08:00 New York time on each weekday from day 1 to day 7 of the month, since a systemd timer's calendar cannot express holidays, and its service shows the notification only when `rl-first-working-day` (`tools/first_working_day.py`, installed by the workstation setup script) says the day is the month's first working day.
-- **The open item:** `tools/claude_open_items_hook.py` sends back a reply to the operator whose first Open item, or the first item of `open-items.md`'s Decisions section, is not "Monthly budget review (<Month YYYY>)" from that day until the month is recorded as reviewed in `~/.local/state/russetleaf/budget-review-done` (with `rl-first-working-day --record-done`); `CLAUDE.md` states the rule. The development budget's costs fall almost wholly during the build, so a review that started after it would never see them. COST01-BP03 asks to "Regularly review actual spend compared to your forecast, and adjust as needed to improve forecast precision." Option B (start it at go-live, the development budget reviewed only at phase ends) was not chosen; the refinement takes option C's reminder of its own, at the time the operator set.
+- **The reminder:** `rl-reminder-budget-review.timer` fires at 08:00 New York time on each weekday from day 1 to day 7 of the month, since a systemd timer's calendar cannot express holidays, and its service shows the notification only when `rl-first-working-day` (`tools/first_working_day.py`, installed by the workstation setup script) says the day is a working day from the month's first working day on and the month's review is not yet recorded, so a day missed with the workstation off still notifies.
+- **The open item:** `tools/claude_open_items_hook.py` sends back a reply to the operator whose first Open item, or the first item of `open-items.md`'s Decisions section, is not "Monthly budget review (<Month YYYY>)" from that day until the month is recorded as reviewed in `~/.local/state/russetleaf/budget-review-done`. The agent records it (`rl-first-working-day --record-done`) only after the operator says in chat that the month's review is done, never on its own to clear the check; `CLAUDE.md` states the rule. The development budget's costs fall almost wholly during the build, so a review that started after it would never see them. COST01-BP03 asks to "Regularly review actual spend compared to your forecast, and adjust as needed to improve forecast precision." Option B (start it at go-live, the development budget reviewed only at phase ends) was not chosen; the refinement takes option C's reminder of its own, at the time the operator set.
 
 ### Enforcement and review
 
@@ -114,6 +114,11 @@ The monthly budget review starts now, against both budgets, on the **first worki
 - A forecast passes its ceiling, as the project's precedent of 2026-12-29 raised the ceiling from $50 to $85 when "the corrected forecast passed $50 at its high end".
 - A new AI supplier or a higher Claude tier is proposed: the development ceiling is the test it is put against.
 - Phase 3's build applies its first stack: splitting AWS spend by budget (I1-257).
+
+## Open items
+
+- **The Claude plan's usage credits:** decision 4's hard limit on Claude Ultra rests on its usage credits being off, which is the Claude Code evaluation's decision 2, pending the operator ([pull request #1164](https://github.com/russetleaf/russetleaf-docs/pull/1164)). Until it is answered, the development ceiling has no hard limit on that line beyond the monthly review.
+- **The spending ledger:** the history of what has been spent, the current month and the one-time purchases, with what of it is published, waits on the operator's answer to the brief on the ledger's publication; a later pull request adds it.
 
 ## References
 
