@@ -1362,7 +1362,8 @@ The cost column is what russetleaf.dev costs to run 24/7 in Phase 1. The aws.rus
 | Account threat detection | Organization CloudTrail + GuardDuty (always on) | Same organization | ~$1–5 |
 | AWS security services (SRA) | Security Hub, Config, KMS keys (organization-wide; GuardDuty and CloudTrail above) | Same organization | ~$5–15 |
 | Disaster recovery copies | Backup account: Object Lock buckets in `us-west-2`, replication, daily repo mirrors | Same (shared) | <$1 |
-| **Total (24/7)** | | | **~$38–$59 / month** |
+| Second verifier | `rl-verify`: ChatGPT Plus on an account used only by it, a flat plan with no credits and automatic reload off, inside the AI provider evaluation's $40 monthly ceiling for AI suppliers ([`rl-verify` spec](../specs/phase-1/rl-verify.md#decisions), decision 5; from its pilot) | Same (shared) | $20 |
+| **Total (24/7)** | | | **~$58–$79 / month** |
 
 ## Engineering practices
 
